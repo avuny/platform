@@ -24,4 +24,6 @@ path you will touch. Nearest wins; exceptions are written explicitly.
   `.agents/rules/40-theme.md`
 - One lane, finish-first, never merge your own PR:
   `.agents/rules/50-lanes.md`
+- Fleet Sync board: check issue #6 before starting/resuming work;
+  post per cadence/shape in `.agents/rules/50-lanes.md`.
 - No CLAUDE.md anywhere; this file family is the single source.
