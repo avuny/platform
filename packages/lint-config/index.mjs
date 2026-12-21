@@ -1,18 +1,44 @@
 // Shared boundary + raw-value bans. Theme files (global.css and
 // generated token files) are exempt from the raw-value ban by design:
 // values live there, roles live everywhere else.
+//
+// Package homes (.agents/rules/30-boundaries.md): universal packages
+// at root packages/ (@avuny/<name>); product-specific packages inside
+// products/<product>/packages/ (@avuny/<product>-<name>). A product
+// never imports another product's packages, and root packages never
+// import product-specific packages.
+const crossProduct = (other) => ({
+  "no-restricted-imports": ["error", { patterns: [
+    { group: ["**/products/**"], message: "Cross-product imports are banned; promote shared code to root packages/ first." },
+    { group: [`@avuny/${other}-*`], message: `Another product's packages are banned; promote shared code to root packages/ first.` },
+  ]}],
+});
 export default [
   {
     files: ["products/**/*.{ts,tsx,js,jsx,mjs}", "packages/**/*.{ts,tsx,js,jsx,mjs}"],
     ignores: ["**/global.css", "**/*.generated.*", "packages/lint-config/**"],
     rules: {
-      "no-restricted-imports": ["error", { patterns: [
-        { group: ["**/products/**"], message: "Cross-product imports are banned; extract shared code to packages/." },
-      ]}],
       "no-restricted-syntax": ["error",
         { selector: "Literal[value=/^#[0-9a-fA-F]{3,8}$/]", message: "Raw hex colour: use a theme role from packages/ui." },
         { selector: "Property[key.name='fontSize'] > Literal", message: "Raw fontSize: use the type scale role." },
       ],
+    },
+  },
+  {
+    files: ["products/workout/**/*.{ts,tsx,js,jsx,mjs}"],
+    rules: crossProduct("erp"),
+  },
+  {
+    files: ["products/erp/**/*.{ts,tsx,js,jsx,mjs}"],
+    rules: crossProduct("workout"),
+  },
+  {
+    files: ["packages/**/*.{ts,tsx,js,jsx,mjs}"],
+    ignores: ["packages/lint-config/**"],
+    rules: {
+      "no-restricted-imports": ["error", { patterns: [
+        { group: ["**/products/**", "@avuny/workout-*", "@avuny/erp-*"], message: "Universal packages never import product-specific code; depend on a contract/adapter instead." },
+      ]}],
     },
   },
 ];
