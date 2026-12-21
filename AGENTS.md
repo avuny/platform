@@ -1,0 +1,25 @@
+# AGENTS.md — avuny/platform (root)
+
+Pointers only. Read this, then the nearest nested `AGENTS.md` for the
+path you will touch. Nearest wins; exceptions are written explicitly.
+
+## Map
+- Products: `products/workout/AGENTS.md`, `products/erp/AGENTS.md`
+- Surfaces: `surfaces/web/AGENTS.md`, `surfaces/mobile/AGENTS.md`,
+  `surfaces/api/AGENTS.md`
+- Packages: `packages/*/AGENTS.md` (single-owner each)
+- Rules (one home each): `.agents/rules/`
+- Procedures: `.agents/skills/` · Operating flow: `.agents/workflows/`
+- Decisions: `docs/decisions/` (one file per decision, generated index)
+- Enforcement: `.github/workflows/`, `packages/lint-config/`
+
+## Non-negotiables (details in rules)
+- Identity, evidence, owner-only areas: `.agents/rules/00-identity.md`,
+  `10-evidence.md`, `20-owner-only.md`
+- Boundaries: products -> packages only, never product -> product.
+  `.agents/rules/30-boundaries.md`
+- Theme roles, never raw values outside theme files:
+  `.agents/rules/40-theme.md`
+- One lane, finish-first, never merge your own PR:
+  `.agents/rules/50-lanes.md`
+- No CLAUDE.md anywhere; this file family is the single source.

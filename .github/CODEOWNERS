@@ -1,0 +1,12 @@
+# Single-owner packages; product lanes own their product.
+packages/sync/ @avuny
+packages/ui-tokens/ @avuny
+packages/ui/ @avuny
+packages/contracts/ @avuny
+packages/auth/ @avuny
+packages/lint-config/ @avuny
+packages/tsconfig/ @avuny
+products/workout/ @avuny
+products/erp/ @avuny
+.agents/ @avuny
+.github/ @avuny
