@@ -1,0 +1,138 @@
+{
+    "auditEventTypes": [
+        "auth.sign_up",
+        "auth.sign_in",
+        "auth.sign_out",
+        "auth.refresh_reuse_detected",
+        "auth.password_changed",
+        "auth.password_reset_requested",
+        "auth.password_reset_completed",
+        "session.revoked",
+        "user.name_changed",
+        "user.avatar_changed",
+        "user.avatar_removed",
+        "identifier.added",
+        "identifier.updated",
+        "identifier.removed",
+        "identifier.primary_changed",
+        "otp.sent",
+        "otp.verify_failed",
+        "admin.user_viewed",
+        "admin.user_suspended",
+        "admin.user_reactivated",
+        "admin.sessions_revoked"
+    ],
+    "auditEventTypesNotAdopted": [
+        "ORGANIZATION_CREATED",
+        "ORGANIZATION_UPDATED",
+        "ORGANIZATION_DELETED"
+    ],
+    "errorCodes": {
+        "admin": [
+            "CANNOT_SUSPEND_SELF",
+            "CANNOT_SUSPEND_ADMIN",
+            "USER_ALREADY_SUSPENDED",
+            "USER_NOT_SUSPENDED",
+            "USER_NOT_FOUND"
+        ],
+        "auth": {
+            "ACCOUNT_SUSPENDED": 403,
+            "INVALID_CREDENTIALS": 401,
+            "INVALID_CURRENT_PASSWORD": 403,
+            "INVALID_IDENTIFIER_TYPE": 422,
+            "REFRESH_TOKEN_INVALID": 401,
+            "REFRESH_TOKEN_REUSED": 401,
+            "SESSION_NOT_FOUND": 404,
+            "TOO_MANY_ATTEMPTS": 429,
+            "WEAK_PASSWORD": 422
+        },
+        "otp": {
+            "OTP_ATTEMPTS_EXCEEDED": 429,
+            "OTP_DELIVERY_FAILED": 502,
+            "OTP_EXPIRED": 400,
+            "OTP_INVALID": 400,
+            "OTP_RATE_LIMITED": 429,
+            "OTP_RESEND_TOO_SOON": 429,
+            "VERIFICATION_TOKEN_INVALID": 400
+        },
+        "users": [
+            "IDENTIFIER_ALREADY_EXISTS",
+            "IDENTIFIER_LIMIT_REACHED",
+            "IDENTIFIER_NOT_FOUND",
+            "IDENTIFIER_TYPE_MISMATCH",
+            "CANNOT_DELETE_PRIMARY_IDENTIFIER",
+            "CANNOT_DELETE_LAST_RECOVERY_IDENTIFIER",
+            "AVATAR_TOO_LARGE",
+            "AVATAR_INVALID_TYPE"
+        ]
+    },
+    "newPurposesInPlan": [
+        "REAUTHENTICATE"
+    ],
+    "otpDelivery": {
+        "conclusion": "No test-only sink needs adding to books; harness points books at capture mode + outbox file. No Khaled approval needed for a books change.",
+        "email": "Resend",
+        "phone": "WhatsApp",
+        "sender": "getMessageSender() in messaging module",
+        "testCapture": "MESSAGE_SENDER_MODE=capture (refused in production); in-process getCaptureOutbox(); out-of-process MESSAGE_OUTBOX_FILE appends one JSON object per line"
+    },
+    "otpPurposes": [
+        "SIGN_UP",
+        "FORGET_PASSWORD",
+        "ADD_IDENTIFIER",
+        "UPDATE_IDENTIFIER"
+    ],
+    "parameters": {
+        "accessTokenTtl": "15m",
+        "bcryptRoundsDefault": 10,
+        "maxIdentifiersPerUser": 4,
+        "nameMaxLength": 100,
+        "nameMinLength": 1,
+        "otpCodeLength": 6,
+        "otpMaxAttempts": 5,
+        "otpMaxSendsPerHour": 5,
+        "otpMaxSendsPerIpPerHour": 20,
+        "otpResendCooldown": "60s",
+        "otpTtl": "10m",
+        "passwordMaxBytes": 72,
+        "passwordMinLength": 8,
+        "refreshTokenTtl": "30d",
+        "sessionAbsoluteTtl": "90d",
+        "signinMaxFailuresPerIdentifier": 5,
+        "signinMaxFailuresPerIp": 20,
+        "signinThrottleWindow": "15m",
+        "usernameMaxLength": 32,
+        "usernameMinLength": 3,
+        "verificationTokenTtl": "15m"
+    },
+    "routes": {
+        "mount": "/auth",
+        "paths": [
+            "POST /auth/sign-up/send-otp",
+            "POST /auth/sign-up",
+            "POST /auth/sign-in",
+            "POST /auth/refresh",
+            "POST /auth/sign-out",
+            "POST /auth/sign-out-all",
+            "GET /auth/sessions",
+            "DELETE /auth/sessions/{id}",
+            "POST /auth/password",
+            "POST /auth/forgot-password/send-otp",
+            "POST /auth/forgot-password/reset",
+            "POST /auth/otp/verify (verify-otp route; mount to confirm against running instance)"
+        ]
+    },
+    "source": {
+        "files": [
+            "packages/contracts/src/user/constants.ts",
+            "packages/contracts/src/user/errors.ts",
+            "apps/server/src/api/config.ts",
+            "apps/server/src/api/modules/auth/core/errors/errors-http-map.ts",
+            "apps/server/src/api/modules/otp/core/errors/errors-http-map.ts",
+            "apps/server/src/api/modules/messaging/shell/messaging.service.ts",
+            "apps/server/src/api/modules/messaging/shell/capture-message-sender.ts"
+        ],
+        "readAt": "local clone HEAD f7655e96 (plan analysis read origin/dev@a0685d71; main unverified)",
+        "repo": "avuny/books"
+    }
+}
