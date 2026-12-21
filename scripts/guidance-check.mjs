@@ -22,6 +22,7 @@ for (const f of files) {
   else if (/^products\/[^/]+\/AGENTS\.md$/.test(rel)) budget = 100;
   else if (/^surfaces\/[^/]+\/AGENTS\.md$/.test(rel)) budget = 100;
   else if (/^packages\/[^/]+\/AGENTS\.md$/.test(rel)) budget = 80;
+  else if (/^products\/[^/]+\/packages\/[^/]+\/AGENTS\.md$/.test(rel)) budget = 80;
   else if (/^\.agents\/rules\/[^/]+\.md$/.test(rel)) budget = 120;
   if (budget && lines > budget) errors.push(`${rel}: ${lines} lines > budget ${budget}`);
   for (const m of text.matchAll(/\]\(([^)#]+)(?:#[^)]*)?\)/g)) {

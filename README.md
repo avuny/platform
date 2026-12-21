@@ -8,9 +8,16 @@ code and no migration of existing repositories in this scaffold.
 - `products/erp/` — web, admin, api. Successor identity of books.
   English/Arabic RTL from the first design step; no mobile surface yet.
 
-## Shared packages
+## Packages: universal vs product-specific
+Universal packages (more than one product) live at root:
 `packages/{sync,ui-tokens,ui,contracts,auth,lint-config,tsconfig}` —
 each single-owner, consumed via `workspace:*`, never copied per product.
+Product-specific packages live inside their product:
+`products/workout/packages/{contracts,db,domain}` and
+`products/erp/packages/{contracts,db}`. A package starts
+product-specific; promotion to root is earned at the second need.
+Database schema is never universal. Full rule:
+`.agents/rules/30-boundaries.md`.
 
 ## Guidance layers
 Start at `AGENTS.md` (pointers only), then the nearest surface/product/

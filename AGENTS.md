@@ -7,7 +7,8 @@ path you will touch. Nearest wins; exceptions are written explicitly.
 - Products: `products/workout/AGENTS.md`, `products/erp/AGENTS.md`
 - Surfaces: `surfaces/web/AGENTS.md`, `surfaces/mobile/AGENTS.md`,
   `surfaces/api/AGENTS.md`
-- Packages: `packages/*/AGENTS.md` (single-owner each)
+- Universal packages: `packages/*/AGENTS.md` (single-owner each)
+- Product-specific packages: `products/*/packages/*/AGENTS.md`
 - Rules (one home each): `.agents/rules/`
 - Procedures: `.agents/skills/` · Operating flow: `.agents/workflows/`
 - Decisions: `docs/decisions/` (one file per decision, generated index)
@@ -16,7 +17,8 @@ path you will touch. Nearest wins; exceptions are written explicitly.
 ## Non-negotiables (details in rules)
 - Identity, evidence, owner-only areas: `.agents/rules/00-identity.md`,
   `10-evidence.md`, `20-owner-only.md`
-- Boundaries: products -> packages only, never product -> product.
+- Boundaries: products -> packages only, never product -> product;
+  universal vs product-specific package homes, promotion at second need.
   `.agents/rules/30-boundaries.md`
 - Theme roles, never raw values outside theme files:
   `.agents/rules/40-theme.md`

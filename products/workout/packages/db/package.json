@@ -1,0 +1,12 @@
+{
+  "name": "@avuny/workout-db",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Workout database schema, migrations and repositories.",
+  "scripts": {
+    "build": "node -e \"console.log('build placeholder: @avuny/workout-db')\"",
+    "lint": "node -e \"console.log('lint placeholder: @avuny/workout-db')\"",
+    "typecheck": "node -e \"console.log('typecheck placeholder: @avuny/workout-db')\"",
+    "test": "node -e \"console.log('test placeholder: @avuny/workout-db')\""
+  }
+}

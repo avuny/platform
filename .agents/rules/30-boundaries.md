@@ -3,5 +3,28 @@
 - Dependency arrows point one way: products -> packages.
 - Never product -> product, never package -> product, never surface
   -> another product's surface. Shared need: extract to `packages/`.
-- Surfaces of one product communicate through `packages/contracts`.
+- Surfaces of one product communicate through that product's own
+  contracts package (`products/<product>/packages/contracts`).
 - Enforced by `packages/lint-config` and CODEOWNERS, not convention.
+
+## Universal vs product-specific packages
+
+- Universal packages (used by more than one product) live at root
+  `packages/`, named `@avuny/<name>`: logic plus its own contract
+  (e.g. `packages/auth` demands an adapter; each product implements
+  it against its own database). A universal package never learns a
+  table name or imports from a product.
+- Product-specific packages (used by one product's surfaces) live
+  inside that product at `products/<product>/packages/`, named
+  `@avuny/<product>-<name>` (contracts, db, domain). Only that
+  product's surfaces and packages may import them; a product never
+  imports another product's packages.
+- A package starts product-specific. Promotion to root `packages/`
+  is earned at the second real need, never guessed up front and
+  never by copying. Needing another product's package is the
+  signal to promote first.
+- Database schema, migrations and repositories are always
+  product-specific (`products/<product>/packages/db`) and never
+  become universal. Only db tooling (migration runner config,
+  connection helpers, test-database setup) may promote, to
+  `packages/db-tools`.
