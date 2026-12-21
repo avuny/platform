@@ -1,0 +1,12 @@
+{
+  "name": "@avuny/workout-web",
+  "version": "0.0.0",
+  "private": true,
+  "description": "workout web surface (placeholder)",
+  "scripts": {
+    "build": "node -e \"console.log('build placeholder: @avuny/workout-web')\"",
+    "lint": "node -e \"console.log('lint placeholder: @avuny/workout-web')\"",
+    "typecheck": "node -e \"console.log('typecheck placeholder: @avuny/workout-web')\"",
+    "test": "node -e \"console.log('test placeholder: @avuny/workout-web')\""
+  }
+}
