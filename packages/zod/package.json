@@ -1,1 +1,40 @@
-{"dependencies":{"@hono/zod-openapi":"^1.1.5"},"description":"Single source of truth for Zod (with OpenAPI extension) and locale-aware validation error messages. Import z only from here.","devDependencies":{"@avuny/tsconfig":"workspace:*","eslint":"^9.0.0","typescript":"^5.0.0","vitest":"^3.2.3"},"exports":{".":{"default":"./dist/index.js","import":"./dist/index.js","types":"./dist/index.d.ts"}},"main":"./dist/index.js","name":"@avuny/zod","private":true,"scripts":{"build":"tsc -p tsconfig.build.json","lint":"eslint .","test":"vitest run","typecheck":"tsc --noEmit"},"type":"module","types":"./dist/index.d.ts","version":"0.0.0"}
+{
+  "name": "@avuny/zod",
+  "version": "0.0.0",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "private": true,
+  "description": "Single source of truth for Zod (with OpenAPI extension) and locale-aware validation error messages. Import z only from here.",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
+    "build": "tsc -p tsconfig.build.json",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:ui": "vitest --ui",
+    "test:coverage": "vitest run --coverage",
+    "clean:build": "rm -rf dist tsconfig.build.tsbuildinfo .turbo",
+    "clean:modules": "rm -rf node_modules",
+    "clean:all": "pnpm clean:modules && pnpm clean:build"
+  },
+  "devDependencies": {
+    "@vitest/coverage-v8": "3.2.4",
+    "@vitest/ui": "^3.2.3",
+    "eslint": "^9.28.0",
+    "typescript": "~5.8.3",
+    "vitest": "3.2.3",
+    "@avuny/tsconfig": "workspace:*"
+  },
+  "dependencies": {
+    "@hono/zod-openapi": "^1.1.5"
+  }
+}
