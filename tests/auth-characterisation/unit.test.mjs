@@ -51,3 +51,15 @@ test("no target configured means no driver, not a fake green", () => {
   assert.equal(createDriver({}), null);
   assert.throws(() => createDriver({ AUTH_CHAR_TARGET: "books" }), /AUTH_CHAR_BASE_URL/);
 });
+
+test("S0 measurement: no unclassified cases, weak-password resolved as fix", () => {
+  assert.equal(CASES.filter((c) => c.classification === "unclassified").length, 0);
+  const weak = CASES.find((c) => c.id === "weak-password");
+  assert.equal(weak.classification, "fix");
+  assert.equal(weak.divergence, "D-AUTH-05");
+  assert.match(snapshot.measured.result, /28\/28/);
+  assert.equal(snapshot.measured.errorCodesMeasured.WEAK_PASSWORD, 422);
+  assert.equal(snapshot.measured.errorCodesMeasured.SERVER_ERROR, 500);
+  assert.ok(snapshot.routes.paths.some((p) => p.startsWith("POST /api/otp/verify")));
+  assert.ok(snapshot.routes.paths.some((p) => p.startsWith("PATCH /api/auth/password")));
+});

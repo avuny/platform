@@ -7,13 +7,21 @@ on books and new behaviour on ERP, with no skipped tests once a target is
 configured. Every auth, audit or OTP fix on either side is logged here and
 ported. Khaled gate: any proposed behaviour change.
 
-| ID | Difference | Books | ERP / package | Class |
+Measured live against books (local rig, suite README) 2026-12-22: 28/28
+catalogue cases pass asserting books behaviour; no case remains
+unclassified. D-AUTH-05..08 are proposed fixes from that measurement —
+Khaled gate applies before ERP asserts the new behaviour.
+
+| ID | Difference | Books (measured) | ERP / package | Class |
 | --- | --- | --- | --- | --- |
-| D-AUTH-01 | Failed OTP send | Challenge stays live, otp.sent row written | Failed send voids the challenge | fix |
+| D-AUTH-01 | Failed OTP send | 500 `SERVER_ERROR` (not `OTP_DELIVERY_FAILED` 502); challenge stays live, `otp.sent` success row written before delivery | Failed send voids the challenge, typed delivery error | fix |
 | D-AUTH-02 | Success audit | Mostly standalone awaited writes | Success audit commits with its change (same transaction) | fix |
-| D-AUTH-03 | Dead audit keys | ORGANIZATION_CREATED/UPDATED/DELETED registered, unused shape | Not adopted | fix |
-| D-AUTH-04 | Refresh, throttle, re-auth rules | Books rules as measured in S0 snapshot | Plan section 4 rules (counter-table reservations, per-token refresh rows + grace, re-authentication) wherever books differs | fix |
-| D-AUTH-05 | WEAK_PASSWORD status | 422 measured in snapshot | Decide after S0 measurement | unclassified |
+| D-AUTH-03 | Dead audit keys | ORGANIZATION_CREATED/UPDATED/DELETED registered in contracts, but the DB `event_type` format check rejects writing them at all | Not adopted | fix |
+| D-AUTH-04 | Refresh, throttle, re-auth rules | Books rules as measured in S0 snapshot (identifier 5 / IP 20 failures per 15m from audit rows; refresh reuse revokes session) | Plan section 4 rules (counter-table reservations, per-token refresh rows + grace, re-authentication) wherever books differs | fix |
+| D-AUTH-05 | Weak password | <8 chars: 422 `VALIDATION_ERROR`, proof not consumed. >72 bytes: change/reset 422 `WEAK_PASSWORD` (reset proof kept), but sign-up 401 `INVALID_CREDENTIALS` with the proof consumed first | Proposed: `WEAK_PASSWORD` 422 on every route, validated before any proof is consumed | fix (proposed) |
+| D-AUTH-06 | Identifier types over HTTP | HTTP identifier schema is email-only: phone/username get 422 `VALIDATION_ERROR` on sign-in/send-otp, although the internal classifier and DB support email/phone/username; uppercase email normalised | Proposed: package classification (email/phone/username) reachable over HTTP, or an explicit email-only decision recorded | fix (proposed) |
+| D-AUTH-07 | OTP re-verification | Same challenge + code verifies repeatedly and re-issues a proof until the proof is consumed or the challenge superseded | Proposed: a verified challenge cannot verify again | fix (proposed) |
+| D-AUTH-08 | Suspended account sessions | Suspension does not revoke sessions; refresh rotation does not check user status, so a suspended user's refresh token still rotates (new access token then rejected by auth middleware) | Proposed: suspension revokes sessions and refresh refuses suspended users | fix (proposed) |
 
 ## Scope
 
