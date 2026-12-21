@@ -7,14 +7,28 @@
 // products/<product>/packages/ (@avuny/<product>-<name>). A product
 // never imports another product's packages, and root packages never
 // import product-specific packages.
+import tseslint from "typescript-eslint";
+
 const crossProduct = (other) => ({
   "no-restricted-imports": ["error", { patterns: [
     { group: ["**/products/**"], message: "Cross-product imports are banned; promote shared code to root packages/ first." },
     { group: [`@avuny/${other}-*`], message: `Another product's packages are banned; promote shared code to root packages/ first.` },
   ]}],
 });
+// basePath anchors the files patterns below to the repo root, so the
+// bans enforce identically from root `eslint .` and from a package's
+// own `eslint .` (which re-exports the root config).
+const repoRoot = new URL("../../", import.meta.url).pathname;
+
 export default [
+  // TypeScript parsing + recommended rules (books eslint-config base
+  // shape); boundary/raw-value bans below layer on top.
+  ...tseslint.configs.recommended.map((config) => ({
+    ...config,
+    files: ["**/*.{ts,tsx}"],
+  })),
   {
+    basePath: repoRoot,
     files: ["products/**/*.{ts,tsx,js,jsx,mjs}", "packages/**/*.{ts,tsx,js,jsx,mjs}"],
     ignores: ["**/global.css", "**/*.generated.*", "packages/lint-config/**"],
     rules: {
@@ -25,14 +39,17 @@ export default [
     },
   },
   {
+    basePath: repoRoot,
     files: ["products/workout/**/*.{ts,tsx,js,jsx,mjs}"],
     rules: crossProduct("erp"),
   },
   {
+    basePath: repoRoot,
     files: ["products/erp/**/*.{ts,tsx,js,jsx,mjs}"],
     rules: crossProduct("workout"),
   },
   {
+    basePath: repoRoot,
     files: ["packages/**/*.{ts,tsx,js,jsx,mjs}"],
     ignores: ["packages/lint-config/**"],
     rules: {

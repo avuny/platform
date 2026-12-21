@@ -2,3 +2,5 @@ packages:
   - 'products/*/*'
   - 'products/*/packages/*'
   - 'packages/*'
+allowBuilds:
+  esbuild: true
