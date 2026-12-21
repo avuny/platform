@@ -8,3 +8,17 @@
 - If your work merged, close your own issue with evidence linked.
 - Commit scope names the product/package: `feat(workout):`,
   `fix(sync):`. One scope per commit; shared change = own PR.
+
+## Fleet Sync board (issue #6)
+
+- Every agent checks the Fleet Sync issue (#6, label `fleet-sync`)
+  before starting or resuming work: newest comments, coordinator/
+  owner posts, lane reassignments, blockers naming you.
+- Post on #6: starting plan, first green run, any blocker, PR
+  opened, ready for review, review record, merged, issue closed
+  with evidence. While active, status at least every 90 minutes.
+- Reaction shape: Agent / One active issue + remaining criteria /
+  PR/head/CI / Done / Blocked (owner + proposed default) / Next /
+  Closures today.
+- Owner-only items escalate on #6 in one line with a proposed
+  default (see `20-owner-only.md`), then keep working.
