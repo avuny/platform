@@ -112,3 +112,50 @@ cleanup beyond the abandonments named above. Books' own
 
 Not proven by this prep: any test run (no runnable package yet),
 turbo/cache behaviour, declaration emit for the kept exports.
+
+## Draft package staged 2026-12-22 13:20 EET (never-idle prep)
+
+Kept source staged on this prep branch so the migration PR is a
+rebase + install + test cycle once logger merges. No PR yet:
+`@avuny/logger` is not on dev, so workspace install/typecheck/test
+cannot run — NOT YET, no green claimed. Kept files byte-identical
+to books `a5915c8` except the named edits below (verified by diff).
+
+File-by-file vs books original, divergences named:
+
+- `src/index.ts`: dead exports dropped (`utils/createApi.js`,
+  `utils/get-context.js`), duplicate `middlewares/index.js` export
+  removed, `utils/handleResult.js` -> `utils/handle-result.js`
+  (kebab-case). Kept export set unchanged otherwise.
+- `src/utils/handleResult.ts` -> `src/utils/handle-result.ts`:
+  rename only, byte-identical. `handle-result.spec.ts` import path
+  updated, otherwise byte-identical.
+- `src/hono-env.d.ts`: `Logger` type imported from `@avuny/logger`
+  instead of `pino` (books hono never declared pino; create-log.ts
+  already imports the type from `@avuny/logger`, which re-exports
+  it). Proposed default; 033 to confirm at review.
+- `package.json`: platform package shape (as utils/contracts/i18n):
+  version `0.0.0`, `main`/`types`/dist exports, description added,
+  author dropped, broken `./request-language` subpath export
+  dropped (target file absent in books, zero consumers), `qs` +
+  `@types/qs` dropped (only dead parse-query used it), api-extractor/
+  api-documenter/changesets scripts+devDeps dropped (not platform
+  pattern), `@avuny/tsconfig` devDep added. Dependency ranges kept
+  exactly as books: `hono ^4.13.13`, `@hono/zod-openapi ^1.1.5`,
+  workspace deps unchanged.
+- Version flag for coordinator/033: platform lockfile already
+  resolves `hono 5.0.3` as peer of `@hono/zod-openapi 1.6.4` via
+  `@avuny/zod`; books resolved hono `4.13.13` / zod-openapi `1.6.3`.
+  Keeping books ranges puts two hono majors in the tree. Proposed
+  default: keep books ranges for the migration PR (faithful move),
+  align majors as a separate named change if coordinator rules so.
+- `tsconfig.json`: extends `@avuny/tsconfig/base.json` (books:
+  `@avuny/typescript-config/base.json`). `tsconfig.build.json`:
+  platform shape, excludes `src/**/*.test.ts` (books had no exclude;
+  characterisation test must not emit). `eslint.config.js`: root
+  flat config re-export (platform pattern), not books
+  `@avuny/eslint-config/base`.
+- `AGENTS.md`: books rules carried (async_hooks, handleResult,
+  request language) in platform single-owner shape. `README.md`
+  added (platform pattern). Books `CLAUDE.md` and
+  `api-extractor.json` not carried.
