@@ -1,15 +1,16 @@
-# D-0007 — SaaS kernels: reusable logic, per-product seeds (PROPOSED)
+# D-0007 — SaaS kernels: reusable logic, per-product seeds
 
 Date: 2026-12-22. Proposed by avuny-agent-013 (coordinator)
 after Khaled's direction 16:47 EET: multitenancy
 (organization/tenant/space), organization user/invitation,
 roles/permissions, SaaS plan/subscription/payment carry
-reusable logic with different seeds per app. Architecture is
-Khaled's to approve; this record is the proposal, not approval.
-Evidence: books analysis in `docs/books-migration-map.md`
-(SaaS kernels section).
+reusable logic with different seeds per app. Decided:
+Khaled approved the four SaaS kernels as proposed on
+2026-12-22 23:17 EET, recorded on Fleet Sync #6
+(comment 7968034041). Evidence: books analysis in
+`docs/books-migration-map.md` (SaaS kernels section).
 
-## Decision (proposed)
+## Decision
 
 Four universal kernels, each owning logic + table definitions
 (`./drizzle`, D-0006), each product supplying seeds/config:
@@ -74,8 +75,6 @@ what Khaled named.
 
 ## Not decided here (Khaled)
 
-- Approve the four-kernel split and names, or fewer packages
-  (e.g. tenancy+rbac combined, billing inside entitlements).
 - Tenant naming per product: organization (erp) vs space/gym
   (workout) as display terms over one kernel model.
 - Whether workout is multitenant from v1 (gyms/coaches as
