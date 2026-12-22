@@ -10,7 +10,7 @@ anything copied (`.agents/rules/30-boundaries.md`).
 |---|---|---|
 | `apps/web/src/features/*` | logic -> product features package; markup -> ui blocks/screens/pages | mobile/admin reuse |
 | generated `@/api` | product api-client behind `*-api.ts` | one client per product |
-| `@workspace/ui`, `ui/kit/`, `ui/rnr/` | `packages/ui` layers | one component per concept |
+| books `packages/ui` (`@workspace/ui`, `ui/kit/`, `ui/rnr/`) | `packages/web-ui` layers, used-only, refactored to new rules; mirror in `packages/mobile-ui` (Uniwind + React Native Reusables) | one component per concept, same names/props both surfaces |
 | `ui/lib/api-error` | features shared `parseApiError` | mobile needs it |
 | `FieldCopy`, combobox types/hooks | features shared | platform-free |
 | per-module abilities/list/delete state | `useAbilities`, `useListState`, `useConfirmAction`, `useServerAction` | repeated per module |
@@ -30,6 +30,9 @@ anything copied (`.agents/rules/30-boundaries.md`).
 7. Boundary lint to `error`.
 8. Module generator from the reference module, never before it.
 
-Sequencing now: 030 builds the ui base + Storybook first; 032 runs
-erp/web analysis + host shells in parallel and integrates after ui
-merges. Frontend decisions: `docs/frontend-standards.md` (PR #33).
+Sequencing now: 030 builds web-ui + mobile-ui + Storybook first
+(issue #35, starting by renaming/splitting the `packages/ui`
+stub — no third ui package); 032 runs erp/web analysis + host
+shells in parallel, consuming web-ui/mobile-ui, and integrates
+after #35 merges. Frontend decisions:
+`docs/frontend-standards.md` (PR #33).

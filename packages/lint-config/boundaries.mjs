@@ -1,5 +1,5 @@
 // Frontend boundary presets, refactored from the books frontend
-// pack for platform homes (packages/ui, product features packages,
+// pack for platform homes (packages/web-ui + packages/mobile-ui, product features,
 // product api-client). Rules: .agents/rules/70-frontend.md.
 // Consumers spread a preset LAST in their flat config: flat config
 // replaces a rule's options, so each file group lists ALL its
@@ -19,7 +19,8 @@ const restrict = (files, ...patterns) => ({
 });
 
 const primitives = {
-  group: ["@avuny/ui/components/*", "@avuny/*/components/*",
+  group: ["@avuny/web-ui/components/*", "@avuny/mobile-ui/components/*",
+    "@avuny/*/components/*",
     "radix-ui", "@radix-ui/*", "@base-ui/*", "@rn-primitives/*"],
   message: "Use a block, screen or page. Primitives stay inside the UI package.",
 };
@@ -32,7 +33,8 @@ const platform = {
     "@react-native*", "@react-navigation", "@react-navigation/*",
     "expo", "expo-*", "lucide-react", "lucide-react-native",
     "@tanstack/react-router", "@tanstack/react-router/*",
-    "expo-router", "expo-router/*", "@avuny/ui", "@avuny/ui/*"],
+    "expo-router", "expo-router/*", "@avuny/web-ui", "@avuny/web-ui/*",
+    "@avuny/mobile-ui", "@avuny/mobile-ui/*"],
   message: "Features run on web and mobile. Inject platform behaviour through an adapter.",
 };
 const apiClient = {
@@ -114,20 +116,26 @@ export const features = [
   },
 ];
 
-// packages/ui: presentational; pages alone may call feature hooks.
-// Web and native surfaces ban each other's platform imports.
-export const ui = [
+// packages/web-ui + packages/mobile-ui: presentational; pages
+// alone may call feature hooks. Each bans the other's platform.
+const uiBase = [
   restrict(["src/**/*.{ts,tsx}"],
     apiClient, router, serverState, featureRuntime, deepPath),
   restrict(["src/**/pages/**/*.{ts,tsx}"],
     apiClient, router, serverState, deepPath),
-  restrict(["src/web/**/*.{ts,tsx}"], {
-    group: ["react-native", "react-native-*", "lucide-react-native", "expo", "expo-*"],
-    message: "Web UI surface: no native imports. Mirror the component in src/native.",
-  }),
-  restrict(["src/native/**/*.{ts,tsx}"], {
-    group: ["react-dom", "react-dom/*", "lucide-react"],
-    message: "Native UI surface: no web imports. Mirror the component in src/web.",
-  }),
   styling(["src/**/{blocks,screens,pages}/**/*.tsx"]),
+];
+export const webUi = [
+  ...uiBase,
+  restrict(["src/**/*.{ts,tsx}"], {
+    group: ["react-native", "react-native-*", "lucide-react-native", "expo", "expo-*"],
+    message: "web-ui: no native imports. Mirror the component in mobile-ui.",
+  }),
+];
+export const mobileUi = [
+  ...uiBase,
+  restrict(["src/**/*.{ts,tsx}"], {
+    group: ["react-dom", "react-dom/*", "lucide-react"],
+    message: "mobile-ui: no web imports. Mirror the component in web-ui.",
+  }),
 ];

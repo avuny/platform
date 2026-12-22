@@ -12,8 +12,12 @@ Decision record + books-first audit: `docs/frontend-standards.md`
   locales, reusable components or raw colours in a host.
 - Dependency direction, never back:
   `host -> ui pages/screens/blocks -> features -> api-client -> contracts`.
-  `packages/ui` is the one UI package (web + native surfaces inside
-  it, same layer/folder/name/props, only markup differs); domain
+  UI packages are `packages/web-ui` (`@avuny/web-ui`) and
+  `packages/mobile-ui` (`@avuny/mobile-ui`) — Khaled, 2026-12-22
+  11:21 EET. Same layer/folder/name/props, only markup differs.
+  The existing `packages/ui` stub is renamed/split into these two
+  in issue #35's first step; no third ui package, no duplication.
+  `packages/ui-tokens` stays the role-name contract/parity. Domain
   blocks/screens/pages and feature modules start product-specific
   (`products/<product>/packages/`) and promote only at second real
   need (`.agents/rules/30-boundaries.md`).
@@ -39,8 +43,13 @@ Decision record + books-first audit: `docs/frontend-standards.md`
 - Adult, professional, shipped-product standard; dark AND light
   first-class (AA both); functional animation only, never delaying
   the core action, reduced-motion respected.
-- Two-layer theme: `packages/ui` roles/components, no values;
+- Two-layer theme: web-ui/mobile-ui roles/components, no values;
   per-app `global.css` values; runtime switching. Uniwind on mobile.
+- web-ui is books `packages/ui` migrated used-only and refactored
+  to these rules (layers, kebab-case, role tokens, Storybook);
+  mobile-ui is the same pattern on Uniwind + React Native
+  Reusables primitives (shadcn-style, source copied in and owned,
+  never a black-box dependency; NativeWind variants rejected).
 - Contracts carry codes + stable message keys only; i18n/intl owns
   translations, en/ar parity tested, no `*_ar` columns, no Arabic
   letter-spacing (D-0004). No hard-coded user text, no English

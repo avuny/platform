@@ -1,14 +1,20 @@
 # Pattern: UI layers (web + native)
 
-Refactored from the books frontend pack for `packages/ui` (one UI
-package, web + native surfaces; domain pieces start in the product).
+Refactored from the books frontend pack for `packages/web-ui`
+(`@avuny/web-ui`, books `packages/ui` migrated used-only and
+refactored to the new rules) and `packages/mobile-ui`
+(`@avuny/mobile-ui`, same pattern on Uniwind + React Native
+Reusables). Khaled directed these names/homes 2026-12-22 11:21
+EET; the `packages/ui` stub is renamed/split in issue #35, never
+kept as a third copy. Domain pieces start in the product.
 Rules: `.agents/rules/70-frontend.md`.
 
 ## Layers, never import upward
 
 ```text
-components/  primitives (shadcn-style web, RN mapping native).
-             No product knowledge. Private to the UI package.
+components/  primitives (shadcn-style web; mobile: React Native
+             Reusables on Uniwind). No product knowledge. Private
+             to each UI package.
 blocks/      composed from components. No fetching, business
              state or navigation.
 screens/     full layouts. Props in, callbacks out.
@@ -54,6 +60,15 @@ output before commit: English strings (`Close`, `Previous`) become
 required props; physical classes (`pl-`, `mr-`, `left-`) become
 logical (`ps-`, `me-`, `start-`); colours are role tokens only;
 kebab-case filename.
+
+Mobile primitives come from React Native Reusables
+(reactnativereusables.com — shadcn/ui for React Native, supports
+NativeWind or Uniwind; we take the Uniwind variant only). Its CLI
+copies component source into the repo, so mobile-ui owns and
+refactors that source to these rules like web-ui owns the books
+migration; it is not a runtime black-box dependency. Only
+primitives mirroring a books-used web-ui component are added —
+same name, same props, same layer.
 
 ## Screen patterns
 
