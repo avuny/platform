@@ -1,0 +1,308 @@
+import {
+  hashPassword,
+  needsRehash,
+  verifyDummyPassword,
+  verifyPassword as defaultVerify,
+} from "./crypto/password.js";
+import {
+  generateRefreshToken,
+  hashRefreshToken,
+  hmacHex,
+  signAccessToken,
+  verifyAccessToken,
+} from "./crypto/tokens.js";
+import { AuthErrorCode, fail, ok, type AuthResult } from "./errors.js";
+import type { AuthDeps } from "./ports.js";
+import {
+  authPolicy,
+  classifyIdentifier,
+  normalizeIdentifier,
+  throttleIpKey,
+} from "./rules.js";
+import { AuthAuditEvent, type SessionPlatform } from "./types.js";
+
+export interface SignInInput {
+  identifier: string;
+  password: string;
+  platform: SessionPlatform;
+  ip: string | null;
+  userAgent: string | null;
+  requestId?: string | null;
+}
+export interface SessionTokens {
+  identityId: string;
+  sessionId: string;
+  accessToken: string;
+  accessTokenExpiresAt: string; // ISO, books TokensSchema shape
+  refreshToken: string;
+}
+
+const windowStart = (now: Date) => {
+  const w = authPolicy.throttle.windowSeconds * 1000;
+  return new Date(Math.floor(now.getTime() / w) * w);
+};
+
+export function createAuthService(deps: AuthDeps) {
+  const now = deps.now ?? (() => new Date());
+  const verify = deps.verifyPassword ?? defaultVerify;
+  const { store, keys } = deps;
+  const idHmac = (value: string) => hmacHex(keys.identifierHmacKey, value);
+
+  async function issueTokens(
+    identityId: string,
+    sessionId: string,
+    refreshToken: string,
+  ): Promise<SessionTokens> {
+    const { accessToken, accessTokenExpiresAt } = signAccessToken(
+      keys.accessTokenKey,
+      keys.accessTokenKid,
+      { sub: identityId, sid: sessionId },
+      authPolicy.accessTokenTtlSeconds,
+    );
+    return { identityId, sessionId, accessToken, accessTokenExpiresAt, refreshToken };
+  }
+
+  async function signIn(input: SignInInput): Promise<AuthResult<SessionTokens>> {
+    const at = now();
+    const classified = classifyIdentifier(input.identifier);
+    // Reserve before checking the password (plan 4.2); at cap, reject
+    // without hashing. Unknown identifiers throttle identically.
+    // Books computeIdentifierHmac(normalized submitted identifier):
+    // no type prefix, unknown identifiers hash the same way.
+    const identifierKey = idHmac(normalizeIdentifier(input.identifier));
+    const ipKey = idHmac(`ip:${throttleIpKey(input.ip ?? "unknown")}`);
+    const ws = windowStart(at);
+    // Plan 4.2 reserves both counters on every attempt, so neither
+    // dimension is skipped: a capped identifier does not stop the
+    // attempt from counting on the IP, and a capped IP does not leave
+    // the identifier uncounted. The reservations stay when the request
+    // is rejected, because it was still an attempt.
+    const idOk = await store.reserveThrottle(
+      "identifier", identifierKey, ws, authPolicy.throttle.identifierCap,
+    );
+    const ipOk = await store.reserveThrottle("ip", ipKey, ws, authPolicy.throttle.ipCap);
+    if (!idOk || !ipOk) {
+      // The attempt was rejected before a verify, so the identifier
+      // reservation is given back: a capped address must not be able to
+      // lock an identifier out without a single password check. The IP
+      // reservation stays, so every attempt still counts there and a
+      // spray across identifiers cannot dodge that counter.
+      if (idOk) await store.releaseThrottle("identifier", identifierKey, ws);
+      // No audit row on throttled attempts, like books: the failure
+      // audit is what books counts, so writing one would extend the
+      // lockout it reports.
+      return fail(AuthErrorCode.TOO_MANY_ATTEMPTS);
+    }
+
+    const found = classified
+      ? await store.findIdentifier(classified.type, classified.valueNormalised)
+      : null;
+    const storedHash = found ? await store.getPasswordHash(found.identity.id) : null;
+    // Dummy-hash verify for unknown / password-less identities so the
+    // timing and the answer match a wrong password (plan 4.2).
+    const isMatch = storedHash
+      ? await verify(input.password, storedHash)
+      : await verifyDummyPassword(input.password);
+    if (!found || !storedHash || !isMatch) {
+      await store.writeAudit({
+        eventType: AuthAuditEvent.SIGN_IN, outcome: "failure",
+        subjectIdentityId: found?.identity.id ?? null,
+        identifierHmac: identifierKey, ipAddress: input.ip,
+        userAgent: input.userAgent, requestId: input.requestId ?? null,
+        metadata: { reason: found ? "wrong_password" : "not_found" },
+      });
+      return fail(AuthErrorCode.INVALID_CREDENTIALS);
+    }
+    // Suspension is revealed only after a correct password (books D9).
+    if (found.identity.status !== "active") {
+      await store.writeAudit({
+        eventType: AuthAuditEvent.SIGN_IN, outcome: "failure",
+        subjectIdentityId: found.identity.id, identifierHmac: identifierKey,
+        ipAddress: input.ip, userAgent: input.userAgent,
+        requestId: input.requestId ?? null, metadata: { reason: found.identity.status },
+      });
+      return fail(AuthErrorCode.ACCOUNT_SUSPENDED);
+    }
+
+    const refreshToken = generateRefreshToken();
+    const created = await store.createSession({
+      identityId: found.identity.id,
+      expectedSecurityVersion: found.identity.securityVersion,
+      platform: input.platform,
+      idleExpiresAt: new Date(at.getTime() + authPolicy.sessionIdleTtlSeconds * 1000),
+      absoluteExpiresAt: new Date(at.getTime() + authPolicy.sessionAbsoluteTtlSeconds * 1000),
+      ip: input.ip, userAgent: input.userAgent,
+      refreshTokenHash: hashRefreshToken(refreshToken),
+    });
+    if (!created) {
+      // Identity changed under us (reset/suspension/deletion race).
+      return fail(AuthErrorCode.INVALID_CREDENTIALS);
+    }
+
+    // Migrate a legacy bcrypt / low-iteration hash to PBKDF2 100k
+    // (books #1641 step 4b). This runs only after the session was
+    // created, i.e. after security_version was re-checked under lock
+    // (plan 4.3), and the write is conditional on that same version, so
+    // a reset that lands mid-request is never overwritten by a rehash of
+    // the old password. Best effort: never blocks sign-in.
+    if (needsRehash(storedHash)) {
+      try {
+        await store.updatePasswordHash(
+          found.identity.id,
+          await hashPassword(input.password),
+          found.identity.securityVersion,
+        );
+      } catch {
+        // keep the old hash; try again on the next sign-in
+      }
+    }
+    // Success releases both reservations, then clears identifier only.
+    await store.releaseThrottle("identifier", identifierKey, ws);
+    await store.releaseThrottle("ip", ipKey, ws);
+    await store.clearThrottle("identifier", identifierKey);
+    await store.touchLastSignIn(found.identity.id, at).catch(() => undefined);
+    await store.writeAudit({
+      eventType: AuthAuditEvent.SIGN_IN, outcome: "success",
+      subjectIdentityId: found.identity.id, sessionId: created.session.id,
+      identifierHmac: identifierKey, ipAddress: input.ip,
+      userAgent: input.userAgent, requestId: input.requestId ?? null,
+      metadata: { platform: input.platform },
+    });
+    return ok(await issueTokens(found.identity.id, created.session.id, refreshToken));
+  }
+
+  async function refresh(input: {
+    refreshToken: string;
+    ip: string | null;
+    userAgent: string | null;
+    requestId?: string | null;
+  }): Promise<AuthResult<SessionTokens>> {
+    const at = now();
+    const presented = await store.findRefreshToken(hashRefreshToken(input.refreshToken));
+    // Books refresh codes: unknown/revoked/expired are all
+    // REFRESH_TOKEN_INVALID; only reuse is distinguished.
+    if (!presented) return fail(AuthErrorCode.REFRESH_TOKEN_INVALID);
+    const session = await store.getSession(presented.sessionId);
+    if (!session || session.revokedAt) {
+      return fail(AuthErrorCode.REFRESH_TOKEN_INVALID);
+    }
+    if (at > session.idleExpiresAt || at > session.absoluteExpiresAt) {
+      return fail(AuthErrorCode.REFRESH_TOKEN_INVALID);
+    }
+    const identity = await store.getIdentity(session.identityId);
+    // D-AUTH-08: refresh refuses suspended (and deleted) identities.
+    if (!identity || identity.status !== "active") {
+      await store.revokeSession(session.id, "identity_not_active", at);
+      return fail(AuthErrorCode.ACCOUNT_SUSPENDED);
+    }
+
+    const reuse = async (): Promise<AuthResult<SessionTokens>> => {
+      // Own-commit revocation + audit (plan 4.1): a caller rollback
+      // must never resurrect the session.
+      await store.revokeSession(session.id, "refresh_reuse", at);
+      await store.writeAudit({
+        eventType: AuthAuditEvent.REFRESH_REUSE_DETECTED, outcome: "failure",
+        subjectIdentityId: session.identityId, sessionId: session.id,
+        ipAddress: input.ip, userAgent: input.userAgent,
+        requestId: input.requestId ?? null, metadata: {},
+      });
+      return fail(AuthErrorCode.REFRESH_TOKEN_REUSED);
+    };
+
+    if (presented.retiredAt) return reuse();
+    if (presented.usedAt) {
+      // Lost-response grace (Q3): replacement unused and inside cap.
+      const replacement = await findReplacement(presented.id);
+      const withinCap =
+        at.getTime() - presented.usedAt.getTime() <=
+        authPolicy.refreshGraceCapSeconds * 1000;
+      if (!replacement || replacement.usedAt || replacement.retiredAt || !withinCap) {
+        return reuse();
+      }
+      await store.touchLastActive(session.identityId, at).catch(() => undefined);
+      // Only the call that retires the replacement may issue another,
+      // so two grace retries cannot both mint a live token.
+      if (!(await store.retireRefreshToken(replacement.id, at))) return reuse();
+      const next = generateRefreshToken();
+      const rotated = await store.rotateRefreshToken({
+        presentedId: presented.id, newTokenHash: hashRefreshToken(next), now: at,
+        expect: "used",
+      });
+      // A concurrent rotation of this token won: reuse, and the session
+      // goes with it (plan 4.3 rotation table).
+      if (!rotated) return reuse();
+      return ok(await issueTokens(session.identityId, session.id, next));
+    }
+    const next = generateRefreshToken();
+    const rotated = await store.rotateRefreshToken({
+      presentedId: presented.id, newTokenHash: hashRefreshToken(next), now: at,
+      expect: "current",
+    });
+    if (!rotated) return reuse();
+    await store.touchLastActive(session.identityId, at).catch(() => undefined);
+    return ok(await issueTokens(session.identityId, session.id, next));
+  }
+
+  async function findReplacement(parentId: string) {
+    // Q3 grace needs the replacement of a used token. This is part of
+    // AuthStore, not an optional capability: an adapter that leaves it
+    // out cannot silently break grace into fail-closed reuse revocation.
+    return store.findRefreshTokenByParent(parentId);
+  }
+
+  async function signOut(input: {
+    sessionId: string;
+    ip: string | null;
+    userAgent: string | null;
+    requestId?: string | null;
+  }): Promise<AuthResult<true>> {
+    const at = now();
+    const session = await store.getSession(input.sessionId);
+    if (session && !session.revokedAt) {
+      await store.revokeSession(session.id, "sign_out", at);
+      await store.writeAudit({
+        eventType: AuthAuditEvent.SIGN_OUT, outcome: "success",
+        subjectIdentityId: session.identityId, sessionId: session.id,
+        ipAddress: input.ip, userAgent: input.userAgent,
+        requestId: input.requestId ?? null, metadata: {},
+      });
+    }
+    return ok(true);
+  }
+
+  /** Session row checked on every request: revocation is immediate. */
+  async function requireAuth(accessToken: string): Promise<
+    AuthResult<{ identityId: string; sessionId: string }>
+  > {
+    // Books requireAuth: every failure is UNAUTHENTICATED 401 —
+    // invalid token, inactive/revoked session, non-active user are
+    // indistinguishable to the caller.
+    const claims = verifyAccessToken(keys.accessTokenKey, accessToken);
+    if (!claims) return fail(AuthErrorCode.UNAUTHENTICATED);
+    const session = await store.getSession(claims.sid);
+    if (!session || session.identityId !== claims.sub || session.revokedAt) {
+      return fail(AuthErrorCode.UNAUTHENTICATED);
+    }
+    const at = now();
+    if (at > session.idleExpiresAt || at > session.absoluteExpiresAt) {
+      return fail(AuthErrorCode.UNAUTHENTICATED);
+    }
+    const identity = await store.getIdentity(session.identityId);
+    if (!identity || identity.status !== "active") {
+      return fail(AuthErrorCode.UNAUTHENTICATED);
+    }
+    return ok({ identityId: session.identityId, sessionId: session.id });
+  }
+
+  /** D-AUTH-08: suspension revokes all sessions in the same step. */
+  async function suspendIdentity(identityId: string): Promise<AuthResult<true>> {
+    const at = now();
+    const updated = await store.setIdentityStatus(identityId, "suspended", at);
+    if (!updated) return fail(AuthErrorCode.UNAUTHENTICATED);
+    await store.revokeAllSessions(identityId, "suspended", at);
+    return ok(true);
+  }
+
+  return { signIn, refresh, signOut, requireAuth, suspendIdentity };
+}
+export type AuthService = ReturnType<typeof createAuthService>;
