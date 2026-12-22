@@ -41,6 +41,18 @@ Named divergences:
   books `./globals.css` and `./types/*` not carried (no types dir
   in closure; values are host-owned).
 
-Still owed on #35: mobile-ui mirror, Storybook both + captures
-en/ar x dark/light + AA, boundary lint presets (PR #34 cure, 013),
-033/025 exact-head review. Author never merges own PR.
+Storybook web board landed: `.storybook/` host (board.css = books
+palette verbatim as board host values, Geist + Noto Sans Arabic),
+dark/light + EN/AR toolbar globals, primitive stories in
+`src/stories/` (actions/forms/feedback-data/overlays; combobox and
+blocks stories still owed), AA proven by carried primary-hover +
+destructive contrast tests plus `board-contrast.test.ts` (15 text
+pairs, both schemes, >=4.5:1). Board tooling (storybook, vite,
+tailwindcss, tw-animate-css, shadcn css, fontsource) is dev-only;
+runtime deps unchanged. Captures en/ar x dark/light still owed:
+no headless browser on the author VM (Chrome policy-blocked), so
+they land from the PR preview/reviewer run at the exact head.
+
+Still owed on #35: mobile Storybook board (host app #36), combobox +
+blocks stories, boundary lint presets (PR #34 cure, 013), 033/025
+exact-head review. Author never merges own PR.

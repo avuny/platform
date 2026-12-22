@@ -9,6 +9,6 @@
       "@avuny/web-ui/*": ["./src/*"]
     }
   },
-  "include": ["src", "vitest.config.ts"],
+  "include": ["src", "vitest.config.ts", ".storybook"],
   "exclude": ["node_modules", "dist"]
 }
