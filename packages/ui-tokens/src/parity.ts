@@ -54,6 +54,21 @@ export function parseSchemeVariables(
   return schemes;
 }
 
+// Legacy two-file shape: each file authors one scheme, commonly in a
+// bare `:root` block even for dark. When the requested scheme has no
+// block but the file declares exactly one scheme block, that block is
+// the file's authored scheme. The one-file entry points below do not
+// use this: there, a missing `.dark` block fails as missing.
+export function parseSingleSchemeVariables(
+  css: string,
+  scheme: ThemeScheme,
+): Map<string, string> {
+  const schemes = parseSchemeVariables(css);
+  if (schemes[scheme].size > 0) return schemes[scheme];
+  const other = scheme === "light" ? schemes.dark : schemes.light;
+  return other;
+}
+
 export interface ParityResult {
   missing: string[];
   extra: string[];
@@ -82,7 +97,7 @@ export function checkParity(
   css: string,
   scheme: ThemeScheme = "light",
 ): ParityResult {
-  return parityOf(parseSchemeVariables(css)[scheme]);
+  return parityOf(parseSingleSchemeVariables(css, scheme));
 }
 
 // One-file shape (the consuming-app global.css): pass the whole file.

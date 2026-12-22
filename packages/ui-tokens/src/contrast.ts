@@ -1,5 +1,9 @@
 import { AA_TEXT_RATIO, CONTRAST_PAIRS } from "./roles.js";
-import { parseSchemeVariables, type ThemeScheme } from "./parity.js";
+import {
+  parseSchemeVariables,
+  parseSingleSchemeVariables,
+  type ThemeScheme,
+} from "./parity.js";
 
 // Resolve the authored books shape: values derive from host vars,
 // e.g. oklch(calc(var(--brand-l) - 0.03) var(--brand-c) var(--brand-h))
@@ -32,10 +36,14 @@ export function resolveValue(
 }
 
 function evaluateCalc(expr: string): number {
-  const tokens = expr.match(/[0-9]*\.?[0-9]+(?:%|deg)?|[+\-*/()]/gi);
-  if (!tokens || tokens.join("").replace(/\s/g, "") !== expr.replace(/\s/g, "")) {
+  const matched = expr.match(/[0-9]*\.?[0-9]+(?:%|deg)?|[+\-*/()]/gi);
+  if (
+    !matched ||
+    matched.join("").replace(/\s/g, "") !== expr.replace(/\s/g, "")
+  ) {
     throw new Error(`Unsupported calc() in AA check: calc(${expr})`);
   }
+  const tokens: string[] = matched;
   let pos = 0;
   const peek = () => tokens[pos];
   function parseExpr(): number {
@@ -178,8 +186,12 @@ export function checkAa(
   css: string,
   scheme: ThemeScheme = "light",
 ): AaFailure[] {
-  const schemes = parseSchemeVariables(css);
-  return checkAaVars(schemes[scheme], schemes.light);
+  const explicit = parseSingleSchemeVariables(css, scheme);
+  const inherited =
+    scheme === "dark" && explicit !== parseSchemeVariables(css).dark
+      ? explicit
+      : parseSchemeVariables(css).light;
+  return checkAaVars(explicit, inherited);
 }
 
 // One-file shape (the consuming-app global.css): pass the whole file.
