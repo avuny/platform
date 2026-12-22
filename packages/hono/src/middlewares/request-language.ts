@@ -3,7 +3,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createMiddleware } from "hono/factory";
 import { defaultLocale, resolveLocale, type Locale } from "@avuny/i18n";
-import { installZodLocaleResolver } from "@avuny/zod";
 
 const storage = new AsyncLocalStorage<{ locale: Locale }>();
 
@@ -27,11 +26,3 @@ export const resolveRequestLanguageMiddleware =
     await storage.run({ locale }, next);
   });
 
-let installed = false;
-
-/** Call once at startup (idempotent): zod messages follow the request locale. */
-export const installRequestLanguage = () => {
-  if (installed) return;
-  installed = true;
-  installZodLocaleResolver(getRequestLocale);
-};

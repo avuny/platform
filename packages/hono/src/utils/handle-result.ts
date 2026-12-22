@@ -30,6 +30,9 @@ const unmappedCodeGuardIsOn = () => {
   return env === "test" || env === "development"
 }
 
+// Explicit `Response` return: platform packages emit declarations to
+// dist (books exported src directly); the inferred c.json union exceeds
+// the compiler's declaration-serialisation limit (TS7056). Runtime unchanged.
 export function handleResult<
   T,
   E extends string,
@@ -64,7 +67,7 @@ export function handleResult<
   onError?: (error: E) => void
   errorTrans?: (key: ErrorKey<typeof moduleName, E>) => string
   moduleName: ModuleName
-}) {
+}): Response {
   if (!result.success) {
     const mapped = errorMap[result.error]
 
@@ -138,10 +141,23 @@ const ErrorResponseSchema = z.object({
   message: z.string(),
 })
 
+export type ErrorResponses = Record<
+  number,
+  {
+    description: string
+    content: {
+      "application/json": {
+        schema: typeof ErrorResponseSchema
+        example: { message: string }
+      }
+    }
+  }
+>
+
 export function mapErrorsToResponses<
   T extends Record<string, { statusCode: number; responseMessage: string }>,
->(errorMap: T) {
-  const responses: Record<number, any> = {}
+>(errorMap: T): ErrorResponses {
+  const responses: ErrorResponses = {}
 
   for (const error of Object.values(errorMap)) {
     responses[error.statusCode] ??= {

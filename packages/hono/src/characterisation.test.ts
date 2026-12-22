@@ -13,6 +13,7 @@ import {
   requestLogger,
   resolveRequestLanguageMiddleware,
   validationErrorResponse,
+  type RequestLanguageEnv,
 } from "./index.js"
 
 vi.mock("@avuny/logger", () => {
@@ -26,7 +27,7 @@ describe("getRequestLocale / resolveRequestLanguageMiddleware", () => {
   })
 
   it("exposes the Accept-Language locale inside the request and on the context", async () => {
-    const app = new Hono()
+    const app = new Hono<RequestLanguageEnv>()
     app.use(resolveRequestLanguageMiddleware)
     app.get("/", (c) =>
       c.json({ fromStorage: getRequestLocale(), fromContext: c.get("locale") })
@@ -83,11 +84,15 @@ describe("requestLogger", () => {
 describe("validationErrorResponse", () => {
   it("declares exactly the 422 validation response", () => {
     expect(Object.keys(validationErrorResponse)).toEqual(["422"])
-    expect(validationErrorResponse[422]?.description).toBe(
-      "Validation error"
-    )
-    expect(
-      validationErrorResponse[422]?.content?.["application/json"]?.schema
-    ).toBeDefined()
+    const response422 = validationErrorResponse[422]
+    if (!response422 || "$ref" in response422) {
+      throw new Error("422 must be a response config, not a reference")
+    }
+    expect(response422.description).toBe("Validation error")
+    const media = response422.content?.["application/json"]
+    if (!media || "$ref" in media) {
+      throw new Error("422 JSON content must carry a schema, not a reference")
+    }
+    expect(media.schema).toBeDefined()
   })
 })

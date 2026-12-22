@@ -4,6 +4,7 @@ import {
   type ApiValidationIssue,
 } from "@avuny/contracts/errors"
 import { OpenAPIHono, type Hook, type RouteConfig } from "@hono/zod-openapi"
+import type { Env } from "hono"
 
 import { logHttpRequest } from "./create-log.js"
 
@@ -22,7 +23,9 @@ function toApiIssue({ path, code, message }: RawIssue): ApiValidationIssue {
   }
 }
 
-export const validationHook: Hook<any, any, any, any> = (result, c) => {
+// Typed without `any` (books used Hook<any, any, any, any>; platform
+// lint forbids explicit any and is never weakened for a migration).
+export const validationHook: Hook<unknown, Env, string, Response | undefined> = (result, c) => {
   if (result.success) {
     return undefined
   }

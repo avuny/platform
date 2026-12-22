@@ -1,3 +1,4 @@
+import type { Context } from "hono"
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { ClientErrorStatusCode, fail, ok } from "@avuny/utils"
 import { handleResult, mapErrorsToResponses } from "./utils/handle-result.js"
@@ -23,7 +24,7 @@ describe("handleResult", () => {
       method: "GET",
       url: "http://localhost/products",
     },
-  } as any
+  } as unknown as Context
 
   // Setup Mock Error Map
   const errorMap = {
@@ -422,7 +423,7 @@ describe("handleResult: an unmapped domain code", () => {
     json,
     var: {},
     req: { path: "/api/inventory-adjustment/confirm/123", method: "POST", url: "http://localhost/x" },
-  } as any
+  } as unknown as Context
   // A map that answers one code and not another, which is what a route map looks like when the cast
   // hides the gap. Keyed by string so the "unmapped" call is an ordinary value, not a cast.
   const errorMap: Record<string, { statusCode: ClientErrorStatusCode; responseMessage: string }> = {
