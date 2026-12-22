@@ -4,4 +4,25 @@ Inherits root, `surfaces/web/AGENTS.md`,
 and `products/erp/AGENTS.md`. Add only erp-web specifics here;
 exceptions state the general rule and the reason.
 
-Empty placeholder — no application code yet.
+Scaffold shell (issue #31): routing, EN/AR RTL, dark/light theme
+roles, email-only auth shell. No domain screens yet.
+
+- Online-first (frontend-standards §3.12): no service worker/PWA,
+  no fake offline mode. Form preservation on failure comes with
+  the first mutation slice.
+- Stack is the books-proven set in `docs/frontend-standards.md` §2;
+  improvements §3 are requirements, not options. Thin routes,
+  features never navigate, only `*-api.ts` imports a generated
+  client (boundary lint day one).
+- Theme values live only in `src/global.css`; code uses role
+  classes. Brand values, digit policy, and Arabic font bundling
+  are open Khaled items (§7): neutral defaults are named in
+  `global.css` / `src/lib/language.ts`, never invented per screen.
+- Named stubs, swap named: auth adapter
+  (`src/features/auth-module/auth-api.ts`) waits on
+  `@avuny/auth/contracts` + erp/api OpenAPI (#26); primitives wait
+  on `@avuny/web-ui` (#35, integrated in #36) — no host-local
+  reusable components, no `@avuny/ui` stub imports.
+- Access token is memory-only (`src/lib/session.ts`). Same-origin
+  `/api` proxy in `vite.config.ts`; CSP/cache headers land with
+  the deploy surface.

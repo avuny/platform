@@ -7,7 +7,7 @@ per-app `global.css` as token source (decided; never NativeWind).
 
 Inherits root `AGENTS.md` and `.agents/rules/` (frontend:
 `.agents/rules/70-frontend.md`; decisions:
-`docs/frontend-standards.md`, PR #33). Product layers add specifics;
+`docs/frontend-standards.md`). Product layers add specifics;
 exceptions state the general rule and reason.
 
 ## Thin host

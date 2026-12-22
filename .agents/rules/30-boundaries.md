@@ -12,8 +12,9 @@
 - Universal packages (used by more than one product) live at root
   `packages/`, named `@avuny/<name>`: logic plus its own contract
   (e.g. `packages/auth` demands an adapter; each product implements
-  it against its own database). A universal package never learns a
-  table name or imports from a product.
+  it against its own database). A universal package never imports
+  from a product; one that owns tables follows the shared-schema
+  exception below.
 - Product-specific packages (used by one product's surfaces) live
   inside that product at `products/<product>/packages/`, named
   `@avuny/<product>-<name>` (contracts, db, domain). Only that
@@ -23,11 +24,30 @@
   is earned at the second real need, never guessed up front and
   never by copying. Needing another product's package is the
   signal to promote first.
-- Database schema, migrations and repositories are always
-  product-specific (`products/<product>/packages/db`) and never
-  become universal. Only db tooling (migration runner config,
-  connection helpers, test-database setup) may promote, to
-  `packages/db-tools`.
+- Product schema, migrations and repositories are product-specific
+  (`products/<product>/packages/db`) and never become universal.
+  Only db tooling (migration runner config, connection helpers,
+  test-database setup) may promote, to `packages/db-tools`.
+- Exception — shared packages that own tables (auth today, sync
+  later): the table *definition* has one home, in the package
+  (`@avuny/auth/drizzle`). Each product composes it into its own
+  database by re-exporting it from its own db package
+  (`@avuny/erp-db`, later workout's). Never redeclare a shared
+  package's tables per product; two declarations drift.
+  (D-0006, Khaled 2026-12-22.)
+- Ownership split: the package owns the definition and any store
+  that touches only its own tables. The product owns the database,
+  the connection, and the migrations that create those tables in
+  its database. Product tables (erp organisations, memberships)
+  live in the product db package beside the re-export, never in
+  the shared package.
+- The composition root (product api) wires package store and
+  product code on the same connection/transaction. A shared
+  package never imports a product table; a product may reference
+  shared tables (e.g. membership -> identity) from its own schema.
+- Changing a shared table definition is a package change: every
+  consuming product then owes its own migration in its own db
+  package. Name that cost in the PR that changes the definition.
 
 ## Migrating packages from books
 

@@ -19,15 +19,17 @@ anything copied (`.agents/rules/30-boundaries.md`).
 
 ## Order
 
-1. Boundary lint presets at `warn`, measure the gap
-   (`packages/lint-config/boundaries.mjs`).
+1. Boundary lint presets at `error` from zero
+   (`packages/lint-config/boundaries.mjs`, probe-tested); the ui
+   packages start clean, no legacy gap to warn on.
 2. Generated client from Hono OpenAPI; contracts keys only (D-0004).
 3. Two-layer theme: ui roles, per-app `global.css` values.
 4. Features `shared/` hooks (shared-hooks pattern).
 5. One module end-to-end, web + mobile — the reference agents copy.
    Real code beats templates.
 6. Other modules, one PR each.
-7. Boundary lint to `error`.
+7. Boundary lint stays `error`; any exemption is named with
+   issue + expiry, never a level drop.
 8. Module generator from the reference module, never before it.
 
 Sequencing now: 030 builds web-ui + mobile-ui + Storybook first
@@ -35,4 +37,4 @@ Sequencing now: 030 builds web-ui + mobile-ui + Storybook first
 stub — no third ui package); 032 runs erp/web analysis + host
 shells in parallel, consuming web-ui/mobile-ui, and integrates
 after #35 merges. Frontend decisions:
-`docs/frontend-standards.md` (PR #33).
+`docs/frontend-standards.md`.

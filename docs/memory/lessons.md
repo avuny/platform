@@ -5,6 +5,18 @@ Each entry: date, what happened, the rule it produced and where
 that rule lives. Delete an entry only when its rule is enforced
 by lint/CI/gate and the story no longer teaches anything.
 
+## 2026-12-22 — five merges in one minute, trust needs evidence
+
+Reviewer 033 returned after ~4h silence and merged five PRs
+(#22/#29/#32/#33/#37) within a minute. Coordinator spot-audit:
+all exact heads, CI green at merge, verdicts detailed, no
+functional defect merged — but verdicts named no CI run id,
+no documents list, no criteria one by one, so quality rested
+on trust. Owner ruling: approval without the evidence
+checklist is invalid; coordinator re-audits merged PRs daily;
+sensitive PRs need a second record or spot-check. Rule home:
+`.agents/rules/10-evidence.md`.
+
 ## 2026-12-22 — five idle hours on a gated lane
 
 S0 characterisation proof landed overnight; the coordinator

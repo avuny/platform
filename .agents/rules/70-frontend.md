@@ -1,7 +1,7 @@
 # Frontend architecture
 
-Decision record + books-first audit: `docs/frontend-standards.md`
-(PR #33). This rule is the enforceable summary; patterns in
+Decision record + books-first audit: `docs/frontend-standards.md`.
+This rule is the enforceable summary; patterns in
 `docs/patterns/`, procedure in `.agents/skills/headless-features/`.
 
 ## Shape (refactored from the books frontend pack, 2026-12-22)

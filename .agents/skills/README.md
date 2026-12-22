@@ -3,5 +3,5 @@
 Procedures (how, step by step), one folder per skill with `SKILL.md`.
 General skills live here; product-specific skills live beside the
 product. A rule says must/must-not (`.agents/rules/`); a skill says
-how. Planned first skills: screenshot-diff, migration, pr-review,
-proof-pack.
+how. Skills: `review/` (exact-head PR review, verdict evidence,
+anti-rubber-stamp). Planned: screenshot-diff, migration, proof-pack.

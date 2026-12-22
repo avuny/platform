@@ -3,11 +3,13 @@
 // product api-client). Rules: .agents/rules/70-frontend.md.
 // Consumers spread a preset LAST in their flat config: flat config
 // replaces a rule's options, so each file group lists ALL its
-// restrictions. LEVEL starts at warn while lanes migrate
-// (docs/patterns/frontend-migration.md), then flips to error.
+// restrictions in its final entry (probe: boundaries.test.mjs).
+// LEVEL is error from zero (docs/frontend-standards.md lint gate:
+// platform starts at zero, machine-checked day one); the ui
+// packages do not exist yet, so there is no legacy gap to warn on.
 import tseslint from "typescript-eslint";
 
-export const LEVEL = "warn";
+export const LEVEL = "error";
 
 const restrict = (files, ...patterns) => ({
   files,
@@ -118,24 +120,23 @@ export const features = [
 
 // packages/web-ui + packages/mobile-ui: presentational; pages
 // alone may call feature hooks. Each bans the other's platform.
-const uiBase = [
+// Flat config replaces a rule's options per file group, so the
+// platform ban is folded into every group's final restrict entry
+// alongside all uiBase patterns — a trailing platform-only entry
+// would silently drop the presentational bans (033 review, PR #34).
+const uiPreset = (platformBan) => [
   restrict(["src/**/*.{ts,tsx}"],
-    apiClient, router, serverState, featureRuntime, deepPath),
+    apiClient, router, serverState, featureRuntime, deepPath,
+    platformBan),
   restrict(["src/**/pages/**/*.{ts,tsx}"],
-    apiClient, router, serverState, deepPath),
+    apiClient, router, serverState, deepPath, platformBan),
   styling(["src/**/{blocks,screens,pages}/**/*.tsx"]),
 ];
-export const webUi = [
-  ...uiBase,
-  restrict(["src/**/*.{ts,tsx}"], {
-    group: ["react-native", "react-native-*", "lucide-react-native", "expo", "expo-*"],
-    message: "web-ui: no native imports. Mirror the component in mobile-ui.",
-  }),
-];
-export const mobileUi = [
-  ...uiBase,
-  restrict(["src/**/*.{ts,tsx}"], {
-    group: ["react-dom", "react-dom/*", "lucide-react"],
-    message: "mobile-ui: no web imports. Mirror the component in web-ui.",
-  }),
-];
+export const webUi = uiPreset({
+  group: ["react-native", "react-native-*", "lucide-react-native", "expo", "expo-*"],
+  message: "web-ui: no native imports. Mirror the component in mobile-ui.",
+});
+export const mobileUi = uiPreset({
+  group: ["react-dom", "react-dom/*", "lucide-react"],
+  message: "mobile-ui: no web imports. Mirror the component in web-ui.",
+});

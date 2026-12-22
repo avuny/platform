@@ -4,6 +4,7 @@
 // product/surface <=100, package <=80, .agents/rules/* <=120, docs/memory/* <=120.
 import { readdirSync, readFileSync, existsSync, statSync } from "node:fs";
 import { join, dirname, resolve, relative } from "node:path";
+import { renderDecisionsIndex } from "./decisions-index.mjs";
 const root = process.cwd();
 const skip = new Set(["node_modules", ".git", ".turbo", "dist"]);
 let files = [];
@@ -37,5 +38,7 @@ for (const f of files) {
     }
   }
 }
+if (readFileSync(join(root, "docs/decisions/INDEX.md"), "utf8") !== renderDecisionsIndex(root))
+  errors.push("docs/decisions/INDEX.md is stale — run `pnpm decisions-index`");
 if (errors.length) { console.error(errors.join("\n")); process.exit(1); }
 console.log(`guidance-check OK (${files.length} markdown files)`);

@@ -1,0 +1,105 @@
+/* Books-shaped fixture theme (test/CI only; the package ships no
+   values). Mirrors the authored shape of books globals.css: brand
+   derivation vars, oklch(calc(var(--brand-l) - ...) ...) primaries,
+   neutral-hue surfaces, host radius/tracking/transition vars, and
+   both schemes authored in one file. CI runs check-aa.mjs against
+   this file until a consuming app theme lands (#35/#36). */
+:root {
+  --brand-l: 0.45;
+  --brand-c: 0.12;
+  --brand-h: 260;
+  --neutral-h: 90;
+  --radius: 0.5rem;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --tracking-heading: -0.02em;
+  --default-transition-duration: 150ms;
+  --default-transition-timing-function: ease;
+  --background: oklch(0.984 0.004 var(--neutral-h));
+  --foreground: oklch(0.22 0.02 var(--neutral-h));
+  --card: oklch(0.984 0.004 var(--neutral-h));
+  --card-foreground: oklch(0.22 0.02 var(--neutral-h));
+  --popover: oklch(0.984 0.004 var(--neutral-h));
+  --popover-foreground: oklch(0.22 0.02 var(--neutral-h));
+  --primary: oklch(calc(var(--brand-l) - 0.03) var(--brand-c) var(--brand-h));
+  --primary-foreground: oklch(0.98 0.004 var(--neutral-h));
+  --primary-hover: oklch(calc(var(--brand-l) - 0.08) var(--brand-c) var(--brand-h));
+  --secondary: oklch(0.984 0.004 var(--neutral-h));
+  --secondary-foreground: oklch(0.22 0.02 var(--neutral-h));
+  --muted: oklch(0.984 0.004 var(--neutral-h));
+  --muted-foreground: oklch(0.22 0.02 var(--neutral-h));
+  --accent: oklch(0.984 0.004 var(--neutral-h));
+  --accent-foreground: oklch(0.22 0.02 var(--neutral-h));
+  --destructive: oklch(0.984 0.004 var(--neutral-h));
+  --destructive-foreground: oklch(0.22 0.02 var(--neutral-h));
+  --destructive-hover: oklch(0.984 0.004 var(--neutral-h));
+  --destructive-text: oklch(0.22 0.02 var(--neutral-h));
+  --success: oklch(0.984 0.004 var(--neutral-h));
+  --success-foreground: oklch(0.22 0.02 var(--neutral-h));
+  --warning: oklch(0.984 0.004 var(--neutral-h));
+  --warning-foreground: oklch(0.22 0.02 var(--neutral-h));
+  --info: oklch(0.984 0.004 var(--neutral-h));
+  --info-foreground: oklch(0.22 0.02 var(--neutral-h));
+  --border: oklch(0.984 0.004 var(--neutral-h));
+  --input: oklch(0.984 0.004 var(--neutral-h));
+  --ring: oklch(calc(var(--brand-l) - 0.03) var(--brand-c) var(--brand-h));
+  --chart-1: oklch(0.984 0.004 var(--neutral-h));
+  --chart-2: oklch(0.984 0.004 var(--neutral-h));
+  --chart-3: oklch(0.984 0.004 var(--neutral-h));
+  --chart-4: oklch(0.984 0.004 var(--neutral-h));
+  --chart-5: oklch(0.984 0.004 var(--neutral-h));
+  --sidebar: oklch(0.984 0.004 var(--neutral-h));
+  --sidebar-foreground: oklch(0.22 0.02 var(--neutral-h));
+  --sidebar-primary: oklch(0.984 0.004 var(--neutral-h));
+  --sidebar-primary-foreground: oklch(0.22 0.02 var(--neutral-h));
+  --sidebar-accent: oklch(0.984 0.004 var(--neutral-h));
+  --sidebar-accent-foreground: oklch(0.22 0.02 var(--neutral-h));
+  --sidebar-border: oklch(0.984 0.004 var(--neutral-h));
+  --sidebar-ring: oklch(calc(var(--brand-l) - 0.03) var(--brand-c) var(--brand-h));
+}
+
+.dark {
+  --brand-l: 0.8;
+  --background: oklch(0.2 0.02 var(--neutral-h));
+  --foreground: oklch(0.95 0.01 var(--neutral-h));
+  --card: oklch(0.2 0.02 var(--neutral-h));
+  --card-foreground: oklch(0.95 0.01 var(--neutral-h));
+  --popover: oklch(0.2 0.02 var(--neutral-h));
+  --popover-foreground: oklch(0.95 0.01 var(--neutral-h));
+  --primary: oklch(calc(var(--brand-l) - 0.03) var(--brand-c) var(--brand-h));
+  --primary-foreground: oklch(0.18 0.02 var(--neutral-h));
+  --primary-hover: oklch(calc(var(--brand-l) - 0.08) var(--brand-c) var(--brand-h));
+  --secondary: oklch(0.2 0.02 var(--neutral-h));
+  --secondary-foreground: oklch(0.95 0.01 var(--neutral-h));
+  --muted: oklch(0.2 0.02 var(--neutral-h));
+  --muted-foreground: oklch(0.95 0.01 var(--neutral-h));
+  --accent: oklch(0.2 0.02 var(--neutral-h));
+  --accent-foreground: oklch(0.95 0.01 var(--neutral-h));
+  --destructive: oklch(0.2 0.02 var(--neutral-h));
+  --destructive-foreground: oklch(0.95 0.01 var(--neutral-h));
+  --destructive-hover: oklch(0.2 0.02 var(--neutral-h));
+  --destructive-text: oklch(0.95 0.01 var(--neutral-h));
+  --success: oklch(0.2 0.02 var(--neutral-h));
+  --success-foreground: oklch(0.95 0.01 var(--neutral-h));
+  --warning: oklch(0.2 0.02 var(--neutral-h));
+  --warning-foreground: oklch(0.95 0.01 var(--neutral-h));
+  --info: oklch(0.2 0.02 var(--neutral-h));
+  --info-foreground: oklch(0.95 0.01 var(--neutral-h));
+  --border: oklch(0.2 0.02 var(--neutral-h));
+  --input: oklch(0.2 0.02 var(--neutral-h));
+  --ring: oklch(calc(var(--brand-l) - 0.03) var(--brand-c) var(--brand-h));
+  --chart-1: oklch(0.2 0.02 var(--neutral-h));
+  --chart-2: oklch(0.2 0.02 var(--neutral-h));
+  --chart-3: oklch(0.2 0.02 var(--neutral-h));
+  --chart-4: oklch(0.2 0.02 var(--neutral-h));
+  --chart-5: oklch(0.2 0.02 var(--neutral-h));
+  --sidebar: oklch(0.2 0.02 var(--neutral-h));
+  --sidebar-foreground: oklch(0.95 0.01 var(--neutral-h));
+  --sidebar-primary: oklch(0.2 0.02 var(--neutral-h));
+  --sidebar-primary-foreground: oklch(0.95 0.01 var(--neutral-h));
+  --sidebar-accent: oklch(0.2 0.02 var(--neutral-h));
+  --sidebar-accent-foreground: oklch(0.95 0.01 var(--neutral-h));
+  --sidebar-border: oklch(0.2 0.02 var(--neutral-h));
+  --sidebar-ring: oklch(calc(var(--brand-l) - 0.03) var(--brand-c) var(--brand-h));
+}
