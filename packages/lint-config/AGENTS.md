@@ -1,6 +1,6 @@
 # packages/lint-config
 
-Shared ESLint flat config: boundary bans (no cross-product imports) and raw-value bans (hex/px/fontSize outside theme files).
+Shared ESLint flat config: boundary bans (no cross-product imports) and raw-value bans (hex/px/fontSize outside theme files). Frontend presets (`apps`/`features`/`ui`, spread last, warn while migrating): `boundaries.mjs`, rules `.agents/rules/70-frontend.md`.
 
 Single-owner package. Products depend on it; it never imports from
 products. Changes are their own PR with all consumers green.
