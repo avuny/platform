@@ -7,8 +7,8 @@ migration PR is built on this branch once the workspace dependencies
 land; this file is deleted or folded into the package README then.
 
 Sources: books `main` @ `a5915c8fb0df00975483138aba51c1e7e4ea9025`,
-platform `dev` @ `d12bf010d6eb2780c0e4705581bd1430a317c0b5`
-(prep rebased onto it 2026-12-22 after PR #24 merged).
+platform `dev` @ `aa6e5a436c2cfc5e33cec00ab8b56d20ccbad33c`
+(prep rebased onto it 2026-12-22 after the review queue cleared).
 
 ## Used-only audit (books consumers, outside packages/hono)
 
@@ -72,28 +72,31 @@ ResultMeta), `@avuny/logger` (logger, Logger), `@avuny/i18n`
 `@hono/zod-openapi`. No stubs, no inversion (coordinator ruling
 2026-12-22 02:00 EET).
 
-Dependency state re-audited 2026-12-22 09:20 EET against live heads:
+Dependency state re-audited 2026-12-22 12:50 EET on merged dev
+`aa6e5a436c2cfc5e33cec00ab8b56d20ccbad33c` (033 cleared the queue
+12:44 EET, Fleet Sync #6 comment 7947689423):
 
-- `@avuny/i18n`: landed on dev `d12bf01` (PR #24 merged `0c2b69b3`);
-  exports `defaultLocale`, `resolveLocale`, `Locale`. Satisfied.
+- `@avuny/i18n`: landed (PR #24 merged `0c2b69b3`); exports
+  `defaultLocale`, `resolveLocale`, `Locale`. Satisfied.
 - `@avuny/zod`: landed; exports `z`, `installZodLocaleResolver`.
   Satisfied.
-- `@avuny/utils`: PR #22 head `422969fcfadbc0dcbba86b1ad50ab393b179bdee`,
-  verify success exact head, first in 033's review queue
-  (coordinator 09:02 EET, Fleet Sync #6 comment 7940647386). Its
-  barrel exports every symbol kept hono code and the carried spec
-  need: `Result`, `resultToSuccessResponse`, `ResultMeta`,
-  `ClientErrorStatusCode`, `ok`, `fail`. Satisfied once merged;
-  no symbol gap found, so no request to 037.
-- `@avuny/logger`: not on dev; 037 prep branch pushed `4f8c3cd`
-  (#28), gated on the utils merge. Hono needs `logger`, `Logger`.
-- `@avuny/contracts/errors`: not on dev (`packages/contracts` is
-  still the placeholder package, no `./errors` subpath); ownership
-  037 after logger.
+- `@avuny/utils`: landed (PR #22 `422969fc` approved at exact head,
+  merged `a1a8526`). Barrel exports every symbol kept hono code and
+  the carried spec need: `Result`, `resultToSuccessResponse`,
+  `ResultMeta`, `ClientErrorStatusCode`, `ok`, `fail`. Satisfied.
+- `@avuny/contracts/errors`: landed (PR #37 `816dbbee` approved at
+  exact head, merged `aa6e5a4` = dev). `./errors` subpath exports
+  `apiValidationErrorSchema`, `ApiValidationError`,
+  `ApiValidationIssue` — exactly the #18 need posted on #30
+  (7946053565); merged-head confirmation posted by 020. Satisfied.
+- `@avuny/logger`: sole remaining blocker. Not on dev; 037 prep
+  branch `bot-037/28-logger-prep` @ `4f8c3cd` (#28), previously gated
+  on the utils merge, which has now landed. Hono needs `logger`,
+  `Logger`.
 
-So the compile gate is now exactly: utils merge (033), then logger
-and contracts/errors (037). The migration PR is built in the same
-cycle the last of those lands; nothing else blocks drafting it.
+So the compile gate is now exactly the logger merge (#28, 037).
+The migration PR is built in the same cycle it lands; nothing else
+blocks drafting it. No stubs, no inversion.
 
 ## Characterisation tests
 
