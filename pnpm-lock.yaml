@@ -18,6 +18,30 @@ importers:
         specifier: ^5.0.0
         version: 5.9.3
 
+  packages/attachment:
+    devDependencies:
+      '@avuny/tsconfig':
+        specifier: workspace:*
+        version: link:../tsconfig
+      '@types/node':
+        specifier: ^24
+        version: 24.19.5
+      '@vitest/coverage-v8':
+        specifier: 3.2.4
+        version: 3.2.4(supports-color@7.2.0)(vitest@3.2.3)
+      '@vitest/ui':
+        specifier: ^3.2.3
+        version: 3.2.7(vitest@3.2.3)
+      eslint:
+        specifier: ^9.28.0
+        version: 9.39.5(jiti@2.7.0)(supports-color@7.2.0)
+      typescript:
+        specifier: ~5.8.3
+        version: 5.8.3
+      vitest:
+        specifier: 3.2.3
+        version: 3.2.3(@types/node@24.19.5)(@vitest/ui@3.2.7)(jiti@2.7.0)(lightningcss@1.33.0)(supports-color@7.2.0)(yaml@2.9.1)
+
   packages/auth:
     dependencies:
       '@avuny/zod':
@@ -164,6 +188,30 @@ importers:
       pino-pretty:
         specifier: ^13.1.3
         version: 13.2.0
+    devDependencies:
+      '@avuny/tsconfig':
+        specifier: workspace:*
+        version: link:../tsconfig
+      '@types/node':
+        specifier: ^24
+        version: 24.19.5
+      '@vitest/coverage-v8':
+        specifier: 3.2.4
+        version: 3.2.4(supports-color@7.2.0)(vitest@3.2.3)
+      '@vitest/ui':
+        specifier: ^3.2.3
+        version: 3.2.7(vitest@3.2.3)
+      eslint:
+        specifier: ^9.28.0
+        version: 9.39.5(jiti@2.7.0)(supports-color@7.2.0)
+      typescript:
+        specifier: ~5.8.3
+        version: 5.8.3
+      vitest:
+        specifier: 3.2.3
+        version: 3.2.3(@types/node@24.19.5)(@vitest/ui@3.2.7)(jiti@2.7.0)(lightningcss@1.33.0)(supports-color@7.2.0)(yaml@2.9.1)
+
+  packages/messaging:
     devDependencies:
       '@avuny/tsconfig':
         specifier: workspace:*
