@@ -115,6 +115,146 @@ Ordered by dependency and unblocking value.
     roots wire them. Enhancement: refusal codes + message
     keys through contracts, never hard-coded prose.
 
+## SaaS kernels: tenancy, membership, RBAC, plans, billing
+
+Owner direction (Khaled, 2026-12-22 16:47 EET): multitenancy
+(organization/tenant/space), organization user and invitation,
+roles and permissions, SaaS plan/subscription/payment all carry
+reusable logic with different seeds per app. Books already proves
+the split; this section names it so those units are not migrated
+as erp domain. Architecture decision proposed as D-0007.
+
+What books actually has (measured 2026-12-22):
+
+- **Tenancy**: `organizations` is the tenant; every business row
+  hangs off `org_id` with composite FKs guaranteeing same-org.
+  Org `code` is the subdomain label (immutable, reserved list,
+  soft delete keeps it reserved), status active/suspended/closed.
+  Sign-up creates no org; creation is one transaction (org +
+  owner membership + billing account). Workspace/branch-context
+  and app-types sit above/inside the tenant.
+- **Membership + invitation**: `organization_users` types
+  owner (exactly one, implicit full access, owns billing) /
+  managed (staff, roles, counts to limit) / portal (external,
+  no roles); per-org username, removal keeps history, re-invite
+  allowed. `organization_invitations`: token hash only, pending
+  unique per identifier, accept in one transaction, verified
+  contact auto-link only, resend/revoke/expire lifecycle.
+- **RBAC**: pure evaluator in contracts (`role/rbac.ts`):
+  allow/deny statements, deny wins, wildcards, resource-id
+  scoping, owner/none/member effective kinds. Permission catalog
+  and module registry are code (`contracts/modules`, 1,592-line
+  registry); system roles (Administrator, Viewer, HR Admin…)
+  are code definitions synced idempotently into DB by
+  `role.seed.ts` — stale statements deleted, custom roles kept.
+  Resolver reads membership fresh, caches statements 60s with
+  invalidation. Mode-access (`access:mode`) is a permission
+  resource like any other.
+- **Plans/subscriptions/entitlements**: `packages/entitlements`
+  is already a kernel — pure subscription state machine
+  (trial/past-due grace/cancel/expire, policy injected),
+  resolver + snapshot recompute, module/feature switches,
+  usage counters and document quotas, plan versioning/diff/
+  propagation. Catalog sync takes the catalog as input and
+  names no product module; admin-owned display columns are
+  never overwritten by seed sync. System plans Free/Pro/Max/
+  Legacy and module/feature/limit keys are books catalog data.
+- **Billing/payment**: provider port (`BillingProvider`:
+  checkout, cancel, refund with idempotency, webhook parse over
+  raw body → normalized events) with Paymob, Stripe, bank
+  transfer and fake adapters; invoices/payments/provider-events
+  ledger unique per provider event. Gateway SDKs stay in
+  adapters, never in the state machine.
+
+Reusable kernels to build (logic once, seeds per product):
+
+1. **`@avuny/tenancy`** — organization, membership, invitation
+   tables (`/drizzle`, D-0006), creation/switcher/ownership-
+   transfer/invite-accept services, tenant-context resolution
+   (subdomain or switcher), org status gates. Product seeds:
+   reserved codes, member-type policy (portal on/off, POS PIN
+   is erp), default currency/timezone policy, workspace/space
+   layer if the product has one (erp branch, workout space —
+   product table referencing tenancy, never in the kernel).
+   Auth S7 (ERP members/admin, #16) consumes this; it does not
+   re-implement membership inside auth.
+2. **`@avuny/rbac`** — statement evaluator, resolver + cache
+   invalidation, role/assignment tables (`/drizzle`), system-
+   role seed sync engine, permission-check middleware shape.
+   Product seed: permission catalog (resources/actions per
+   module), system-role definitions, mode list. Erp catalog is
+   large; workout catalog is small (coach/member/admin) — same
+   engine, different data. Catalog is code in the product
+   contracts package, validated against the registry at seed
+   and in CI; removing a resource deletes dead grants.
+3. **`@avuny/entitlements`** — as mapped above (#51): state
+   machine, resolver, recompute, switches, quotas, plan
+   versioning. Product seed: module/feature/limit catalog,
+   plan definitions and prices, trial/grace policy values.
+4. **`@avuny/billing`** — invoice/payment/provider-event
+   tables (`/drizzle`), checkout/refund/webhook application
+   service over the provider port, dunning effects wiring.
+   Product seed/config: provider selection and credentials
+   (owner-only secrets), price→provider refs, legal/tax
+   details, invoice numbering policy. Adapters (Paymob/Stripe/
+   bank-transfer/fake) migrate used-only behind the port.
+
+The register-module pattern is the centre (Khaled, 2026-12-22
+16:48 EET: "look how seeds work from contracts package register
+module — that is what changes per app"). Books proves it:
+
+- **One registry file is the source.** `contracts/modules/
+  registry.ts` (1,592 lines) declares every module: product
+  home, actions (each `permission: true` grantable and/or
+  `event: "name"` logged — independent facets), sidebar spec,
+  scopable flag. `product-modules.ts` declares the commercial
+  units (dependsOn/softDependsOn, switchable, defaultOn,
+  showLocked). Everything else is derived, never maintained
+  twice: permission catalog + typed `PermissionKey` (only
+  valid action:resource pairs compile), activity-log actions,
+  sidebar tree, entitlement module catalog, system-role
+  derivations (HR roles derive from `hr_*` product modules).
+  Load-time guards: dependency cycle or module without product
+  home fails typecheck/build/tests.
+- **Storage is plain text typed from the registry**, so adding/
+  renaming/removing a module or action needs no migration —
+  the seed makes the DB match the file. Labels are read from
+  code at request time, not stored (platform: message keys +
+  i18n catalogues, same principle). Removing an action deletes
+  its grants from every role at next seed; audit history keeps
+  old strings forever, so shipped events are never renamed.
+- **Seed sync semantics differ per catalog, deliberately:**
+  system roles exact-sync (statements made exactly the code
+  definition, stale deleted, roles never deleted, names are
+  identity); entitlement catalog structural-sync (admin-owned
+  label/icon/sort never overwritten, removed keys deactivated);
+  system plans insert-only starter data (admin app owns plans
+  after first seed, existing rows never changed); sidebar
+  fully derived. One deploy command (`seed.ts`) runs all,
+  idempotent, order documented where it matters, each returns
+  a summary. Validation before write: seed definitions checked
+  against the registry, invalid statement aborts with reason.
+
+Platform shape: kernel engines (`@avuny/rbac`,
+`@avuny/entitlements`, `@avuny/tenancy`, `@avuny/billing`)
+ship the derivation + sync machinery generic over a registry
+type; each product owns ONE register module in its contracts
+package (`products/erp/packages/contracts/src/register/`,
+workout likewise) declaring modules/actions/product-modules/
+features/limits/system-roles/system-plans. That file is what
+changes per app — erp's is large, workout's small, engine
+identical. Adding a module to a product = one registry entry
++ seed sync; permissions, navigation, entitlements, audit
+actions and role derivations follow. Registry labels become
+message keys (contracts-keys rule), not inline en/ar.
+
+Order: tenancy + RBAC before erp core slice (core references
+org/member/role); entitlements kernel (#51) before billing;
+billing after entitlements + messaging ports. Workout adopts
+tenancy/RBAC/entitlements with its own seeds at S6, proving
+reuse — if workout needs a kernel change, it is a named
+divergence, not a fork.
+
 ## Product-specific: erp (books successor)
 
 Books domain migrates as vertical slices, contracts + db
@@ -122,10 +262,11 @@ schema + api module + web feature together, in dependency
 order. Each slice: characterise, migrate used-only, headless
 feature, exact-head captures EN/AR × dark/light.
 
-1. **Core**: organization, organization-user, role, workspace,
-   branch-context, party, unit/unit-collection/unit-conversion,
+1. **Core**: party, unit/unit-collection/unit-conversion,
    item/item-category, warehouse/warehouse-location, tax,
-   payment-account/payment-term, geo.
+   payment-account/payment-term, geo, branch-context.
+   Organization/membership/role are NOT erp domain — they are
+   the tenancy/RBAC kernels above with erp seeds.
 2. **Inventory**: stock-movement, inventory-adjustment,
    inventory-transfer, inventory-reservation,
    inventory-costing/projection, batch.
@@ -140,9 +281,10 @@ feature, exact-head captures EN/AR × dark/light.
 7. **CRM**: lead, opportunity, campaign.
 8. **Manufacturing**: bill-of-materials, assembly-order,
    assembly-cost-type.
-9. **Platform-erp**: billing, entitlement catalog, onboarding,
-   invitation, feature/module switches, navigation/sidebar
-   model, admin.
+9. **Platform-erp**: erp catalog seeds (permissions, plans,
+   modules), onboarding checklist, navigation/sidebar model,
+   admin. Billing/entitlement/invitation logic is kernel,
+   above; only erp data and screens live here.
 
 Contracts domain areas (81) and db schema groups (25) follow
 the same order into `products/erp/packages/contracts` and
@@ -185,12 +327,15 @@ proposals for the coordinator board, not self-claims.
 | 4 | lint-config + tsconfig alignment | 030 next | #35 |
 | 5 | db-tools package | 037 next | decisions INDEX #47 |
 | 6 | api-client + headless kit | 032 next | #36 hosts, #35 |
-| 7 | entitlements kernel analysis → migration | 020 next | #18 |
-| 8 | messaging + attachment ports | 013 with S2 | S1 merge |
-| 9 | erp core slice (org/party/unit/item) contracts+db+api+web | 024 + 032 | admin ruling, #35/#36 |
-| 10 | sync contract + schema design (engine later) | 037 | db-tools |
-| 11 | data-exchange engine | unassigned | erp core |
-| 12 | erp inventory → purchasing → sales → accounting slices | fleet | core slice proof |
+| 7 | tenancy kernel + erp seeds (org/member/invitation) | 013 next | auth S1 merge, D-0007 |
+| 8 | rbac kernel + erp permission catalog seed | 020 next | tenancy, #18 |
+| 9 | entitlements kernel analysis → migration (#51) | 020 | rbac |
+| 10 | messaging + attachment ports (#52) | 013 with S2 | S1 merge |
+| 11 | billing kernel + provider port/adapters | 037 | entitlements, #52 |
+| 12 | erp core slice (party/unit/item) contracts+db+api+web (#53) | 024 + 032 | tenancy/rbac, #35/#36 |
+| 13 | sync contract + schema design (engine later, #54) | 037 | db-tools |
+| 14 | data-exchange engine | unassigned | erp core |
+| 15 | erp inventory → purchasing → sales → accounting slices | fleet | core slice proof |
 
 Review split unchanged: 033 sensitive/auth/schema, 025
 ordinary/docs/foundation; either merges after exact-head
