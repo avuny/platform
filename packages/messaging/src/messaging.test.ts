@@ -1,0 +1,234 @@
+import { mkdtemp, readFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { describe, expect, it, vi } from "vitest"
+import { CaptureMessageSender } from "./capture-message-sender.js"
+import { ChannelMessageSender } from "./channel-message-sender.js"
+import { otpPurposeLabel } from "./otp-purpose-label.js"
+import type { MessageSender } from "./port.js"
+import { ResendEmailSender } from "./resend-email-sender.js"
+import { asCaptureOutbox, resolveMessageSender } from "./resolve-message-sender.js"
+import { WhatsAppMessageSender } from "./whatsapp-message-sender.js"
+
+const otp = {
+  to: "User@Example.com",
+  type: "email" as const,
+  code: "123456",
+  purpose: "SIGN_UP",
+}
+
+describe("capture sink", () => {
+  it("records otp/security/invitation and reads back lastOtp case-insensitively", async () => {
+    const sender = new CaptureMessageSender()
+    await sender.sendOtp(otp)
+    await sender.sendSecurityNotice({
+      to: otp.to,
+      type: "email",
+      event: "password_reset",
+    })
+    await sender.sendInvitation({
+      to: otp.to,
+      type: "email",
+      orgName: "Acme",
+      link: "https://app.example/accept?token=tok-1",
+      expiresAt: new Date("2026-12-29T00:00:00Z"),
+    })
+    expect(sender.all().map((m) => m.kind)).toEqual([
+      "otp",
+      "security-notice",
+      "invitation",
+    ])
+    expect(sender.lastOtp("user@example.com")).toBe("123456")
+    expect(sender.lastInvitation(otp.to).token).toBe("tok-1")
+    const inv = sender.all()[2]
+    expect(inv?.kind === "invitation" && inv.expiresAt).toBe(
+      "2026-12-29T00:00:00.000Z"
+    )
+  })
+
+  it("lastOtp throws naming what was captured", async () => {
+    const sender = new CaptureMessageSender()
+    await expect(async () => sender.lastOtp("none@example.com")).rejects.toThrow(
+      /Captured so far: nothing/
+    )
+  })
+
+  it("appends JSONL to the outbox file for out-of-process suites", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "messaging-"))
+    const file = join(dir, "nested", "outbox.jsonl")
+    const sender = new CaptureMessageSender(file)
+    await sender.sendOtp(otp)
+    const lines = (await readFile(file, "utf8")).trim().split("\n")
+    expect(lines).toHaveLength(1)
+    expect(JSON.parse(lines[0] ?? "{}")).toMatchObject({
+      kind: "otp",
+      code: "123456",
+    })
+  })
+})
+
+describe("resolveMessageSender", () => {
+  it("refuses capture in production", () => {
+    expect(() =>
+      resolveMessageSender({ mode: "capture", nodeEnv: "production" })
+    ).toThrow(/refused in production/)
+  })
+
+  it("refuses console in production (named divergence from books)", () => {
+    expect(() =>
+      resolveMessageSender({ mode: "console", nodeEnv: "production" })
+    ).toThrow(/refused in production/)
+  })
+
+  it("defaults: production live, credentials live, else console", () => {
+    const live = { email: new CaptureMessageSender(), phone: new CaptureMessageSender() }
+    expect(
+      resolveMessageSender({ nodeEnv: "production", live })
+    ).toBeInstanceOf(ChannelMessageSender)
+    expect(
+      resolveMessageSender({ nodeEnv: "development", hasLiveCredentials: true, live })
+    ).toBeInstanceOf(ChannelMessageSender)
+    expect(resolveMessageSender({ nodeEnv: "development" }).constructor.name).toBe(
+      "ConsoleMessageSender"
+    )
+  })
+
+  it("capture outside production, unknown mode and live-without-adapters throw", () => {
+    const sender = resolveMessageSender({ mode: "capture", nodeEnv: "test" })
+    expect(asCaptureOutbox(sender)).toBeInstanceOf(CaptureMessageSender)
+    expect(() => resolveMessageSender({ mode: "smoke-signal" })).toThrow(
+      /Unknown MESSAGE_SENDER_MODE/
+    )
+    expect(() => resolveMessageSender({ mode: "live" })).toThrow(/adapters/)
+    expect(() =>
+      asCaptureOutbox(resolveMessageSender({ mode: "console" }))
+    ).toThrow(/MESSAGE_SENDER_MODE=capture/)
+  })
+})
+
+describe("channel router", () => {
+  it("routes by type; missing optional method is skipped, not thrown", async () => {
+    const email: MessageSender = { sendOtp: vi.fn(async () => {}) }
+    const phone: MessageSender = { sendOtp: vi.fn(async () => {}) }
+    const router = new ChannelMessageSender({ email, phone })
+    await router.sendOtp(otp)
+    await router.sendOtp({ ...otp, type: "phone", to: "+201000000000" })
+    await router.sendSecurityNotice({ to: otp.to, type: "email", event: "x" })
+    await router.sendInvitation({
+      to: otp.to,
+      type: "phone",
+      orgName: "Acme",
+      link: "https://app.example/?token=t",
+      expiresAt: new Date(),
+    })
+    expect(email.sendOtp).toHaveBeenCalledTimes(1)
+    expect(phone.sendOtp).toHaveBeenCalledTimes(1)
+  })
+
+  it("send failure propagates (consumer voids the challenge)", async () => {
+    const failing: MessageSender = {
+      sendOtp: vi.fn(async () => {
+        throw new Error("provider down")
+      }),
+    }
+    const router = new ChannelMessageSender({ email: failing, phone: failing })
+    await expect(router.sendOtp(otp)).rejects.toThrow("provider down")
+  })
+})
+
+describe("provider adapters (injected fetch)", () => {
+  it("whatsapp otp: digits-only phone, template body+button code", async () => {
+    const fetchFn = vi.fn(async () => new Response("{}", { status: 200 }))
+    const sender = new WhatsAppMessageSender(
+      {
+        accessToken: "test-token",
+        phoneNumberId: "123",
+        otpTemplateName: "otp_tpl",
+        apiVersion: "v23.0",
+        defaultLang: "en",
+      },
+      fetchFn as unknown as typeof fetch
+    )
+    await sender.sendOtp({ ...otp, type: "phone", to: "+20 100-000-0000" })
+    const [url, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe("https://graph.facebook.com/v23.0/123/messages")
+    const body = JSON.parse(String(init.body))
+    expect(body.to).toBe("201000000000")
+    expect(body.template.components[0].parameters[0].text).toBe("123456")
+  })
+
+  it("whatsapp failure throws with status; invitation without credentials warns and returns", async () => {
+    const fetchFn = vi.fn(async () => new Response("nope", { status: 401 }))
+    const sender = new WhatsAppMessageSender(
+      {
+        accessToken: "test-token",
+        phoneNumberId: "123",
+        otpTemplateName: "otp_tpl",
+        apiVersion: "v23.0",
+        defaultLang: "en",
+      },
+      fetchFn as unknown as typeof fetch
+    )
+    await expect(
+      sender.sendOtp({ ...otp, type: "phone" })
+    ).rejects.toThrow(/WhatsApp request failed \(401\)/)
+
+    const unconfigured = new WhatsAppMessageSender(
+      {
+        accessToken: "",
+        phoneNumberId: "",
+        otpTemplateName: "",
+        apiVersion: "",
+        defaultLang: "en",
+      },
+      fetchFn as unknown as typeof fetch
+    )
+    await unconfigured.sendInvitation({
+      to: "+201000000000",
+      type: "phone",
+      orgName: "Acme",
+      link: "https://app.example/?token=t",
+      expiresAt: new Date(),
+    })
+    expect(fetchFn).toHaveBeenCalledTimes(1)
+  })
+
+  it("resend otp: provider API shape, html escaped, failure throws", async () => {
+    const fetchFn = vi.fn(async () => new Response("{}", { status: 200 }))
+    const sender = new ResendEmailSender(
+      { apiKey: "test-key", from: "noreply@example.com" },
+      fetchFn as unknown as typeof fetch
+    )
+    await sender.sendOtp({ ...otp, code: "<123>" })
+    const [url, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe("https://api.resend.com/emails")
+    const body = JSON.parse(String(init.body))
+    expect(body.to).toEqual([otp.to])
+    expect(body.html).toContain("&lt;123&gt;")
+    expect(body.html).toContain("sign-up")
+
+    const failing = new ResendEmailSender(
+      { apiKey: "test-key", from: "noreply@example.com" },
+      vi.fn(async () => new Response("bad", { status: 422 })) as unknown as typeof fetch
+    )
+    await expect(failing.sendOtp(otp)).rejects.toThrow(/Resend email failed \(422\)/)
+  })
+})
+
+describe("otpPurposeLabel (books spec ported)", () => {
+  it("never returns a raw enum key", () => {
+    for (const purpose of [
+      "SIGN_UP",
+      "ADD_IDENTIFIER",
+      "UPDATE_IDENTIFIER",
+      "FORGET_PASSWORD",
+      "OTHER",
+    ]) {
+      expect(otpPurposeLabel(purpose)).not.toMatch(/[A-Z]_[A-Z]|^[A-Z]+$/)
+    }
+  })
+  it("words sign-up and password reset plainly", () => {
+    expect(otpPurposeLabel("SIGN_UP")).toBe("sign-up")
+    expect(otpPurposeLabel("FORGET_PASSWORD")).toBe("password reset")
+  })
+})
