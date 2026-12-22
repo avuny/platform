@@ -18,7 +18,8 @@ path you will touch. Nearest wins; exceptions are written explicitly.
 - Identity, evidence, owner-only areas: `.agents/rules/00-identity.md`,
   `10-evidence.md`, `20-owner-only.md`
 - Boundaries: products -> packages only, never product -> product;
-  universal vs product-specific package homes, promotion at second need.
+  universal vs product-specific package homes, promotion at second need;
+  migrate only books-used code, kebab-case filenames.
   `.agents/rules/30-boundaries.md`
 - Theme roles, never raw values outside theme files:
   `.agents/rules/40-theme.md`
