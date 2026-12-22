@@ -39,6 +39,10 @@
 }
 
 :root {
+  /* Host-owned font stack (theme.css names no family; Khaled
+     digit/font/brand ruling open, proposed default below). */
+  --font-app: "Geist Variable", "Noto Sans Arabic Variable", ui-sans-serif,
+    system-ui, sans-serif;
   --brand-l: 0.5;
   --brand-c: 0.19;
   --brand-h: 276;

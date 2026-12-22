@@ -44,8 +44,9 @@ Named divergences:
 Storybook web board landed: `.storybook/` host (board.css = books
 palette verbatim as board host values, Geist + Noto Sans Arabic),
 dark/light + EN/AR toolbar globals, primitive stories in
-`src/stories/` (actions/forms/feedback-data/overlays; combobox and
-blocks stories still owed), AA proven by carried primary-hover +
+`src/stories/` (actions/forms/feedback-data/overlays/combobox) plus
+blocks stories (calculator, async-combobox, status/step progress,
+step alert, loading), AA proven by carried primary-hover +
 destructive contrast tests plus `board-contrast.test.ts` (15 text
 pairs, both schemes, >=4.5:1). Board tooling (storybook, vite,
 tailwindcss, tw-animate-css, shadcn css, fontsource) is dev-only;
@@ -53,6 +54,15 @@ runtime deps unchanged. Captures en/ar x dark/light still owed:
 no headless browser on the author VM (Chrome policy-blocked), so
 they land from the PR preview/reviewer run at the exact head.
 
-Still owed on #35: mobile Storybook board (host app #36), combobox +
-blocks stories, boundary lint presets (PR #34 cure, 013), 033/025
+#36 integration audit (comment 7962058609) cures owned here:
+`dark:` variant widened to accept `.dark` and `[data-theme="dark"]`
+hosts; font stack moved out of theme.css to host `--font-app`
+(board carries the proposed default; Khaled ruling open);
+tw-animate-css + shadcn/tailwind.css confirmed required host deps
+(`animate-in`/`animate-out`, data-state variants); `lucide-react`
+`^1.57.0` is books' exact range, host `^0.462.0` aligns up at #36
+integration. Guarded by `src/styles/theme-contract.test.ts`.
+
+Still owed on #35: mobile Storybook board (host app #36), boundary
+lint presets (PR #34 cure, 013), exact-head captures, 033/025
 exact-head review. Author never merges own PR.
