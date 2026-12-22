@@ -1,6 +1,8 @@
 import { createAuthService, type AuthDeps } from "@avuny/auth";
 import { authErrorMessageKey, authErrorSchema } from "@avuny/auth/contracts";
-import { createAuthRoutes, requireAuthFromHeader } from "@avuny/auth/hono";
+import {
+  createAuthRoutes, requireAuthFromHeader, type AuthRoutesOptions,
+} from "@avuny/auth/hono";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import { swaggerUI } from "@hono/swagger-ui";
 import { z } from "@avuny/zod";
@@ -39,12 +41,15 @@ const meRoute = createRoute({
   },
 });
 
-export function createErpApiApp(authDeps: AuthDeps) {
+export function createErpApiApp(
+  authDeps: AuthDeps,
+  routeOptions: Omit<AuthRoutesOptions, "translateError"> = {},
+) {
   const auth = createAuthService(authDeps);
   const app = new OpenAPIHono();
   app.route(
     "/",
-    createAuthRoutes(auth, { translateError: translateAuthError }),
+    createAuthRoutes(auth, { translateError: translateAuthError, ...routeOptions }),
   );
   app.openapi(meRoute, async (c) => {
     const result = await requireAuthFromHeader(

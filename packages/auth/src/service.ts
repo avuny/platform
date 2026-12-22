@@ -72,13 +72,22 @@ export function createAuthService(deps: AuthDeps) {
     const identifierKey = idHmac(normalizeIdentifier(input.identifier));
     const ipKey = idHmac(`ip:${throttleIpKey(input.ip ?? "unknown")}`);
     const ws = windowStart(at);
+    // Plan 4.2 reserves both counters on every attempt, so neither
+    // dimension is skipped: a capped identifier does not stop the
+    // attempt from counting on the IP, and a capped IP does not leave
+    // the identifier uncounted. The reservations stay when the request
+    // is rejected, because it was still an attempt.
     const idOk = await store.reserveThrottle(
       "identifier", identifierKey, ws, authPolicy.throttle.identifierCap,
     );
-    const ipOk = idOk
-      ? await store.reserveThrottle("ip", ipKey, ws, authPolicy.throttle.ipCap)
-      : false;
+    const ipOk = await store.reserveThrottle("ip", ipKey, ws, authPolicy.throttle.ipCap);
     if (!idOk || !ipOk) {
+      // The attempt was rejected before a verify, so the identifier
+      // reservation is given back: a capped address must not be able to
+      // lock an identifier out without a single password check. The IP
+      // reservation stays, so every attempt still counts there and a
+      // spray across identifiers cannot dodge that counter.
+      if (idOk) await store.releaseThrottle("identifier", identifierKey, ws);
       // No audit row on throttled attempts, like books: the failure
       // audit is what books counts, so writing one would extend the
       // lockout it reports.
@@ -115,19 +124,6 @@ export function createAuthService(deps: AuthDeps) {
       return fail(AuthErrorCode.ACCOUNT_SUSPENDED);
     }
 
-    // Migrate a legacy bcrypt / low-iteration hash to PBKDF2 100k
-    // (books #1641 step 4b; best effort, never blocks sign-in).
-    if (storedHash && needsRehash(storedHash)) {
-      try {
-        await store.updatePasswordHash(
-          found.identity.id,
-          await hashPassword(input.password),
-        );
-      } catch {
-        // keep the old hash; try again on the next sign-in
-      }
-    }
-
     const refreshToken = generateRefreshToken();
     const created = await store.createSession({
       identityId: found.identity.id,
@@ -141,6 +137,24 @@ export function createAuthService(deps: AuthDeps) {
     if (!created) {
       // Identity changed under us (reset/suspension/deletion race).
       return fail(AuthErrorCode.INVALID_CREDENTIALS);
+    }
+
+    // Migrate a legacy bcrypt / low-iteration hash to PBKDF2 100k
+    // (books #1641 step 4b). This runs only after the session was
+    // created, i.e. after security_version was re-checked under lock
+    // (plan 4.3), and the write is conditional on that same version, so
+    // a reset that lands mid-request is never overwritten by a rehash of
+    // the old password. Best effort: never blocks sign-in.
+    if (needsRehash(storedHash)) {
+      try {
+        await store.updatePasswordHash(
+          found.identity.id,
+          await hashPassword(input.password),
+          found.identity.securityVersion,
+        );
+      } catch {
+        // keep the old hash; try again on the next sign-in
+      }
     }
     // Success releases both reservations, then clears identifier only.
     await store.releaseThrottle("identifier", identifierKey, ws);
@@ -206,25 +220,34 @@ export function createAuthService(deps: AuthDeps) {
         return reuse();
       }
       await store.touchLastActive(session.identityId, at).catch(() => undefined);
-      await store.retireRefreshToken(replacement.id, at);
+      // Only the call that retires the replacement may issue another,
+      // so two grace retries cannot both mint a live token.
+      if (!(await store.retireRefreshToken(replacement.id, at))) return reuse();
       const next = generateRefreshToken();
-      await store.rotateRefreshToken({ presentedId: presented.id, newTokenHash: hashRefreshToken(next), now: at });
+      const rotated = await store.rotateRefreshToken({
+        presentedId: presented.id, newTokenHash: hashRefreshToken(next), now: at,
+        expect: "used",
+      });
+      // A concurrent rotation of this token won: reuse, and the session
+      // goes with it (plan 4.3 rotation table).
+      if (!rotated) return reuse();
       return ok(await issueTokens(session.identityId, session.id, next));
     }
     const next = generateRefreshToken();
-    await store.rotateRefreshToken({ presentedId: presented.id, newTokenHash: hashRefreshToken(next), now: at });
+    const rotated = await store.rotateRefreshToken({
+      presentedId: presented.id, newTokenHash: hashRefreshToken(next), now: at,
+      expect: "current",
+    });
+    if (!rotated) return reuse();
     await store.touchLastActive(session.identityId, at).catch(() => undefined);
     return ok(await issueTokens(session.identityId, session.id, next));
   }
 
   async function findReplacement(parentId: string) {
-    // Store port resolves children via getRefreshToken scans in the
-    // drizzle adapter; the in-memory store indexes by parent. The
-    // service asks through a narrow optional capability.
-    const s = store as typeof store & {
-      findRefreshTokenByParent?: (id: string) => Promise<import("./types.js").RefreshTokenRecord | null>;
-    };
-    return s.findRefreshTokenByParent ? s.findRefreshTokenByParent(parentId) : null;
+    // Q3 grace needs the replacement of a used token. This is part of
+    // AuthStore, not an optional capability: an adapter that leaves it
+    // out cannot silently break grace into fail-closed reuse revocation.
+    return store.findRefreshTokenByParent(parentId);
   }
 
   async function signOut(input: {

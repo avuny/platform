@@ -134,6 +134,14 @@ export interface AuthRoutesOptions {
   /** Books config.COOKIE_SAMESITE / COOKIE_DOMAIN. */
   cookieSameSite?: "lax" | "strict" | "none";
   cookieDomain?: string;
+  /**
+   * Plan 4.6: every write that reads or sets an auth cookie checks an
+   * allowed Origin. When this list is set, a request carrying an Origin
+   * outside it is refused on the cookie paths. The product supplies it;
+   * an unset list means the check is not made, which the deployment
+   * must not leave unset in production.
+   */
+  allowedOrigins?: string[];
 }
 
 // The bucket a deployed request falls into when the platform address
@@ -184,6 +192,26 @@ export function getClientPlatform(
     : "web";
 }
 
+/**
+ * Plan 4.6: a refresh token that arrived as a cookie leaves only as a
+ * cookie, whatever the client says it is. So the shape of the response
+ * is decided by the request, not by the client's claim: a refresh
+ * cookie or an Origin header means a browser, and a browser never gets
+ * a refresh token in a body. Only a request with neither can present as
+ * mobile. The remaining divergence is named in the PR: a server-side
+ * client that sends no Origin can still claim mobile, which is the
+ * books-ported part and cannot be told apart from a native app.
+ */
+export function resolveClientPlatform(input: {
+  claimed: SessionPlatform;
+  hasRefreshCookie: boolean;
+  origin: string | undefined;
+}): SessionPlatform {
+  if (input.hasRefreshCookie) return "web";
+  if (input.origin) return "web";
+  return input.claimed;
+}
+
 export function createAuthRoutes(
   service: AuthService,
   options: AuthRoutesOptions = {},
@@ -227,9 +255,30 @@ export function createAuthRoutes(
     getClientIp((n) => c.req.header(n), options.nodeEnv) ?? null;
   const app = new OpenAPIHono({ defaultHook: validationHook });
 
+  const originRefused = (c: Context) =>
+    Boolean(options.allowedOrigins?.length) &&
+    Boolean(c.req.header("origin")) &&
+    !options.allowedOrigins!.includes(c.req.header("origin")!);
+  const platformFor = (c: Context) =>
+    resolveClientPlatform({
+      claimed: getClientPlatform((n) => c.req.header(n)),
+      hasRefreshCookie: Boolean(getCookie(c, REFRESH_COOKIE)),
+      origin: c.req.header("origin"),
+    });
+
   app.openapi(signInRoute, async (c) => {
     const parsed = { success: true as const, data: c.req.valid("json") };
-    const platform = getClientPlatform((n) => c.req.header(n));
+    // Plan 4.6: a write that sets an auth cookie checks its Origin.
+    if (originRefused(c)) {
+      return c.json(
+        errorBody(
+          AuthErrorCode.INVALID_CREDENTIALS,
+          c.req.header("accept-language") ?? null,
+        ),
+        403,
+      );
+    }
+    const platform = platformFor(c);
     const result = await service.signIn({
       ...parsed.data,
       platform,
@@ -247,9 +296,20 @@ export function createAuthRoutes(
   });
 
   app.openapi(refreshRoute, async (c) => {
-    const platform = getClientPlatform((n) => c.req.header(n));
+    if (originRefused(c)) {
+      return c.json(
+        errorBody(
+          AuthErrorCode.INVALID_CREDENTIALS,
+          c.req.header("accept-language") ?? null,
+        ),
+        403,
+      );
+    }
+    const platform = platformFor(c);
     // Books D5: web cookie refresh requires the X-Requested-With
-    // header (CSRF defence for the cookie path).
+    // header (CSRF defence for the cookie path). A cookie in the
+    // request makes this a cookie-path refresh whatever the client
+    // claims, so the check cannot be skipped by claiming mobile.
     if (platform === "web" && c.req.header("x-requested-with") !== "XMLHttpRequest") {
       return c.json(
         errorBody(

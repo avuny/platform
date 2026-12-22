@@ -7,10 +7,21 @@ import type {
 } from "./types.js";
 
 // Internal ports (plan 5.2). ./drizzle is the only production
-// implementation; ./testing provides the in-memory one. Atomicity
-// contract: reserveThrottle is a conditional upsert, refresh rotation
-// runs under a session-row lock, session creation re-checks identity
-// status + security_version under lock (plan 4.1-4.3).
+// implementation; ./testing provides the in-memory one.
+//
+// Atomicity contract every adapter owes the service (plan 4.1-4.3):
+// - reserveThrottle is one conditional upsert per counter row.
+// - rotateRefreshToken is conditional on the presented row still being
+//   current (unused, not retired) and returns null when it lost that
+//   race; the service reads null as reuse.
+// - createSession locks the identity row and re-checks status and
+//   security_version against the values read before the password check.
+// - updatePasswordHash is conditional on security_version so a rehash
+//   can never overwrite a password a reset just wrote.
+// The in-memory store satisfies these in one synchronous step; the
+// drizzle adapter must satisfy them with single statements or
+// transactions, and that obligation is unproven until its race suite
+// runs (schema gate).
 export interface AuthStore {
   findIdentifier(
     type: IdentifierRecord["type"],
@@ -43,12 +54,34 @@ export interface AuthStore {
   getSession(sessionId: string): Promise<SessionRecord | null>;
   findRefreshToken(tokenHash: string): Promise<RefreshTokenRecord | null>;
   getRefreshToken(id: string): Promise<RefreshTokenRecord | null>;
+  /** The replacement issued for a token: Q3 lost-response grace needs it. */
+  findRefreshTokenByParent(parentId: string): Promise<RefreshTokenRecord | null>;
+  /**
+   * Conditional rotation: marks the presented row used and inserts its
+   * replacement, or returns null when the presented row was not in the
+   * state the caller expected (another request got there first, which
+   * the service reads as reuse). Drizzle, under the session-row lock and
+   * in one transaction:
+   * - `expect: "current"` (normal rotation): `UPDATE refresh_tokens SET
+   *   used_at = $now WHERE id = $id AND used_at IS NULL AND retired_at
+   *   IS NULL RETURNING *`.
+   * - `expect: "used"` (Q3 grace, after its replacement was retired):
+   *   `UPDATE refresh_tokens SET used_at = $now WHERE id = $id AND
+   *   used_at IS NOT NULL AND retired_at IS NULL RETURNING *`.
+   */
   rotateRefreshToken(input: {
     presentedId: string;
     newTokenHash: string;
     now: Date;
-  }): Promise<RefreshTokenRecord>;
-  retireRefreshToken(id: string, now: Date): Promise<void>;
+    expect: "current" | "used";
+  }): Promise<RefreshTokenRecord | null>;
+  /**
+   * Conditional retire: true only for the call that retired it, so a
+   * second grace retry cannot issue a second live token from one
+   * replacement. Drizzle: `UPDATE refresh_tokens SET retired_at = $now
+   * WHERE id = $id AND retired_at IS NULL`.
+   */
+  retireRefreshToken(id: string, now: Date): Promise<boolean>;
   revokeSession(sessionId: string, reason: string, now: Date): Promise<void>;
   revokeAllSessions(identityId: string, reason: string, now: Date): Promise<number>;
   setIdentityStatus(
@@ -59,8 +92,17 @@ export interface AuthStore {
   touchLastSignIn(identityId: string, now: Date): Promise<void>;
   /** Books updateUserLastActive on refresh. */
   touchLastActive(identityId: string, now: Date): Promise<void>;
-  /** Books updateUserPassword: rehash-on-sign-in target (#1641). */
-  updatePasswordHash(identityId: string, hash: string): Promise<void>;
+  /**
+   * Books updateUserPassword: rehash-on-sign-in target (#1641).
+   * Conditional on security_version, so a rehash of the old password
+   * cannot land after a reset bumped it (plan 4.3). Returns false when
+   * the version moved and nothing was written.
+   */
+  updatePasswordHash(
+    identityId: string,
+    hash: string,
+    expectedSecurityVersion: number,
+  ): Promise<boolean>;
   writeAudit(event: AuditEventInput): Promise<void>;
 }
 

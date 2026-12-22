@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { hashPassword } from "./crypto/password.js";
+import { hashRefreshToken } from "./crypto/tokens.js";
 import { AuthErrorCode, authErrorHttpStatus } from "./errors.js";
 import { classifyIdentifier, validatePassword } from "./rules.js";
 import { createAuthService } from "./service.js";
@@ -141,5 +142,149 @@ describe("suspension (D-AUTH-08)", () => {
       .toMatchObject({ ok: false });
     expect(await signIn(service, "wrong-password")).toMatchObject({ error: "INVALID_CREDENTIALS" });
     expect(await signIn(service)).toMatchObject({ error: "ACCOUNT_SUSPENDED" });
+  });
+});
+
+describe("throttle reservations, both counters (plan 4.2)", () => {
+  it("counts every attempt against the IP even when the identifier is at cap", async () => {
+    const { mem, service } = await setup();
+    for (let i = 0; i < 5; i++) {
+      expect(await signIn(service, "wrong-password-1")).toMatchObject({
+        ok: false, error: "INVALID_CREDENTIALS",
+      });
+    }
+    // Identifier is at cap; the throttled request still counts on the IP.
+    expect(await signIn(service, "wrong-password-1")).toMatchObject({
+      ok: false, error: "TOO_MANY_ATTEMPTS",
+    });
+    expect(mem.throttleCounts("identifier")).toEqual([5]);
+    expect(mem.throttleCounts("ip")).toEqual([6]);
+  });
+
+  it("releases the identifier reservation when the IP is at cap", async () => {
+    const { mem, service } = await setup();
+    for (let i = 0; i < 20; i++) {
+      await service.signIn({
+        identifier: `stranger-${i}@example.com`, password: "wrong-password-1",
+        platform: "web", ip: "203.0.113.7", userAgent: "test",
+      });
+    }
+    expect(mem.throttleCounts("ip")).toEqual([20]);
+    for (let i = 0; i < 5; i++) {
+      expect(await service.signIn({
+        identifier: "fresh@example.com", password: "wrong-password-1",
+        platform: "web", ip: "203.0.113.7", userAgent: "test",
+      })).toMatchObject({ ok: false, error: "TOO_MANY_ATTEMPTS" });
+    }
+    // The five rejected requests each counted once on the identifier,
+    // never five times: the IP cap is what rejected them.
+    expect(Math.max(...mem.throttleCounts("identifier"))).toBe(1);
+    // Same identifier, different address: not throttled.
+    expect(await service.signIn({
+      identifier: "fresh@example.com", password: "wrong-password-1",
+      platform: "web", ip: "198.51.100.9", userAgent: "test",
+    })).toMatchObject({ ok: false, error: "INVALID_CREDENTIALS" });
+  });
+});
+
+describe("rehash ordering (plan 4.3)", () => {
+  it("never rehashes over a password reset that landed mid-request", async () => {
+    const mem = createMemoryAuthStore();
+    const legacyHash = await hashPassword("correct-horse-9");
+    const identity = mem.seedIdentity({
+      identifier: {
+        type: "email", valueNormalised: "user@example.com",
+        isPrimary: true, verifiedAt: new Date(),
+      },
+      passwordHash: "bcrypt$2b$10$legacyhashvalue",
+    });
+    const resetHash = await hashPassword("reset-password-1");
+    const raced = {
+      ...mem.store,
+      async findIdentifier(...args: Parameters<typeof mem.store.findIdentifier>) {
+        const found = await mem.store.findIdentifier(...args);
+        // The reset lands after the identity was read, before the session
+        // is created: version bumps, the password becomes the new one.
+        mem.bumpSecurityVersion(identity.id, resetHash);
+        return found;
+      },
+    };
+    const service = createAuthService({ store: raced, keys });
+    const result = await service.signIn({
+      identifier: "user@example.com", password: "correct-horse-9",
+      platform: "web", ip: "203.0.113.7", userAgent: "test",
+    });
+    expect(result).toMatchObject({ ok: false, error: "INVALID_CREDENTIALS" });
+    expect(mem.passwordHashOf(identity.id)).toBe(resetHash);
+    expect(mem.passwordHashOf(identity.id)).not.toBe(legacyHash);
+  });
+});
+
+describe("refresh rotation is conditional (plan 4.3)", () => {
+  it("a second rotation of the same token loses and returns null", async () => {
+    const { mem, service } = await setup();
+    const signedIn = await signIn(service);
+    if (!signedIn.ok) throw new Error("sign-in failed");
+    const presented = await mem.store.findRefreshToken(
+      hashRefreshToken(signedIn.data.refreshToken),
+    );
+    expect(presented).not.toBeNull();
+    const first = await mem.store.rotateRefreshToken({
+      presentedId: presented!.id, newTokenHash: "hash-one", now: new Date(),
+      expect: "current",
+    });
+    const second = await mem.store.rotateRefreshToken({
+      presentedId: presented!.id, newTokenHash: "hash-two", now: new Date(),
+      expect: "current",
+    });
+    expect(first).not.toBeNull();
+    expect(second).toBeNull();
+  });
+
+  it("two concurrent refreshes of one token: one wins, the other is reuse", async () => {
+    const mem = createMemoryAuthStore();
+    const identity = mem.seedIdentity({
+      identifier: {
+        type: "email", valueNormalised: "user@example.com",
+        isPrimary: true, verifiedAt: new Date(),
+      },
+      passwordHash: await hashPassword("correct-horse-9"),
+    });
+    // Both refreshes read the same current token before either rotates:
+    // the unlocked read the drizzle adapter must close with a row lock.
+    let waiting: Array<() => void> = [];
+    const racy = {
+      ...mem.store,
+      async findRefreshToken(tokenHash: string) {
+        const found = await mem.store.findRefreshToken(tokenHash);
+        await new Promise<void>((resolve) => {
+          waiting.push(resolve);
+          if (waiting.length === 2) {
+            const all = waiting;
+            waiting = [];
+            for (const release of all) release();
+          }
+        });
+        return found;
+      },
+    };
+    const service = createAuthService({ store: racy, keys });
+    const signedIn = await service.signIn({
+      identifier: "user@example.com", password: "correct-horse-9",
+      platform: "web", ip: "203.0.113.7", userAgent: "test",
+    });
+    if (!signedIn.ok) throw new Error("sign-in failed");
+    const call = () => service.refresh({
+      refreshToken: signedIn.data.refreshToken, ip: "203.0.113.7",
+      userAgent: "test",
+    });
+    const [a, b] = await Promise.all([call(), call()]);
+    const outcomes = [a, b].map((r) => (r.ok ? "ok" : r.error));
+    expect(outcomes.filter((o) => o === "ok")).toHaveLength(1);
+    expect(outcomes.filter((o) => o === "REFRESH_TOKEN_REUSED")).toHaveLength(1);
+    const session = await mem.store.getSession(signedIn.data.sessionId);
+    expect(session?.revokedAt).not.toBeNull();
+    expect(mem.audit.some((e) => e.eventType === "auth.refresh_reuse_detected")).toBe(true);
+    expect(identity.status).toBe("active");
   });
 });

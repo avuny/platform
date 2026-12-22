@@ -16,9 +16,7 @@ export function createMemoryAuthStore() {
   const audit: AuditEventInput[] = [];
   const tKey = (scope: string, key: string, ws: Date) => `${scope}:${key}:${ws.getTime()}`;
 
-  const store: AuthStore & {
-    findRefreshTokenByParent: (id: string) => Promise<RefreshTokenRecord | null>;
-  } = {
+  const store: AuthStore = {
     async findIdentifier(type, valueNormalised) {
       const identifier = identifiers.find(
         (i) => i.type === type && i.valueNormalised === valueNormalised,
@@ -85,10 +83,16 @@ export function createMemoryAuthStore() {
         .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
       return t ? { ...t } : null;
     },
-    async rotateRefreshToken({ presentedId, newTokenHash, now }) {
+    async rotateRefreshToken({ presentedId, newTokenHash, now, expect: expectation }) {
       const presented = refreshTokens.get(presentedId);
-      if (!presented) throw new Error("refresh token not found");
-      if (!presented.usedAt) presented.usedAt = now;
+      // Conditional on the presented row being in the expected state, in
+      // one synchronous step: a second rotation of one token loses and
+      // returns null, which the service reads as reuse (plan 4.3).
+      if (!presented || presented.retiredAt) return null;
+      const isUsed = Boolean(presented.usedAt);
+      if (expectation === "current" && isUsed) return null;
+      if (expectation === "used" && !isUsed) return null;
+      if (!isUsed) presented.usedAt = now;
       const next: RefreshTokenRecord = {
         id: randomUUID(), sessionId: presented.sessionId, parentId: presentedId,
         tokenHash: newTokenHash, usedAt: null, retiredAt: null, createdAt: now,
@@ -98,7 +102,9 @@ export function createMemoryAuthStore() {
     },
     async retireRefreshToken(id, now) {
       const t = refreshTokens.get(id);
-      if (t) t.retiredAt = now;
+      if (!t || t.retiredAt) return false;
+      t.retiredAt = now;
+      return true;
     },
     async revokeSession(sessionId, reason, now) {
       const s = sessions.get(sessionId);
@@ -128,8 +134,11 @@ export function createMemoryAuthStore() {
       const i = identities.get(identityId);
       if (i) i.lastActiveAt = now;
     },
-    async updatePasswordHash(identityId, hash) {
+    async updatePasswordHash(identityId, hash, expectedSecurityVersion) {
+      const i = identities.get(identityId);
+      if (!i || i.securityVersion !== expectedSecurityVersion) return false;
       passwords.set(identityId, hash);
+      return true;
     },
     async writeAudit(event) { audit.push(event); },
   };
@@ -138,6 +147,18 @@ export function createMemoryAuthStore() {
     store,
     audit,
     passwordHashOf: (identityId: string) => passwords.get(identityId) ?? null,
+    /** Reservation counts per scope, so a test can see the counters. */
+    throttleCounts: (scope: "identifier" | "ip") =>
+      [...throttle.entries()]
+        .filter(([k]) => k.startsWith(`${scope}:`))
+        .map(([, count]) => count),
+    /** Models a password reset landing mid-request: new hash, new version. */
+    bumpSecurityVersion(identityId: string, newPasswordHash: string) {
+      const i = identities.get(identityId);
+      if (!i) return;
+      i.securityVersion += 1;
+      passwords.set(identityId, newPasswordHash);
+    },
     seedIdentity(input: {
       identity?: Partial<Identity>;
       identifier: Omit<IdentifierRecord, "id" | "identityId">;

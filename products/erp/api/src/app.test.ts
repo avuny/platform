@@ -1,11 +1,12 @@
 import { hashPassword } from "@avuny/auth";
 import { createMemoryAuthStore } from "@avuny/auth/testing";
 import { describe, expect, it } from "vitest";
+import type { AuthRoutesOptions } from "@avuny/auth/hono";
 import { createErpApiApp } from "./app.js";
 
 // Integration: real Hono app + real auth service (in-memory store
 // until the schema gate lets the drizzle store + Postgres land).
-async function setup() {
+async function setup(routeOptions: Omit<AuthRoutesOptions, "translateError"> = {}) {
   const mem = createMemoryAuthStore();
   mem.seedIdentity({
     identifier: {
@@ -20,7 +21,7 @@ async function setup() {
       identifierHmacKey: "test-hmac", keyVersion: 1,
       accessTokenKey: "test-signing", accessTokenKid: "k1",
     },
-  });
+  }, routeOptions);
   return { app, mem };
 }
 const json = (body: unknown) => ({
@@ -124,5 +125,50 @@ describe("erp/api auth integration", () => {
     });
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ refreshToken: expect.any(String) });
+  });
+
+  it("a request with an Origin is web even when it claims mobile: cookie, no body token", async () => {
+    const { app } = await setup();
+    const res = await app.request("/auth/sign-in", {
+      ...json({ identifier: "user@example.com", password: "correct-horse-9" }),
+      headers: {
+        "content-type": "application/json",
+        "x-client-platform": "mobile",
+        origin: "https://erp.example",
+      },
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("set-cookie") ?? "").toContain("refresh_token=");
+    const body = await res.json() as { refreshToken?: string };
+    expect(body.refreshToken).toBeUndefined();
+  });
+
+  it("a cookie refresh cannot skip the CSRF header by claiming mobile", async () => {
+    const { app } = await setup();
+    const signIn = await app.request("/auth/sign-in", json({
+      identifier: "user@example.com", password: "correct-horse-9",
+    }));
+    const cookie = signIn.headers.get("set-cookie") ?? "";
+    const res = await app.request("/auth/refresh", {
+      ...json({}),
+      headers: {
+        "content-type": "application/json", cookie,
+        "x-client-platform": "mobile",
+      },
+    });
+    expect(res.status).toBe(403);
+  });
+
+  it("refuses an Origin outside the product's allowlist on a cookie write", async () => {
+    const { app } = await setup({ allowedOrigins: ["https://erp.example"] });
+    const res = await app.request("/auth/sign-in", {
+      ...json({ identifier: "user@example.com", password: "correct-horse-9" }),
+      headers: {
+        "content-type": "application/json",
+        origin: "https://evil.example",
+      },
+    });
+    expect(res.status).toBe(403);
+    expect(res.headers.get("set-cookie")).toBeNull();
   });
 });

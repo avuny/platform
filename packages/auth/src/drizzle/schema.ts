@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   boolean, index, inet, integer, jsonb, pgEnum, pgTable, text,
   timestamp, uniqueIndex, uuid,
@@ -108,22 +109,36 @@ export const refreshTokens = pgTable(
   ],
 );
 
-export const otpChallenges = pgTable("otp_challenges", {
-  id: pk(),
-  purpose: text("purpose").notNull(),
-  identifierHmac: text("identifier_hmac").notNull(),
-  codeHmac: text("code_hmac").notNull(),
-  keyVersion: integer("key_version").notNull(),
-  identityId: uuid("identity_id"),
-  sessionId: uuid("session_id"),
-  attempts: integer("attempts").notNull().default(0),
-  maxAttempts: integer("max_attempts").notNull(),
-  expiresAt: timestamptz("expires_at").notNull(),
-  verifiedAt: timestamptz("verified_at"),
-  consumedAt: timestamptz("consumed_at"),
-  voidedAt: timestamptz("voided_at"),
-  createdAt: createdAt(),
-});
+// Plan 4.4: one live challenge per identifier and purpose. The partial
+// unique index is what enforces it: a second send must void or consume
+// the previous row in the same transaction, so "live" has to mean a row
+// with neither consumed_at nor voided_at. An expired row still holds the
+// slot until a sweep voids it, which is deliberate: it keeps a send from
+// quietly stacking challenges on a stale one.
+export const otpChallenges = pgTable(
+  "otp_challenges",
+  {
+    id: pk(),
+    purpose: text("purpose").notNull(),
+    identifierHmac: text("identifier_hmac").notNull(),
+    codeHmac: text("code_hmac").notNull(),
+    keyVersion: integer("key_version").notNull(),
+    identityId: uuid("identity_id"),
+    sessionId: uuid("session_id"),
+    attempts: integer("attempts").notNull().default(0),
+    maxAttempts: integer("max_attempts").notNull(),
+    expiresAt: timestamptz("expires_at").notNull(),
+    verifiedAt: timestamptz("verified_at"),
+    consumedAt: timestamptz("consumed_at"),
+    voidedAt: timestamptz("voided_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("otp_challenges_live_uidx")
+      .on(t.purpose, t.identifierHmac)
+      .where(sql`${t.consumedAt} IS NULL AND ${t.voidedAt} IS NULL`),
+  ],
+);
 
 // Counter table with reservations; audit rows never counted (4.2).
 export const authThrottle = pgTable(
