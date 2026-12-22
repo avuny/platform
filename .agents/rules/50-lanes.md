@@ -8,6 +8,11 @@
 - If your work merged, close your own issue with evidence linked.
 - Commit scope names the product/package: `feat(workout):`,
   `fix(sync):`. One scope per commit; shared change = own PR.
+- Reviewer can merge: the independent reviewer may merge the PR
+  they reviewed, only after verifying and validating the code
+  against the documents (plan, rules, AGENTS.md, decision records,
+  acceptance criteria), exact-head review, and CI green on that
+  head. The author never merges their own PR.
 
 ## Fleet Sync board (issue #6)
 
