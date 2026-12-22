@@ -151,6 +151,9 @@ R2, your next use of R2 ends the session.
 - Creating a session locks the identity row and checks that status and
   security_version still match what was read before the password check.
   Password reset or change, suspension and deletion bump the version.
+- Suspension revokes all sessions in the same transaction, and refresh
+  refuses suspended identities (Khaled ruling D-AUTH-08, 2026-12-22;
+  books measured not revoking).
 - Updating last_sign_in_at is best-effort and never blocks sign-in.
 
 ### 4.4 OTP and proofs
@@ -164,7 +167,8 @@ R2, your next use of R2 ends the session.
   code is compared.
 - Proofs are single-use, bound to purpose and identifier (plus identity and
   session for re-auth), and typed so a proof can never pass as an access
-  token.
+  token. A verified challenge cannot verify again and re-verification never
+  re-issues a proof (Khaled ruling D-AUTH-07, 2026-12-22).
 - Send after the response (waitUntil or a queue). A failed send voids the
   challenge.
 - Unknown or undeliverable identifiers get the same response and a decoy
@@ -187,6 +191,9 @@ R2, your next use of R2 ends the session.
 - Identifier types never overlap: emails have a dot in the domain and org
   slugs have none, so name@orgslug is a managed username. Plain usernames
   have no @. Phones are E.164.
+- Infrastructure accepts email, phone and username identifiers; the
+  current UI accepts email only. Email-only is a UI restriction, never an
+  infrastructure one (Khaled ruling D-AUTH-06, 2026-12-22).
 - ERP admin create and reset apply only to accounts that org manages: no
   personal email, phone or provider link, and no other membership.
 
@@ -358,6 +365,9 @@ Done when:
 - auth.sign_in, auth.sign_out and auth.refresh_reuse_detected rows match the
   books shape.
 - The schema is social-ready and the no-auto-linking rule is tested.
+- Sign-in classification accepts email, phone and username at the
+  infrastructure level (D-AUTH-06); suspension revokes sessions and
+  refresh refuses suspended identities (D-AUTH-08).
 - The S1 subset is green on ERP and the full suite is still green on books.
 
 Khaled gate: approve the schema before the migration is written.
@@ -369,7 +379,8 @@ Scope: otp/, delivery and after-response scheduling, `/auth/sign-up`,
 never the database; production code has no test backdoor.
 
 Done when: sign-up redeems a proof end to end and writes auth.sign_up; the
-OTP, proof and duplicate sign-up races pass; a failed send voids the
+OTP, proof and duplicate sign-up races pass; a verified challenge cannot
+verify again or re-issue a proof (D-AUTH-07); a failed send voids the
 challenge; known and unknown identifiers answer identically.
 
 ### S3. Account management
