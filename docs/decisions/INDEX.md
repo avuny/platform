@@ -3,3 +3,8 @@
 Generated — do not hand-edit.
 
 - [D-0001 Monorepo shape](D-0001-monorepo-shape.md)
+- [D-0002 Zod locale ownership during foundation migration](D-0002-zod-locale-ownership.md)
+- [D-0003 Package exports: dist, not source](D-0003-package-exports.md)
+- [D-0004 Auth contracts: ./contracts subpath, not a separate package](D-0004-auth-contracts-subpath.md)
+- [D-0005 Analyse books, don't invent; password hashing is books PBKDF2](D-0005-analyse-books-dont-invent.md)
+- [D-0006 — Shared packages own their table definitions](D-0006-shared-package-schema.md)

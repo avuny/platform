@@ -1,7 +1,9 @@
 # products/erp/api
 
-Inherits root, `surfaces/api/AGENTS.md`,
-and `products/erp/AGENTS.md`. Add only erp-api specifics here;
-exceptions state the general rule and the reason.
-
-Empty placeholder — no application code yet.
+ERP API. Inherits books `apps/server` structure/module layout cleaned
+of redundancy; deviations named in the PR that makes them. One
+composition root (`src/index.ts`); modules under `src/modules/`.
+Auth comes from `@avuny/auth` — no auth logic reimplemented here.
+Unit + integration tests here are critical proof (Khaled).
+Inherits root, `surfaces/api/AGENTS.md`, `products/erp/AGENTS.md`,
+`.agents/rules/`.
