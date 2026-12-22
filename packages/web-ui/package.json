@@ -5,9 +5,53 @@
   "type": "module",
   "description": "Web components and blocks (books packages/ui migrated used-only, issue #35) and theme role names, no values. Runtime user themes swap CSS variables; AA contrast validation before offering choices.",
   "scripts": {
-    "build": "node -e \"console.log('build placeholder: @avuny/web-ui')\"",
-    "lint": "node -e \"console.log('lint placeholder: @avuny/web-ui')\"",
-    "typecheck": "node -e \"console.log('typecheck placeholder: @avuny/web-ui')\"",
-    "test": "node -e \"console.log('test placeholder: @avuny/web-ui')\""
+    "build": "tsc -p tsconfig.build.json",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "clean:build": "rm -rf dist tsconfig.build.tsbuildinfo .turbo",
+    "clean:modules": "rm -rf node_modules",
+    "clean:all": "pnpm clean:modules && pnpm clean:build"
+  },
+  "exports": {
+    "./theme.css": "./src/styles/theme.css",
+    "./lib/*": "./src/lib/*.ts",
+    "./components/*": "./src/components/*.tsx",
+    "./hooks/*": "./src/hooks/*.ts",
+    "./blocks/*": "./src/blocks/*",
+    "./blocks/*/*": "./src/blocks/*/*",
+    "./providers/*": "./src/providers/*.tsx"
+  },
+  "dependencies": {
+    "@avuny/i18n": "workspace:*",
+    "@base-ui/react": "^1.9.0",
+    "@tanstack/react-table": "^8.21.3",
+    "class-variance-authority": "^0.7.1",
+    "cmdk": "^1.1.1",
+    "cn": "^0.4.0",
+    "date-fns": "^4.4.0",
+    "input-otp": "^1.5.0",
+    "lucide-react": "^1.57.0",
+    "next-themes": "^0.4.6",
+    "react": "^19.3.0",
+    "react-cookie": "^8.1.2",
+    "react-day-picker": "^10.0.2",
+    "react-dom": "^19.3.0",
+    "react-hook-form": "^7.90.0",
+    "sonner": "^2.0.8"
+  },
+  "devDependencies": {
+    "@avuny/tsconfig": "workspace:*",
+    "@testing-library/jest-dom": "^7.0.1",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.6",
+    "@types/node": "^24",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^9.28.0",
+    "jsdom": "^30.0.1",
+    "typescript": "~5.8.3",
+    "vitest": "3.2.3"
   }
 }

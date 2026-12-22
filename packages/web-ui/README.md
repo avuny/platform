@@ -6,5 +6,7 @@ Web components/blocks migrated used-only from books `packages/ui`
 values in its own `global.css`; runtime user themes swap CSS
 variables; AA contrast validation before offering choices.
 
-Migration in progress on `bot-030/35-ui-base`; placeholder scripts
-until the port lands in the same PR.
+Ported on `bot-030/35-ui-base`; see `MIGRATION.md` for the
+file-by-file divergences. Host `global.css` order: tailwindcss,
+tw-animate-css, shadcn/tailwind.css, fonts, `@avuny/web-ui/theme.css`,
+then the app palette values.
