@@ -1,0 +1,173 @@
+{
+    "auditEventTypes": [
+        "auth.sign_up",
+        "auth.sign_in",
+        "auth.sign_out",
+        "auth.refresh_reuse_detected",
+        "auth.password_changed",
+        "auth.password_reset_requested",
+        "auth.password_reset_completed",
+        "session.revoked",
+        "user.name_changed",
+        "user.avatar_changed",
+        "user.avatar_removed",
+        "identifier.added",
+        "identifier.updated",
+        "identifier.removed",
+        "identifier.primary_changed",
+        "otp.sent",
+        "otp.verify_failed",
+        "admin.user_viewed",
+        "admin.user_suspended",
+        "admin.user_reactivated",
+        "admin.sessions_revoked"
+    ],
+    "auditEventTypesNotAdopted": [
+        "ORGANIZATION_CREATED",
+        "ORGANIZATION_UPDATED",
+        "ORGANIZATION_DELETED"
+    ],
+    "errorCodes": {
+        "admin": [
+            "CANNOT_SUSPEND_SELF",
+            "CANNOT_SUSPEND_ADMIN",
+            "USER_ALREADY_SUSPENDED",
+            "USER_NOT_SUSPENDED",
+            "USER_NOT_FOUND"
+        ],
+        "auth": {
+            "ACCOUNT_SUSPENDED": 403,
+            "INVALID_CREDENTIALS": 401,
+            "INVALID_CURRENT_PASSWORD": 403,
+            "INVALID_IDENTIFIER_TYPE": 422,
+            "REFRESH_TOKEN_INVALID": 401,
+            "REFRESH_TOKEN_REUSED": 401,
+            "SESSION_NOT_FOUND": 404,
+            "TOO_MANY_ATTEMPTS": 429,
+            "WEAK_PASSWORD": 422
+        },
+        "otp": {
+            "OTP_ATTEMPTS_EXCEEDED": 429,
+            "OTP_DELIVERY_FAILED": 502,
+            "OTP_EXPIRED": 400,
+            "OTP_INVALID": 400,
+            "OTP_RATE_LIMITED": 429,
+            "OTP_RESEND_TOO_SOON": 429,
+            "VERIFICATION_TOKEN_INVALID": 400
+        },
+        "users": [
+            "IDENTIFIER_ALREADY_EXISTS",
+            "IDENTIFIER_LIMIT_REACHED",
+            "IDENTIFIER_NOT_FOUND",
+            "IDENTIFIER_TYPE_MISMATCH",
+            "CANNOT_DELETE_PRIMARY_IDENTIFIER",
+            "CANNOT_DELETE_LAST_RECOVERY_IDENTIFIER",
+            "AVATAR_TOO_LARGE",
+            "AVATAR_INVALID_TYPE"
+        ]
+    },
+    "newPurposesInPlan": [
+        "REAUTHENTICATE"
+    ],
+    "otpDelivery": {
+        "conclusion": "No test-only sink needs adding to books; harness points books at capture mode + outbox file. No Khaled approval needed for a books change.",
+        "email": "Resend",
+        "phone": "WhatsApp",
+        "sender": "getMessageSender() in messaging module",
+        "testCapture": "MESSAGE_SENDER_MODE=capture (refused in production); in-process getCaptureOutbox(); out-of-process MESSAGE_OUTBOX_FILE appends one JSON object per line"
+    },
+    "otpPurposes": [
+        "SIGN_UP",
+        "FORGET_PASSWORD",
+        "ADD_IDENTIFIER",
+        "UPDATE_IDENTIFIER"
+    ],
+    "parameters": {
+        "accessTokenTtl": "15m",
+        "bcryptRoundsDefault": 10,
+        "maxIdentifiersPerUser": 4,
+        "nameMaxLength": 100,
+        "nameMinLength": 1,
+        "otpCodeLength": 6,
+        "otpMaxAttempts": 5,
+        "otpMaxSendsPerHour": 5,
+        "otpMaxSendsPerIpPerHour": 20,
+        "otpResendCooldown": "60s",
+        "otpTtl": "10m",
+        "passwordMaxBytes": 72,
+        "passwordMinLength": 8,
+        "refreshTokenTtl": "30d",
+        "sessionAbsoluteTtl": "90d",
+        "signinMaxFailuresPerIdentifier": 5,
+        "signinMaxFailuresPerIp": 20,
+        "signinThrottleWindow": "15m",
+        "usernameMaxLength": 32,
+        "usernameMinLength": 3,
+        "verificationTokenTtl": "15m"
+    },
+    "routes": {
+        "mount": "/api",
+        "paths": [
+            "POST /api/auth/sign-up/send-otp (202)",
+            "POST /api/otp/verify (200, {challengeId, code} -> {verificationToken, expiresAt})",
+            "POST /api/auth/sign-up (201)",
+            "POST /api/auth/sign-in (200)",
+            "POST /api/auth/refresh (200, {refreshToken} mobile / cookie web)",
+            "POST /api/auth/sign-out (204, bearer)",
+            "POST /api/auth/sign-out-all (204, bearer)",
+            "GET /api/auth/sessions (200, bearer)",
+            "DELETE /api/auth/sessions/{id} (204, bearer)",
+            "PATCH /api/auth/password (204, bearer)",
+            "POST /api/auth/forgot-password/send-otp (202)",
+            "POST /api/auth/forgot-password/reset (204)",
+            "GET /api/users/me (200, bearer)"
+        ],
+        "platform": "x-client-platform: mobile returns refreshToken in body; web uses HttpOnly cookie",
+        "clientIp": "x-forwarded-for read outside production; cf-connecting-ip in production"
+    },
+    "source": {
+        "files": [
+            "packages/contracts/src/user/constants.ts",
+            "packages/contracts/src/user/errors.ts",
+            "apps/server/src/api/config.ts",
+            "apps/server/src/api/modules/auth/core/errors/errors-http-map.ts",
+            "apps/server/src/api/modules/otp/core/errors/errors-http-map.ts",
+            "apps/server/src/api/modules/messaging/shell/messaging.service.ts",
+            "apps/server/src/api/modules/messaging/shell/capture-message-sender.ts"
+        ],
+        "readAt": "local clone HEAD f7655e96; measured live against that clone 2026-12-22 (rig in suite README)",
+        "repo": "avuny/books"
+    },
+    "measured": {
+        "rig": "local Postgres 16 + Neon HTTP shim + books e2e-server (capture outbox), 2026-12-22; see suite README rig/run.sh",
+        "result": "28/28 catalogue cases pass asserting books behaviour (plus catalogue-coverage guard)",
+        "weakPassword": "<8 chars: 422 VALIDATION_ERROR (proof not consumed). >72 bytes: change/reset 422 WEAK_PASSWORD (reset proof not consumed); sign-up 401 INVALID_CREDENTIALS with proof consumed first (D-AUTH-05)",
+        "identifierClassification": "HTTP identifier schema email-only: phone/username/invalid 422 VALIDATION_ERROR on sign-in and send-otp; uppercase email normalised to lowercase (D-AUTH-06)",
+        "otpReverify": "same challenge+code verifies repeatedly, re-issuing a proof, until proof consumed or superseded (D-AUTH-07)",
+        "otpFailedSend": "500 SERVER_ERROR (not OTP_DELIVERY_FAILED 502); challenge stays live; otp.sent success audit row already written (D-AUTH-01)",
+        "suspended": "sign-in 403 ACCOUNT_SUSPENDED only after correct password (wrong password 401); access token rejected; sessions not revoked and refresh still rotates, new access token then rejected (D-AUTH-08)",
+        "duplicateIdentifier": "send-otp for registered identifier 202 with delivery suppressed; duplicate create with valid proof 401 INVALID_CREDENTIALS (IDENTIFIER_ALREADY_EXISTS never surfaces)",
+        "deadAuditKeys": "ORGANIZATION_* insert rejected by audit_events_event_type_format_chk (D-AUTH-03)",
+        "throttle": "identifier 5 failures/15m and IP 20 failures/15m counted from auth.sign_in failure audit rows; lock applies to correct password too; window expiry frees",
+        "otpLimits": "cooldown 60s OTP_RESEND_TOO_SOON; 5 sends/hour/identifier+purpose and 20/hour/IP OTP_RATE_LIMITED; attempt cap 5 (5th wrong OTP_ATTEMPTS_EXCEEDED 429, then OTP_EXPIRED); superseded challenge OTP_EXPIRED",
+        "errorCodesMeasured": {
+            "INVALID_CREDENTIALS": 401,
+            "ACCOUNT_SUSPENDED": 403,
+            "TOO_MANY_ATTEMPTS": 429,
+            "REFRESH_TOKEN_INVALID": 401,
+            "REFRESH_TOKEN_REUSED": 401,
+            "SESSION_NOT_FOUND": 404,
+            "WEAK_PASSWORD": 422,
+            "INVALID_CURRENT_PASSWORD": 403,
+            "OTP_INVALID": 400,
+            "OTP_EXPIRED": 400,
+            "OTP_ATTEMPTS_EXCEEDED": 429,
+            "OTP_RESEND_TOO_SOON": 429,
+            "OTP_RATE_LIMITED": 429,
+            "VERIFICATION_TOKEN_INVALID": 400,
+            "VALIDATION_ERROR": 422,
+            "UNAUTHENTICATED": 401,
+            "SERVER_ERROR": 500
+        }
+    }
+}
