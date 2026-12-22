@@ -1,0 +1,13 @@
+{
+    "description": "S0 characterisation suite: one suite, driver per target (books/erp). Plan docs/plans/auth-build-plan.md 8.1.",
+    "name": "auth-characterisation",
+    "private": true,
+    "scripts": {
+        "report": "node report.mjs",
+        "test": "node --test unit.test.mjs && node report.mjs",
+        "test:http": "node --test http.test.mjs",
+        "test:unit": "node --test unit.test.mjs"
+    },
+    "type": "module",
+    "version": "0.0.0"
+}

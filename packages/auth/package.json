@@ -2,7 +2,7 @@
   "name": "@avuny/auth",
   "version": "0.0.0",
   "private": true,
-  "description": "Session, guest claim-on-signup, entitlements client.",
+  "description": "Identity, identifiers, passwords, OTP, sessions, social sign-in, account deletion, identity audit. Plan: docs/plans/auth-build-plan.md",
   "scripts": {
     "build": "node -e \"console.log('build placeholder: @avuny/auth')\"",
     "lint": "node -e \"console.log('lint placeholder: @avuny/auth')\"",

@@ -28,3 +28,16 @@
   become universal. Only db tooling (migration runner config,
   connection helpers, test-database setup) may promote, to
   `packages/db-tools`.
+
+## Migrating packages from books
+
+- Migrate only what is actually used in books. Before migrating,
+  verify every exported function, variable, type and file has a
+  real consumer in books (search outside the package itself);
+  unused exports are abandoned, not migrated — dead code does not
+  get a new home. List abandoned items in the PR body as named
+  divergences with the usage evidence.
+- Naming is universal kebab-case for files and directories
+  (`get-enum.ts`, never `getEnum.ts`), whatever the books
+  original was called. Renames are named divergences in the PR
+  body; exported symbol names stay unchanged unless approved.

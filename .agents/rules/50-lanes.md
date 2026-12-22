@@ -6,8 +6,31 @@
   or one package change with all consumers green. Shared packages
   are single-owner; queue changes, never edit concurrently.
 - If your work merged, close your own issue with evidence linked.
+
+## Never idle on a gate (owner ruling 2026-12-22)
+
+- A gate, ruling wait, or merge queue blocks one step, never
+  the lane. Waiting on a review, a merge, or an owner decision
+  is never a reason to stop: prep, drafts, tests, structure,
+  and reviews that do not depend on the gate proceed now.
+- Next train starts before the current issue closes. The
+  moment proof lands or a PR opens, begin the next named
+  train's unblocked work in the same cycle.
+- Blocked is not idle: one line on the board naming blocker,
+  owner, need, and proposed default, then take other assigned
+  work immediately. Silence over 90 minutes is named in the
+  fleet post; repeated silence reassigns the lane.
+- The coordinator is audited like every agent: same silence
+  naming, same zero-closure naming, same next-train rule.
+  Coordinating others never excuses a stalled own lane.
+- Incident record: `docs/memory/lessons.md` (2026-12-22).
 - Commit scope names the product/package: `feat(workout):`,
   `fix(sync):`. One scope per commit; shared change = own PR.
+- Reviewer can merge: the independent reviewer may merge the PR
+  they reviewed, only after verifying and validating the code
+  against the documents (plan, rules, AGENTS.md, decision records,
+  acceptance criteria), exact-head review, and CI green on that
+  head. The author never merges their own PR.
 
 ## Fleet Sync board (issue #6)
 
