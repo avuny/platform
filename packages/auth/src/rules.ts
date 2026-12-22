@@ -50,7 +50,7 @@ export function validatePassword(password: string): AuthResult<true> {
     password.length < authPolicy.password.minLength ||
     bytes > authPolicy.password.maxBytes
   ) {
-    return fail(AuthErrorCode.WEAK_PASSWORD, "Password is too weak");
+    return fail(AuthErrorCode.WEAK_PASSWORD);
   }
   return ok(true);
 }

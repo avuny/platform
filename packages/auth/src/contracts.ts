@@ -1,7 +1,11 @@
 import { z } from "@avuny/zod";
-import { AuthErrorCode, authErrorHttpStatus } from "./errors.js";
+import {
+  AuthErrorCode,
+  authErrorHttpStatus,
+  authErrorMessageKey,
+} from "./errors.js";
 
-export { AuthErrorCode, authErrorHttpStatus };
+export { AuthErrorCode, authErrorHttpStatus, authErrorMessageKey };
 
 // Client-safe contracts. Identifier is a plain string: infrastructure
 // accepts email/phone/username (D-AUTH-06); the current UI restricts
@@ -25,24 +29,12 @@ export const sessionTokensSchema = z.object({
   refreshToken: z.string().optional(),
 });
 
+// Wire error: stable code + stable i18n message key; `msg` is filled
+// by the product api intl layer in the request locale. Contracts
+// never own translations (Khaled 2026-12-22): @avuny/i18n owns
+// locale resolution, product intl catalogues own en/ar messages.
 export const authErrorSchema = z.object({
   error: z.enum(Object.values(AuthErrorCode) as [string, ...string[]]),
+  messageKey: z.string(),
   msg: z.string(),
 });
-
-// en/ar message keys for auth errors (full i18n wiring lands with
-// @avuny/i18n; keys are stable from S1).
-export const authErrorMessages = {
-  en: {
-    INVALID_CREDENTIALS: "Invalid credentials",
-    ACCOUNT_SUSPENDED: "Account is suspended",
-    TOO_MANY_ATTEMPTS: "Too many failed attempts. Please try again later.",
-    WEAK_PASSWORD: "Password is too weak",
-  },
-  ar: {
-    INVALID_CREDENTIALS: "بيانات الدخول غير صحيحة",
-    ACCOUNT_SUSPENDED: "الحساب موقوف",
-    TOO_MANY_ATTEMPTS: "محاولات كثيرة. حاول مرة أخرى لاحقًا.",
-    WEAK_PASSWORD: "كلمة المرور ضعيفة",
-  },
-} as const;

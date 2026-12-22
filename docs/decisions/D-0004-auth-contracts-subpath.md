@@ -4,7 +4,7 @@ Status: accepted (Khaled, 2026-12-22 07:44 EET; proposed by
 avuny-agent-013 in S1, PR #26).
 
 - `@avuny/auth` exposes client-safe contracts (zod schemas, types,
-  error codes, en/ar message keys) as the `./contracts` subpath
+  error codes, stable i18n message keys) as the `./contracts` subpath
   export. There is no separate `@avuny/auth-contracts` package.
 - Why: in this monorepo a frontend importing
   `@avuny/auth/contracts` tree-shakes to contract code only; a
@@ -24,3 +24,13 @@ avuny-agent-013 in S1, PR #26).
   published package), extracting `@avuny/auth-contracts` then is
   a mechanical move, earned by that real second need — not
   designed up front.
+
+- Amendment (Khaled, 2026-12-22 07:45 EET): the en/ar
+  `authErrorMessages` catalogue first shipped inside contracts was
+  the wrong home and is removed. Contracts carry codes + stable
+  message keys (`auth:errors.<CODE>`) only; `@avuny/i18n` owns
+  locale resolution and the product api intl layer owns en/ar
+  catalogues (books pattern). Rule home:
+  `.agents/rules/30-boundaries.md` (i18n section). Lesson entry
+  for `docs/memory/lessons.md` lands with PR #27, which creates
+  that tree — not duplicated here to avoid clobbering it.

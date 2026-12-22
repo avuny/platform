@@ -49,6 +49,21 @@
   consuming product then owes its own migration in its own db
   package. Name that cost in the PR that changes the definition.
 
+## i18n and message translations
+
+- Contracts (universal or product) carry stable error/message
+  codes and stable message keys only (e.g. `auth:errors.<CODE>`).
+  Contracts never own translations or en/ar message catalogues
+  (Khaled, 2026-12-22).
+- `@avuny/i18n` owns locale resolution (supported locales,
+  Accept-Language). Message catalogues live in the product api
+  intl layer per namespace, en/ar with key parity enforced
+  (books pattern: `apps/server/src/api/intl/locales/<ns>/`).
+  The api fills the wire `msg` in the request locale; frontends
+  may instead translate the message key themselves.
+- Scalable translations pattern only: no per-language columns
+  (`*_ar`/`*_en`) in schema or contracts.
+
 ## Migrating packages from books
 
 - Migrate only what is actually used in books. Before migrating,

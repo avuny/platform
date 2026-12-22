@@ -70,10 +70,30 @@ describe("erp/api auth integration", () => {
         identifier, password: "wrong-password", platform: "api",
       }));
       expect(res.status).toBe(401);
-      expect(await res.json()).toMatchObject({ error: "INVALID_CREDENTIALS" });
+      expect(await res.json()).toMatchObject({
+        error: "INVALID_CREDENTIALS",
+        messageKey: "auth:errors.INVALID_CREDENTIALS",
+        msg: "The identifier or password is incorrect.",
+      });
     }
     const bad = await app.request("/auth/sign-in", json({ identifier: "user@example.com" }));
     expect(bad.status).toBe(422);
+  });
+
+  it("Arabic Accept-Language gets Arabic msg from intl catalogue, same code + key", async () => {
+    const { app } = await setup();
+    const res = await app.request("/auth/sign-in", {
+      ...json({
+        identifier: "user@example.com", password: "wrong-password", platform: "api",
+      }),
+      headers: { "content-type": "application/json", "accept-language": "ar-EG,ar;q=0.9" },
+    });
+    expect(res.status).toBe(401);
+    expect(await res.json()).toMatchObject({
+      error: "INVALID_CREDENTIALS",
+      messageKey: "auth:errors.INVALID_CREDENTIALS",
+      msg: "المعرّف أو كلمة المرور غير صحيحة.",
+    });
   });
 
   it("mobile platform receives refresh token in body", async () => {

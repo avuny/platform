@@ -26,13 +26,30 @@ export const authErrorHttpStatus: Record<AuthErrorCode, number> = {
   VALIDATION_ERROR: 422,
 };
 
+// Stable i18n message keys only (Khaled 2026-12-22): contracts and
+// core never own translations. @avuny/i18n owns locale resolution;
+// the product api intl layer owns en/ar catalogues per namespace
+// (books pattern: apps/server/src/api/intl/locales/<ns>/{en,ar}.json)
+// and translates messageKey -> msg per request.
+export const authErrorMessageKey: Record<AuthErrorCode, string> = {
+  INVALID_CREDENTIALS: "auth:errors.INVALID_CREDENTIALS",
+  ACCOUNT_SUSPENDED: "auth:errors.ACCOUNT_SUSPENDED",
+  TOO_MANY_ATTEMPTS: "auth:errors.TOO_MANY_ATTEMPTS",
+  SESSION_NOT_FOUND: "auth:errors.SESSION_NOT_FOUND",
+  SESSION_REVOKED: "auth:errors.SESSION_REVOKED",
+  SESSION_EXPIRED: "auth:errors.SESSION_EXPIRED",
+  REFRESH_REUSE_DETECTED: "auth:errors.REFRESH_REUSE_DETECTED",
+  WEAK_PASSWORD: "auth:errors.WEAK_PASSWORD",
+  VALIDATION_ERROR: "auth:errors.VALIDATION_ERROR",
+};
+
 export type AuthResult<T> =
   | { ok: true; data: T }
-  | { ok: false; error: AuthErrorCode; msg: string };
+  | { ok: false; error: AuthErrorCode; messageKey: string };
 
 export const ok = <T>(data: T): AuthResult<T> => ({ ok: true, data });
-export const fail = (error: AuthErrorCode, msg: string): AuthResult<never> => ({
+export const fail = (error: AuthErrorCode): AuthResult<never> => ({
   ok: false,
   error,
-  msg,
+  messageKey: authErrorMessageKey[error],
 });

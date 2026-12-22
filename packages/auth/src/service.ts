@@ -81,7 +81,7 @@ export function createAuthService(deps: AuthDeps) {
         userAgent: input.userAgent, requestId: input.requestId ?? null,
         metadata: { reason: "throttled" },
       });
-      return fail(AuthErrorCode.TOO_MANY_ATTEMPTS, "Too many failed attempts. Please try again later.");
+      return fail(AuthErrorCode.TOO_MANY_ATTEMPTS);
     }
 
     const found = classified
@@ -99,7 +99,7 @@ export function createAuthService(deps: AuthDeps) {
         userAgent: input.userAgent, requestId: input.requestId ?? null,
         metadata: { reason: found ? "wrong_password" : "not_found" },
       });
-      return fail(AuthErrorCode.INVALID_CREDENTIALS, "Invalid credentials");
+      return fail(AuthErrorCode.INVALID_CREDENTIALS);
     }
     // Suspension is revealed only after a correct password (books D9).
     if (found.identity.status !== "active") {
@@ -109,7 +109,7 @@ export function createAuthService(deps: AuthDeps) {
         ipAddress: input.ip, userAgent: input.userAgent,
         requestId: input.requestId ?? null, metadata: { reason: found.identity.status },
       });
-      return fail(AuthErrorCode.ACCOUNT_SUSPENDED, "Account is suspended");
+      return fail(AuthErrorCode.ACCOUNT_SUSPENDED);
     }
 
     const refreshToken = generateRefreshToken();
@@ -124,7 +124,7 @@ export function createAuthService(deps: AuthDeps) {
     });
     if (!created) {
       // Identity changed under us (reset/suspension/deletion race).
-      return fail(AuthErrorCode.INVALID_CREDENTIALS, "Invalid credentials");
+      return fail(AuthErrorCode.INVALID_CREDENTIALS);
     }
     // Success releases both reservations, then clears identifier only.
     await store.releaseThrottle("identifier", identifierKey, ws);
@@ -149,19 +149,19 @@ export function createAuthService(deps: AuthDeps) {
   }): Promise<AuthResult<SessionTokens>> {
     const at = now();
     const presented = await store.findRefreshToken(hashRefreshToken(input.refreshToken));
-    if (!presented) return fail(AuthErrorCode.SESSION_NOT_FOUND, "Session not found");
+    if (!presented) return fail(AuthErrorCode.SESSION_NOT_FOUND);
     const session = await store.getSession(presented.sessionId);
     if (!session || session.revokedAt) {
-      return fail(AuthErrorCode.SESSION_REVOKED, "Session revoked");
+      return fail(AuthErrorCode.SESSION_REVOKED);
     }
     if (at > session.idleExpiresAt || at > session.absoluteExpiresAt) {
-      return fail(AuthErrorCode.SESSION_EXPIRED, "Session expired");
+      return fail(AuthErrorCode.SESSION_EXPIRED);
     }
     const identity = await store.getIdentity(session.identityId);
     // D-AUTH-08: refresh refuses suspended (and deleted) identities.
     if (!identity || identity.status !== "active") {
       await store.revokeSession(session.id, "identity_not_active", at);
-      return fail(AuthErrorCode.ACCOUNT_SUSPENDED, "Account is suspended");
+      return fail(AuthErrorCode.ACCOUNT_SUSPENDED);
     }
 
     const reuse = async (): Promise<AuthResult<SessionTokens>> => {
@@ -174,7 +174,7 @@ export function createAuthService(deps: AuthDeps) {
         ipAddress: input.ip, userAgent: input.userAgent,
         requestId: input.requestId ?? null, metadata: {},
       });
-      return fail(AuthErrorCode.REFRESH_REUSE_DETECTED, "Refresh token reuse detected");
+      return fail(AuthErrorCode.REFRESH_REUSE_DETECTED);
     };
 
     if (presented.retiredAt) return reuse();
@@ -232,19 +232,19 @@ export function createAuthService(deps: AuthDeps) {
     AuthResult<{ identityId: string; sessionId: string }>
   > {
     const claims = verifyAccessToken(keys.accessTokenKey, accessToken, now());
-    if (!claims) return fail(AuthErrorCode.SESSION_NOT_FOUND, "Session not found");
+    if (!claims) return fail(AuthErrorCode.SESSION_NOT_FOUND);
     const session = await store.getSession(claims.sid);
     if (!session || session.identityId !== claims.sub) {
-      return fail(AuthErrorCode.SESSION_NOT_FOUND, "Session not found");
+      return fail(AuthErrorCode.SESSION_NOT_FOUND);
     }
-    if (session.revokedAt) return fail(AuthErrorCode.SESSION_REVOKED, "Session revoked");
+    if (session.revokedAt) return fail(AuthErrorCode.SESSION_REVOKED);
     const at = now();
     if (at > session.idleExpiresAt || at > session.absoluteExpiresAt) {
-      return fail(AuthErrorCode.SESSION_EXPIRED, "Session expired");
+      return fail(AuthErrorCode.SESSION_EXPIRED);
     }
     const identity = await store.getIdentity(session.identityId);
     if (!identity || identity.status !== "active") {
-      return fail(AuthErrorCode.ACCOUNT_SUSPENDED, "Account is suspended");
+      return fail(AuthErrorCode.ACCOUNT_SUSPENDED);
     }
     return ok({ identityId: session.identityId, sessionId: session.id });
   }
@@ -253,7 +253,7 @@ export function createAuthService(deps: AuthDeps) {
   async function suspendIdentity(identityId: string): Promise<AuthResult<true>> {
     const at = now();
     const updated = await store.setIdentityStatus(identityId, "suspended", at);
-    if (!updated) return fail(AuthErrorCode.SESSION_NOT_FOUND, "Identity not found");
+    if (!updated) return fail(AuthErrorCode.SESSION_NOT_FOUND);
     await store.revokeAllSessions(identityId, "suspended", at);
     return ok(true);
   }
