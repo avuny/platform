@@ -28,7 +28,7 @@ From the latest review:
 
 | Problem | Fix |
 | --- | --- |
-| scrypt N=2^17 takes 128 MiB; a Worker isolate has 128 MB in total | N=2^14, r=8, p=5 (Q1) |
+| scrypt N=2^17 takes 128 MiB; a Worker isolate has 128 MB in total | Superseded 2026-12-22 (D-0005): books PBKDF2, see Q1 |
 | The HTTP suite could not read OTPs or move time on books | A harness per target (8.1) |
 | Refresh grace could hide a stolen token | One row per refresh token (4.3) |
 | Good sign-ins counted against the IP; a count(*) guard is not atomic | Counter table with reservations (4.2) |
@@ -270,8 +270,8 @@ Lint rules (guidance-check verifies the paths exist):
   created per request.
 - With Hyperdrive, turn query caching off for auth. It is on by default and
   could keep accepting a revoked session for over a minute.
-- scrypt at these settings will not fit the Workers Free limit of 10 ms CPU,
-  so auth needs Workers Paid.
+- Password hashing is books' WebCrypto PBKDF2 (D-0005): native
+  deriveBits, not a JS CPU loop (books #1641).
 
 ## 6. Data model
 
@@ -284,7 +284,7 @@ database; no books data moves before S8.
 | --- | --- | --- |
 | identities | status, security_version, last_sign_in_at, deleted_at | active, suspended, deleted. No profile, org, role or password |
 | identity_identifiers | identity_id, type, value_normalised, is_primary, verified_at, tombstoned_until | Unique (type, value_normalised); a tombstoned row stays reserved until purged |
-| password_credentials | identity_id, hash, algorithm, params | scrypt, pbkdf2-sha256, bcrypt-legacy. No row for social-only accounts |
+| password_credentials | identity_id, hash, algorithm, params | pbkdf2-sha256, bcrypt-legacy (books formats). No row for social-only accounts |
 | provider_links | identity_id, provider, subject, email_at_link, email_verified_at_link, token_encrypted, key_version | Unique (provider, subject) and (identity_id, provider). Tokens never logged or returned |
 | sessions | identity_id, platform, idle_expires_at, absolute_expires_at, revoked_at, revoke_reason, ip, user_agent | One per sign-in |
 | refresh_tokens | session_id, parent_id, token_hash, used_at, retired_at | Unique token_hash |
@@ -352,8 +352,8 @@ Khaled gate: any proposed behaviour change.
 
 ### S1. Package, schema, sign-in, sessions
 
-Spike first: scrypt CPU and memory on Workers; transactions on the chosen
-DB driver.
+Spike first: transactions on the chosen DB driver. Password hashing
+needs no spike: books PBKDF2 is proven on Workers (#1641, D-0005).
 
 Scope: package skeleton (fix the stub description "entitlements client"),
 lint boundaries, AGENTS.md, `./drizzle` and crypto, ERP composition root,
@@ -523,7 +523,7 @@ Known so far:
 | Risk | Mitigation |
 | --- | --- |
 | The analysis read origin/dev, not main | S0 measures the real target |
-| scrypt is too slow on Workers | S1 spike; algorithm and params stored per row |
+| Password hashing CPU on Workers | Books PBKDF2 100k native deriveBits (#1641); algorithm/params in stored format |
 | Books and the package drift apart | Divergence log; port every fix |
 | Agents reviewing agents miss a flaw | Human security review of auth before production |
 | Provider and store rules change | Re-check when S4 and S6 start |
@@ -534,7 +534,7 @@ Known so far:
 
 | # | Question | Proposed answer | Blocks |
 | --- | --- | --- | --- |
-| Q1 | Password hash | scrypt N=2^14, r=8, p=5 | S1 |
+| Q1 | Password hash | Books PBKDF2-HMAC-SHA256, 100,000 iterations (D-0005, supersedes scrypt) | S1 |
 | Q2 | Session lifetimes | Access 15 min, idle 30 days, absolute 90 days | S1 |
 | Q3 | Refresh grace | Until the replacement is used, capped at 24 h | S1 |
 | Q4 | Throttle | 5 per 15 min per identifier, 20 per 15 min per IP; keep books values if stricter | S1 |
@@ -547,10 +547,14 @@ Known so far:
 
 Notes:
 
-- Q1: one of OWASP's listed scrypt settings (16 MiB). Argon2id is OWASP's
-  first choice, but node:crypto on Workers does not support it. Legacy
-  bcrypt and PBKDF2 hashes verify, then rehash. If the spike fails, report
-  options; never weaken silently.
+- Q1 (amended 2026-12-22, Khaled books-first rule, D-0005): books
+  already evolved hashing through #1641 — bcryptjs blew the Workers
+  CPU budget (sign-in 503/1102), so books uses WebCrypto
+  PBKDF2-HMAC-SHA256 at 100,000 iterations, the Workers cap, stored
+  format `pbkdf2-sha256$<iterations>$<salt>$<key>`, legacy bcrypt
+  verify + best-effort rehash on sign-in, constant dummy hash.
+  Platform reuses it verbatim; scrypt is dropped. Analyse books
+  before inventing, always.
 - Q2: ERP admin screens may shorten the idle time by config.
 - Q4: a per-identifier cap lets anyone lock a known user out. Accept that
   for v1, or key the tight cap on identifier plus IP.
