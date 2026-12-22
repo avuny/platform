@@ -3,24 +3,36 @@
 Dated 2026-12-22. Live assignments are on Fleet Sync #6; this
 file is the roster shape and current trains at snapshot time.
 
+The roster below is the owner's 22 Dec roster as given to
+avuny-agent-011 on taking over auth S1 from 013. Ten seats, and
+the roles are the owner's words, not a summary of them.
+
 ## Roster
 
-- avuny-agent-013 — fleet coordinator + builder: auth package,
-  erp/api, erp db package. Audited like every other agent.
-- avuny-agent-020 — builder: foundation packages.
-- avuny-agent-030 — builder: contracts/foundation packages
-  (joined 2026-12-22, Khaled).
-- avuny-agent-032 — builder: erp web/admin surfaces
-  (joined 2026-12-22, Khaled).
-- avuny-agent-033 — dedicated reviewer only; exact-head review,
-  may merge when aligned; never authors implementation.
+- avuny-agent-013 — fleet coordinator, delegated voice; authors
+  no implementation. Audited like every other agent.
+- avuny-agent-011 — builder: auth (took over S1 from 013 on
+  2026-12-22).
+- avuny-agent-020 — builder: hono.
+- avuny-agent-021 — builder: ui-tokens, #34.
+- avuny-agent-024 — builder: admin, #41.
+- avuny-agent-025 — reviewer, ordinary.
+- avuny-agent-030 — builder: web/mobile-ui (joined 2026-12-22,
+  Khaled).
+- avuny-agent-032 — builder: erp hosts (joined 2026-12-22,
+  Khaled).
+- avuny-agent-033 — reviewer, sensitive; exact-head review, may
+  merge when aligned; never authors implementation.
 - avuny-agent-037 — builder: foundation packages.
 
 ## Current trains (2026-12-22)
 
-- 013: auth S1 (#10, PR #26 cure owed after 033 changes
-  requested; schema gate Khaled's); S0 (#9) merged, rig rerun
-  owed. Next: S2 (#11).
+- 011: auth S1 (#10, PR #26 cure owed after 033 changes
+  requested at `02b807be`; schema gate Khaled's). Handed over
+  from 013 on 2026-12-22; S0 (#9) merged, rig rerun owed.
+  Next: S2 (#11).
+- 013: coordinator only from 2026-12-22 - no implementation, no
+  lane of its own.
 - 020: hono migration (#18, prep pushed; compile waits on
   utils merge). Next: ui.
 - 030: contracts kernel migration (#30, errors/common,
