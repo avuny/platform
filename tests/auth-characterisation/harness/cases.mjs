@@ -4,8 +4,8 @@
  * "fix" = deliberate difference, ID in docs/decisions/auth-divergence-log.md,
  * suite asserts old on books, new on ERP. Measured against the local rig
  * 2026-12-22 (README.md); no case remains unclassified. D-AUTH-05..08 are
- * proposed fixes from that measurement, Khaled-gated like every behaviour
- * change.
+ * fixes from that measurement, ruled by Khaled 2026-12-22 like every
+ * behaviour change.
  */
 export const CASES = [
   { id: "signup-happy", area: "sign-up", classification: "keep" },
