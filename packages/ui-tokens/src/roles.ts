@@ -48,9 +48,22 @@ export const COLOR_ROLES = [
 export type ColorRole = (typeof COLOR_ROLES)[number];
 
 // Non-colour roles a host theme may also declare without tripping
-// parity: radius scale, shadows, fonts and brand derivation vars.
-export const HOST_ROLE_PREFIXES = ["shadow-", "brand-"] as const;
-export const HOST_ROLES = ["radius", "font-sans", "font-heading"] as const;
+// parity: brand/neutral derivation vars, the radius scale, tracking,
+// transition defaults, shadows and fonts (the books globals.css
+// host set; anything else unknown still fails parity).
+export const HOST_ROLE_PREFIXES = [
+  "shadow-",
+  "brand-",
+  "radius-",
+  "default-transition-",
+] as const;
+export const HOST_ROLES = [
+  "radius",
+  "font-sans",
+  "font-heading",
+  "neutral-h",
+  "tracking-heading",
+] as const;
 
 // Text pairs that must pass AA contrast in BOTH schemes.
 export const CONTRAST_PAIRS = [
@@ -109,6 +122,14 @@ export const CONTRAST_PAIRS = [
   [
     "sidebar-accent-foreground",
     "sidebar-accent"
+  ],
+  [
+    "primary-foreground",
+    "primary-hover"
+  ],
+  [
+    "destructive-text",
+    "background"
   ]
 ] as const;
 export const AA_TEXT_RATIO = 4.5;

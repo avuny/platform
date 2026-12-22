@@ -19,6 +19,8 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:ui": "vitest --ui",
+    "test:coverage": "vitest run --coverage",
     "check:aa": "node scripts/check-aa.mjs",
     "clean:build": "rm -rf dist tsconfig.build.tsbuildinfo .turbo",
     "clean:modules": "rm -rf node_modules",

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
 import {
@@ -15,7 +17,10 @@ import {
 // Both authored, neither an inversion of the other.
 function themeCss(surface: string, text: string): string {
   const lines = COLOR_ROLES.map((role) => {
-    const isText = role === "foreground" || role.endsWith("-foreground");
+    const isText =
+      role === "foreground" ||
+      role === "destructive-text" ||
+      role.endsWith("-foreground");
     return `  --${role}: ${isText ? text : surface};`;
   });
   return `:root {\n${lines.join("\n")}\n}`;
@@ -79,5 +84,50 @@ describe("storybook fixtures", () => {
   it("arabic is rtl, english is ltr", () => {
     expect(localeDir("ar")).toBe("rtl");
     expect(localeDir("en")).toBe("ltr");
+  });
+});
+
+// The authored shape a consuming app actually ships (books
+// globals.css): brand-derived oklch(calc(var(--brand-l) - ...) ...)
+// values, neutral-hue surfaces, host radius/tracking/transition
+// vars, both schemes in one file. Same fixture CI runs check-aa.mjs
+// against, so criterion 3 is evidenced by a run, not fixtures alone.
+const booksShaped = readFileSync(
+  new URL("../fixtures/books-shaped-theme.css", import.meta.url),
+  "utf8",
+);
+
+describe("books-shaped one-file theme", () => {
+  it("parity passes both schemes, host vars allowed", () => {
+    expect(checkSchemeParity(booksShaped)).toEqual({
+      light: { missing: [], extra: [] },
+      dark: { missing: [], extra: [] },
+    });
+  });
+  it("AA passes both schemes with var()/calc() derivations resolved", () => {
+    expect(checkAaSchemes(booksShaped)).toEqual({ light: [], dark: [] });
+  });
+  it("a role missing from .dark is not masked by :root", () => {
+    const [lightBlock, darkBlock] = booksShaped.split(".dark {");
+    const broken = `${lightBlock}.dark {${darkBlock.replace(/--ring:[^;]+;/, "")}`;
+    const parity = checkSchemeParity(broken);
+    expect(parity.light.missing).toEqual([]);
+    expect(parity.dark.missing).toEqual(["ring"]);
+  });
+  it("unknown roles still fail; sub-AA derived pair fails its scheme", () => {
+    const extra = booksShaped.replace(
+      "--brand-l: 0.45;",
+      "--brand-l: 0.45; --mystery: oklch(0.5 0 0);",
+    );
+    expect(checkSchemeParity(extra).light.extra).toEqual(["mystery"]);
+    // Wash the light brand out: primary-foreground on primary and
+    // primary-hover drop below AA in light only.
+    const washed = booksShaped.replace("--brand-l: 0.45;", "--brand-l: 0.92;");
+    const failures = checkAaSchemes(washed);
+    expect(failures.dark).toEqual([]);
+    expect(failures.light.map((f) => f.pair)).toEqual([
+      ["primary-foreground", "primary"],
+      ["primary-foreground", "primary-hover"],
+    ]);
   });
 });

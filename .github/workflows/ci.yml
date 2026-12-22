@@ -18,3 +18,7 @@ jobs:
       - name: Lint / typecheck / test (affected)
         run: |
           pnpm exec turbo run lint typecheck test --filter='...[origin/dev]' || pnpm lint && pnpm typecheck && pnpm test
+      - name: ui-tokens parity + AA proof (books-shaped fixture theme)
+        run: |
+          pnpm --filter @avuny/ui-tokens build
+          node packages/ui-tokens/scripts/check-aa.mjs packages/ui-tokens/fixtures/books-shaped-theme.css
