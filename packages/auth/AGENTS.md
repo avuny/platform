@@ -1,7 +1,14 @@
 # packages/auth
 
-Session, guest claim-on-signup, entitlements client.
-
-Single-owner package. Products depend on it; it never imports from
-products. Changes are their own PR with all consumers green.
+Identity, identifiers, passwords, OTP, sessions, social sign-in,
+account deletion, identity audit. Plan: `docs/plans/auth-build-plan.md`
+(PR #8 until merged). Single-owner package; products depend on it, it
+never imports from products. Core never imports Drizzle or Hono;
+`./drizzle` is the only store implementation, `./hono` only routes.
+Ports are internal. `./contracts` is client-safe (zod/types/codes/stable message keys only, never translations,
+lint-enforced purity, D-0004). Kebab-case filenames. Unit tests here are critical
+proof (Khaled); evidence is a run on the exact head.
 Inherits root `AGENTS.md` and `.agents/rules/`.
+Books-first (D-0005): analyse books auth/otp/users/audit and
+their evolution before changing behaviour here; divergences
+named + approved only.

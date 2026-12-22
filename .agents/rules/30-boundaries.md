@@ -49,6 +49,21 @@
   consuming product then owes its own migration in its own db
   package. Name that cost in the PR that changes the definition.
 
+## i18n and message translations
+
+- Contracts (universal or product) carry stable error/message
+  codes and stable message keys only (e.g. `auth:errors.<CODE>`).
+  Contracts never own translations or en/ar message catalogues
+  (Khaled, 2026-12-22).
+- `@avuny/i18n` owns locale resolution (supported locales,
+  Accept-Language). Message catalogues live in the product api
+  intl layer per namespace, en/ar with key parity enforced
+  (books pattern: `apps/server/src/api/intl/locales/<ns>/`).
+  The api fills the wire `msg` in the request locale; frontends
+  may instead translate the message key themselves.
+- Scalable translations pattern only: no per-language columns
+  (`*_ar`/`*_en`) in schema or contracts.
+
 ## Migrating packages from books
 
 - Migrate only what is actually used in books. Before migrating,
@@ -61,3 +76,35 @@
   (`get-enum.ts`, never `getEnum.ts`), whatever the books
   original was called. Renames are named divergences in the PR
   body; exported symbol names stay unchanged unless approved.
+
+## Books first: analyse, don't invent (D-0005)
+
+- Before designing or building anything with a books equivalent,
+  analyse the books implementation and its evolution: code, issues,
+  decisions, incidents, and the comments explaining why (e.g.
+  password hashing #1641, client IP #1685). Books evolved under
+  production pressure; its current shape is evidence, not legacy.
+- Reuse the proven choice: same algorithm, parameters, formats,
+  error codes, statuses, headers and wording unless a divergence
+  is named with justification and approved (plan section, owner
+  ruling, or decision record). A plan that never checked books
+  does not approve a divergence.
+- Migration PRs additionally: only books-used exports migrate,
+  unused code is abandoned as a named divergence, filenames are
+  universal kebab-case (`get-enum.ts`, never `getEnum.ts`).
+- Reviewers reject unnamed divergences from books and ask for the
+  books source that was analysed.
+
+## API routes: Hono OpenAPI like books
+
+- Product APIs use Hono OpenAPI exactly like books `apps/server`
+  (Khaled, 2026-12-22): `createRoute` definitions (operationId,
+  tags, summary, request/response schemas) on `OpenAPIHono`,
+  `/openapi.json` + `/docs` swagger UI. Plain hono routes are a
+  divergence needing named approval.
+- The OpenAPI document is generated at build time and served as
+  constant bytes, never built per request in the Worker (books
+  #1641: building it cost 444-1,093 ms CPU and 503/1102'd docs).
+- `@avuny/hono` (migrating, issue #18) owns `createOpenAPIRouter`,
+  the validation hook and `handleResult`; until it lands, local
+  equivalents are named dependencies to swap, not new patterns.
