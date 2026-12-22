@@ -76,3 +76,21 @@
   (`get-enum.ts`, never `getEnum.ts`), whatever the books
   original was called. Renames are named divergences in the PR
   body; exported symbol names stay unchanged unless approved.
+
+## Books first: analyse, don't invent (D-0005)
+
+- Before designing or building anything with a books equivalent,
+  analyse the books implementation and its evolution: code, issues,
+  decisions, incidents, and the comments explaining why (e.g.
+  password hashing #1641, client IP #1685). Books evolved under
+  production pressure; its current shape is evidence, not legacy.
+- Reuse the proven choice: same algorithm, parameters, formats,
+  error codes, statuses, headers and wording unless a divergence
+  is named with justification and approved (plan section, owner
+  ruling, or decision record). A plan that never checked books
+  does not approve a divergence.
+- Migration PRs additionally: only books-used exports migrate,
+  unused code is abandoned as a named divergence, filenames are
+  universal kebab-case (`get-enum.ts`, never `getEnum.ts`).
+- Reviewers reject unnamed divergences from books and ask for the
+  books source that was analysed.

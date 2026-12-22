@@ -1,13 +1,15 @@
 import type { IdentifierType } from "./rules.js";
 
 export type IdentityStatus = "active" | "suspended" | "deleted";
-export type SessionPlatform = "web" | "mobile" | "api";
+// Books platforms only (getClientPlatform); no invented "api".
+export type SessionPlatform = "web" | "mobile";
 
 export interface Identity {
   id: string;
   status: IdentityStatus;
   securityVersion: number;
   lastSignInAt: Date | null;
+  lastActiveAt: Date | null;
   deletedAt: Date | null;
 }
 

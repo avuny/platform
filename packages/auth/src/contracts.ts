@@ -10,10 +10,12 @@ export { AuthErrorCode, authErrorHttpStatus, authErrorMessageKey };
 // Client-safe contracts. Identifier is a plain string: infrastructure
 // accepts email/phone/username (D-AUTH-06); the current UI restricts
 // to email, the API does not.
+// Books SignInBodySchema shape: identifier + password only.
+// Platform comes from the x-client-platform header (books
+// getClientPlatform), never from the body a client can spoof.
 export const signInRequestSchema = z.object({
   identifier: z.string().min(1),
   password: z.string().min(1),
-  platform: z.enum(["web", "mobile", "api"]).default("web"),
 });
 export type SignInRequest = z.infer<typeof signInRequestSchema>;
 

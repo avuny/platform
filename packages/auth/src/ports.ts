@@ -57,6 +57,10 @@ export interface AuthStore {
     now: Date,
   ): Promise<Identity | null>;
   touchLastSignIn(identityId: string, now: Date): Promise<void>;
+  /** Books updateUserLastActive on refresh. */
+  touchLastActive(identityId: string, now: Date): Promise<void>;
+  /** Books updateUserPassword: rehash-on-sign-in target (#1641). */
+  updatePasswordHash(identityId: string, hash: string): Promise<void>;
   writeAudit(event: AuditEventInput): Promise<void>;
 }
 

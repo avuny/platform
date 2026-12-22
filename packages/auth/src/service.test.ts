@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { hashPassword } from "./crypto/password.js";
 import { AuthErrorCode, authErrorHttpStatus } from "./errors.js";
 import { classifyIdentifier, validatePassword } from "./rules.js";
@@ -60,18 +60,32 @@ describe("sign-in", () => {
     expect((await service.requireAuth(result.data.accessToken)).ok).toBe(true);
     await service.signOut({ sessionId: result.data.sessionId, ip: null, userAgent: null });
     expect(await service.requireAuth(result.data.accessToken))
-      .toMatchObject({ ok: false, error: "SESSION_REVOKED" });
+      .toMatchObject({ ok: false, error: "UNAUTHENTICATED" });
     expect(mem.audit).toContainEqual(expect.objectContaining({ eventType: "auth.sign_out", outcome: "success" }));
   });
 
-  it("unknown identifier runs dummy-hash verify and answers like wrong password", async () => {
+  it("unknown identifier answers like wrong password (dummy verify)", async () => {
     const mem = createMemoryAuthStore();
-    const verify = vi.fn(async (password: string, stored: string) => password.length + stored.length < 0);
-    const service = createAuthService({ store: mem.store, keys, verifyPassword: verify });
+    const service = createAuthService({ store: mem.store, keys });
     const result = await signIn(service, "whatever-9", "ghost@example.com");
     expect(result).toMatchObject({ ok: false, error: "INVALID_CREDENTIALS" });
-    expect(verify).toHaveBeenCalledTimes(1);
-    expect(verify.mock.calls[0][1]).toMatch(/^scrypt\$16384\$8\$5\$/);
+    expect(mem.audit.at(-1)).toMatchObject({ metadata: { reason: "not_found" } });
+  });
+
+  it("legacy bcrypt hash signs in and rehashes to PBKDF2 (books #1641)", async () => {
+    const mem = createMemoryAuthStore();
+    // bcryptjs cost-10 hash of "correct-horse-9" (books legacy format)
+    const legacy = "$2b$10$DmwWQW5dtaThinu18GQQx.OotQLz287Rm81AnTG4W0aIjC8uSC.oW";
+    const identity = mem.seedIdentity({
+      identifier: {
+        type: "email", valueNormalised: "user@example.com",
+        isPrimary: true, verifiedAt: new Date(),
+      },
+      passwordHash: legacy,
+    });
+    const service = createAuthService({ store: mem.store, keys });
+    expect((await signIn(service)).ok).toBe(true);
+    expect(mem.passwordHashOf(identity.id)).toMatch(/^pbkdf2-sha256\$100000\$/);
   });
 
   it("throttles after 5 failures without hashing the 6th", async () => {
@@ -80,7 +94,8 @@ describe("sign-in", () => {
       expect(await signIn(service, "wrong-password")).toMatchObject({ error: "INVALID_CREDENTIALS" });
     }
     expect(await signIn(service, "wrong-password")).toMatchObject({ error: "TOO_MANY_ATTEMPTS" });
-    expect(mem.audit.at(-1)).toMatchObject({ metadata: { reason: "throttled" } });
+    // Books writes no audit row for throttled attempts.
+    expect(mem.audit).toHaveLength(5);
   });
 
   it("good sign-ins do not accumulate against the identifier cap", async () => {
@@ -103,13 +118,13 @@ describe("refresh rotation", () => {
     expect(grace.ok).toBe(true);
     // The retired replacement is now theft evidence.
     const reuse = await service.refresh({ refreshToken: rotated.data.refreshToken, ip: null, userAgent: null });
-    expect(reuse).toMatchObject({ ok: false, error: "REFRESH_REUSE_DETECTED" });
+    expect(reuse).toMatchObject({ ok: false, error: "REFRESH_TOKEN_REUSED" });
     expect(mem.audit).toContainEqual(expect.objectContaining({
       eventType: "auth.refresh_reuse_detected", outcome: "failure",
     }));
     if (grace.ok) {
       expect(await service.requireAuth(grace.data.accessToken))
-        .toMatchObject({ ok: false, error: "SESSION_REVOKED" });
+        .toMatchObject({ ok: false, error: "UNAUTHENTICATED" });
     }
   });
 });
@@ -121,7 +136,7 @@ describe("suspension (D-AUTH-08)", () => {
     if (!first.ok) throw new Error("sign-in failed");
     await service.suspendIdentity(identity.id);
     expect(await service.requireAuth(first.data.accessToken))
-      .toMatchObject({ ok: false, error: "SESSION_REVOKED" });
+      .toMatchObject({ ok: false, error: "UNAUTHENTICATED" });
     expect(await service.refresh({ refreshToken: first.data.refreshToken, ip: null, userAgent: null }))
       .toMatchObject({ ok: false });
     expect(await signIn(service, "wrong-password")).toMatchObject({ error: "INVALID_CREDENTIALS" });

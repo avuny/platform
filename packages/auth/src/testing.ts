@@ -124,12 +124,20 @@ export function createMemoryAuthStore() {
       const i = identities.get(identityId);
       if (i) i.lastSignInAt = now;
     },
+    async touchLastActive(identityId, now) {
+      const i = identities.get(identityId);
+      if (i) i.lastActiveAt = now;
+    },
+    async updatePasswordHash(identityId, hash) {
+      passwords.set(identityId, hash);
+    },
     async writeAudit(event) { audit.push(event); },
   };
 
   return {
     store,
     audit,
+    passwordHashOf: (identityId: string) => passwords.get(identityId) ?? null,
     seedIdentity(input: {
       identity?: Partial<Identity>;
       identifier: Omit<IdentifierRecord, "id" | "identityId">;
@@ -137,7 +145,7 @@ export function createMemoryAuthStore() {
     }) {
       const identity: Identity = {
         id: randomUUID(), status: "active", securityVersion: 1,
-        lastSignInAt: null, deletedAt: null, ...input.identity,
+        lastSignInAt: null, lastActiveAt: null, deletedAt: null, ...input.identity,
       };
       identities.set(identity.id, identity);
       identifiers.push({ id: randomUUID(), identityId: identity.id, ...input.identifier });

@@ -33,7 +33,7 @@ describe("erp/api auth integration", () => {
   it("sign-in (web) sets HttpOnly refresh cookie, /auth/me, refresh rotates cookie, sign-out revokes", async () => {
     const { app } = await setup();
     const signIn = await app.request("/auth/sign-in", json({
-      identifier: "user@example.com", password: "correct-horse-9", platform: "web",
+      identifier: "user@example.com", password: "correct-horse-9",
     }));
     expect(signIn.status).toBe(200);
     const cookie = signIn.headers.get("set-cookie") ?? "";
@@ -48,7 +48,11 @@ describe("erp/api auth integration", () => {
     expect(me.status).toBe(200);
 
     const refresh = await app.request("/auth/refresh", {
-      ...json({}), headers: { "content-type": "application/json", cookie },
+      ...json({}),
+      headers: {
+        "content-type": "application/json", cookie,
+        "x-requested-with": "XMLHttpRequest", // books D5
+      },
     });
     expect(refresh.status).toBe(200);
     expect(refresh.headers.get("set-cookie")).toContain("refresh_token=");
@@ -67,7 +71,7 @@ describe("erp/api auth integration", () => {
     const { app } = await setup();
     for (const identifier of ["user@example.com", "ghost@example.com"]) {
       const res = await app.request("/auth/sign-in", json({
-        identifier, password: "wrong-password", platform: "api",
+        identifier, password: "wrong-password",
       }));
       expect(res.status).toBe(401);
       expect(await res.json()).toMatchObject({
@@ -84,7 +88,7 @@ describe("erp/api auth integration", () => {
     const { app } = await setup();
     const res = await app.request("/auth/sign-in", {
       ...json({
-        identifier: "user@example.com", password: "wrong-password", platform: "api",
+        identifier: "user@example.com", password: "wrong-password",
       }),
       headers: { "content-type": "application/json", "accept-language": "ar-EG,ar;q=0.9" },
     });
@@ -96,11 +100,12 @@ describe("erp/api auth integration", () => {
     });
   });
 
-  it("mobile platform receives refresh token in body", async () => {
+  it("mobile platform (header, books pattern) receives refresh token in body", async () => {
     const { app } = await setup();
-    const res = await app.request("/auth/sign-in", json({
-      identifier: "user@example.com", password: "correct-horse-9", platform: "mobile",
-    }));
+    const res = await app.request("/auth/sign-in", {
+      ...json({ identifier: "user@example.com", password: "correct-horse-9" }),
+      headers: { "content-type": "application/json", "x-client-platform": "mobile" },
+    });
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ refreshToken: expect.any(String) });
   });

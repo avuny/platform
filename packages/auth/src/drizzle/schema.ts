@@ -47,7 +47,7 @@ export const identityIdentifiers = pgTable(
 export const passwordCredentials = pgTable("password_credentials", {
   identityId: uuid("identity_id").primaryKey().references(() => identities.id),
   hash: text("hash").notNull(),
-  algorithm: text("algorithm").notNull(), // scrypt | pbkdf2-sha256 | bcrypt-legacy
+  algorithm: text("algorithm").notNull(), // pbkdf2-sha256 | bcrypt-legacy (books formats, D-0005)
   params: jsonb("params").$type<Record<string, unknown>>().notNull().default({}),
   updatedAt: timestamptz("updated_at").notNull().defaultNow(),
 });

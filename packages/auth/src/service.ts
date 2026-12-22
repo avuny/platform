@@ -1,4 +1,9 @@
-import { getDummyHash, verifyPassword as defaultVerify } from "./crypto/password.js";
+import {
+  hashPassword,
+  needsRehash,
+  verifyDummyPassword,
+  verifyPassword as defaultVerify,
+} from "./crypto/password.js";
 import {
   generateRefreshToken,
   hashRefreshToken,
@@ -8,7 +13,12 @@ import {
 } from "./crypto/tokens.js";
 import { AuthErrorCode, fail, ok, type AuthResult } from "./errors.js";
 import type { AuthDeps } from "./ports.js";
-import { authPolicy, classifyIdentifier, throttleIpKey } from "./rules.js";
+import {
+  authPolicy,
+  classifyIdentifier,
+  normalizeIdentifier,
+  throttleIpKey,
+} from "./rules.js";
 import { AuthAuditEvent, type SessionPlatform } from "./types.js";
 
 export interface SignInInput {
@@ -23,7 +33,7 @@ export interface SessionTokens {
   identityId: string;
   sessionId: string;
   accessToken: string;
-  accessTokenExpiresAt: Date;
+  accessTokenExpiresAt: string; // ISO, books TokensSchema shape
   refreshToken: string;
 }
 
@@ -42,20 +52,14 @@ export function createAuthService(deps: AuthDeps) {
     identityId: string,
     sessionId: string,
     refreshToken: string,
-    at: Date,
   ): Promise<SessionTokens> {
-    const exp = Math.floor(at.getTime() / 1000) + authPolicy.accessTokenTtlSeconds;
-    return {
-      identityId,
-      sessionId,
-      accessToken: signAccessToken(keys.accessTokenKey, keys.accessTokenKid, {
-        sub: identityId,
-        sid: sessionId,
-        exp,
-      }),
-      accessTokenExpiresAt: new Date(exp * 1000),
-      refreshToken,
-    };
+    const { accessToken, accessTokenExpiresAt } = signAccessToken(
+      keys.accessTokenKey,
+      keys.accessTokenKid,
+      { sub: identityId, sid: sessionId },
+      authPolicy.accessTokenTtlSeconds,
+    );
+    return { identityId, sessionId, accessToken, accessTokenExpiresAt, refreshToken };
   }
 
   async function signIn(input: SignInInput): Promise<AuthResult<SessionTokens>> {
@@ -63,9 +67,9 @@ export function createAuthService(deps: AuthDeps) {
     const classified = classifyIdentifier(input.identifier);
     // Reserve before checking the password (plan 4.2); at cap, reject
     // without hashing. Unknown identifiers throttle identically.
-    const identifierKey = idHmac(
-      classified ? `${classified.type}:${classified.valueNormalised}` : "unknown",
-    );
+    // Books computeIdentifierHmac(normalized submitted identifier):
+    // no type prefix, unknown identifiers hash the same way.
+    const identifierKey = idHmac(normalizeIdentifier(input.identifier));
     const ipKey = idHmac(`ip:${throttleIpKey(input.ip ?? "unknown")}`);
     const ws = windowStart(at);
     const idOk = await store.reserveThrottle(
@@ -75,12 +79,9 @@ export function createAuthService(deps: AuthDeps) {
       ? await store.reserveThrottle("ip", ipKey, ws, authPolicy.throttle.ipCap)
       : false;
     if (!idOk || !ipOk) {
-      await store.writeAudit({
-        eventType: AuthAuditEvent.SIGN_IN, outcome: "failure",
-        identifierHmac: identifierKey, ipAddress: input.ip,
-        userAgent: input.userAgent, requestId: input.requestId ?? null,
-        metadata: { reason: "throttled" },
-      });
+      // No audit row on throttled attempts, like books: the failure
+      // audit is what books counts, so writing one would extend the
+      // lockout it reports.
       return fail(AuthErrorCode.TOO_MANY_ATTEMPTS);
     }
 
@@ -90,7 +91,9 @@ export function createAuthService(deps: AuthDeps) {
     const storedHash = found ? await store.getPasswordHash(found.identity.id) : null;
     // Dummy-hash verify for unknown / password-less identities so the
     // timing and the answer match a wrong password (plan 4.2).
-    const isMatch = await verify(input.password, storedHash ?? (await getDummyHash()));
+    const isMatch = storedHash
+      ? await verify(input.password, storedHash)
+      : await verifyDummyPassword(input.password);
     if (!found || !storedHash || !isMatch) {
       await store.writeAudit({
         eventType: AuthAuditEvent.SIGN_IN, outcome: "failure",
@@ -110,6 +113,19 @@ export function createAuthService(deps: AuthDeps) {
         requestId: input.requestId ?? null, metadata: { reason: found.identity.status },
       });
       return fail(AuthErrorCode.ACCOUNT_SUSPENDED);
+    }
+
+    // Migrate a legacy bcrypt / low-iteration hash to PBKDF2 100k
+    // (books #1641 step 4b; best effort, never blocks sign-in).
+    if (storedHash && needsRehash(storedHash)) {
+      try {
+        await store.updatePasswordHash(
+          found.identity.id,
+          await hashPassword(input.password),
+        );
+      } catch {
+        // keep the old hash; try again on the next sign-in
+      }
     }
 
     const refreshToken = generateRefreshToken();
@@ -138,7 +154,7 @@ export function createAuthService(deps: AuthDeps) {
       userAgent: input.userAgent, requestId: input.requestId ?? null,
       metadata: { platform: input.platform },
     });
-    return ok(await issueTokens(found.identity.id, created.session.id, refreshToken, at));
+    return ok(await issueTokens(found.identity.id, created.session.id, refreshToken));
   }
 
   async function refresh(input: {
@@ -149,13 +165,15 @@ export function createAuthService(deps: AuthDeps) {
   }): Promise<AuthResult<SessionTokens>> {
     const at = now();
     const presented = await store.findRefreshToken(hashRefreshToken(input.refreshToken));
-    if (!presented) return fail(AuthErrorCode.SESSION_NOT_FOUND);
+    // Books refresh codes: unknown/revoked/expired are all
+    // REFRESH_TOKEN_INVALID; only reuse is distinguished.
+    if (!presented) return fail(AuthErrorCode.REFRESH_TOKEN_INVALID);
     const session = await store.getSession(presented.sessionId);
     if (!session || session.revokedAt) {
-      return fail(AuthErrorCode.SESSION_REVOKED);
+      return fail(AuthErrorCode.REFRESH_TOKEN_INVALID);
     }
     if (at > session.idleExpiresAt || at > session.absoluteExpiresAt) {
-      return fail(AuthErrorCode.SESSION_EXPIRED);
+      return fail(AuthErrorCode.REFRESH_TOKEN_INVALID);
     }
     const identity = await store.getIdentity(session.identityId);
     // D-AUTH-08: refresh refuses suspended (and deleted) identities.
@@ -174,7 +192,7 @@ export function createAuthService(deps: AuthDeps) {
         ipAddress: input.ip, userAgent: input.userAgent,
         requestId: input.requestId ?? null, metadata: {},
       });
-      return fail(AuthErrorCode.REFRESH_REUSE_DETECTED);
+      return fail(AuthErrorCode.REFRESH_TOKEN_REUSED);
     };
 
     if (presented.retiredAt) return reuse();
@@ -187,14 +205,16 @@ export function createAuthService(deps: AuthDeps) {
       if (!replacement || replacement.usedAt || replacement.retiredAt || !withinCap) {
         return reuse();
       }
+      await store.touchLastActive(session.identityId, at).catch(() => undefined);
       await store.retireRefreshToken(replacement.id, at);
       const next = generateRefreshToken();
       await store.rotateRefreshToken({ presentedId: presented.id, newTokenHash: hashRefreshToken(next), now: at });
-      return ok(await issueTokens(session.identityId, session.id, next, at));
+      return ok(await issueTokens(session.identityId, session.id, next));
     }
     const next = generateRefreshToken();
     await store.rotateRefreshToken({ presentedId: presented.id, newTokenHash: hashRefreshToken(next), now: at });
-    return ok(await issueTokens(session.identityId, session.id, next, at));
+    await store.touchLastActive(session.identityId, at).catch(() => undefined);
+    return ok(await issueTokens(session.identityId, session.id, next));
   }
 
   async function findReplacement(parentId: string) {
@@ -231,20 +251,22 @@ export function createAuthService(deps: AuthDeps) {
   async function requireAuth(accessToken: string): Promise<
     AuthResult<{ identityId: string; sessionId: string }>
   > {
-    const claims = verifyAccessToken(keys.accessTokenKey, accessToken, now());
-    if (!claims) return fail(AuthErrorCode.SESSION_NOT_FOUND);
+    // Books requireAuth: every failure is UNAUTHENTICATED 401 —
+    // invalid token, inactive/revoked session, non-active user are
+    // indistinguishable to the caller.
+    const claims = verifyAccessToken(keys.accessTokenKey, accessToken);
+    if (!claims) return fail(AuthErrorCode.UNAUTHENTICATED);
     const session = await store.getSession(claims.sid);
-    if (!session || session.identityId !== claims.sub) {
-      return fail(AuthErrorCode.SESSION_NOT_FOUND);
+    if (!session || session.identityId !== claims.sub || session.revokedAt) {
+      return fail(AuthErrorCode.UNAUTHENTICATED);
     }
-    if (session.revokedAt) return fail(AuthErrorCode.SESSION_REVOKED);
     const at = now();
     if (at > session.idleExpiresAt || at > session.absoluteExpiresAt) {
-      return fail(AuthErrorCode.SESSION_EXPIRED);
+      return fail(AuthErrorCode.UNAUTHENTICATED);
     }
     const identity = await store.getIdentity(session.identityId);
     if (!identity || identity.status !== "active") {
-      return fail(AuthErrorCode.ACCOUNT_SUSPENDED);
+      return fail(AuthErrorCode.UNAUTHENTICATED);
     }
     return ok({ identityId: session.identityId, sessionId: session.id });
   }
@@ -253,7 +275,7 @@ export function createAuthService(deps: AuthDeps) {
   async function suspendIdentity(identityId: string): Promise<AuthResult<true>> {
     const at = now();
     const updated = await store.setIdentityStatus(identityId, "suspended", at);
-    if (!updated) return fail(AuthErrorCode.SESSION_NOT_FOUND);
+    if (!updated) return fail(AuthErrorCode.UNAUTHENTICATED);
     await store.revokeAllSessions(identityId, "suspended", at);
     return ok(true);
   }

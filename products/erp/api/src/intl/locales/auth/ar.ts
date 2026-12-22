@@ -9,10 +9,9 @@ export const authErrorsAr: Record<AuthErrorCode, string> = {
   ACCOUNT_SUSPENDED: "تم تعليق هذا الحساب.",
   TOO_MANY_ATTEMPTS: "محاولات فاشلة كثيرة جدًا. يرجى المحاولة لاحقًا.",
   SESSION_NOT_FOUND: "الجلسة غير موجودة.",
-  SESSION_REVOKED: "تم إلغاء جلستك. يرجى تسجيل الدخول مجددًا.",
-  SESSION_EXPIRED: "انتهت صلاحية جلستك. يرجى تسجيل الدخول مجددًا.",
-  REFRESH_REUSE_DETECTED:
-    "تم اكتشاف مشكلة أمنية. يرجى تسجيل الدخول مجددًا.",
+  REFRESH_TOKEN_INVALID: "انتهت صلاحية جلستك. يرجى تسجيل الدخول مجددًا.",
+  REFRESH_TOKEN_REUSED: "تم اكتشاف مشكلة أمنية. يرجى تسجيل الدخول مجددًا.",
+  UNAUTHENTICATED: "يلزم تسجيل الدخول.",
   WEAK_PASSWORD: "كلمة المرور لا تستوفي الحد الأدنى من المتطلبات.",
   VALIDATION_ERROR: "الطلب غير صالح.",
 };

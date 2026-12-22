@@ -1,59 +1,59 @@
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import crypto from "node:crypto";
+import jwt from "jsonwebtoken";
 
+// Ported from books apps/server/src/api/modules/auth/core/
+// auth.crypto.ts (D-0005). Named plan divergence kept: kid header
+// for key rotation (plan 4.6); books signs without one.
 export function hmacHex(key: string, value: string): string {
-  return createHmac("sha256", key).update(value).digest("hex");
+  return crypto.createHmac("sha256", key).update(value).digest("hex");
 }
 
+/** Opaque high-entropy 32-byte refresh token, base64url (books D4). */
 export function generateRefreshToken(): string {
-  return randomBytes(32).toString("base64url");
+  return crypto.randomBytes(32).toString("base64url");
 }
 
+/** Hash a refresh token for storage/lookup: hex SHA-256 (books D4). */
 export function hashRefreshToken(token: string): string {
-  return createHmac("sha256", "refresh-token").update(token).digest("hex");
+  return crypto.createHash("sha256").update(token).digest("hex");
 }
 
-const b64url = (input: string) => Buffer.from(input).toString("base64url");
+export interface AccessTokenPayload {
+  sub: string; // identityId
+  sid: string; // sessionId
+}
 
-// Minimal signed access token (JWT shape, HS256, kid for rotation).
-// The session row is still checked on every request (plan 4.3), so
-// revocation is immediate despite the 15-minute token lifetime.
+/**
+ * Sign an access token JWT (books D3): HS256, sub + sid, jsonwebtoken
+ * — never hand-rolled. The session row is still checked on every
+ * request (plan 4.3), so revocation is immediate.
+ */
 export function signAccessToken(
   key: string,
   kid: string,
-  claims: { sub: string; sid: string; exp: number },
-): string {
-  const header = b64url(JSON.stringify({ alg: "HS256", typ: "JWT", kid }));
-  const payload = b64url(JSON.stringify({ ...claims, iat: Math.floor(Date.now() / 1000) }));
-  const signature = createHmac("sha256", key)
-    .update(`${header}.${payload}`)
-    .digest("base64url");
-  return `${header}.${payload}.${signature}`;
+  payload: AccessTokenPayload,
+  ttlSeconds: number,
+): { accessToken: string; accessTokenExpiresAt: string } {
+  const expiresAt = new Date(Date.now() + ttlSeconds * 1000).toISOString();
+  const accessToken = jwt.sign(payload, key, {
+    algorithm: "HS256",
+    expiresIn: ttlSeconds,
+    keyid: kid,
+  });
+  return { accessToken, accessTokenExpiresAt: expiresAt };
 }
 
+/** Verify an access token JWT; payload if valid, null otherwise. */
 export function verifyAccessToken(
   key: string,
   token: string,
-  now: Date,
-): { sub: string; sid: string } | null {
-  const parts = token.split(".");
-  if (parts.length !== 3) return null;
-  const [header, payload, signature] = parts;
-  const expected = createHmac("sha256", key)
-    .update(`${header}.${payload}`)
-    .digest();
-  const actual = Buffer.from(signature, "base64url");
-  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
-    return null;
-  }
+): AccessTokenPayload | null {
   try {
-    const claims = JSON.parse(Buffer.from(payload, "base64url").toString()) as {
-      sub?: string;
-      sid?: string;
-      exp?: number;
-    };
-    if (!claims.sub || !claims.sid || !claims.exp) return null;
-    if (claims.exp * 1000 <= now.getTime()) return null;
-    return { sub: claims.sub, sid: claims.sid };
+    const decoded = jwt.verify(token, key, {
+      algorithms: ["HS256"],
+    }) as AccessTokenPayload & jwt.JwtPayload;
+    if (!decoded.sub || !decoded.sid) return null;
+    return { sub: decoded.sub, sid: decoded.sid };
   } catch {
     return null;
   }

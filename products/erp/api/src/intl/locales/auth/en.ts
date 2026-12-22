@@ -9,10 +9,9 @@ export const authErrorsEn: Record<AuthErrorCode, string> = {
   ACCOUNT_SUSPENDED: "This account has been suspended.",
   TOO_MANY_ATTEMPTS: "Too many failed attempts. Please try again later.",
   SESSION_NOT_FOUND: "Session not found.",
-  SESSION_REVOKED: "Your session has been revoked. Please sign in again.",
-  SESSION_EXPIRED: "Your session has expired. Please sign in again.",
-  REFRESH_REUSE_DETECTED:
-    "A security issue was detected. Please sign in again.",
+  REFRESH_TOKEN_INVALID: "Your session has expired. Please sign in again.",
+  REFRESH_TOKEN_REUSED: "A security issue was detected. Please sign in again.",
+  UNAUTHENTICATED: "Authentication required.",
   WEAK_PASSWORD: "The password does not meet the minimum requirements.",
   VALIDATION_ERROR: "The request is invalid.",
 };
