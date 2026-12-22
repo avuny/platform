@@ -28,6 +28,8 @@ path you will touch. Nearest wins; exceptions are written explicitly.
 - One lane, finish-first, never merge your own PR; a gate
   blocks one step, never the lane (never idle):
   `.agents/rules/50-lanes.md`
+- Reviewing: exact-head verdict evidence checklist, no
+  rubber-stamp approvals: `.agents/skills/review/SKILL.md`
 - Fleet Sync board: check issue #6 before starting/resuming work;
   post per cadence/shape in `.agents/rules/50-lanes.md`.
 - No CLAUDE.md anywhere; this file family is the single source.

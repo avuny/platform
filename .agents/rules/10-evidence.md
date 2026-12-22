@@ -9,6 +9,9 @@
 
 ## Review verdict evidence (owner ruling 2026-12-22)
 
+Procedure: `.agents/skills/review/SKILL.md` — step-by-step
+exact-head review, sensitive checks, verdict template.
+
 Speed is not proof. An approval is only valid when the verdict
 itself carries the evidence checklist below; an approval without
 it is invalid, does not authorise a merge, and the coordinator
