@@ -31,6 +31,19 @@
   against the documents (plan, rules, AGENTS.md, decision records,
   acceptance criteria), exact-head review, and CI green on that
   head. The author never merges their own PR.
+- A merge needs a valid verdict: the approval carries the full
+  evidence checklist in `10-evidence.md` (exact head, CI run,
+  documents, criteria one by one, migration files compared,
+  not-verified list, named non-blocking defects). An approval
+  without the checklist is invalid; the coordinator returns it
+  and the PR does not merge on it.
+- Sensitive PRs (auth, schema/migrations, security, permissions,
+  payments, owner-only) need a second independent record or a
+  coordinator spot-check before merge, however fast the first
+  approval was.
+- The coordinator re-audits merged PRs daily and publishes the
+  result on #6 (sampling rule in `10-evidence.md`); a merged
+  defect is named with reviewer, missed check, and cure issue.
 
 ## Fleet Sync board (issue #6)
 
