@@ -12,8 +12,11 @@ configured.
 
 **S0 measured 2026-12-22: 28/28 catalogue cases pass against books on the
 local rig below** (plus a catalogue-coverage guard). No case remains
-unclassified; weak-password resolved as D-AUTH-05, with new proposed fixes
-D-AUTH-06..08 from the same measurement (Khaled-gated).
+unclassified; weak-password resolved as D-AUTH-05 (proposed), with new
+fixes D-AUTH-06..08 from the same measurement — ruled by Khaled
+2026-12-22: infrastructure accepts email/phone/username, UI email-only
+for now; OTP re-verify does not re-issue a proof; suspension revokes
+sessions.
 
 ## Books OTP delivery (measured, S0 finding)
 
