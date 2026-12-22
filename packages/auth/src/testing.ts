@@ -1,0 +1,148 @@
+import { randomUUID } from "node:crypto";
+import type { AuthStore } from "./ports.js";
+import type {
+  AuditEventInput, Identity, IdentifierRecord, RefreshTokenRecord, SessionRecord,
+} from "./types.js";
+
+// In-memory store for tests only (plan 5.1 ./testing). Production
+// uses ./drizzle against real Postgres; race proof runs there.
+export function createMemoryAuthStore() {
+  const identities = new Map<string, Identity>();
+  const identifiers: IdentifierRecord[] = [];
+  const passwords = new Map<string, string>();
+  const sessions = new Map<string, SessionRecord>();
+  const refreshTokens = new Map<string, RefreshTokenRecord>();
+  const throttle = new Map<string, number>();
+  const audit: AuditEventInput[] = [];
+  const tKey = (scope: string, key: string, ws: Date) => `${scope}:${key}:${ws.getTime()}`;
+
+  const store: AuthStore & {
+    findRefreshTokenByParent: (id: string) => Promise<RefreshTokenRecord | null>;
+  } = {
+    async findIdentifier(type, valueNormalised) {
+      const identifier = identifiers.find(
+        (i) => i.type === type && i.valueNormalised === valueNormalised,
+      );
+      if (!identifier) return null;
+      const identity = identities.get(identifier.identityId);
+      return identity ? { identifier, identity: { ...identity } } : null;
+    },
+    async getPasswordHash(id) { return passwords.get(id) ?? null; },
+    async getIdentity(id) {
+      const i = identities.get(id);
+      return i ? { ...i } : null;
+    },
+    async reserveThrottle(scope, key, ws, cap) {
+      const k = tKey(scope, key, ws);
+      const count = throttle.get(k) ?? 0;
+      if (count >= cap) return false;
+      throttle.set(k, count + 1);
+      return true;
+    },
+    async releaseThrottle(scope, key, ws) {
+      const k = tKey(scope, key, ws);
+      throttle.set(k, Math.max(0, (throttle.get(k) ?? 0) - 1));
+    },
+    async clearThrottle(scope, key) {
+      for (const k of [...throttle.keys()]) {
+        if (k.startsWith(`${scope}:${key}:`)) throttle.delete(k);
+      }
+    },
+    async createSession(input) {
+      const identity = identities.get(input.identityId);
+      if (!identity || identity.status !== "active" ||
+          identity.securityVersion !== input.expectedSecurityVersion) return null;
+      const session: SessionRecord = {
+        id: randomUUID(), identityId: input.identityId, platform: input.platform,
+        idleExpiresAt: input.idleExpiresAt, absoluteExpiresAt: input.absoluteExpiresAt,
+        revokedAt: null, revokeReason: null, ip: input.ip,
+        userAgent: input.userAgent, createdAt: new Date(),
+      };
+      sessions.set(session.id, session);
+      const refreshToken: RefreshTokenRecord = {
+        id: randomUUID(), sessionId: session.id, parentId: null,
+        tokenHash: input.refreshTokenHash, usedAt: null, retiredAt: null,
+        createdAt: new Date(),
+      };
+      refreshTokens.set(refreshToken.id, refreshToken);
+      return { session: { ...session }, refreshToken: { ...refreshToken } };
+    },
+    async getSession(id) {
+      const s = sessions.get(id);
+      return s ? { ...s } : null;
+    },
+    async findRefreshToken(tokenHash) {
+      const t = [...refreshTokens.values()].find((r) => r.tokenHash === tokenHash);
+      return t ? { ...t } : null;
+    },
+    async getRefreshToken(id) {
+      const t = refreshTokens.get(id);
+      return t ? { ...t } : null;
+    },
+    async findRefreshTokenByParent(parentId) {
+      const t = [...refreshTokens.values()]
+        .filter((r) => r.parentId === parentId)
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
+      return t ? { ...t } : null;
+    },
+    async rotateRefreshToken({ presentedId, newTokenHash, now }) {
+      const presented = refreshTokens.get(presentedId);
+      if (!presented) throw new Error("refresh token not found");
+      if (!presented.usedAt) presented.usedAt = now;
+      const next: RefreshTokenRecord = {
+        id: randomUUID(), sessionId: presented.sessionId, parentId: presentedId,
+        tokenHash: newTokenHash, usedAt: null, retiredAt: null, createdAt: now,
+      };
+      refreshTokens.set(next.id, next);
+      return { ...next };
+    },
+    async retireRefreshToken(id, now) {
+      const t = refreshTokens.get(id);
+      if (t) t.retiredAt = now;
+    },
+    async revokeSession(sessionId, reason, now) {
+      const s = sessions.get(sessionId);
+      if (s && !s.revokedAt) { s.revokedAt = now; s.revokeReason = reason; }
+    },
+    async revokeAllSessions(identityId, reason, now) {
+      let n = 0;
+      for (const s of sessions.values()) {
+        if (s.identityId === identityId && !s.revokedAt) {
+          s.revokedAt = now; s.revokeReason = reason; n++;
+        }
+      }
+      return n;
+    },
+    async setIdentityStatus(identityId, status) {
+      const i = identities.get(identityId);
+      if (!i) return null;
+      i.status = status;
+      i.securityVersion += 1;
+      return { ...i };
+    },
+    async touchLastSignIn(identityId, now) {
+      const i = identities.get(identityId);
+      if (i) i.lastSignInAt = now;
+    },
+    async writeAudit(event) { audit.push(event); },
+  };
+
+  return {
+    store,
+    audit,
+    seedIdentity(input: {
+      identity?: Partial<Identity>;
+      identifier: Omit<IdentifierRecord, "id" | "identityId">;
+      passwordHash: string | null;
+    }) {
+      const identity: Identity = {
+        id: randomUUID(), status: "active", securityVersion: 1,
+        lastSignInAt: null, deletedAt: null, ...input.identity,
+      };
+      identities.set(identity.id, identity);
+      identifiers.push({ id: randomUUID(), identityId: identity.id, ...input.identifier });
+      if (input.passwordHash) passwords.set(identity.id, input.passwordHash);
+      return identity;
+    },
+  };
+}

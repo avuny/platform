@@ -1,0 +1,87 @@
+import { hashPassword } from "@avuny/auth";
+import { createMemoryAuthStore } from "@avuny/auth/testing";
+import { describe, expect, it } from "vitest";
+import { createErpApiApp } from "./app.js";
+
+// Integration: real Hono app + real auth service (in-memory store
+// until the schema gate lets the drizzle store + Postgres land).
+async function setup() {
+  const mem = createMemoryAuthStore();
+  mem.seedIdentity({
+    identifier: {
+      type: "email", valueNormalised: "user@example.com",
+      isPrimary: true, verifiedAt: new Date(),
+    },
+    passwordHash: await hashPassword("correct-horse-9"),
+  });
+  const { app } = createErpApiApp({
+    store: mem.store,
+    keys: {
+      identifierHmacKey: "test-hmac", keyVersion: 1,
+      accessTokenKey: "test-signing", accessTokenKid: "k1",
+    },
+  });
+  return { app, mem };
+}
+const json = (body: unknown) => ({
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+describe("erp/api auth integration", () => {
+  it("sign-in (web) sets HttpOnly refresh cookie, /auth/me, refresh rotates cookie, sign-out revokes", async () => {
+    const { app } = await setup();
+    const signIn = await app.request("/auth/sign-in", json({
+      identifier: "user@example.com", password: "correct-horse-9", platform: "web",
+    }));
+    expect(signIn.status).toBe(200);
+    const cookie = signIn.headers.get("set-cookie") ?? "";
+    expect(cookie).toContain("refresh_token=");
+    expect(cookie.toLowerCase()).toContain("httponly");
+    const body = await signIn.json() as { accessToken: string; refreshToken?: string };
+    expect(body.refreshToken).toBeUndefined(); // cookie in, cookie out
+
+    const me = await app.request("/auth/me", {
+      headers: { authorization: `Bearer ${body.accessToken}` },
+    });
+    expect(me.status).toBe(200);
+
+    const refresh = await app.request("/auth/refresh", {
+      ...json({}), headers: { "content-type": "application/json", cookie },
+    });
+    expect(refresh.status).toBe(200);
+    expect(refresh.headers.get("set-cookie")).toContain("refresh_token=");
+
+    const signOut = await app.request("/auth/sign-out", {
+      ...json({}), headers: { "content-type": "application/json", authorization: `Bearer ${body.accessToken}` },
+    });
+    expect(signOut.status).toBe(200);
+    const meAfter = await app.request("/auth/me", {
+      headers: { authorization: `Bearer ${body.accessToken}` },
+    });
+    expect(meAfter.status).toBe(401);
+  });
+
+  it("wrong password and unknown identifier both 401 INVALID_CREDENTIALS; validation 422", async () => {
+    const { app } = await setup();
+    for (const identifier of ["user@example.com", "ghost@example.com"]) {
+      const res = await app.request("/auth/sign-in", json({
+        identifier, password: "wrong-password", platform: "api",
+      }));
+      expect(res.status).toBe(401);
+      expect(await res.json()).toMatchObject({ error: "INVALID_CREDENTIALS" });
+    }
+    const bad = await app.request("/auth/sign-in", json({ identifier: "user@example.com" }));
+    expect(bad.status).toBe(422);
+  });
+
+  it("mobile platform receives refresh token in body", async () => {
+    const { app } = await setup();
+    const res = await app.request("/auth/sign-in", json({
+      identifier: "user@example.com", password: "correct-horse-9", platform: "mobile",
+    }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ refreshToken: expect.any(String) });
+  });
+});

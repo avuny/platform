@@ -1,8 +1,8 @@
 # products/erp/packages/db
 
-ERP database schema, migrations and repositories.
-
-Product-specific package. Inherits root `AGENTS.md`, the product
-`AGENTS.md`, and `.agents/rules/` (boundaries:
-`.agents/rules/30-boundaries.md`). Never import another product's
-packages; promotion to root `packages/` is earned at second need.
+ERP schema, migrations, repositories. Inherits books `packages/db`
+structure and conventions; deviations named in the PR that makes
+them. Auth tables re-exported from `@avuny/auth/drizzle` (one home,
+plan section 6) — never redeclare them. Migration numbers allocated
+at merge; schema changes need Khaled's gate before migration.
+Inherits root, `products/erp/AGENTS.md`, `.agents/rules/`.
