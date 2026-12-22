@@ -76,6 +76,52 @@ importers:
         specifier: 3.2.3
         version: 3.2.3(@types/node@24.19.5)(@vitest/ui@3.2.7)(jiti@2.7.0)(lightningcss@1.33.0)(supports-color@7.2.0)(yaml@2.9.1)
 
+  packages/hono:
+    dependencies:
+      '@avuny/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@avuny/i18n':
+        specifier: workspace:*
+        version: link:../i18n
+      '@avuny/logger':
+        specifier: workspace:*
+        version: link:../logger
+      '@avuny/utils':
+        specifier: workspace:*
+        version: link:../utils
+      '@avuny/zod':
+        specifier: workspace:*
+        version: link:../zod
+      '@hono/zod-openapi':
+        specifier: ^1.1.5
+        version: 1.6.4(hono@4.13.27)(zod@4.6.7)
+      hono:
+        specifier: ^4.13.13
+        version: 4.13.27
+    devDependencies:
+      '@avuny/tsconfig':
+        specifier: workspace:*
+        version: link:../tsconfig
+      '@types/node':
+        specifier: ^24
+        version: 24.19.5
+      '@vitest/coverage-v8':
+        specifier: 3.2.4
+        version: 3.2.4(supports-color@7.2.0)(vitest@3.2.3)
+      '@vitest/ui':
+        specifier: ^3.2.3
+        version: 3.2.7(vitest@3.2.3)
+      eslint:
+        specifier: ^9.28.0
+        version: 9.39.5(jiti@2.7.0)(supports-color@7.2.0)
+      typescript:
+        specifier: ~5.8.3
+        version: 5.8.3
+      vitest:
+        specifier: 3.2.3
+        version: 3.2.3(@types/node@24.19.5)(@vitest/ui@3.2.7)(jiti@2.7.0)(lightningcss@1.33.0)(supports-color@7.2.0)(yaml@2.9.1)
+
   packages/i18n:
     devDependencies:
       '@avuny/tsconfig':
@@ -1861,6 +1907,10 @@ packages:
   help-me@5.0.0:
     resolution: {integrity: sha512-7xgomUX6ADmcYzFik0HzAxh/73YlKR9bmFzf51CZwR+b6YtzU2m0u49hQCqV6SvlqIqsaxovfwdvbnsw3b/zpg==}
 
+  hono@4.13.27:
+    resolution: {integrity: sha512-5C6wX4P3eIpQpE7bLNu5ED904q9OrKPP4DkXBlu/PAW20332ttTi/bbZF9j5PC60g7jkSxe6BOzkB6XLciq2mQ==}
+    engines: {node: '>=16.9.0'}
+
   hono@5.0.3:
     resolution: {integrity: sha512-2xMH6gh8+aX9cAOtx+IflNZIwEHP5tvs7ENACWW07kyAIAdSqKl3XkfcTvZLfIgmAuPvhOSVcCW6toMOMpHANw==}
     engines: {node: '>=22.12.0'}
@@ -3059,12 +3109,25 @@ snapshots:
 
   '@formatjs/icu-skeleton-parser@2.1.13': {}
 
+  '@hono/zod-openapi@1.6.4(hono@4.13.27)(zod@4.6.7)':
+    dependencies:
+      '@asteasolutions/zod-to-openapi': 9.3.0(zod@4.6.7)
+      '@hono/zod-validator': 0.9.1(hono@4.13.27)(zod@4.6.7)
+      hono: 4.13.27
+      openapi3-ts: 4.6.3
+      zod: 4.6.7
+
   '@hono/zod-openapi@1.6.4(hono@5.0.3)(zod@4.6.7)':
     dependencies:
       '@asteasolutions/zod-to-openapi': 9.3.0(zod@4.6.7)
       '@hono/zod-validator': 0.9.1(hono@5.0.3)(zod@4.6.7)
       hono: 5.0.3
       openapi3-ts: 4.6.3
+      zod: 4.6.7
+
+  '@hono/zod-validator@0.9.1(hono@4.13.27)(zod@4.6.7)':
+    dependencies:
+      hono: 4.13.27
       zod: 4.6.7
 
   '@hono/zod-validator@0.9.1(hono@5.0.3)(zod@4.6.7)':
@@ -4017,6 +4080,8 @@ snapshots:
   has-flag@4.0.0: {}
 
   help-me@5.0.0: {}
+
+  hono@4.13.27: {}
 
   hono@5.0.3: {}
 
