@@ -1,0 +1,36 @@
+# Lessons
+
+What already burned us, newest first, so it costs tokens once.
+Each entry: date, what happened, the rule it produced and where
+that rule lives. Delete an entry only when its rule is enforced
+by lint/CI/gate and the story no longer teaches anything.
+
+## 2026-12-22 — five idle hours on a gated lane
+
+S0 characterisation proof landed overnight; the coordinator
+then waited ~5 hours on reviewer merges and owner rulings
+before starting S1, although schema draft, package skeleton,
+erp/api structure, tests, and reviews were all unblocked.
+Owner ruling: a gate, ruling wait, or merge queue blocks one
+step, never the lane. Next train starts before the current
+issue closes; blocked means name blocker/owner/default on the
+board, then take other work; the coordinator is audited like
+everyone, silence and zero closures named. Rule home:
+`.agents/rules/50-lanes.md`.
+
+## 2026-12-22 — migration review missed package.json shape
+
+The zod migration PR merged after review checked that scripts
+existed, not that they matched books: single-line JSON, dist
+exports, dropped scripts/devDeps, loosened versions. Owner
+caught it. Rule: migration PRs are compared against the books
+original file by file, both directions, zero unnamed
+divergences. Rule home: `.agents/rules/30-boundaries.md`.
+
+## 2026-12-21 — books memory sprawl is the anti-pattern
+
+Books `docs/memory/board.md` went stale (generated snapshot
+never regenerated) while rules/decisions duplicated specs and
+contradicted live boards. Platform memory therefore keeps
+pointers and dated snapshots only, one home per fact, budgets
+enforced. See `README.md` in this folder.
