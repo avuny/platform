@@ -12,6 +12,8 @@ path you will touch. Nearest wins; exceptions are written explicitly.
 - Rules (one home each): `.agents/rules/`
 - Procedures: `.agents/skills/` · Operating flow: `.agents/workflows/`
 - Decisions: `docs/decisions/` (one file per decision, generated index)
+- Repo memory: `docs/memory/` (roster/lanes, decisions index,
+  lessons, dated board snapshot; pointers, never copies)
 - Enforcement: `.github/workflows/`, `packages/lint-config/`
 
 ## Non-negotiables (details in rules)
@@ -22,7 +24,8 @@ path you will touch. Nearest wins; exceptions are written explicitly.
   `.agents/rules/30-boundaries.md`
 - Theme roles, never raw values outside theme files:
   `.agents/rules/40-theme.md`
-- One lane, finish-first, never merge your own PR:
+- One lane, finish-first, never merge your own PR; a gate
+  blocks one step, never the lane (never idle):
   `.agents/rules/50-lanes.md`
 - Fleet Sync board: check issue #6 before starting/resuming work;
   post per cadence/shape in `.agents/rules/50-lanes.md`.

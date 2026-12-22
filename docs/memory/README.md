@@ -1,0 +1,40 @@
+# Repo memory
+
+Working memory for every agent, not a spec. Where a file here
+disagrees with a rule, decision record, plan, or the live board,
+that source wins and this file is the bug — fix it in the same PR
+that notices. Purpose: no agent rediscovers roster, lanes,
+rulings, or traps from chat scroll.
+
+## One home per fact
+
+| Fact | Home | Here |
+| --- | --- | --- |
+| Standing rules | `.agents/rules/` | pointer only |
+| Architecture decisions | `docs/decisions/` | index line |
+| Auth divergences/rulings | divergence log (PR #17) | index line |
+| Live coordination | Fleet Sync issue #6 | dated snapshot |
+| Current roster/lanes | `lanes.md` | yes, dated |
+| Lessons/traps | `lessons.md` | yes, dated |
+
+Link, never copy. A fact restated here in full will drift; an
+index line with a date and a link cannot silently contradict.
+
+## Files
+
+- `board.md` — dated snapshot of queue/roster state plus the
+  regeneration recipe. The live board (#6) always wins.
+- `lanes.md` — who owns what now, next train per agent.
+- `decisions.md` — index of owner rulings with dates/sources.
+- `lessons.md` — what already burned us, newest first.
+
+## Discipline
+
+- Every entry carries its date; undated entries are not trusted.
+- Snapshot files state when they were taken and from what.
+- Update memory in the PR that changes the fact, not later.
+- Budgets: each file here <= 120 lines, enforced by
+  `scripts/guidance-check.mjs`. Archive by deleting superseded
+  lines; git history is the archive.
+- No contact details, secrets, or chat transcripts in memory.
+  Cite an owner ruling by date/time, never by pasting messages.
