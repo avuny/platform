@@ -1,6 +1,5 @@
 import {
   ClientErrorStatusCode,
-  ContentfulStatusCode,
   ServerErrorStatusCode,
 } from "../http/http-status.js";
 
