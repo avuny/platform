@@ -1,0 +1,89 @@
+@import "tailwindcss";
+
+/* Two-layer theme (40-theme.md, frontend-standards §1.6): role names
+   are the contract, values live only here. Palettes are designed
+   dark and light, not inverted; flat slate, blue primary, hairline
+   borders, radii 6-10px. Brand values are an open Khaled item
+   (frontend-standards §7): neutral slate/blue until ruled.
+   Arabic font bundling is likewise open: the stack names Noto Sans
+   Arabic first for ar, bundling decision pending; letter-spacing is
+   never applied to Arabic (breaks joins). */
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+:root {
+  --background: oklch(0.985 0.002 247);
+  --foreground: oklch(0.21 0.03 256);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.21 0.03 256);
+  --primary: oklch(0.52 0.19 259);
+  --primary-foreground: oklch(0.99 0.005 247);
+  --muted: oklch(0.96 0.005 247);
+  --muted-foreground: oklch(0.47 0.03 256);
+  --border: oklch(0.9 0.008 247);
+  --input: oklch(0.87 0.01 247);
+  --ring: oklch(0.62 0.16 259);
+  --destructive: oklch(0.55 0.2 27);
+  --destructive-foreground: oklch(0.99 0.005 247);
+  --radius: 0.5rem;
+}
+
+[data-theme="dark"] {
+  --background: oklch(0.17 0.02 256);
+  --foreground: oklch(0.93 0.01 247);
+  --card: oklch(0.21 0.025 256);
+  --card-foreground: oklch(0.93 0.01 247);
+  --primary: oklch(0.65 0.17 259);
+  --primary-foreground: oklch(0.16 0.03 256);
+  --muted: oklch(0.25 0.025 256);
+  --muted-foreground: oklch(0.72 0.02 247);
+  --border: oklch(0.3 0.025 256);
+  --input: oklch(0.34 0.03 256);
+  --ring: oklch(0.7 0.14 259);
+  --destructive: oklch(0.68 0.19 27);
+  --destructive-foreground: oklch(0.16 0.03 256);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-md: var(--radius);
+  --radius-lg: calc(var(--radius) + 2px);
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family:
+    ui-sans-system, system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+    sans-serif;
+}
+
+[lang="ar"] body,
+[dir="rtl"] body {
+  font-family:
+    "Noto Sans Arabic", "Segoe UI", Tahoma, ui-sans-system, system-ui,
+    sans-serif;
+  letter-spacing: normal;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
