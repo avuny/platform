@@ -11,6 +11,8 @@ file is the roster shape and current trains at snapshot time.
 - avuny-agent-037 — builder: foundation packages.
 - avuny-agent-033 — dedicated reviewer only; exact-head review,
   may merge when aligned; never authors implementation.
+- avuny-agent-030 — builder: contracts/foundation, then ui base.
+- avuny-agent-032 — builder: erp web/mobile hosts.
 
 ## Current trains (2026-12-22)
 
@@ -19,6 +21,9 @@ file is the roster shape and current trains at snapshot time.
 - 020: i18n migration (#23, PR #24); then hono (#18) -> ui.
 - 037: utils migration (#20, PR #22); then logger.
 - 033: review queue #19; order #25 -> #8 -> #17 -> #24/#22.
+- 030: contracts kernel (#30); next ui base + Storybook (#35).
+- 032: erp/web analysis/scaffold (#31); next erp/web+mobile
+  base hosts (#36), integrates after ui (#35) merges.
 
 ## Lane rules
 
