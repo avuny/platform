@@ -1,6 +1,14 @@
-import { Hono, type Context } from "hono";
+import { createRoute, OpenAPIHono, type Hook } from "@hono/zod-openapi";
+import type { Context } from "hono";
+import { z } from "@avuny/zod";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
-import { refreshRequestSchema, signInRequestSchema } from "./contracts.js";
+import {
+  apiValidationErrorSchema,
+  authErrorSchema,
+  refreshRequestSchema,
+  sessionTokensSchema,
+  signInRequestSchema,
+} from "./contracts.js";
 import {
   AuthErrorCode,
   authErrorHttpStatus,
@@ -11,10 +19,105 @@ import { authPolicy } from "./rules.js";
 import type { AuthService, SessionTokens } from "./service.js";
 import type { SessionPlatform } from "./types.js";
 
-// Standalone auth routes (plan 5.1). Cookie in, cookie out: a refresh
-// token that arrived as a cookie leaves only as a cookie (4.6).
-// Client IP/platform/cookie handling ported from books
-// auth/shell/cookie.helper.ts (D-0005).
+// Standalone auth routes (plan 5.1), Hono OpenAPI like books
+// apps/server (Khaled 2026-12-22): createRoute definitions with
+// operationId/tags/summary/request/responses on an OpenAPIHono
+// router, never plain hono. Named dependency: when @avuny/hono
+// migrates (issue #18), createOpenAPIRouter/handleResult replace
+// the local router + validation hook below, and the product api
+// adopts books' build-time generated OpenAPI document.
+// Cookie in, cookie out (plan 4.6). Client IP/platform/cookie
+// handling ported from books auth/shell/cookie.helper.ts (D-0005).
+
+// Books @avuny/hono validationHook shape: 422 VALIDATION_ERROR with
+// per-field issues. Local until @avuny/hono lands (issue #18).
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- books @avuny/hono Hook<any, any, any, any>
+const validationHook: Hook<any, any, any, any> = (result, c) => {
+  if (result.success) return undefined;
+  return c.json(
+    {
+      success: false,
+      type: "validation",
+      code: "VALIDATION_ERROR",
+      message: "Invalid request data",
+      errors: result.error.issues.map((issue) => ({
+        path: issue.path.filter(
+          (key): key is string | number => typeof key !== "symbol",
+        ),
+        code: issue.code,
+        message: issue.message,
+      })),
+    },
+    422,
+  );
+};
+
+const errorResponse = (description: string) => ({
+  description,
+  content: { "application/json": { schema: authErrorSchema } },
+});
+const validationErrorResponse = {
+  422: {
+    description: "Validation error",
+    content: { "application/json": { schema: apiValidationErrorSchema } },
+  },
+} as const;
+
+const signInRoute = createRoute({
+  method: "post",
+  path: "/auth/sign-in",
+  operationId: "signIn",
+  tags: ["auth"],
+  summary: "Sign in with any identifier and password",
+  request: {
+    body: { content: { "application/json": { schema: signInRequestSchema } } },
+  },
+  responses: {
+    200: {
+      description: "Sign-in successful",
+      content: { "application/json": { schema: sessionTokensSchema } },
+    },
+    401: errorResponse("Invalid credentials"),
+    403: errorResponse("Account suspended"),
+    429: errorResponse("Too many attempts"),
+    ...validationErrorResponse,
+  },
+});
+
+const refreshRoute = createRoute({
+  method: "post",
+  path: "/auth/refresh",
+  operationId: "refreshToken",
+  tags: ["auth"],
+  summary: "Rotate refresh token and obtain new access token",
+  request: {
+    body: { content: { "application/json": { schema: refreshRequestSchema } } },
+  },
+  responses: {
+    200: {
+      description: "Token refreshed successfully",
+      content: { "application/json": { schema: sessionTokensSchema } },
+    },
+    401: errorResponse("Refresh token invalid, expired, or reused"),
+    403: errorResponse("Missing required security header for web refresh"),
+    ...validationErrorResponse,
+  },
+});
+
+const signOutRoute = createRoute({
+  method: "post",
+  path: "/auth/sign-out",
+  operationId: "signOut",
+  tags: ["auth"],
+  summary: "Sign out and revoke the current session",
+  responses: {
+    200: {
+      description: "Signed out",
+      content: { "application/json": { schema: z.boolean() } },
+    },
+    401: errorResponse("Authentication required"),
+  },
+});
 const REFRESH_COOKIE = "refresh_token";
 const REFRESH_COOKIE_PATH = "/auth";
 
@@ -95,8 +198,12 @@ export function createAuthRoutes(
       options.translateError?.(error, acceptLanguage) ??
       authErrorMessageKey[error],
   });
-  function respond<T>(c: Context, result: AuthResult<T>) {
-    if (result.ok) return c.json(result.data as Record<string, unknown>);
+  // Error responses only; success bodies are returned typed by each
+  // route handler so OpenAPI response types stay exact.
+  function respondError(
+    c: Context,
+    result: Extract<AuthResult<unknown>, { ok: false }>,
+  ) {
     return c.json(
       errorBody(result.error, c.req.header("accept-language") ?? null),
       authErrorHttpStatus[result.error] as 401,
@@ -118,21 +225,10 @@ export function createAuthRoutes(
   };
   const clientIp = (c: Context) =>
     getClientIp((n) => c.req.header(n), options.nodeEnv) ?? null;
-  const app = new Hono();
+  const app = new OpenAPIHono({ defaultHook: validationHook });
 
-  app.post("/auth/sign-in", async (c) => {
-    const parsed = signInRequestSchema.safeParse(
-      await c.req.json().catch(() => null),
-    );
-    if (!parsed.success) {
-      return c.json(
-        errorBody(
-          AuthErrorCode.VALIDATION_ERROR,
-          c.req.header("accept-language") ?? null,
-        ),
-        422,
-      );
-    }
+  app.openapi(signInRoute, async (c) => {
+    const parsed = { success: true as const, data: c.req.valid("json") };
     const platform = getClientPlatform((n) => c.req.header(n));
     const result = await service.signIn({
       ...parsed.data,
@@ -143,15 +239,14 @@ export function createAuthRoutes(
     });
     if (result.ok && platform === "web") {
       setRefreshCookie(c, result.data.refreshToken);
-      const body: Record<string, unknown> = { ...result.data };
-      delete body.refreshToken;
-      return c.json(body);
+      const body = { ...result.data, refreshToken: undefined };
+      return c.json(body, 200);
     }
-    if (result.ok) return c.json({ ...result.data });
-    return respond(c, result);
+    if (result.ok) return c.json(result.data, 200);
+    return respondError(c, result);
   });
 
-  app.post("/auth/refresh", async (c) => {
+  app.openapi(refreshRoute, async (c) => {
     const platform = getClientPlatform((n) => c.req.header(n));
     // Books D5: web cookie refresh requires the X-Requested-With
     // header (CSRF defence for the cookie path).
@@ -165,9 +260,7 @@ export function createAuthRoutes(
       );
     }
     const cookieToken = getCookie(c, REFRESH_COOKIE);
-    const parsed = refreshRequestSchema.safeParse(
-      await c.req.json().catch(() => ({})),
-    );
+    const parsed = { success: true as const, data: c.req.valid("json") };
     const token =
       platform === "web"
         ? (cookieToken ?? (parsed.success ? parsed.data.refreshToken : undefined))
@@ -189,20 +282,19 @@ export function createAuthRoutes(
     });
     if (result.ok && cookieToken) {
       setRefreshCookie(c, result.data.refreshToken);
-      const body: Record<string, unknown> = { ...result.data };
-      delete body.refreshToken;
-      return c.json(body);
+      const body = { ...result.data, refreshToken: undefined };
+      return c.json(body, 200);
     }
-    if (result.ok) return c.json({ ...result.data });
-    return respond(c, result);
+    if (result.ok) return c.json(result.data, 200);
+    return respondError(c, result);
   });
 
-  app.post("/auth/sign-out", async (c) => {
+  app.openapi(signOutRoute, async (c) => {
     const auth = await requireAuthFromHeader(
       service,
       c.req.header("authorization"),
     );
-    if (!auth.ok) return respond(c, auth);
+    if (!auth.ok) return respondError(c, auth);
     const result = await service.signOut({
       sessionId: auth.data.sessionId,
       ip: clientIp(c),
@@ -213,7 +305,8 @@ export function createAuthRoutes(
       path: REFRESH_COOKIE_PATH,
       domain: options.cookieDomain || undefined,
     });
-    return respond(c, result);
+    if (!result.ok) return respondError(c, result);
+    return c.json(true, 200);
   });
 
   return app;

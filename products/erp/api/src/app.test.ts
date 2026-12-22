@@ -100,6 +100,22 @@ describe("erp/api auth integration", () => {
     });
   });
 
+  it("serves OpenAPI document and docs like books", async () => {
+    const { app } = await setup();
+    const doc = await app.request("/openapi.json");
+    expect(doc.status).toBe(200);
+    const body = (await doc.json()) as {
+      openapi: string;
+      paths: Record<string, unknown>;
+    };
+    expect(body.openapi).toBe("3.1.0");
+    expect(Object.keys(body.paths)).toEqual(
+      expect.arrayContaining(["/auth/sign-in", "/auth/refresh", "/auth/me"]),
+    );
+    const docs = await app.request("/docs");
+    expect(docs.status).toBe(200);
+  });
+
   it("mobile platform (header, books pattern) receives refresh token in body", async () => {
     const { app } = await setup();
     const res = await app.request("/auth/sign-in", {

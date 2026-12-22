@@ -19,9 +19,13 @@ export const signInRequestSchema = z.object({
 });
 export type SignInRequest = z.infer<typeof signInRequestSchema>;
 
-export const refreshRequestSchema = z.object({
-  refreshToken: z.string().min(1).optional(),
-});
+// Books RefreshBodySchema: body optional (web sends cookie only).
+export const refreshRequestSchema = z
+  .object({
+    refreshToken: z.string().min(1).optional(),
+  })
+  .optional()
+  .default({});
 
 export const sessionTokensSchema = z.object({
   identityId: z.string(),
@@ -39,4 +43,20 @@ export const authErrorSchema = z.object({
   error: z.enum(Object.values(AuthErrorCode) as [string, ...string[]]),
   messageKey: z.string(),
   msg: z.string(),
+});
+
+// Books apiValidationErrorSchema shape (packages/contracts/src/
+// errors): the OpenAPI validation hook answers 422 with this.
+export const apiValidationErrorSchema = z.object({
+  success: z.literal(false),
+  type: z.literal("validation"),
+  code: z.literal("VALIDATION_ERROR"),
+  message: z.string(),
+  errors: z.array(
+    z.object({
+      path: z.array(z.union([z.string(), z.number()])),
+      code: z.string(),
+      message: z.string(),
+    }),
+  ),
 });

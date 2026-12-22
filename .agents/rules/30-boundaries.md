@@ -94,3 +94,17 @@
   universal kebab-case (`get-enum.ts`, never `getEnum.ts`).
 - Reviewers reject unnamed divergences from books and ask for the
   books source that was analysed.
+
+## API routes: Hono OpenAPI like books
+
+- Product APIs use Hono OpenAPI exactly like books `apps/server`
+  (Khaled, 2026-12-22): `createRoute` definitions (operationId,
+  tags, summary, request/response schemas) on `OpenAPIHono`,
+  `/openapi.json` + `/docs` swagger UI. Plain hono routes are a
+  divergence needing named approval.
+- The OpenAPI document is generated at build time and served as
+  constant bytes, never built per request in the Worker (books
+  #1641: building it cost 444-1,093 ms CPU and 503/1102'd docs).
+- `@avuny/hono` (migrating, issue #18) owns `createOpenAPIRouter`,
+  the validation hook and `handleResult`; until it lands, local
+  equivalents are named dependencies to swap, not new patterns.

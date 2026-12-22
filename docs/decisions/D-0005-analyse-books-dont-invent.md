@@ -54,3 +54,16 @@ previous-hash reuse), idle+absolute session expiry (Q2),
 suspension revokes + refresh refuses (D-AUTH-08), WEAK_PASSWORD
 422 before proof (D-AUTH-05), kid header (plan 4.6), cookie path
 `/auth` matching this api's mount (books `/api/auth`).
+
+## Amendment: Hono OpenAPI (Khaled, 2026-12-22 07:57 EET)
+
+"We will use hono open api like server in books." S1's plain-hono
+routes were another unnamed divergence. Fixed in PR #26: auth
+routes are `createRoute` definitions on `OpenAPIHono`
+(@hono/zod-openapi, books version), books validation-hook shape,
+erp/api serves `/openapi.json` + `/docs` swagger UI. Named
+dependency: `@avuny/hono` migration (issue #18, agent-020) brings
+`createOpenAPIRouter`/`handleResult` and books' build-time
+generated document served as constant bytes (#1641); the local
+router/hook and once-at-startup document build are swapped then.
+Rule home: `.agents/rules/30-boundaries.md` (API routes section).
