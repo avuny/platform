@@ -9,15 +9,6 @@ export type Locale = (typeof locales)[number]
 
 export const defaultLocale: Locale = "en"
 
-export type Direction = "ltr" | "rtl"
-
-const directions: Record<Locale, Direction> = {
-  en: "ltr",
-  ar: "rtl",
-}
-
-export const getDirection = (locale: Locale): Direction => directions[locale]
-
 export const isLocale = (value: unknown): value is Locale =>
   typeof value === "string" && (locales as readonly string[]).includes(value)
 

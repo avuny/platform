@@ -5,7 +5,7 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "private": true,
-  "description": "Shared locale types, default locale, text direction (LTR/RTL), and resolveLocale. Single source of truth for supported locales.",
+  "description": "Shared locale types, default locale, and resolveLocale. Single source of truth for supported locales.",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

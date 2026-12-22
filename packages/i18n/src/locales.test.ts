@@ -1,11 +1,10 @@
 // Characterisation tests for the behaviour migrated from
-// avuny/books packages/i18n (which had no tests). src/locales.ts is
-// byte-identical to the books original; these tests pin its
-// behaviour before any cleanup.
+// avuny/books packages/i18n (which had no tests). These tests pin
+// the migrated behaviour; getDirection/Direction were abandoned
+// (zero books consumers, Khaled migration rule 2026-12-22).
 import { describe, expect, it } from "vitest";
 import {
   defaultLocale,
-  getDirection,
   isLocale,
   localeLabels,
   locales,
@@ -17,11 +16,6 @@ describe("@avuny/i18n locales", () => {
     expect(locales).toEqual(["en", "ar"]);
     expect(defaultLocale).toBe("en");
     expect(localeLabels).toEqual({ en: "En", ar: "Ar" });
-  });
-
-  it("maps en to ltr and ar to rtl", () => {
-    expect(getDirection("en")).toBe("ltr");
-    expect(getDirection("ar")).toBe("rtl");
   });
 
   it("isLocale accepts only exact supported tags", () => {
