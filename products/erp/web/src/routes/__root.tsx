@@ -24,7 +24,7 @@ const RootLayout = () => {
       </a>
       <header className="border-b border-border bg-card">
         <div className="mx-auto flex max-w-6xl items-center gap-4 px-4 py-3">
-          <span className="font-semibold tracking-tight">
+          <span className="font-semibold ltr:tracking-tight">
             {t("shell.appName")}
           </span>
           <nav className="flex items-center gap-3 text-sm">

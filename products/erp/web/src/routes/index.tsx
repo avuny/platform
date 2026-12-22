@@ -6,7 +6,7 @@ const HomePage = () => {
   const { t } = useTranslation();
   return (
     <section className="grid max-w-2xl gap-3">
-      <h1 className="text-2xl font-semibold tracking-tight">
+      <h1 className="text-2xl font-semibold ltr:tracking-tight">
         {t("shell.welcomeTitle")}
       </h1>
       <p className="text-muted-foreground">{t("shell.welcomeBody")}</p>
