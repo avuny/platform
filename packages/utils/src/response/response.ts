@@ -3,38 +3,11 @@ import {
   ContentfulStatusCode,
   ServerErrorStatusCode,
 } from "../http/http-status.js";
-import { Result } from "../result/result.js";
 
 export type ErrorMeta = {
   statusCode: ClientErrorStatusCode | ServerErrorStatusCode;
   responseMessage: string;
 };
-
-export function resultToResponse<T, E extends string>(
-  result: Result<T, E>,
-  errorMap?: Record<E, ErrorMeta>,
-  successStatusCode = 200,
-) {
-  if (!result.success) {
-    const errorCode = result.error;
-    //
-    const error = errorMap?.[errorCode];
-
-    return {
-      status: error?.statusCode || (successStatusCode as ContentfulStatusCode),
-      body: {
-        success: false as const,
-        code: errorCode,
-        message: error?.responseMessage,
-      },
-    };
-  }
-
-  return {
-    status: successStatusCode as ContentfulStatusCode,
-    body: { success: true as const, data: result.data },
-  };
-}
 
 export function resultToErrorResponse<E extends string, S extends number>(
   error: E,

@@ -5,7 +5,7 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "private": true,
-  "description": "Server-side utility helpers: Result pattern, response mapping, HTTP status types, cursor pagination, error mapping and shared zod schemas.",
+  "description": "Server-side utility helpers: Result pattern, response mapping, HTTP status types, cursor pagination and shared zod schemas.",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
