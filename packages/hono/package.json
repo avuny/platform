@@ -1,0 +1,47 @@
+{
+  "name": "@avuny/hono",
+  "version": "0.0.0",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "private": true,
+  "description": "Shared Hono middleware, OpenAPI router factory, result handler and request language resolution.",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
+    "build": "tsc -p tsconfig.build.json",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:ui": "vitest --ui",
+    "test:coverage": "vitest run --coverage",
+    "clean:build": "rm -rf dist tsconfig.build.tsbuildinfo .turbo",
+    "clean:modules": "rm -rf node_modules",
+    "clean:all": "pnpm clean:modules && pnpm clean:build"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "@vitest/coverage-v8": "3.2.4",
+    "@vitest/ui": "^3.2.3",
+    "eslint": "^9.28.0",
+    "typescript": "~5.8.3",
+    "vitest": "3.2.3",
+    "@avuny/tsconfig": "workspace:*"
+  },
+  "dependencies": {
+    "@avuny/contracts": "workspace:*",
+    "@avuny/i18n": "workspace:*",
+    "@avuny/logger": "workspace:*",
+    "@avuny/utils": "workspace:*",
+    "@avuny/zod": "workspace:*",
+    "@hono/zod-openapi": "^1.1.5",
+    "hono": "^4.13.13"
+  }
+}
