@@ -18,7 +18,7 @@ keep it; where books has a named gap, fix it here, not by invention.
 | 3 | Adult professional shipped-product look: flat slate, dense real data, blue primary, green only for completed states, radii 6–10px, hairline borders, uppercase micro-labels, full app chrome; no gradients/glow/cute concept/oversized radii/excess whitespace | 2026-12-21 00:32, workout v1 rejected vs his 3 reference screenshots | v1 read basic/childish | Workout design package; gap in repo — this doc |
 | 4 | Dark AND light both first-class, equally polished; light never an inversion/afterthought; AA contrast both, script-computed | 2026-12-21 00:34 | He checked it was explicit in the prompt | `40-theme.md` (partial); this doc |
 | 5 | Modern clean UI, functional animation only; motion never delays the core action; respect reduced-motion | 2026-12-20/21 workout spec + v2 | Gym-floor speed | Gap — this doc |
-| 6 | Two-layer theme: `packages/ui` owns role names + components, no values; each app `global.css` owns values; `ui-tokens` is the role contract/parity; runtime switching via CSS variables; user themes AA-validated before offered | 2026-12-21 Q&A C13, scaffold | One component set, per-app brand, no rebuild | `40-theme.md`, D-0001 area |
+| 6 | Two-layer theme: `packages/web-ui` + `packages/mobile-ui` own role names + components, no values; each app `global.css` owns values; `ui-tokens` is the role contract/parity; runtime switching via CSS variables; user themes AA-validated before offered | 2026-12-21 Q&A C13, scaffold | One component set, per-app brand, no rebuild | `40-theme.md`, D-0001 area |
 | 7 | Workout mobile on Uniwind (Tailwind + runtime theme), not StyleSheet | 2026-12-21 five proposals approved | Runtime theme switching | Scaffold/decisions memory; verify in repo |
 | 8 | erp web + admin EN/AR RTL from first design step; Arabic letter-spacing never (breaks joins); tabular numbers for money/tables | 2026-12-21 proposals; books practice | RTL is structural, not a translation pass | `surfaces/web/AGENTS.md` |
 | 9 | Contracts carry codes + stable message keys only; translations owned by i18n/intl en/ar with enforced parity; no `*_ar`/`*_en` columns | 2026-12-22 07:45 correction; i18n standard 2026-12-20 | Contracts purity; scalable locales | `30-boundaries.md`, D-0004 (PR #26) |
@@ -139,9 +139,17 @@ keep it; where books has a named gap, fix it here, not by invention.
 
 ## 4. Component and folder boundaries
 
-- `packages/ui`: primitives + blocks (data-table, form, layout),
-  router-agnostic via adapter, role names only, no product imports,
-  no fetching. `packages/ui-tokens`: role contract + parity check.
+- `packages/web-ui` (`@avuny/web-ui`): books `packages/ui`
+  migrated used-only, refactored/enhanced to the new rules —
+  primitives + blocks (data-table, form, layout), router-agnostic
+  via adapter, role names only, no product imports, no fetching.
+  `packages/mobile-ui` (`@avuny/mobile-ui`): same component
+  names/props/layers pattern on Uniwind + React Native Reusables
+  (shadcn-style; CLI copies source in, owned and refactored here,
+  Uniwind variant only). Khaled directed these homes 2026-12-22
+  11:21 EET; the `packages/ui` stub is renamed/split into them in
+  issue #35 — no third ui package. `packages/ui-tokens`: role
+  contract + parity check. 032 erp hosts consume web-ui/mobile-ui.
 - Product web: `features/<name>-module/` anatomy as books; shared
   pickers/badges used by many modules live in `features/lib` or ui
   blocks, never inside a sibling module (books coupling lesson).
