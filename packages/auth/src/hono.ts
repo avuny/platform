@@ -116,6 +116,9 @@ const signOutRoute = createRoute({
       content: { "application/json": { schema: z.boolean() } },
     },
     401: errorResponse("Authentication required"),
+    // Plan 4.6: sign-out deletes the auth cookie, so an Origin outside
+    // the allowlist is refused before the cookie is touched.
+    403: errorResponse("Origin not allowed"),
   },
 });
 const REFRESH_COOKIE = "refresh_token";
@@ -340,7 +343,11 @@ export function createAuthRoutes(
       userAgent: c.req.header("user-agent") ?? null,
       requestId: c.req.header("x-request-id") ?? null,
     });
-    if (result.ok && cookieToken) {
+    // Same rule as sign-in, keyed on the resolved platform rather than
+    // on whether a cookie happened to arrive: a web request never gets a
+    // refresh token in a body, so an Origin-bearing request that presents
+    // a body token still leaves with a cookie (plan 4.6).
+    if (result.ok && platform === "web") {
       setRefreshCookie(c, result.data.refreshToken);
       const body = { ...result.data, refreshToken: undefined };
       return c.json(body, 200);
@@ -350,6 +357,17 @@ export function createAuthRoutes(
   });
 
   app.openapi(signOutRoute, async (c) => {
+    // Plan 4.6: a write that deletes an auth cookie checks its Origin,
+    // same as the writes that set one.
+    if (originRefused(c)) {
+      return c.json(
+        errorBody(
+          AuthErrorCode.INVALID_CREDENTIALS,
+          c.req.header("accept-language") ?? null,
+        ),
+        403,
+      );
+    }
     const auth = await requireAuthFromHeader(
       service,
       c.req.header("authorization"),

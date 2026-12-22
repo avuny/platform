@@ -171,4 +171,46 @@ describe("erp/api auth integration", () => {
     expect(res.status).toBe(403);
     expect(res.headers.get("set-cookie")).toBeNull();
   });
+
+  it("a browser refresh with a body token and no cookie leaves with a cookie, not a token", async () => {
+    const { app } = await setup();
+    // Get a refresh token the mobile way, so the test has one to present.
+    const mobile = await app.request("/auth/sign-in", {
+      ...json({ identifier: "user@example.com", password: "correct-horse-9" }),
+      headers: { "content-type": "application/json", "x-client-platform": "mobile" },
+    });
+    const { refreshToken } = await mobile.json() as { refreshToken: string };
+    expect(refreshToken).toEqual(expect.any(String));
+    // Now present it from a browser: Origin present, no refresh cookie.
+    const res = await app.request("/auth/refresh", {
+      ...json({ refreshToken }),
+      headers: {
+        "content-type": "application/json",
+        "x-requested-with": "XMLHttpRequest",
+        origin: "https://erp.example",
+      },
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("set-cookie") ?? "").toContain("refresh_token=");
+    const body = await res.json() as { refreshToken?: string };
+    expect(body.refreshToken).toBeUndefined();
+  });
+
+  it("sign-out refuses an Origin outside the allowlist before touching the cookie", async () => {
+    const { app } = await setup({ allowedOrigins: ["https://erp.example"] });
+    const signIn = await app.request("/auth/sign-in", json({
+      identifier: "user@example.com", password: "correct-horse-9",
+    }));
+    const body = await signIn.json() as { accessToken: string };
+    const res = await app.request("/auth/sign-out", {
+      ...json({}),
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${body.accessToken}`,
+        origin: "https://evil.example",
+      },
+    });
+    expect(res.status).toBe(403);
+    expect(res.headers.get("set-cookie")).toBeNull();
+  });
 });
