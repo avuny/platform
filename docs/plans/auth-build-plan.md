@@ -578,7 +578,7 @@ Order:
 3. `@avuny/logger`, with no secrets or personal data in metadata
 4. `@avuny/hono`
 5. `@avuny/i18n` (en/ar, RTL)
-6. `@avuny/ui`, last
+6. `@avuny/web-ui` + `@avuny/mobile-ui` (renamed/split from the `@avuny/ui` stub, issue #35), last
 
 Standard per package:
 

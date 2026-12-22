@@ -1,7 +1,8 @@
 # Single-owner packages; product lanes own their product.
 packages/sync/ @avuny
 packages/ui-tokens/ @avuny
-packages/ui/ @avuny
+packages/web-ui/ @avuny
+packages/mobile-ui/ @avuny
 packages/contracts/ @avuny
 packages/auth/ @avuny
 packages/lint-config/ @avuny
