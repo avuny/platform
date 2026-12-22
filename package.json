@@ -11,7 +11,8 @@
     "lint": "turbo run lint && eslint .",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
-    "guidance-check": "node scripts/guidance-check.mjs"
+    "guidance-check": "node scripts/guidance-check.mjs",
+    "decisions-index": "node scripts/decisions-index.mjs"
   },
   "devDependencies": {
     "turbo": "^2.0.0",
