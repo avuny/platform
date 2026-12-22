@@ -1,0 +1,20 @@
+# packages/api-client
+
+Universal headless api-client kit (issue #50). Generated clients are
+Orval output committed per product surface, never hand-written and
+never edited here; this package owns only the shared logic around
+them: fetch mutator, `messageKey` error parsing, and the form /
+cursor / list-state / boundary hooks as they land.
+
+- No markup, no theme values, no router imports: web-ui/mobile-ui
+  own rendering, hosts own navigation and inject base URL, token
+  provider and locale.
+- Errors carry stable `code` + `messageKey` only (D-0004):
+  translations live in i18n/intl, never in this package.
+- Fetch mutator is the named divergence from books' axios mutator
+  (coordinator ruling on #6, 2026-12-23): one mutator serves web
+  and React Native hosts.
+- Only a surface's `*-api.ts` wrappers import its generated client;
+  screens consume normalized values.
+
+Inherits root `AGENTS.md` and `.agents/rules/`.
