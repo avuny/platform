@@ -58,4 +58,19 @@ export default [
       ]}],
     },
   },
+  // @avuny/auth/contracts purity (D-0004, Khaled 2026-12-22): the
+  // contracts entry is client-safe, so it (and errors.ts, its only
+  // local dependency) may import zod and ./errors.js only — never
+  // core, crypto, drizzle, hono, ports, or any server code. A
+  // frontend importing ./contracts must never pull server code.
+  {
+    basePath: repoRoot,
+    files: ["packages/auth/src/contracts.ts", "packages/auth/src/errors.ts"],
+    rules: {
+      "no-restricted-imports": ["error", { patterns: [
+        { regex: "^(?!@avuny/zod$|zod$|\\./errors\\.js$).+",
+          message: "auth/contracts purity (D-0004): only zod and ./errors.js may be imported here; server code (core/crypto/drizzle/hono/ports) must never reach clients." },
+      ]}],
+    },
+  },
 ];

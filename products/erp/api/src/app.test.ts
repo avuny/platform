@@ -1,0 +1,216 @@
+import { hashPassword } from "@avuny/auth";
+import { createMemoryAuthStore } from "@avuny/auth/testing";
+import { describe, expect, it } from "vitest";
+import type { AuthRoutesOptions } from "@avuny/auth/hono";
+import { createErpApiApp } from "./app.js";
+
+// Integration: real Hono app + real auth service (in-memory store
+// until the schema gate lets the drizzle store + Postgres land).
+async function setup(routeOptions: Omit<AuthRoutesOptions, "translateError"> = {}) {
+  const mem = createMemoryAuthStore();
+  mem.seedIdentity({
+    identifier: {
+      type: "email", valueNormalised: "user@example.com",
+      isPrimary: true, verifiedAt: new Date(),
+    },
+    passwordHash: await hashPassword("correct-horse-9"),
+  });
+  const { app } = createErpApiApp({
+    store: mem.store,
+    keys: {
+      identifierHmacKey: "test-hmac", keyVersion: 1,
+      accessTokenKey: "test-signing", accessTokenKid: "k1",
+    },
+  }, routeOptions);
+  return { app, mem };
+}
+const json = (body: unknown) => ({
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+describe("erp/api auth integration", () => {
+  it("sign-in (web) sets HttpOnly refresh cookie, /auth/me, refresh rotates cookie, sign-out revokes", async () => {
+    const { app } = await setup();
+    const signIn = await app.request("/auth/sign-in", json({
+      identifier: "user@example.com", password: "correct-horse-9",
+    }));
+    expect(signIn.status).toBe(200);
+    const cookie = signIn.headers.get("set-cookie") ?? "";
+    expect(cookie).toContain("refresh_token=");
+    expect(cookie.toLowerCase()).toContain("httponly");
+    const body = await signIn.json() as { accessToken: string; refreshToken?: string };
+    expect(body.refreshToken).toBeUndefined(); // cookie in, cookie out
+
+    const me = await app.request("/auth/me", {
+      headers: { authorization: `Bearer ${body.accessToken}` },
+    });
+    expect(me.status).toBe(200);
+
+    const refresh = await app.request("/auth/refresh", {
+      ...json({}),
+      headers: {
+        "content-type": "application/json", cookie,
+        "x-requested-with": "XMLHttpRequest", // books D5
+      },
+    });
+    expect(refresh.status).toBe(200);
+    expect(refresh.headers.get("set-cookie")).toContain("refresh_token=");
+
+    const signOut = await app.request("/auth/sign-out", {
+      ...json({}), headers: { "content-type": "application/json", authorization: `Bearer ${body.accessToken}` },
+    });
+    expect(signOut.status).toBe(200);
+    const meAfter = await app.request("/auth/me", {
+      headers: { authorization: `Bearer ${body.accessToken}` },
+    });
+    expect(meAfter.status).toBe(401);
+  });
+
+  it("wrong password and unknown identifier both 401 INVALID_CREDENTIALS; validation 422", async () => {
+    const { app } = await setup();
+    for (const identifier of ["user@example.com", "ghost@example.com"]) {
+      const res = await app.request("/auth/sign-in", json({
+        identifier, password: "wrong-password",
+      }));
+      expect(res.status).toBe(401);
+      expect(await res.json()).toMatchObject({
+        error: "INVALID_CREDENTIALS",
+        messageKey: "auth:errors.INVALID_CREDENTIALS",
+        msg: "The identifier or password is incorrect.",
+      });
+    }
+    const bad = await app.request("/auth/sign-in", json({ identifier: "user@example.com" }));
+    expect(bad.status).toBe(422);
+  });
+
+  it("Arabic Accept-Language gets Arabic msg from intl catalogue, same code + key", async () => {
+    const { app } = await setup();
+    const res = await app.request("/auth/sign-in", {
+      ...json({
+        identifier: "user@example.com", password: "wrong-password",
+      }),
+      headers: { "content-type": "application/json", "accept-language": "ar-EG,ar;q=0.9" },
+    });
+    expect(res.status).toBe(401);
+    expect(await res.json()).toMatchObject({
+      error: "INVALID_CREDENTIALS",
+      messageKey: "auth:errors.INVALID_CREDENTIALS",
+      msg: "المعرّف أو كلمة المرور غير صحيحة.",
+    });
+  });
+
+  it("serves OpenAPI document and docs like books", async () => {
+    const { app } = await setup();
+    const doc = await app.request("/openapi.json");
+    expect(doc.status).toBe(200);
+    const body = (await doc.json()) as {
+      openapi: string;
+      paths: Record<string, unknown>;
+    };
+    expect(body.openapi).toBe("3.1.0");
+    expect(Object.keys(body.paths)).toEqual(
+      expect.arrayContaining(["/auth/sign-in", "/auth/refresh", "/auth/me"]),
+    );
+    const docs = await app.request("/docs");
+    expect(docs.status).toBe(200);
+  });
+
+  it("mobile platform (header, books pattern) receives refresh token in body", async () => {
+    const { app } = await setup();
+    const res = await app.request("/auth/sign-in", {
+      ...json({ identifier: "user@example.com", password: "correct-horse-9" }),
+      headers: { "content-type": "application/json", "x-client-platform": "mobile" },
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ refreshToken: expect.any(String) });
+  });
+
+  it("a request with an Origin is web even when it claims mobile: cookie, no body token", async () => {
+    const { app } = await setup();
+    const res = await app.request("/auth/sign-in", {
+      ...json({ identifier: "user@example.com", password: "correct-horse-9" }),
+      headers: {
+        "content-type": "application/json",
+        "x-client-platform": "mobile",
+        origin: "https://erp.example",
+      },
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("set-cookie") ?? "").toContain("refresh_token=");
+    const body = await res.json() as { refreshToken?: string };
+    expect(body.refreshToken).toBeUndefined();
+  });
+
+  it("a cookie refresh cannot skip the CSRF header by claiming mobile", async () => {
+    const { app } = await setup();
+    const signIn = await app.request("/auth/sign-in", json({
+      identifier: "user@example.com", password: "correct-horse-9",
+    }));
+    const cookie = signIn.headers.get("set-cookie") ?? "";
+    const res = await app.request("/auth/refresh", {
+      ...json({}),
+      headers: {
+        "content-type": "application/json", cookie,
+        "x-client-platform": "mobile",
+      },
+    });
+    expect(res.status).toBe(403);
+  });
+
+  it("refuses an Origin outside the product's allowlist on a cookie write", async () => {
+    const { app } = await setup({ allowedOrigins: ["https://erp.example"] });
+    const res = await app.request("/auth/sign-in", {
+      ...json({ identifier: "user@example.com", password: "correct-horse-9" }),
+      headers: {
+        "content-type": "application/json",
+        origin: "https://evil.example",
+      },
+    });
+    expect(res.status).toBe(403);
+    expect(res.headers.get("set-cookie")).toBeNull();
+  });
+
+  it("a browser refresh with a body token and no cookie leaves with a cookie, not a token", async () => {
+    const { app } = await setup();
+    // Get a refresh token the mobile way, so the test has one to present.
+    const mobile = await app.request("/auth/sign-in", {
+      ...json({ identifier: "user@example.com", password: "correct-horse-9" }),
+      headers: { "content-type": "application/json", "x-client-platform": "mobile" },
+    });
+    const { refreshToken } = await mobile.json() as { refreshToken: string };
+    expect(refreshToken).toEqual(expect.any(String));
+    // Now present it from a browser: Origin present, no refresh cookie.
+    const res = await app.request("/auth/refresh", {
+      ...json({ refreshToken }),
+      headers: {
+        "content-type": "application/json",
+        "x-requested-with": "XMLHttpRequest",
+        origin: "https://erp.example",
+      },
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("set-cookie") ?? "").toContain("refresh_token=");
+    const body = await res.json() as { refreshToken?: string };
+    expect(body.refreshToken).toBeUndefined();
+  });
+
+  it("sign-out refuses an Origin outside the allowlist before touching the cookie", async () => {
+    const { app } = await setup({ allowedOrigins: ["https://erp.example"] });
+    const signIn = await app.request("/auth/sign-in", json({
+      identifier: "user@example.com", password: "correct-horse-9",
+    }));
+    const body = await signIn.json() as { accessToken: string };
+    const res = await app.request("/auth/sign-out", {
+      ...json({}),
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${body.accessToken}`,
+        origin: "https://evil.example",
+      },
+    });
+    expect(res.status).toBe(403);
+    expect(res.headers.get("set-cookie")).toBeNull();
+  });
+});
