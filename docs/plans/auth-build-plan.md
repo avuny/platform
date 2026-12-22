@@ -196,6 +196,11 @@ R2, your next use of R2 ends the session.
   infrastructure one (Khaled ruling D-AUTH-06, 2026-12-22).
 - ERP admin create and reset apply only to accounts that org manages: no
   personal email, phone or provider link, and no other membership.
+- A weak password is `WEAK_PASSWORD` 422 on every route that sets one
+  (sign-up, change, reset), and the password is validated before any
+  proof is consumed, so a rejected password never burns a proof (Khaled
+  ruling D-AUTH-05, 2026-12-22; books measured sign-up answering 401
+  `INVALID_CREDENTIALS` with the proof consumed first).
 
 ### 4.6 Web, keys and logs
 
@@ -380,8 +385,10 @@ never the database; production code has no test backdoor.
 
 Done when: sign-up redeems a proof end to end and writes auth.sign_up; the
 OTP, proof and duplicate sign-up races pass; a verified challenge cannot
-verify again or re-issue a proof (D-AUTH-07); a failed send voids the
-challenge; known and unknown identifiers answer identically.
+verify again or re-issue a proof (D-AUTH-07); a weak password on sign-up
+is `WEAK_PASSWORD` 422 with the proof not consumed (D-AUTH-05); a failed
+send voids the challenge; known and unknown identifiers answer
+identically.
 
 ### S3. Account management
 
@@ -391,8 +398,10 @@ suspension, re-authentication.
 
 Done when: reset revokes all sessions and change revokes the others, in the
 same transaction (forced-failure test); reset and change write their audit
-keys; sensitive actions are refused without fresh re-authentication; the
-last sign-in method cannot be removed, even by parallel requests.
+keys; a weak password on change or reset is `WEAK_PASSWORD` 422 validated
+before any proof is consumed (D-AUTH-05); sensitive actions are refused
+without fresh re-authentication; the last sign-in method cannot be
+removed, even by parallel requests.
 
 ### S4. Social sign-in
 
@@ -488,7 +497,10 @@ Known so far:
 - Success audit commits with its change.
 - The dead uppercase ORGANIZATION_* audit entries are not adopted.
 - Refresh, throttle and re-auth rules, wherever books differs.
-- WEAK_PASSWORD status: measure first, then decide.
+- Weak password: `WEAK_PASSWORD` 422 on sign-up, change and reset,
+  validated before any proof is consumed (D-AUTH-05, ruled by Khaled
+  2026-12-22 after S0 measured books answering sign-up 401 with the
+  proof burnt).
 
 ### 8.2 Races (real Postgres, no mocks)
 
