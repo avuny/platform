@@ -7,13 +7,16 @@ import { otpChallenges, refreshTokens } from "./schema.js";
 // purpose (4.4), one row per refresh token hash (4.3). A migration test
 // replaces them once Khaled approves the schema.
 describe("draft schema constraints", () => {
-  it("otp_challenges has one live challenge per purpose and identifier", () => {
+  it("otp_challenges has one pending challenge per identifier and purpose", () => {
     const { indexes } = getTableConfig(otpChallenges);
-    const live = indexes.find((i) => i.config.name === "otp_challenges_live_uidx");
+    const live = indexes.find(
+      (i) => i.config.name === "otp_challenges_one_pending_uidx",
+    );
     expect(live).toBeDefined();
     expect(live!.config.unique).toBe(true);
+    // Books D7 column order: identifier first, then purpose.
     expect(live!.config.columns.map((c) => "name" in c ? c.name : "")).toEqual([
-      "purpose", "identifier_hmac",
+      "identifier_hmac", "purpose",
     ]);
     // The predicate is a SQL object; walk its chunks for the column
     // names and the NULL tests it carries.
@@ -26,8 +29,8 @@ describe("draft schema constraints", () => {
       if (Array.isArray(named.value)) return named.value.join("");
       return "";
     }).join(" ").replace(/\s+/g, " ").trim();
-    expect(rendered).toContain("consumed_at IS NULL");
-    expect(rendered).toContain("voided_at IS NULL");
+    expect(rendered).toContain("verified_at is null");
+    expect(rendered).toContain("consumed_at is null");
   });
 
   it("refresh_tokens hashes are unique, one row per token", () => {

@@ -109,12 +109,14 @@ export const refreshTokens = pgTable(
   ],
 );
 
-// Plan 4.4: one live challenge per identifier and purpose. The partial
-// unique index is what enforces it: a second send must void or consume
-// the previous row in the same transaction, so "live" has to mean a row
-// with neither consumed_at nor voided_at. An expired row still holds the
-// slot until a sweep voids it, which is deliberate: it keeps a send from
-// quietly stacking challenges on a stale one.
+// Plan 4.4: one live challenge per identifier and purpose, and the
+// definition of "live" is books' (D-0005, packages/db user/otps.ts D7):
+// a row that is neither verified nor consumed is pending. Issuing a code
+// closes the pending row first, in the same transaction, and this index
+// makes a concurrent send fail instead of creating two. A verified but
+// unconsumed row does not hold the slot, so a resend after a successful
+// verify is allowed. Books has no separate voided column: a failed send,
+// a supersede and an attempt kill all close the row with consumed_at.
 export const otpChallenges = pgTable(
   "otp_challenges",
   {
@@ -130,13 +132,13 @@ export const otpChallenges = pgTable(
     expiresAt: timestamptz("expires_at").notNull(),
     verifiedAt: timestamptz("verified_at"),
     consumedAt: timestamptz("consumed_at"),
-    voidedAt: timestamptz("voided_at"),
     createdAt: createdAt(),
   },
   (t) => [
-    uniqueIndex("otp_challenges_live_uidx")
-      .on(t.purpose, t.identifierHmac)
-      .where(sql`${t.consumedAt} IS NULL AND ${t.voidedAt} IS NULL`),
+    // Books D7, same predicate and column order as otps.ts.
+    uniqueIndex("otp_challenges_one_pending_uidx")
+      .on(t.identifierHmac, t.purpose)
+      .where(sql`${t.verifiedAt} is null and ${t.consumedAt} is null`),
   ],
 );
 
