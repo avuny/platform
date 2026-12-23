@@ -28,4 +28,9 @@ run(
   ["--config", "orval.config.ts"],
   join(root, "products/erp/web"),
 );
+run(
+  join(root, "products/erp/mobile/node_modules/.bin/orval"),
+  ["--config", "orval.config.ts"],
+  join(root, "products/erp/mobile"),
+);
 console.log("codegen done — commit any diff; CI drift step enforces it");
