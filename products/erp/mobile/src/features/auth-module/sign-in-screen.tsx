@@ -4,8 +4,9 @@ import { Pressable, Text, TextInput, View } from "react-native";
 import { signIn } from "./auth-api";
 import { signInSchema } from "./sign-in-schema";
 
-// Plain RN elements as named stubs until @avuny/mobile-ui (#35)
-// merges: no host-local reusable components, no primitive imports.
+// Plain RN elements as named stubs until the @avuny/mobile-ui
+// blocks layer (#69) merges: no host-local reusable components,
+// no primitive imports.
 // Features never navigate; the route decides via callbacks.
 export const SignInScreen = ({
   onSignedIn,

@@ -1,9 +1,11 @@
 import type { SignInValues } from "./sign-in-schema";
 
-// Named stub adapter. Swap: generated erp/api client behind this
-// *-api.ts boundary only, consuming @avuny/auth/contracts, once
-// #26 (auth) and the erp/api OpenAPI merge. Until then sign-in
-// reports not-configured instead of pretending to authenticate.
+// Named stub adapter. Swap blocked on mobile-side prerequisites
+// (#36): no generated client/orval config for this surface and no
+// api origin config; web swapped behind its auth-api.ts after the
+// #50 kit merged. Until then sign-in reports not-configured
+// instead of pretending to authenticate; the SignInResult shape
+// already matches the web adapter so the screen will not change.
 export type SignInResult =
   | { ok: true }
   | {

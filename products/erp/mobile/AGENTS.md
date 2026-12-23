@@ -20,10 +20,12 @@ shell. No domain screens yet.
   from erp/web roles); code uses role classes. Brand values,
   digit policy, Arabic font bundling, bundle id/scheme are open
   Khaled items: named defaults, never invented per screen.
-- Named stubs, swap named: auth adapter
-  (`src/features/auth-module/auth-api.ts`) waits on
-  `@avuny/auth/contracts` + erp/api OpenAPI (#26); primitives wait
-  on `@avuny/mobile-ui` (#35) — plain RN elements until then, no
-  host-local reusable components, no `@avuny/ui` stub imports.
+- Named stub, swap named: auth adapter
+  (`src/features/auth-module/auth-api.ts`) still reports
+  not-configured — mobile has no generated client/orval config
+  and no api origin config yet (#36 follow-up; web swapped after
+  #50 kit). Blocks wait on `@avuny/mobile-ui` #69 — plain RN
+  elements until then, no host-local reusable components, no
+  `@avuny/ui` stub imports.
 - Tokens in expo-secure-store only (`src/lib/session.ts`), never
   SQLite/AsyncStorage.
