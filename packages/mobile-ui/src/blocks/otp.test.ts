@@ -75,6 +75,54 @@ describe("otp block logic", () => {
     });
   });
 
+  // Cure train routed 2026-12-23 (coordinator delta 7998443865) for
+  // the three non-blocking defects 025 named on PR #87.
+  it("separator-bearing paste completes instead of truncating (PR #87 defect 1)", () => {
+    // Codes arrive copied as "123-456" / "12 34 56"; the raw paste is
+    // longer than `length`, so capping raw input at `length` before
+    // sanitising would drop the final digit(s).
+    expect(applyOtpChange("", "123-456", 6)).toEqual({
+      value: "123456",
+      completed: true,
+    });
+    expect(applyOtpChange("", "12 34 56", 6)).toEqual({
+      value: "123456",
+      completed: true,
+    });
+    expect(applyOtpChange("", "١٢٣-٤٥٦", 6)).toEqual({
+      value: "123456",
+      completed: true,
+    });
+    // Overlong paste still caps at the first `length` digits.
+    expect(applyOtpChange("", "123-4567", 6)).toEqual({
+      value: "123456",
+      completed: true,
+    });
+  });
+
+  it("does not cap raw input before sanitising (PR #87 defect 1)", () => {
+    const src = readFileSync(join(__dirname, "otp.tsx"), "utf8");
+    // maxLength={length} truncates a separator-bearing paste before
+    // applyOtpChange can strip separators; the logic cap is the cap.
+    expect(src).not.toContain("maxLength={");
+  });
+
+  it("hides display-slot digits from assistive tech (PR #87 defect 2)", () => {
+    const src = readFileSync(join(__dirname, "otp.tsx"), "utf8");
+    // The single real input carries label + value; slots are visual
+    // only, so both platforms must skip them (iOS + Android props).
+    expect(src).toContain("accessibilityElementsHidden");
+    expect(src).toContain('importantForAccessibility="no-hide-descendants"');
+  });
+
+  it("links the error to the input programmatically (PR #87 defect 2)", () => {
+    const src = readFileSync(join(__dirname, "otp.tsx"), "utf8");
+    // RN has no describedBy; the error rides the input as its
+    // accessibility hint and is announced assertively when it shows.
+    expect(src).toContain("accessibilityHint={errorMessage ?? undefined}");
+    expect(src).toContain('accessibilityLiveRegion="assertive"');
+  });
+
   it("is exported as ./blocks/* so hosts never import primitives", () => {
     const pkg = JSON.parse(
       readFileSync(join(__dirname, "../../package.json"), "utf8"),

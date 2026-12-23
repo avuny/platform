@@ -77,7 +77,13 @@ export function OtpField({
       {labelSrOnly ? null : <Label>{label}</Label>}
       {/* eslint-disable-next-line no-restricted-syntax -- digit order is always ltr, no class expresses RN direction */}
       <View className="relative" style={{ direction: 'ltr' }}>
-        <View className="flex-row items-center">
+        {/* Slots are visual only: the real input carries label and
+            value, so assistive tech skips the slot digits on both
+            platforms (PR #87 defect 2). */}
+        <View
+          className="flex-row items-center"
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants">
           {slots.map((char, index) => (
             <View
               key={index}
@@ -103,7 +109,10 @@ export function OtpField({
           onBlur={() => setFocused(false)}
           autoFocus={autoFocus}
           editable={!disabled}
-          maxLength={length}
+          // No maxLength: it would truncate a separator-bearing
+          // paste ("123-456") before applyOtpChange strips the
+          // separators. The logic cap at `length` digits is the cap
+          // (PR #87 defect 1).
           keyboardType="number-pad"
           autoComplete="one-time-code"
           textContentType="oneTimeCode"
@@ -111,12 +120,16 @@ export function OtpField({
           autoCorrect={false}
           caretHidden
           accessibilityLabel={label}
+          accessibilityHint={errorMessage ?? undefined}
           accessibilityState={{ disabled }}
           className="absolute inset-0 opacity-0"
         />
       </View>
       {errorMessage ? (
-        <Text role="alert" className="text-destructive text-sm">
+        <Text
+          role="alert"
+          accessibilityLiveRegion="assertive"
+          className="text-destructive text-sm">
           {errorMessage}
         </Text>
       ) : null}
