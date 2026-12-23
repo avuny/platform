@@ -56,6 +56,8 @@ export interface AuditEventInput {
   ipAddress?: string | null;
   userAgent?: string | null;
   requestId?: string | null;
+  /** Which key version produced the HMACs in this row (schema column). */
+  keyVersion?: number | null;
   metadata?: Record<string, unknown>;
 }
 
@@ -63,4 +65,9 @@ export const AuthAuditEvent = {
   SIGN_IN: "auth.sign_in",
   SIGN_OUT: "auth.sign_out",
   REFRESH_REUSE_DETECTED: "auth.refresh_reuse_detected",
+  // S2 (plan 4.4). Books keys verbatim: plan §3 adopts audit event keys
+  // from books and they are immutable once shipped, so the auth.*
+  // namespace does not extend to them.
+  OTP_SENT: "otp.sent",
+  OTP_VERIFY_FAILED: "otp.verify_failed",
 } as const;
