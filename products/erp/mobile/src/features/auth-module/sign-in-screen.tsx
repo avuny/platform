@@ -1,13 +1,17 @@
+import { SignInBlock } from "@avuny/mobile-ui/blocks/sign-in";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Pressable, Text, TextInput, View } from "react-native";
+import { View } from "react-native";
 import { signIn } from "./auth-api";
 import { signInSchema } from "./sign-in-schema";
 
-// Plain RN elements as named stubs until the @avuny/mobile-ui
-// blocks layer (#69) merges: no host-local reusable components,
-// no primitive imports.
+// Thin host screen: the @avuny/mobile-ui sign-in block renders,
+// this feature owns values, validation and submission, and copy is
+// built here from host i18n (blocks carry no i18n/API/navigation).
 // Features never navigate; the route decides via callbacks.
+// Validation stays first-issue form-level: the block's contract has
+// a form-level errorMessage only, no field-error props (named in
+// #36, not worse than the plain-RN stub it replaces).
 export const SignInScreen = ({
   onSignedIn,
 }: {
@@ -32,43 +36,41 @@ export const SignInScreen = ({
     else setErrorKey(result.code);
   };
 
+  // Named interim (#36): no sign-up / forgot-password routes exist
+  // in this host yet, so the block's callbacks surface the honest
+  // not-configured message instead of fake navigation or dead
+  // buttons, until those auth routes land.
+  const notConfigured = () => setErrorKey("auth.notConfigured");
+
   return (
-    <View className="flex-1 justify-center bg-background px-6">
-      <Text className="text-foreground">{t("auth.signInTitle")}</Text>
-      <Text className="text-muted-foreground">{t("auth.signInBody")}</Text>
-      <Text className="text-foreground">{t("auth.email")}</Text>
-      <TextInput
-        accessibilityLabel={t("auth.email")}
-        autoCapitalize="none"
-        autoComplete="email"
-        className="border border-input bg-card text-card-foreground"
-        keyboardType="email-address"
-        onChangeText={setEmail}
-        placeholder={t("auth.emailPlaceholder")}
-        value={email}
+    <View className="flex-1 items-center justify-center bg-background px-6">
+      <SignInBlock
+        copy={{
+          title: t("auth.signInTitle"),
+          description: t("auth.signInBody"),
+          identifier: {
+            label: t("auth.email"),
+            placeholder: t("auth.emailPlaceholder"),
+          },
+          password: {
+            label: t("auth.password"),
+            placeholder: t("auth.passwordPlaceholder"),
+          },
+          submitLabel: t("auth.submit"),
+          submittingLabel: t("auth.submitting"),
+          signUpPrompt: t("auth.signUpPrompt"),
+          signUpLabel: t("auth.signUp"),
+          forgotPasswordLabel: t("auth.forgotPassword"),
+        }}
+        values={{ identifier: email, password }}
+        onIdentifierChange={setEmail}
+        onPasswordChange={setPassword}
+        onSubmit={() => void submit()}
+        onSignUp={notConfigured}
+        onForgotPassword={notConfigured}
+        isPending={submitting}
+        errorMessage={errorKey ? t(errorKey) : null}
       />
-      <Text className="text-foreground">{t("auth.password")}</Text>
-      <TextInput
-        accessibilityLabel={t("auth.password")}
-        autoComplete="password"
-        className="border border-input bg-card text-card-foreground"
-        onChangeText={setPassword}
-        secureTextEntry
-        value={password}
-      />
-      {errorKey ? (
-        <Text className="text-destructive">{t(errorKey)}</Text>
-      ) : null}
-      <Pressable
-        accessibilityRole="button"
-        className="bg-primary"
-        disabled={submitting}
-        onPress={() => void submit()}
-      >
-        <Text className="text-primary-foreground">
-          {t(submitting ? "auth.submitting" : "auth.submit")}
-        </Text>
-      </Pressable>
     </View>
   );
 };

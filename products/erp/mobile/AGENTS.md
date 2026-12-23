@@ -25,9 +25,12 @@ shell. No domain screens yet.
   `orval.config.ts` + committed erp/api snapshot; root
   `pnpm codegen` drift covers web + mobile). Api origin is
   `EXPO_PUBLIC_API_ORIGIN` (`.env.example`); unset reports
-  `auth.notConfigured`, no production URL in repo. Blocks wait
-  on `@avuny/mobile-ui` — plain RN elements until the blocks
-  swap lands, no host-local reusable components, no `@avuny/ui`
-  stub imports.
+  `auth.notConfigured`, no production URL in repo. Sign-in renders
+  `@avuny/mobile-ui/blocks/sign-in` (blocks layer only, copy via
+  props, callbacks out; `global.css` `@source` narrows to the
+  consumed block + primitives); no host-local reusable components,
+  no primitive imports, no `@avuny/ui` stub imports. Sign-up /
+  forgot-password callbacks surface `auth.notConfigured` until
+  those routes land (named interim, no fake navigation).
 - Tokens in expo-secure-store only (`src/lib/session.ts`), never
   SQLite/AsyncStorage.

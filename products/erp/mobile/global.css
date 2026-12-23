@@ -1,6 +1,17 @@
 @import "tailwindcss";
 @import "uniwind";
 
+/* Consumed @avuny/mobile-ui block + its primitives only (mirrors
+   erp/web @source narrowing): classes outside the host tree are
+   not auto-detected, and scanning the whole package would ship
+   every primitive's classes. */
+@source "../../../packages/mobile-ui/src/blocks/sign-in.tsx";
+@source "../../../packages/mobile-ui/src/components/button.tsx";
+@source "../../../packages/mobile-ui/src/components/card.tsx";
+@source "../../../packages/mobile-ui/src/components/input.tsx";
+@source "../../../packages/mobile-ui/src/components/label.tsx";
+@source "../../../packages/mobile-ui/src/components/text.tsx";
+
 /* Role values re-derived from erp/web src/global.css (same slate/blue
    neutral defaults; brand values are an open Khaled item,
    frontend-standards §7). Values live only here; code uses role

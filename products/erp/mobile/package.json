@@ -15,6 +15,7 @@
   "dependencies": {
     "@avuny/api-client": "workspace:*",
     "@avuny/i18n": "workspace:*",
+    "@avuny/mobile-ui": "workspace:*",
     "@avuny/zod": "workspace:*",
     "@tanstack/react-query": "^5.67.0",
     "expo": "~54.0.31",

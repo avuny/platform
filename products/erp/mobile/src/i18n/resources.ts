@@ -31,6 +31,10 @@ export const en = {
     email: "Email",
     emailPlaceholder: "you@company.com",
     password: "Password",
+    passwordPlaceholder: "Your password",
+    signUpPrompt: "No account yet?",
+    signUp: "Sign up",
+    forgotPassword: "Forgot password?",
     submit: "Sign in",
     submitting: "Signing in…",
     notConfigured:
@@ -79,6 +83,10 @@ export const ar: { [K in keyof Resources]: Record<keyof Resources[K], string> } 
     email: "البريد الإلكتروني",
     emailPlaceholder: "you@company.com",
     password: "كلمة المرور",
+    passwordPlaceholder: "كلمة المرور الخاصة بك",
+    signUpPrompt: "ليس لديك حساب بعد؟",
+    signUp: "إنشاء حساب",
+    forgotPassword: "نسيت كلمة المرور؟",
     submit: "تسجيل الدخول",
     submitting: "جارٍ تسجيل الدخول…",
     notConfigured:
