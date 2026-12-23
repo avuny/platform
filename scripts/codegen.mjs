@@ -1,0 +1,31 @@
+#!/usr/bin/env node
+// Codegen pipeline (issue #50): OpenAPI snapshot per product API,
+// then Orval client per surface. Generated output is committed and
+// never hand-written; CI runs this and fails on any diff (drift).
+// Steps run package binaries directly so the pipeline is identical
+// locally and in CI without nested package-manager invocations.
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const run = (cmd, args, cwd) => {
+  console.log(`$ ${cmd} ${args.join(" ")}  (in ${cwd.replace(root, ".")})`);
+  execFileSync(cmd, args, { cwd, stdio: "inherit" });
+};
+const tscBuild = (pkgDir) =>
+  run(join(root, pkgDir, "node_modules/.bin/tsc"), ["-p", "tsconfig.build.json"], join(root, pkgDir));
+
+// Snapshot needs built @avuny/zod + @avuny/auth + erp/api dist.
+for (const pkg of ["packages/zod", "packages/auth", "packages/api-client", "products/erp/api"]) {
+  if (existsSync(join(root, pkg, "tsconfig.build.json"))) tscBuild(pkg);
+}
+run("node", ["scripts/write-openapi-snapshot.mjs"], join(root, "products/erp/api"));
+// Orval per surface (books `single` mode default).
+run(
+  join(root, "products/erp/web/node_modules/.bin/orval"),
+  ["--config", "orval.config.ts"],
+  join(root, "products/erp/web"),
+);
+console.log("codegen done — commit any diff; CI drift step enforces it");

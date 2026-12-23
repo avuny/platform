@@ -1,0 +1,78 @@
+import { describe, expect, it, vi } from "vitest";
+import { ApiError } from "./errors.js";
+import { createFetchMutator } from "./mutator.js";
+
+const jsonResponse = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status, headers: { "content-type": "application/json" },
+  });
+
+describe("createFetchMutator", () => {
+  it("joins baseUrl, injects token + locale, serialises data + params", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({ ok: true }));
+    const mutator = createFetchMutator({
+      baseUrl: "/api/", getAccessToken: () => "tok", getLocale: () => "ar",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    await mutator({ url: "/auth/sign-in", method: "POST", params: { next: "/x", skip: undefined }, data: { a: 1 } });
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("/api/auth/sign-in?next=%2Fx");
+    const headers = new Headers(init.headers);
+    expect(headers.get("authorization")).toBe("Bearer tok");
+    expect(headers.get("accept-language")).toBe("ar");
+    expect(headers.get("content-type")).toBe("application/json");
+    expect(init.body).toBe(JSON.stringify({ a: 1 }));
+  });
+
+  it("orval string+init shape: url string, method/headers/body in init", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({ identityId: "i", sessionId: "s" }));
+    const mutator = createFetchMutator({
+      baseUrl: "/api", getAccessToken: () => "tok",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    await mutator("/auth/me", { method: "GET" });
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("/api/auth/me");
+    expect(init.method).toBe("GET");
+    expect(new Headers(init.headers).get("authorization")).toBe("Bearer tok");
+  });
+
+  it("unwraps success envelope, throws ApiError on error wire shape", async () => {
+    const ok = createFetchMutator({
+      baseUrl: "/api",
+      fetchImpl: (async () => jsonResponse({ success: true, data: { id: 1 } })) as typeof fetch,
+    });
+    await expect(ok({ url: "/things" })).resolves.toEqual({ id: 1 });
+
+    const bad = createFetchMutator({
+      baseUrl: "/api",
+      fetchImpl: (async () =>
+        jsonResponse({ error: "UNAUTHENTICATED", messageKey: "auth:errors.UNAUTHENTICATED", msg: "x" }, 401)) as typeof fetch,
+    });
+    await expect(bad({ url: "/auth/me" })).rejects.toMatchObject({
+      code: "UNAUTHENTICATED", messageKey: "auth:errors.UNAUTHENTICATED", status: 401,
+    });
+  });
+
+  it("network failure is NETWORK_ERROR; abort passes through; 204 is undefined", async () => {
+    const down = createFetchMutator({
+      baseUrl: "/api",
+      fetchImpl: (async () => { throw new TypeError("fetch failed"); }) as typeof fetch,
+    });
+    await expect(down({ url: "/x" })).rejects.toBeInstanceOf(ApiError);
+    await expect(down({ url: "/x" })).rejects.toMatchObject({ code: "NETWORK_ERROR" });
+
+    const abort = new Error("aborted"); abort.name = "AbortError";
+    const aborted = createFetchMutator({
+      baseUrl: "/api",
+      fetchImpl: (async () => { throw abort; }) as typeof fetch,
+    });
+    await expect(aborted({ url: "/x" })).rejects.toBe(abort);
+
+    const empty = createFetchMutator({
+      baseUrl: "/api",
+      fetchImpl: (async () => new Response(null, { status: 204 })) as typeof fetch,
+    });
+    await expect(empty({ url: "/x", method: "DELETE" })).resolves.toBeUndefined();
+  });
+});
