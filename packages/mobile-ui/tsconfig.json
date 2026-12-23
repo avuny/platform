@@ -1,0 +1,16 @@
+{
+  "extends": "@avuny/tsconfig/base.json",
+  "compilerOptions": {
+    "lib": ["ES2022"],
+    "jsx": "react-jsx",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "noEmit": true,
+    "types": ["vitest/globals"],
+    "paths": {
+      "@avuny/mobile-ui/*": ["./src/*"]
+    }
+  },
+  "include": ["src", "vitest.config.ts", "uniwind-types.d.ts"],
+  "exclude": ["node_modules", "dist"]
+}
