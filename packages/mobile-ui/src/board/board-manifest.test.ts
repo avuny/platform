@@ -45,6 +45,26 @@ describe("mobile-ui board manifest coverage", () => {
     }
   });
 
+  it("shows every button variant and size the source defines", () => {
+    // components/button.tsx: variant default/secondary/outline/
+    // ghost/destructive/link, size default/sm/lg/icon (board names
+    // small/large), plus disabled. Named by the PR #90 review
+    // (link/icon missing) — removing any state turns this red.
+    const button = boardManifest.find((e) => e.id === "button");
+    expect(button?.states).toEqual([
+      "default",
+      "secondary",
+      "outline",
+      "ghost",
+      "destructive",
+      "link",
+      "disabled",
+      "small",
+      "large",
+      "icon",
+    ]);
+  });
+
   it("keeps OTP slots ltr in AR and everything else rtl in AR", () => {
     for (const e of boardManifest) {
       expect(e.direction.en, e.id).toBe("ltr");

@@ -59,7 +59,7 @@ export const boardManifest: readonly BoardEntry[] = [
   entry("alert-dialog", "primitive", ["closed", "open"], { title: "Delete item?", description: "This cannot be undone.", cancel: "Cancel", confirm: "Delete" }, { title: "حذف العنصر؟", description: "لا يمكن التراجع عن هذا الإجراء.", cancel: "إلغاء", confirm: "حذف" }),
   entry("avatar", "primitive", ["image", "fallback"], { fallback: "LH", label: "Layla Hassan" }, { fallback: "لح", label: "ليلى حسن" }),
   entry("badge", "primitive", ["default", "secondary", "destructive", "outline"], { label: "Paid" }, { label: "مدفوع" }),
-  entry("button", "primitive", ["default", "secondary", "outline", "ghost", "destructive", "disabled", "small", "large"], { label: "Save changes" }, { label: "حفظ التغييرات" }),
+  entry("button", "primitive", ["default", "secondary", "outline", "ghost", "destructive", "link", "disabled", "small", "large", "icon"], { label: "Save changes" }, { label: "حفظ التغييرات" }),
   entry("card", "primitive", ["default", "with-footer"], { title: "Invoice 1042", description: "Due in 7 days", footer: "View invoice" }, { title: "فاتورة 1042", description: "تستحق خلال 7 أيام", footer: "عرض الفاتورة" }),
   entry("checkbox", "primitive", ["unchecked", "checked", "disabled"], { label: "Email me a receipt" }, { label: "أرسل لي إيصالاً بالبريد" }),
   entry("dialog", "primitive", ["closed", "open"], { title: "Edit profile", description: "Update your display name.", close: "Close" }, { title: "تعديل الملف الشخصي", description: "حدّث اسم العرض.", close: "إغلاق" }),
