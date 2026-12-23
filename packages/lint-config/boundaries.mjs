@@ -5,8 +5,9 @@
 // replaces a rule's options, so each file group lists ALL its
 // restrictions in its final entry (probe: boundaries.test.mjs).
 // LEVEL is error from zero (docs/frontend-standards.md lint gate:
-// platform starts at zero, machine-checked day one); the ui
-// packages do not exist yet, so there is no legacy gap to warn on.
+// platform starts at zero, machine-checked day one); wired into
+// packages/web-ui + packages/mobile-ui eslint configs (issue #66),
+// no legacy gap to warn on.
 import tseslint from "typescript-eslint";
 
 export const LEVEL = "error";
@@ -30,6 +31,17 @@ const deepPath = {
   group: ["**/packages/*/src/*", "**/products/*/packages/*/src/*"],
   message: "Import a package by its name, not by a relative path.",
 };
+// Universal packages never import product-specific code
+// (.agents/rules/30-boundaries.md). Folded into the ui presets
+// because spreading a preset last replaces the root config's
+// no-restricted-imports entry for ui src files; *-features is
+// carved out here and governed by featureRuntime/pages below.
+const product = [
+  { group: ["**/products/**"],
+    message: "Universal packages never import product-specific code; depend on a contract/adapter instead." },
+  { regex: "^@avuny/(erp|workout)-(?!features(/|$))",
+    message: "Universal packages never import product-specific code; depend on a contract/adapter instead." },
+];
 const platform = {
   group: ["react-dom", "react-dom/*", "react-native", "react-native-*",
     "@react-native*", "@react-navigation", "@react-navigation/*",
@@ -85,6 +97,10 @@ export const stylingPatterns = [
     message: "Use logical utilities (ps-, pe-, ms-, me-, text-start) for RTL.",
   },
   {
+    selector: "Property[key.name='fontSize'] > Literal",
+    message: "Raw fontSize: use the type scale role.",
+  },
+  {
     selector: "JSXAttribute[name.name='style'] ObjectExpression",
     message: "No inline style objects. Use className (runtime values: named eslint-disable with reason).",
   },
@@ -127,16 +143,19 @@ export const features = [
 const uiPreset = (platformBan) => [
   restrict(["src/**/*.{ts,tsx}"],
     apiClient, router, serverState, featureRuntime, deepPath,
-    platformBan),
+    ...product, platformBan),
   restrict(["src/**/pages/**/*.{ts,tsx}"],
-    apiClient, router, serverState, deepPath, platformBan),
+    apiClient, router, serverState, deepPath, ...product,
+    platformBan),
   styling(["src/**/{blocks,screens,pages}/**/*.tsx"]),
 ];
 export const webUi = uiPreset({
-  group: ["react-native", "react-native-*", "lucide-react-native", "expo", "expo-*"],
+  group: ["react-native", "react-native-*", "lucide-react-native", "expo", "expo-*",
+    "@avuny/mobile-ui", "@avuny/mobile-ui/*"],
   message: "web-ui: no native imports. Mirror the component in mobile-ui.",
 });
 export const mobileUi = uiPreset({
-  group: ["react-dom", "react-dom/*", "lucide-react"],
+  group: ["react-dom", "react-dom/*", "lucide-react",
+    "@avuny/web-ui", "@avuny/web-ui/*"],
   message: "mobile-ui: no web imports. Mirror the component in web-ui.",
 });
