@@ -57,7 +57,7 @@ export function QueryErrorState({
         data-state={forbidden ? "forbidden" : "failed"}
         data-variant="banner"
         role="alert"
-        className="flex flex-col gap-2 border-b border-destructive/30 bg-destructive/5 px-4 py-3 text-left sm:flex-row sm:items-center sm:gap-3"
+        className="flex flex-col gap-2 border-b border-destructive/30 bg-destructive/5 px-4 py-3 text-start sm:flex-row sm:items-center sm:gap-3"
       >
         <Icon className="size-4 shrink-0 text-destructive" aria-hidden />
         <div className="flex min-w-0 flex-col gap-0.5">
