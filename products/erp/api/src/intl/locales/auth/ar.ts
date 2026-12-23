@@ -14,4 +14,11 @@ export const authErrorsAr: Record<AuthErrorCode, string> = {
   UNAUTHENTICATED: "يلزم تسجيل الدخول.",
   WEAK_PASSWORD: "كلمة المرور لا تستوفي الحد الأدنى من المتطلبات.",
   VALIDATION_ERROR: "الطلب غير صالح.",
+  OTP_INVALID: "هذا الرمز غير صحيح.",
+  OTP_EXPIRED: "انتهت صلاحية هذا الرمز. اطلب رمزًا جديدًا.",
+  OTP_ATTEMPTS_EXCEEDED: "رموز خاطئة كثيرة. اطلب رمزًا جديدًا.",
+  OTP_RESEND_TOO_SOON: "يرجى الانتظار قبل طلب رمز آخر.",
+  OTP_RATE_LIMITED: "تم طلب رموز كثيرة جدًا. يرجى المحاولة لاحقًا.",
+  OTP_DELIVERY_FAILED: "تعذّر إرسال الرمز. يرجى المحاولة مرة أخرى.",
+  VERIFICATION_TOKEN_INVALID: "انتهت صلاحية هذا التحقق. اطلب رمزًا جديدًا.",
 };

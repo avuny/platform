@@ -14,4 +14,11 @@ export const authErrorsEn: Record<AuthErrorCode, string> = {
   UNAUTHENTICATED: "Authentication required.",
   WEAK_PASSWORD: "The password does not meet the minimum requirements.",
   VALIDATION_ERROR: "The request is invalid.",
+  OTP_INVALID: "That code is not correct.",
+  OTP_EXPIRED: "That code has expired. Request a new one.",
+  OTP_ATTEMPTS_EXCEEDED: "Too many incorrect codes. Request a new one.",
+  OTP_RESEND_TOO_SOON: "Please wait before requesting another code.",
+  OTP_RATE_LIMITED: "Too many codes requested. Please try again later.",
+  OTP_DELIVERY_FAILED: "We could not send the code. Please try again.",
+  VERIFICATION_TOKEN_INVALID: "That verification has expired. Request a new code.",
 };
