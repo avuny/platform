@@ -8,3 +8,4 @@ Generated — do not hand-edit.
 - [D-0004 Auth contracts: ./contracts subpath, not a separate package](D-0004-auth-contracts-subpath.md)
 - [D-0005 Analyse books, don't invent; password hashing is books PBKDF2](D-0005-analyse-books-dont-invent.md)
 - [D-0006 — Shared packages own their table definitions](D-0006-shared-package-schema.md)
+- [D-0007 — SaaS kernels: reusable logic, per-product seeds](D-0007-saas-kernels-seeds.md)
