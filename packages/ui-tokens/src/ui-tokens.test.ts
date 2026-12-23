@@ -40,8 +40,8 @@ describe("role contract parity", () => {
       "ring",
     ]);
   });
-  it("fails on unknown roles, allows host radius/brand vars", () => {
-    const extra = `${light}\n:root { --mystery: oklch(0.5 0 0); --radius: 0.5rem; --brand-l: 0.6; }`;
+  it("fails on unknown roles, allows host radius/brand/font vars", () => {
+    const extra = `${light}\n:root { --mystery: oklch(0.5 0 0); --radius: 0.5rem; --brand-l: 0.6; --font-app: sans-serif; }`;
     expect(checkSchemeParity({ light: extra, dark }).light.extra).toEqual([
       "mystery",
     ]);
