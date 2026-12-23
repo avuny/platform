@@ -8,4 +8,6 @@ export const setAccessToken = (token: string | null): void => {
   accessToken = token;
 };
 
+export const getAccessToken = (): string | null => accessToken;
+
 export const hasSession = (): boolean => accessToken !== null;

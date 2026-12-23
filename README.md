@@ -32,7 +32,7 @@ tests/                                      cross-cutting test suites
 ```
 
 Universal packages live at root (`packages/{auth,contracts,i18n,lint-config,
-sync,tsconfig,ui,ui-tokens,utils,zod}`), each single-owner and consumed via
+logger,mobile-ui,sync,tsconfig,ui-tokens,utils,web-ui,zod}`), each single-owner and consumed via
 `workspace:*`, never copied per product. Product-specific packages live
 inside their product (`products/erp/packages/{contracts,db}`,
 `products/workout/packages/{contracts,db,domain}`). A package starts
@@ -49,7 +49,7 @@ package into its own database — never redeclared per app
 - pnpm workspaces (pinned in `package.json`) + Turborepo, Node 22 (`.nvmrc`)
 - TypeScript everywhere; APIs follow the books Hono OpenAPI pattern with a
   generated client — never hand-written API types
-- Two-layer theme: the ui package holds components and role names, no
+- Two-layer theme: the web-ui/mobile-ui packages hold components and role names, no
   values; each app injects values in its own `global.css`. Dark and light
   are both first-class; user themes must pass AA contrast validation
   (`.agents/rules/40-theme.md`, `docs/frontend-standards.md`)

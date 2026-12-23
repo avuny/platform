@@ -1,0 +1,635 @@
+{
+  "components": {
+    "parameters": {},
+    "schemas": {}
+  },
+  "info": {
+    "title": "Avuny ERP API",
+    "version": "0.0.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/auth/me": {
+      "get": {
+        "operationId": "getMe",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "identityId": {
+                      "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "identityId",
+                    "sessionId"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Current identity"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "INVALID_CREDENTIALS",
+                        "ACCOUNT_SUSPENDED",
+                        "TOO_MANY_ATTEMPTS",
+                        "REFRESH_TOKEN_INVALID",
+                        "REFRESH_TOKEN_REUSED",
+                        "SESSION_NOT_FOUND",
+                        "WEAK_PASSWORD",
+                        "UNAUTHENTICATED",
+                        "VALIDATION_ERROR"
+                      ],
+                      "type": "string"
+                    },
+                    "messageKey": {
+                      "type": "string"
+                    },
+                    "msg": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "messageKey",
+                    "msg"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Authentication required"
+          }
+        },
+        "summary": "Get current signed-in identity",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/refresh": {
+      "post": {
+        "operationId": "refreshToken",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "default": {},
+                "properties": {
+                  "refreshToken": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "accessToken": {
+                      "type": "string"
+                    },
+                    "accessTokenExpiresAt": {
+                      "type": "string"
+                    },
+                    "identityId": {
+                      "type": "string"
+                    },
+                    "refreshToken": {
+                      "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "identityId",
+                    "sessionId",
+                    "accessToken",
+                    "accessTokenExpiresAt"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Token refreshed successfully"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "INVALID_CREDENTIALS",
+                        "ACCOUNT_SUSPENDED",
+                        "TOO_MANY_ATTEMPTS",
+                        "REFRESH_TOKEN_INVALID",
+                        "REFRESH_TOKEN_REUSED",
+                        "SESSION_NOT_FOUND",
+                        "WEAK_PASSWORD",
+                        "UNAUTHENTICATED",
+                        "VALIDATION_ERROR"
+                      ],
+                      "type": "string"
+                    },
+                    "messageKey": {
+                      "type": "string"
+                    },
+                    "msg": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "messageKey",
+                    "msg"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refresh token invalid, expired, or reused"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "INVALID_CREDENTIALS",
+                        "ACCOUNT_SUSPENDED",
+                        "TOO_MANY_ATTEMPTS",
+                        "REFRESH_TOKEN_INVALID",
+                        "REFRESH_TOKEN_REUSED",
+                        "SESSION_NOT_FOUND",
+                        "WEAK_PASSWORD",
+                        "UNAUTHENTICATED",
+                        "VALIDATION_ERROR"
+                      ],
+                      "type": "string"
+                    },
+                    "messageKey": {
+                      "type": "string"
+                    },
+                    "msg": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "messageKey",
+                    "msg"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Missing required security header for web refresh"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "VALIDATION_ERROR"
+                      ],
+                      "type": "string"
+                    },
+                    "errors": {
+                      "items": {
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "number"
+                                }
+                              ]
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "path",
+                          "code",
+                          "message"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "type": {
+                      "enum": [
+                        "validation"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "type",
+                    "code",
+                    "message",
+                    "errors"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Validation error"
+          }
+        },
+        "summary": "Rotate refresh token and obtain new access token",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/sign-in": {
+      "post": {
+        "operationId": "signIn",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "identifier": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "password": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "identifier",
+                  "password"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "accessToken": {
+                      "type": "string"
+                    },
+                    "accessTokenExpiresAt": {
+                      "type": "string"
+                    },
+                    "identityId": {
+                      "type": "string"
+                    },
+                    "refreshToken": {
+                      "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "identityId",
+                    "sessionId",
+                    "accessToken",
+                    "accessTokenExpiresAt"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Sign-in successful"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "INVALID_CREDENTIALS",
+                        "ACCOUNT_SUSPENDED",
+                        "TOO_MANY_ATTEMPTS",
+                        "REFRESH_TOKEN_INVALID",
+                        "REFRESH_TOKEN_REUSED",
+                        "SESSION_NOT_FOUND",
+                        "WEAK_PASSWORD",
+                        "UNAUTHENTICATED",
+                        "VALIDATION_ERROR"
+                      ],
+                      "type": "string"
+                    },
+                    "messageKey": {
+                      "type": "string"
+                    },
+                    "msg": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "messageKey",
+                    "msg"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "INVALID_CREDENTIALS",
+                        "ACCOUNT_SUSPENDED",
+                        "TOO_MANY_ATTEMPTS",
+                        "REFRESH_TOKEN_INVALID",
+                        "REFRESH_TOKEN_REUSED",
+                        "SESSION_NOT_FOUND",
+                        "WEAK_PASSWORD",
+                        "UNAUTHENTICATED",
+                        "VALIDATION_ERROR"
+                      ],
+                      "type": "string"
+                    },
+                    "messageKey": {
+                      "type": "string"
+                    },
+                    "msg": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "messageKey",
+                    "msg"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Account suspended"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "VALIDATION_ERROR"
+                      ],
+                      "type": "string"
+                    },
+                    "errors": {
+                      "items": {
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "number"
+                                }
+                              ]
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "path",
+                          "code",
+                          "message"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "type": {
+                      "enum": [
+                        "validation"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "type",
+                    "code",
+                    "message",
+                    "errors"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "INVALID_CREDENTIALS",
+                        "ACCOUNT_SUSPENDED",
+                        "TOO_MANY_ATTEMPTS",
+                        "REFRESH_TOKEN_INVALID",
+                        "REFRESH_TOKEN_REUSED",
+                        "SESSION_NOT_FOUND",
+                        "WEAK_PASSWORD",
+                        "UNAUTHENTICATED",
+                        "VALIDATION_ERROR"
+                      ],
+                      "type": "string"
+                    },
+                    "messageKey": {
+                      "type": "string"
+                    },
+                    "msg": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "messageKey",
+                    "msg"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Too many attempts"
+          }
+        },
+        "summary": "Sign in with any identifier and password",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/sign-out": {
+      "post": {
+        "operationId": "signOut",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "description": "Signed out"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "INVALID_CREDENTIALS",
+                        "ACCOUNT_SUSPENDED",
+                        "TOO_MANY_ATTEMPTS",
+                        "REFRESH_TOKEN_INVALID",
+                        "REFRESH_TOKEN_REUSED",
+                        "SESSION_NOT_FOUND",
+                        "WEAK_PASSWORD",
+                        "UNAUTHENTICATED",
+                        "VALIDATION_ERROR"
+                      ],
+                      "type": "string"
+                    },
+                    "messageKey": {
+                      "type": "string"
+                    },
+                    "msg": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "messageKey",
+                    "msg"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "INVALID_CREDENTIALS",
+                        "ACCOUNT_SUSPENDED",
+                        "TOO_MANY_ATTEMPTS",
+                        "REFRESH_TOKEN_INVALID",
+                        "REFRESH_TOKEN_REUSED",
+                        "SESSION_NOT_FOUND",
+                        "WEAK_PASSWORD",
+                        "UNAUTHENTICATED",
+                        "VALIDATION_ERROR"
+                      ],
+                      "type": "string"
+                    },
+                    "messageKey": {
+                      "type": "string"
+                    },
+                    "msg": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "messageKey",
+                    "msg"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Origin not allowed"
+          }
+        },
+        "summary": "Sign out and revoke the current session",
+        "tags": [
+          "auth"
+        ]
+      }
+    }
+  },
+  "webhooks": {}
+}

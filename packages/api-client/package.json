@@ -1,0 +1,31 @@
+{
+  "name": "@avuny/api-client",
+  "version": "0.0.0",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "private": true,
+  "description": "Universal headless api-client kit: fetch mutator for Orval-generated clients, messageKey error parsing, form/cursor/list-state/boundary logic. No markup, no translations.",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js", "default": "./dist/index.js" },
+    "./errors": { "types": "./dist/errors.d.ts", "import": "./dist/errors.js", "default": "./dist/errors.js" },
+    "./mutator": { "types": "./dist/mutator.d.ts", "import": "./dist/mutator.js", "default": "./dist/mutator.js" }
+  },
+  "scripts": {
+    "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
+    "build": "tsc -p tsconfig.build.json",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "clean:build": "rm -rf dist tsconfig.build.tsbuildinfo .turbo",
+    "clean:modules": "rm -rf node_modules",
+    "clean:all": "pnpm clean:modules && pnpm clean:build"
+  },
+  "devDependencies": {
+    "@avuny/tsconfig": "workspace:*",
+    "@types/node": "^22.0.0",
+    "eslint": "^9.28.0",
+    "typescript": "~5.8.3",
+    "vitest": "3.2.3"
+  }
+}

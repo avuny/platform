@@ -33,7 +33,7 @@ export default [
     ignores: ["**/global.css", "**/*.generated.*", "packages/lint-config/**"],
     rules: {
       "no-restricted-syntax": ["error",
-        { selector: "Literal[value=/^#[0-9a-fA-F]{3,8}$/]", message: "Raw hex colour: use a theme role from packages/ui." },
+        { selector: "Literal[value=/^#[0-9a-fA-F]{3,8}$/]", message: "Raw hex colour: use a theme role from packages/web-ui or packages/mobile-ui." },
         { selector: "Property[key.name='fontSize'] > Literal", message: "Raw fontSize: use the type scale role." },
       ],
     },

@@ -1,0 +1,11 @@
+# @avuny/mobile-ui
+
+Mobile mirror of `@avuny/web-ui`: same component names, props,
+folders and layers, only markup differs — Uniwind + React Native
+Reusables (Uniwind variant), component source owned and refactored
+in this repo, not a black-box runtime dependency (issue #35).
+Role names only, no values; per-app values in `global.css`.
+
+19 mirrored primitives + RNR-internal `text`/`icon`/
+`native-only-animated-view`; see `MIGRATION.md` for the mirror set,
+named web-only abandonments and divergences (issue #35).
