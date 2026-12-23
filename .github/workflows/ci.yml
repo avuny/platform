@@ -20,6 +20,13 @@ jobs:
             echo "::error::Generated code drifted. Run 'pnpm codegen' and commit the result; never hand-edit generated files."
             exit 1
           }
+          # Untracked-file backstop: a brand-new generated file is
+          # invisible to git diff (025 review on PR #71).
+          if [ -n "$(git status --porcelain -- products/erp/api/openapi.json products/erp/web/src/api)" ]; then
+            git status --porcelain -- products/erp/api/openapi.json products/erp/web/src/api
+            echo "::error::Generated code drifted (untracked files). Run 'pnpm codegen' and commit the result; never hand-edit generated files."
+            exit 1
+          fi
       - name: Guidance check (merge-blocking)
         run: pnpm guidance-check
       - name: Lint / typecheck / test (affected)
