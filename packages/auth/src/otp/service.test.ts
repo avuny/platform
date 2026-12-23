@@ -88,7 +88,9 @@ describe("verify (attempt counted before the comparison)", () => {
     });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    const payload = verifyProof(keys.proofSecret, result.data.verificationToken);
+    const payload = verifyProof(
+      keys.proofSecret, result.data.verificationToken, new Date("2026-12-23T10:00:00Z"),
+    );
     expect(payload).toMatchObject({ jti: issued.data.challengeId, purpose: "SIGN_UP" });
     expect(mem.challenges.get(issued.data.challengeId)?.verifiedAt).not.toBeNull();
   });

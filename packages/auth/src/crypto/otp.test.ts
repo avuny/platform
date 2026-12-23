@@ -138,4 +138,24 @@ describe("verification proofs (plan 4.4, D-AUTH-07)", () => {
     expect(header.kid).toBe("p1");
     expect(payload.typ).toBe(PROOF_TYPE);
   });
+
+  it("expiry is judged against the injected clock, and exp equals the reported expiry", () => {
+    // A clock in the past: this is the case where a real-clock check and
+    // the reported expiry disagree, which is what the finding was about.
+    const at = new Date("2025-01-01T00:00:00Z");
+    const { token, expiresAt } = signProof(
+      PROOF_SECRET, "p1",
+      { jti: "c", purpose: "SIGN_UP", identifier: "user@example.com" },
+      900, at,
+    );
+    const payload = JSON.parse(Buffer.from(token.split(".")[1]!, "base64url").toString());
+    expect(payload.exp * 1000).toBe(new Date(expiresAt).getTime());
+    // Valid at the moment of issue by that clock, expired a second past
+    // the TTL by the same clock.
+    expect(verifyProof(PROOF_SECRET, token, at)).not.toBeNull();
+    expect(verifyProof(PROOF_SECRET, token, new Date(at.getTime() + 901_000))).toBeNull();
+    // And judged against real time it is long expired, which is what the
+    // verifier would have said before the clock was threaded through.
+    expect(verifyProof(PROOF_SECRET, token)).toBeNull();
+  });
 });
