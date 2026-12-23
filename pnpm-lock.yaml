@@ -588,6 +588,9 @@ importers:
 
   products/erp/mobile:
     dependencies:
+      '@avuny/api-client':
+        specifier: workspace:*
+        version: link:../../../packages/api-client
       '@avuny/i18n':
         specifier: workspace:*
         version: link:../../../packages/i18n
@@ -658,6 +661,9 @@ importers:
       eslint:
         specifier: ^9.28.0
         version: 9.39.5(jiti@2.7.0)(supports-color@8.1.1)
+      orval:
+        specifier: 8.55.0
+        version: 8.55.0(@modelcontextprotocol/server@2.6.0)(@tanstack/react-query@5.108.9(@types/react@19.3.4)(react@19.1.0))(prettier@3.10.3)(zod@4.6.7)
       typescript:
         specifier: ~5.8.3
         version: 5.8.3
@@ -9724,6 +9730,16 @@ snapshots:
       - '@faker-js/faker'
       - '@modelcontextprotocol/server'
 
+  '@orval/query@8.55.0(@modelcontextprotocol/server@2.6.0)(@tanstack/react-query@5.108.9(@types/react@19.3.4)(react@19.1.0))':
+    dependencies:
+      '@orval/core': 8.55.0(@modelcontextprotocol/server@2.6.0)
+      '@orval/fetch': 8.55.0(@modelcontextprotocol/server@2.6.0)
+    optionalDependencies:
+      '@tanstack/react-query': 5.108.9(@types/react@19.3.4)(react@19.1.0)
+    transitivePeerDependencies:
+      - '@faker-js/faker'
+      - '@modelcontextprotocol/server'
+
   '@orval/query@8.55.0(@modelcontextprotocol/server@2.6.0)(@tanstack/react-query@5.108.9(@types/react@19.3.4)(react@19.3.1))':
     dependencies:
       '@orval/core': 8.55.0(@modelcontextprotocol/server@2.6.0)
@@ -14621,6 +14637,53 @@ snapshots:
       stdin-discarder: 0.2.2
       string-width: 7.2.0
       strip-ansi: 7.2.0
+
+  orval@8.55.0(@modelcontextprotocol/server@2.6.0)(@tanstack/react-query@5.108.9(@types/react@19.3.4)(react@19.1.0))(prettier@3.10.3)(zod@4.6.7):
+    dependencies:
+      '@commander-js/extra-typings': 15.1.0(commander@15.1.0)
+      '@orval/angular': 8.55.0(@modelcontextprotocol/server@2.6.0)
+      '@orval/axios': 8.55.0(@modelcontextprotocol/server@2.6.0)
+      '@orval/core': 8.55.0(@modelcontextprotocol/server@2.6.0)
+      '@orval/effect': 8.55.0(@modelcontextprotocol/server@2.6.0)
+      '@orval/fetch': 8.55.0(@modelcontextprotocol/server@2.6.0)
+      '@orval/hono': 8.55.0(@modelcontextprotocol/server@2.6.0)(zod@4.6.7)
+      '@orval/mcp': 8.55.0(@modelcontextprotocol/server@2.6.0)(zod@4.6.7)
+      '@orval/mock': 8.55.0(@modelcontextprotocol/server@2.6.0)
+      '@orval/pinia-colada': 8.55.0(@modelcontextprotocol/server@2.6.0)
+      '@orval/query': 8.55.0(@modelcontextprotocol/server@2.6.0)(@tanstack/react-query@5.108.9(@types/react@19.3.4)(react@19.1.0))
+      '@orval/solid-start': 8.55.0(@modelcontextprotocol/server@2.6.0)
+      '@orval/swr': 8.55.0(@modelcontextprotocol/server@2.6.0)
+      '@orval/valibot': 8.55.0(@modelcontextprotocol/server@2.6.0)
+      '@orval/zod': 8.55.0(@modelcontextprotocol/server@2.6.0)(zod@4.6.7)
+      '@scalar/json-magic': 0.24.7
+      '@scalar/openapi-parser': 0.29.38
+      '@scalar/openapi-types': 0.9.8
+      chokidar: 5.0.0
+      commander: 15.1.0
+      execa: 9.6.1
+      get-tsconfig: 4.14.8
+      jiti: 2.7.0
+      js-yaml: 4.3.2
+      json5: 2.2.3
+      string-argv: 0.3.2
+      vscode-jsonrpc: 10.0.2
+    optionalDependencies:
+      prettier: 3.10.3
+    transitivePeerDependencies:
+      - '@faker-js/faker'
+      - '@modelcontextprotocol/server'
+      - '@pinia/colada'
+      - '@tanstack/angular-query'
+      - '@tanstack/angular-query-experimental'
+      - '@tanstack/react-query'
+      - '@tanstack/solid-query'
+      - '@tanstack/svelte-query'
+      - '@tanstack/vue-query'
+      - effect
+      - msw
+      - swr
+      - valibot
+      - zod
 
   orval@8.55.0(@modelcontextprotocol/server@2.6.0)(@tanstack/react-query@5.108.9(@types/react@19.3.4)(react@19.3.1))(prettier@3.10.3)(zod@4.6.7):
     dependencies:

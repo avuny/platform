@@ -1,10 +1,11 @@
 import * as SecureStore from "expo-secure-store";
 
 // Body-token session (mobile has no cookies): tokens live in
-// expo-secure-store only, never SQLite/AsyncStorage. Named stub:
-// the real session comes from @avuny/auth/contracts + erp/api
-// OpenAPI once #26 merges; until then there is no session and the
-// auth shell reports not-configured.
+// expo-secure-store only, never SQLite/AsyncStorage. The kit
+// fetch mutator reads the access token synchronously, so an
+// in-memory cache mirrors SecureStore: hydrated by
+// readAccessToken, updated on save/clear, never persisted
+// anywhere else.
 const accessTokenKey = "erp-mobile:access-token";
 const refreshTokenKey = "erp-mobile:refresh-token";
 
@@ -13,17 +14,25 @@ export interface SessionTokens {
   refreshToken: string;
 }
 
+let cachedAccessToken: string | null = null;
+
+export const getCachedAccessToken = (): string | null => cachedAccessToken;
+
 export const saveSession = async (tokens: SessionTokens): Promise<void> => {
   await SecureStore.setItemAsync(accessTokenKey, tokens.accessToken);
   await SecureStore.setItemAsync(refreshTokenKey, tokens.refreshToken);
+  cachedAccessToken = tokens.accessToken;
 };
 
-export const readAccessToken = (): Promise<string | null> =>
-  SecureStore.getItemAsync(accessTokenKey);
+export const readAccessToken = async (): Promise<string | null> => {
+  cachedAccessToken = await SecureStore.getItemAsync(accessTokenKey);
+  return cachedAccessToken;
+};
 
 export const clearSession = async (): Promise<void> => {
   await SecureStore.deleteItemAsync(accessTokenKey);
   await SecureStore.deleteItemAsync(refreshTokenKey);
+  cachedAccessToken = null;
 };
 
 export const hasSession = async (): Promise<boolean> =>
