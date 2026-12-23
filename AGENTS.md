@@ -25,10 +25,14 @@ path you will touch. Nearest wins; exceptions are written explicitly.
   `.agents/rules/30-boundaries.md`
 - Theme roles, never raw values outside theme files:
   `.agents/rules/40-theme.md`
-- Frontend: thin hosts, ui layers, headless features, design board
-  (Storybook) before screens: `.agents/rules/70-frontend.md`,
-  patterns `docs/patterns/`, decisions `docs/frontend-standards.md`
- .
+- Frontend pack — read before building: thin hosts, ui layers,
+  headless features, design board (Storybook) before screens:
+  [`.agents/rules/70-frontend.md`](.agents/rules/70-frontend.md),
+  [headless-features skill](.agents/skills/headless-features/SKILL.md),
+  patterns [ui-layers](docs/patterns/ui-layers.md),
+  [shared-hooks](docs/patterns/shared-hooks.md),
+  [async-combobox](docs/patterns/async-combobox.md),
+  [frontend-standards](docs/frontend-standards.md).
 - One lane, finish-first, never merge your own PR; a gate
   blocks one step, never the lane (never idle):
   `.agents/rules/50-lanes.md`
