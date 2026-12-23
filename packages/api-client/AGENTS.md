@@ -18,3 +18,5 @@ cursor / list-state / boundary hooks as they land.
   screens consume normalized values.
 
 Inherits root `AGENTS.md` and `.agents/rules/`.
+
+**Frontend pack — read before building:** [`.agents/rules/70-frontend.md`](../../.agents/rules/70-frontend.md), [headless-features skill](../../.agents/skills/headless-features/SKILL.md), patterns [ui-layers](../../docs/patterns/ui-layers.md), [shared-hooks](../../docs/patterns/shared-hooks.md), [async-combobox](../../docs/patterns/async-combobox.md), [frontend-standards](../../docs/frontend-standards.md).
