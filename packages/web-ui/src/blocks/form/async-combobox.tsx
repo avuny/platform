@@ -225,6 +225,7 @@ export function AsyncCombobox({
                 {typeof option.depth === "number" && option.depth > 0 && (
                   <span
                     className="me-1.5 inline-flex shrink-0 items-center text-muted-foreground/70"
+                    // eslint-disable-next-line no-restricted-syntax -- runtime depth indent, no class can express it
                     style={{ paddingInlineStart: `${option.depth * 14}px` }}
                     aria-hidden
                   >
