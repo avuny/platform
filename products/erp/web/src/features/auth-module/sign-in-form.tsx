@@ -1,32 +1,34 @@
 import { standardSchemaResolver } from "@hookform/resolvers/standard-schema";
-import { useEffect, useRef, useState } from "react";
-import { useForm, type Resolver } from "react-hook-form";
+import { useEffect, useRef } from "react";
+import type { Resolver } from "react-hook-form";
 import { useTranslation } from "react-i18next";
+import { ApiError } from "@avuny/api-client/errors";
+import { useApiForm } from "@avuny/api-client/form";
 import { InputField } from "@avuny/web-ui/blocks/form/fields/input-field";
 import { FormShell } from "@avuny/web-ui/blocks/form/form-shell";
 import { SubmitButton } from "@avuny/web-ui/blocks/form/submit-button";
 import { signIn } from "./auth-api.js";
-import { mapSignInError } from "./map-server-errors.js";
 import {
   passwordMinLength,
   signInSchema,
   type SignInValues,
 } from "./sign-in-schema.js";
 
-// Email-only sign-in shell (D-AUTH-06). Inline errors first; toast
-// is reserved for session/auth exceptional events. Markup comes
-// from @avuny/web-ui blocks only (#36 integration after #35 merged
-// in PR #60); primitives stay inside web-ui, no host-local reusable
-// components. Schema/server messages are i18n keys (contracts carry
-// keys only), translated here before the blocks render them, since
-// InputField displays fieldState.error.message verbatim.
+// Email-only sign-in (D-AUTH-06). Form wiring is the headless kit
+// (@avuny/api-client/form, #50): useApiForm owns submit + server
+// error mapping, auth-api.ts owns the generated client. Markup
+// comes from @avuny/web-ui blocks only; primitives stay inside
+// web-ui, no host-local reusable components. Schema/server
+// messages are i18n keys (contracts/kit carry keys only, D-0004),
+// translated host-side before the blocks render them, since
+// InputField displays fieldState.error.message verbatim. Inline
+// errors first; toast is reserved for session exceptional events.
 export const SignInForm = ({
   onSignedIn,
 }: {
   onSignedIn: () => void;
 }) => {
   const { t } = useTranslation();
-  const [formErrorKey, setFormErrorKey] = useState<string | null>(null);
 
   const translateRef = useRef(t);
   useEffect(() => {
@@ -39,11 +41,7 @@ export const SignInForm = ({
     const baseResolver = standardSchemaResolver(
       signInSchema,
     ) as Resolver<SignInValues>;
-    const result = await baseResolver(
-      values,
-      context,
-      options,
-    );
+    const result = await baseResolver(values, context, options);
     const errors = Object.fromEntries(
       Object.entries(result.errors).map(([field, error]) => [
         field,
@@ -55,39 +53,54 @@ export const SignInForm = ({
     return { ...result, errors } as typeof result;
   };
 
-  const {
-    control,
-    handleSubmit,
-    setError,
-    formState: { isSubmitting },
-  } = useForm<SignInValues>({
-    resolver,
-    defaultValues: { email: "", password: "" },
-  });
+  const { form, onSubmit, isSubmitting, errorMessageKey } =
+    useApiForm<SignInValues, { ok: true }>({
+      resolver,
+      defaultValues: { email: "", password: "" },
+      submit: async (values) => {
+        const result = await signIn(values);
+        if (result.ok) return result;
+        // Kit contract: throw on failure; server field errors and
+        // the root messageKey land via mapApiErrorToForm.
+        throw new ApiError({
+          code: result.code,
+          messageKey: result.code,
+          fieldErrors: Object.fromEntries(
+            Object.entries(result.fieldErrors ?? {}).map(([field, key]) => [
+              field,
+              { code: key, messageKey: key },
+            ]),
+          ),
+        });
+      },
+      onSuccess: () => onSignedIn(),
+      resetOnCode: { "auth.invalidCredentials": ["password"] },
+    });
 
-  const onSubmit = handleSubmit(async (values) => {
-    setFormErrorKey(null);
-    const result = await signIn(values);
-    if (result.ok) {
-      onSignedIn();
-      return;
+  // Server field errors arrive as i18n keys; translate once before
+  // InputField renders them verbatim (resolver errors already are).
+  const fieldErrors = form.formState.errors;
+  useEffect(() => {
+    for (const field of ["email", "password"] as const) {
+      const message = fieldErrors[field]?.message;
+      if (message?.startsWith("auth.")) {
+        form.setError(field, {
+          type: "server",
+          message: translate(message),
+        });
+      }
     }
-    const mapped = mapSignInError(result);
-    for (const [field, key] of Object.entries(mapped.fieldErrors)) {
-      setError(field as keyof SignInValues, { message: translate(key) });
-    }
-    setFormErrorKey(mapped.formErrorKey);
-  });
+  }, [fieldErrors, form]);
 
   return (
     <FormShell
       title={t("auth.signInTitle")}
       description={t("auth.signInBody")}
-      errorMessage={formErrorKey ? t(formErrorKey) : null}
+      errorMessage={errorMessageKey ? t(errorMessageKey) : null}
     >
       <form onSubmit={onSubmit} noValidate className="grid gap-4">
         <InputField
-          control={control}
+          control={form.control}
           name="email"
           type="email"
           autoComplete="email"
@@ -104,7 +117,7 @@ export const SignInForm = ({
           }}
         />
         <InputField
-          control={control}
+          control={form.control}
           name="password"
           type="password"
           autoComplete="current-password"

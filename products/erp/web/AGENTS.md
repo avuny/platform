@@ -18,9 +18,10 @@ roles, email-only auth shell. No domain screens yet.
   classes. Brand values, digit policy, and Arabic font bundling
   are open Khaled items (§7): neutral defaults are named in
   `global.css` / `src/lib/language.ts`, never invented per screen.
-- Named stubs, swap named: auth adapter
-  (`src/features/auth-module/auth-api.ts`) waits on the generated
-  client kit (#50) behind that boundary. UI markup comes from
+- Auth adapter (`src/features/auth-module/auth-api.ts`) is the one
+  importer of the generated erp/api client (#50 kit merged);
+  form wiring is `@avuny/api-client/form`, screens never see the
+  generated client. UI markup comes from
   `@avuny/web-ui` blocks only (#35 merged, integrated in #36);
   primitives stay inside web-ui — no host-local reusable
   components, no `@avuny/ui` stub imports. Header/welcome plain
