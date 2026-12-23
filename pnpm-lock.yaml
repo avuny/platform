@@ -685,6 +685,9 @@ importers:
       '@avuny/i18n':
         specifier: workspace:*
         version: link:../../../packages/i18n
+      '@avuny/web-ui':
+        specifier: workspace:*
+        version: link:../../../packages/web-ui
       '@avuny/zod':
         specifier: workspace:*
         version: link:../../../packages/zod

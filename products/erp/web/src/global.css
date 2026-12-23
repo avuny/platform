@@ -1,30 +1,79 @@
 @import "tailwindcss";
+@import "@avuny/web-ui/theme.css";
+/* Scan only the web-ui files this host consumes (blocks + their
+   primitives); scanning all of web-ui src generated utilities for
+   every component (131 kB CSS measured). Extend with each block. */
+@source "../../../../packages/web-ui/src/blocks/form/fields/input-field.tsx";
+@source "../../../../packages/web-ui/src/blocks/form/form-shell.tsx";
+@source "../../../../packages/web-ui/src/blocks/form/required-mark.tsx";
+@source "../../../../packages/web-ui/src/blocks/form/submit-button.tsx";
+@source "../../../../packages/web-ui/src/components/alert.tsx";
+@source "../../../../packages/web-ui/src/components/button.tsx";
+@source "../../../../packages/web-ui/src/components/field.tsx";
+@source "../../../../packages/web-ui/src/components/input.tsx";
+@source "../../../../packages/web-ui/src/components/label.tsx";
+@source "../../../../packages/web-ui/src/components/separator.tsx";
 
-/* Two-layer theme (40-theme.md, frontend-standards §1.6): role names
-   are the contract, values live only here. Palettes are designed
-   dark and light, not inverted; flat slate, blue primary, hairline
-   borders, radii 6-10px. Brand values are an open Khaled item
-   (frontend-standards §7): neutral slate/blue until ruled.
-   Arabic font bundling is likewise open: the stack names Noto Sans
-   Arabic first for ar, bundling decision pending; letter-spacing is
-   never applied to Arabic (breaks joins). */
-
-@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+/* Two-layer theme (40-theme.md, frontend-standards §1.6): web-ui
+   theme.css carries role names only; values live only here, for
+   every role it maps (sidebar/chart/status included, derived from
+   the same slate/blue palette so no consumed block renders an
+   undefined variable). Palettes are designed dark and light, not
+   inverted; flat slate, blue primary, hairline borders. Brand
+   values are an open Khaled item (frontend-standards §7): neutral
+   slate/blue until ruled. Arabic font bundling is likewise open:
+   the stack names Noto Sans Arabic first for ar, bundling decision
+   pending; letter-spacing is never applied to Arabic (breaks
+   joins). tw-animate-css / shadcn tailwind.css from the theme.css
+   header order are not imported: the blocks this host consumes
+   need no data-state animations (animate-spin is Tailwind core);
+   add them with the first block that does. */
 
 :root {
+  --font-app:
+    ui-sans-system, system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+    sans-serif;
   --background: oklch(0.985 0.002 247);
   --foreground: oklch(0.21 0.03 256);
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.21 0.03 256);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.21 0.03 256);
   --primary: oklch(0.52 0.19 259);
   --primary-foreground: oklch(0.99 0.005 247);
+  --primary-hover: oklch(0.47 0.19 259);
+  --secondary: oklch(0.96 0.008 247);
+  --secondary-foreground: oklch(0.32 0.03 256);
   --muted: oklch(0.96 0.005 247);
   --muted-foreground: oklch(0.47 0.03 256);
+  --accent: oklch(0.94 0.02 259);
+  --accent-foreground: oklch(0.38 0.12 259);
   --border: oklch(0.9 0.008 247);
   --input: oklch(0.87 0.01 247);
   --ring: oklch(0.62 0.16 259);
   --destructive: oklch(0.55 0.2 27);
   --destructive-foreground: oklch(0.99 0.005 247);
+  --destructive-hover: oklch(0.5 0.2 27);
+  --destructive-text: oklch(0.48 0.19 27);
+  --success: oklch(0.55 0.13 155);
+  --success-foreground: oklch(0.99 0.005 155);
+  --warning: oklch(0.75 0.15 80);
+  --warning-foreground: oklch(0.28 0.06 65);
+  --info: oklch(0.55 0.13 240);
+  --info-foreground: oklch(0.99 0.005 240);
+  --chart-1: oklch(0.52 0.19 259);
+  --chart-2: oklch(0.65 0.13 190);
+  --chart-3: oklch(0.75 0.15 80);
+  --chart-4: oklch(0.6 0.18 350);
+  --chart-5: oklch(0.62 0.14 300);
+  --sidebar: oklch(0.21 0.03 256);
+  --sidebar-foreground: oklch(0.93 0.01 247);
+  --sidebar-primary: oklch(0.62 0.17 259);
+  --sidebar-primary-foreground: oklch(0.99 0.005 247);
+  --sidebar-accent: oklch(0.28 0.035 256);
+  --sidebar-accent-foreground: oklch(0.95 0.01 247);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.62 0.16 259);
   --radius: 0.5rem;
 }
 
@@ -33,42 +82,49 @@
   --foreground: oklch(0.93 0.01 247);
   --card: oklch(0.21 0.025 256);
   --card-foreground: oklch(0.93 0.01 247);
+  --popover: oklch(0.23 0.025 256);
+  --popover-foreground: oklch(0.93 0.01 247);
   --primary: oklch(0.65 0.17 259);
   --primary-foreground: oklch(0.16 0.03 256);
+  --primary-hover: oklch(0.7 0.16 259);
+  --secondary: oklch(0.27 0.025 256);
+  --secondary-foreground: oklch(0.9 0.01 247);
   --muted: oklch(0.25 0.025 256);
   --muted-foreground: oklch(0.72 0.02 247);
+  --accent: oklch(0.3 0.05 259);
+  --accent-foreground: oklch(0.88 0.04 259);
   --border: oklch(0.3 0.025 256);
   --input: oklch(0.34 0.03 256);
   --ring: oklch(0.7 0.14 259);
   --destructive: oklch(0.68 0.19 27);
   --destructive-foreground: oklch(0.16 0.03 256);
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-border: var(--border);
-  --color-input: var(--input);
-  --color-ring: var(--ring);
-  --color-destructive: var(--destructive);
-  --color-destructive-foreground: var(--destructive-foreground);
-  --radius-sm: calc(var(--radius) - 2px);
-  --radius-md: var(--radius);
-  --radius-lg: calc(var(--radius) + 2px);
+  --destructive-hover: oklch(0.73 0.18 27);
+  --destructive-text: oklch(0.78 0.15 27);
+  --success: oklch(0.7 0.14 155);
+  --success-foreground: oklch(0.16 0.04 155);
+  --warning: oklch(0.8 0.14 80);
+  --warning-foreground: oklch(0.24 0.05 65);
+  --info: oklch(0.7 0.13 240);
+  --info-foreground: oklch(0.16 0.04 240);
+  --chart-1: oklch(0.65 0.17 259);
+  --chart-2: oklch(0.72 0.12 190);
+  --chart-3: oklch(0.8 0.14 80);
+  --chart-4: oklch(0.7 0.16 350);
+  --chart-5: oklch(0.72 0.13 300);
+  --sidebar: oklch(0.14 0.02 256);
+  --sidebar-foreground: oklch(0.93 0.01 247);
+  --sidebar-primary: oklch(0.65 0.17 259);
+  --sidebar-primary-foreground: oklch(0.16 0.03 256);
+  --sidebar-accent: oklch(0.24 0.03 256);
+  --sidebar-accent-foreground: oklch(0.95 0.01 247);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.7 0.14 259);
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family:
-    ui-sans-system, system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial,
-    sans-serif;
+  font-family: var(--font-app);
 }
 
 [lang="ar"] body,
@@ -77,13 +133,4 @@ body {
     "Noto Sans Arabic", "Segoe UI", Tahoma, ui-sans-system, system-ui,
     sans-serif;
   letter-spacing: normal;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
-  }
 }
