@@ -65,6 +65,33 @@ describe("mobile-ui board manifest coverage", () => {
     ]);
   });
 
+  it("shows every text variant and dropdown item variant the source defines", () => {
+    // components/text.tsx textVariants: default/h1/h2/h3/h4/p/
+    // blockquote/code/lead/large/small/muted — the manifest showed
+    // only default/muted/large/small. components/dropdown-menu.tsx
+    // item variant default/destructive — the manifest named no
+    // destructive item. Variant audit over every component with a
+    // variant prop (alert/badge/button already complete) found
+    // these two gaps; removing any state turns this red.
+    const text = boardManifest.find((e) => e.id === "text");
+    expect(text?.states).toEqual([
+      "default",
+      "h1",
+      "h2",
+      "h3",
+      "h4",
+      "p",
+      "blockquote",
+      "code",
+      "lead",
+      "large",
+      "small",
+      "muted",
+    ]);
+    const dropdown = boardManifest.find((e) => e.id === "dropdown-menu");
+    expect(dropdown?.states).toEqual(["closed", "open", "destructive-item"]);
+  });
+
   it("keeps OTP slots ltr in AR and everything else rtl in AR", () => {
     for (const e of boardManifest) {
       expect(e.direction.en, e.id).toBe("ltr");

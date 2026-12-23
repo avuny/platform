@@ -63,7 +63,7 @@ export const boardManifest: readonly BoardEntry[] = [
   entry("card", "primitive", ["default", "with-footer"], { title: "Invoice 1042", description: "Due in 7 days", footer: "View invoice" }, { title: "فاتورة 1042", description: "تستحق خلال 7 أيام", footer: "عرض الفاتورة" }),
   entry("checkbox", "primitive", ["unchecked", "checked", "disabled"], { label: "Email me a receipt" }, { label: "أرسل لي إيصالاً بالبريد" }),
   entry("dialog", "primitive", ["closed", "open"], { title: "Edit profile", description: "Update your display name.", close: "Close" }, { title: "تعديل الملف الشخصي", description: "حدّث اسم العرض.", close: "إغلاق" }),
-  entry("dropdown-menu", "primitive", ["closed", "open"], { trigger: "Actions", edit: "Edit", duplicate: "Duplicate", remove: "Delete" }, { trigger: "إجراءات", edit: "تعديل", duplicate: "تكرار", remove: "حذف" }),
+  entry("dropdown-menu", "primitive", ["closed", "open", "destructive-item"], { trigger: "Actions", edit: "Edit", duplicate: "Duplicate", remove: "Delete" }, { trigger: "إجراءات", edit: "تعديل", duplicate: "تكرار", remove: "حذف" }),
   entry("input", "primitive", ["empty", "filled", "disabled", "invalid"], { label: "Email", placeholder: "name@company.com", value: "layla@company.com" }, { label: "البريد الإلكتروني", placeholder: "name@company.com", value: "layla@company.com" }),
   entry("label", "primitive", ["default", "disabled"], { label: "Warehouse" }, { label: "المستودع" }),
   entry("popover", "primitive", ["closed", "open"], { trigger: "Details", body: "Ships from Cairo warehouse." }, { trigger: "التفاصيل", body: "يُشحن من مستودع القاهرة." }),
@@ -76,7 +76,7 @@ export const boardManifest: readonly BoardEntry[] = [
   entry("tooltip", "primitive", ["closed", "open"], { trigger: "Help", body: "Tax is included." }, { trigger: "مساعدة", body: "الضريبة مشمولة." }),
   entry("icon", "rnr-internal", ["default", "small", "large"], { label: "Search" }, { label: "بحث" }),
   entry("native-only-animated-view", "rnr-internal", ["mounted"], { label: "Animated container" }, { label: "حاوية متحركة" }),
-  entry("text", "rnr-internal", ["default", "muted", "large", "small"], { body: "The quick brown fox." }, { body: "نص عربي للمعاينة." }),
+  entry("text", "rnr-internal", ["default", "h1", "h2", "h3", "h4", "p", "blockquote", "code", "lead", "large", "small", "muted"], { body: "The quick brown fox." }, { body: "نص عربي للمعاينة." }),
   entry("sign-in", "block", ["empty", "filled", "pending", "error"], {
     title: "Sign in", description: "Use your work email.", "identifier.label": "Email",
     "identifier.placeholder": "name@company.com", "password.label": "Password",
