@@ -15,6 +15,15 @@ export const AuthErrorCode = {
   // D-AUTH-05 (Khaled 2026-12-22): 422 on every route that sets a
   // password, validated before any proof is consumed.
   WEAK_PASSWORD: "WEAK_PASSWORD",
+  // S2 (plan 4.4). Codes and statuses from books
+  // otp/core/errors/errors-http-map.ts (D-0005), immutable once shipped.
+  OTP_INVALID: "OTP_INVALID",
+  OTP_EXPIRED: "OTP_EXPIRED",
+  OTP_ATTEMPTS_EXCEEDED: "OTP_ATTEMPTS_EXCEEDED",
+  OTP_RESEND_TOO_SOON: "OTP_RESEND_TOO_SOON",
+  OTP_RATE_LIMITED: "OTP_RATE_LIMITED",
+  OTP_DELIVERY_FAILED: "OTP_DELIVERY_FAILED",
+  VERIFICATION_TOKEN_INVALID: "VERIFICATION_TOKEN_INVALID",
   UNAUTHENTICATED: "UNAUTHENTICATED",
   VALIDATION_ERROR: "VALIDATION_ERROR",
 } as const;
@@ -29,6 +38,15 @@ export const authErrorHttpStatus: Record<AuthErrorCode, number> = {
   REFRESH_TOKEN_REUSED: 401,
   SESSION_NOT_FOUND: 404,
   WEAK_PASSWORD: 422,
+  OTP_INVALID: 400,
+  OTP_EXPIRED: 400,
+  OTP_ATTEMPTS_EXCEEDED: 429,
+  OTP_RESEND_TOO_SOON: 429,
+  OTP_RATE_LIMITED: 429,
+  // Books maps a provider failure to 502; the only server-error status
+  // in this map, and deliberate: the caller's request was well formed.
+  OTP_DELIVERY_FAILED: 502,
+  VERIFICATION_TOKEN_INVALID: 400,
   UNAUTHENTICATED: 401,
   VALIDATION_ERROR: 422,
 };
@@ -46,6 +64,13 @@ export const authErrorMessageKey: Record<AuthErrorCode, string> = {
   REFRESH_TOKEN_REUSED: "auth:errors.REFRESH_TOKEN_REUSED",
   SESSION_NOT_FOUND: "auth:errors.SESSION_NOT_FOUND",
   WEAK_PASSWORD: "auth:errors.WEAK_PASSWORD",
+  OTP_INVALID: "auth:errors.OTP_INVALID",
+  OTP_EXPIRED: "auth:errors.OTP_EXPIRED",
+  OTP_ATTEMPTS_EXCEEDED: "auth:errors.OTP_ATTEMPTS_EXCEEDED",
+  OTP_RESEND_TOO_SOON: "auth:errors.OTP_RESEND_TOO_SOON",
+  OTP_RATE_LIMITED: "auth:errors.OTP_RATE_LIMITED",
+  OTP_DELIVERY_FAILED: "auth:errors.OTP_DELIVERY_FAILED",
+  VERIFICATION_TOKEN_INVALID: "auth:errors.VERIFICATION_TOKEN_INVALID",
   UNAUTHENTICATED: "auth:errors.UNAUTHENTICATED",
   VALIDATION_ERROR: "auth:errors.VALIDATION_ERROR",
 };

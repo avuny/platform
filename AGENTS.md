@@ -12,6 +12,8 @@ path you will touch. Nearest wins; exceptions are written explicitly.
 - Rules (one home each): `.agents/rules/`
 - Procedures: `.agents/skills/` · Operating flow: `.agents/workflows/`
 - Decisions: `docs/decisions/` (one file per decision, generated index)
+- Versioning/changelog/proof: `docs/versioning.md` (proof first,
+  bump after; root `CHANGELOG.md` is a link index only)
 - Repo memory: `docs/memory/` (roster/lanes, decisions index,
   lessons, dated board snapshot; pointers, never copies)
 - Enforcement: `.github/workflows/`, `packages/lint-config/`
@@ -36,6 +38,9 @@ path you will touch. Nearest wins; exceptions are written explicitly.
 - One lane, finish-first, never merge your own PR; a gate
   blocks one step, never the lane (never idle):
   `.agents/rules/50-lanes.md`
+- Version bump = version + changelog entry + proof links, or no
+  merge; proof first, bump after, no tag/main/release without
+  Khaled: `docs/versioning.md`
 - Reviewing: exact-head verdict evidence checklist, no
   rubber-stamp approvals: `.agents/skills/review/SKILL.md`
 - Fleet Sync board: check issue #6 before starting/resuming work;
