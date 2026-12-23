@@ -28,8 +28,10 @@ never the other way round.
   bump the surfaces that passed the gate, leave the rest, and name the
   not-proven list in the changelog entry (§3).
 - Auth and api earn no bump on in-memory proof: a **persisted OTP**
-  (real store, not in-memory) is required for the auth/api bump. An
-  in-memory visual proof earns no bump at all.
+  (real store, not in-memory) is required for the auth/api bump.
+  In-memory proof earns auth/api no bump; a partial (e.g. web-only)
+  proof still bumps the proven web side only, per the partial-pass
+  rule above.
 
 ## 3. Changelog
 
@@ -55,12 +57,19 @@ exact head being bumped — the same exact-head rule as any review
 (`.agents/rules/10-evidence.md`). The evidence set is:
 
 - **Unit** tests green at the exact head.
-- **Integration** tests against real infrastructure where the surface
-  touches it — real Postgres, and persisted OTP for auth/api (an
-  in-memory substitute does not count, §2).
+- **Integration** tests against real infrastructure — real Postgres,
+  and persisted OTP for auth/api (an in-memory substitute does not
+  count, §2).
 - **End-to-end** tests covering the proven slice.
-- **Captures**: human-inspected, EN/AR × dark/light, no pixel-diff
-  gate (inspection, not image comparison, is the evidence).
+- **Captures**: human-inspected, EN/AR × dark/light and mobile native
+  captures, no pixel-diff gate (inspection, not image comparison, is
+  the evidence).
+
+These four tiers — unit, integration (real Postgres, persisted OTP),
+e2e and captures — are the required evidence at the exact head, as
+ruled. Any question of how a tier applies to a particular surface is
+left to the named gaps and the #84 testing standard, not pre-decided
+here.
 
 Books is the base to match, clean not worse: roughly 974 test files,
 vitest for unit/integration, Playwright for e2e, CI tiers of
