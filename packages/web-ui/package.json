@@ -45,6 +45,7 @@
   },
   "devDependencies": {
     "@avuny/tsconfig": "workspace:*",
+    "@avuny/ui-tokens": "workspace:*",
     "@fontsource-variable/geist": "^5.3.1",
     "@fontsource-variable/noto-sans-arabic": "^5.3.1",
     "@storybook/react-vite": "^11.0.7",
