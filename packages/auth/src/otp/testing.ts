@@ -71,15 +71,22 @@ export function createMemoryOtpStore() {
     },
     async markVerified(id, now) {
       const row = challenges.get(id);
-      if (row && !row.verifiedAt) row.verifiedAt = now;
+      if (!row || row.verifiedAt) return false;
+      row.verifiedAt = now;
+      return true;
     },
     async consumeChallenge(id, now) {
       const row = challenges.get(id);
       if (row && !row.consumedAt) row.consumedAt = now;
     },
-    async consumeProof(id, now) {
+    async consumeProof({ id, purpose, identityId, sessionId, now }) {
       const row = challenges.get(id);
       if (!row || !row.verifiedAt || row.consumedAt) return false;
+      // The binding is part of the condition, exactly as the drizzle
+      // statement will carry it in its WHERE clause.
+      if (row.purpose !== purpose) return false;
+      if (identityId !== null && row.identityId !== identityId) return false;
+      if (sessionId !== null && row.sessionId !== sessionId) return false;
       row.consumedAt = now;
       return true;
     },

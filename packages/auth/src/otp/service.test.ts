@@ -31,7 +31,13 @@ describe("issue (ruling §2: reserve both, close-then-insert, cooldown)", () => 
     expect(first.ok).toBe(true);
     if (!first.ok) return;
     expect(first.data.code).toMatch(/^[1-9][0-9]{5}$/);
-    expect(mem.audit.filter((e) => e.eventType === "auth.otp_sent")).toHaveLength(1);
+    // No success audit before delivery (B5): it is written by confirmSent.
+    expect(mem.audit.filter((e) => e.eventType === "otp.sent")).toHaveLength(0);
+    await service.confirmSent({
+      challengeId: first.data.challengeId, purpose: "SIGN_UP",
+      identifier: issueInput.identifier, ip: issueInput.ip, userAgent: issueInput.userAgent,
+    });
+    expect(mem.audit.filter((e) => e.eventType === "otp.sent")).toHaveLength(1);
 
     // Second send after the cooldown: the pending row is closed, not left live.
     clock.at = new Date(clock.at.getTime() + 61_000);
@@ -102,7 +108,7 @@ describe("verify (attempt counted before the comparison)", () => {
       challengeId: issued.data.challengeId, code: wrong, ip: null, userAgent: null,
     })).toMatchObject({ ok: false, error: "OTP_ATTEMPTS_EXCEEDED" });
     expect(mem.challenges.get(issued.data.challengeId)?.consumedAt).not.toBeNull();
-    expect(mem.audit.filter((e) => e.eventType === "auth.otp_verify_failed").length).toBeGreaterThanOrEqual(4);
+    expect(mem.audit.filter((e) => e.eventType === "otp.verify_failed").length).toBeGreaterThanOrEqual(4);
   });
 
   it("refuses an expired or already consumed challenge", async () => {
@@ -163,5 +169,105 @@ describe("delivery sink", () => {
     await expect(sink.delivery.send({
       to: "x@example.com", code: "123456", purpose: "SIGN_UP",
     })).rejects.toThrow();
+  });
+
+});
+
+describe("cures from the first review (B1-B5)", () => {
+  it("B1: a verified challenge cannot verify again and issues no second proof", async () => {
+    const { service } = await setup();
+    const issued = await service.issue(issueInput);
+    if (!issued.ok) throw new Error("issue failed");
+    const first = await service.verify({
+      challengeId: issued.data.challengeId, code: issued.data.code, ip: null, userAgent: null,
+    });
+    expect(first.ok).toBe(true);
+    const second = await service.verify({
+      challengeId: issued.data.challengeId, code: issued.data.code, ip: null, userAgent: null,
+    });
+    expect(second).toMatchObject({ ok: false, error: "OTP_EXPIRED" });
+  });
+
+  it("B1: concurrent verifies issue at most one proof", async () => {
+    const { service } = await setup();
+    const issued = await service.issue(issueInput);
+    if (!issued.ok) throw new Error("issue failed");
+    const call = () => service.verify({
+      challengeId: issued.data.challengeId, code: issued.data.code, ip: null, userAgent: null,
+    });
+    const results = await Promise.all([call(), call()]);
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+  });
+
+  it("B2: a proof cannot spend a challenge bound to another purpose, identity or session", async () => {
+    const { mem, service } = await setup();
+    const issued = await service.issue({
+      ...issueInput, identityId: "identity-1", sessionId: "session-1",
+    });
+    if (!issued.ok) throw new Error("issue failed");
+    await service.verify({
+      challengeId: issued.data.challengeId, code: issued.data.code, ip: null, userAgent: null,
+    });
+    // Wrong purpose, wrong identity, wrong session: all refused.
+    expect(await service.consumeProof({
+      challengeId: issued.data.challengeId, purpose: "FORGET_PASSWORD",
+    })).toMatchObject({ ok: false });
+    expect(await service.consumeProof({
+      challengeId: issued.data.challengeId, purpose: "SIGN_UP", identityId: "identity-2",
+    })).toMatchObject({ ok: false });
+    expect(await service.consumeProof({
+      challengeId: issued.data.challengeId, purpose: "SIGN_UP",
+      identityId: "identity-1", sessionId: "session-2",
+    })).toMatchObject({ ok: false });
+    // The matching binding still spends it, once.
+    expect(await service.consumeProof({
+      challengeId: issued.data.challengeId, purpose: "SIGN_UP",
+      identityId: "identity-1", sessionId: "session-1",
+    })).toMatchObject({ ok: true });
+    expect(mem.challenges.get(issued.data.challengeId)?.consumedAt).not.toBeNull();
+  });
+
+  it("B3: the send cap is per identifier and purpose, not shared across purposes", async () => {
+    const { service, clock } = await setup();
+    for (let i = 0; i < 5; i++) {
+      clock.at = new Date(clock.at.getTime() + 61_000);
+      await service.issue(issueInput); // SIGN_UP, at its cap after this loop
+    }
+    clock.at = new Date(clock.at.getTime() + 61_000);
+    expect(await service.issue(issueInput)).toMatchObject({ ok: false, error: "OTP_RATE_LIMITED" });
+    // A different purpose for the same identifier is a different counter.
+    clock.at = new Date(clock.at.getTime() + 61_000);
+    expect(await service.issue({ ...issueInput, purpose: "FORGET_PASSWORD" })).toMatchObject({ ok: true });
+  });
+
+  it("B4: a cooldown refusal does not burn either reservation", async () => {
+    const { mem, service, clock } = await setup();
+    await service.issue(issueInput);
+    // Five resend clicks inside the cooldown, all refused.
+    for (let i = 0; i < 5; i++) {
+      expect(await service.issue(issueInput)).toMatchObject({ ok: false, error: "OTP_RESEND_TOO_SOON" });
+    }
+    // The hourly cap still has room for a real send after the cooldown.
+    clock.at = new Date(clock.at.getTime() + 61_000);
+    expect(await service.issue(issueInput)).toMatchObject({ ok: true });
+    expect(mem.challenges.size).toBe(2);
+  });
+
+  it("B5: a failed send voids the challenge and records a failure, never a success", async () => {
+    const { mem, service } = await setup();
+    const issued = await service.issue(issueInput);
+    if (!issued.ok) throw new Error("issue failed");
+    await service.failSend({
+      challengeId: issued.data.challengeId, purpose: "SIGN_UP",
+      identifier: issueInput.identifier, ip: issueInput.ip, userAgent: issueInput.userAgent,
+    });
+    expect(mem.challenges.get(issued.data.challengeId)?.consumedAt).not.toBeNull();
+    const sent = mem.audit.filter((e) => e.eventType === "otp.sent");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.outcome).toBe("failure");
+    // And the voided challenge cannot be verified with the code it never got.
+    expect(await service.verify({
+      challengeId: issued.data.challengeId, code: issued.data.code, ip: null, userAgent: null,
+    })).toMatchObject({ ok: false, error: "OTP_EXPIRED" });
   });
 });
