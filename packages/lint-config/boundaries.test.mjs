@@ -119,9 +119,9 @@ test("apps: mobile-ui blocks allowed, primitives banned", () => {
 // not just the preset arrays above: a cross-platform import and
 // a palette class in blocks must both fail at error severity,
 // and a legal own-package block import must pass.
-for (const [pkg, bannedImport] of [
-  ["web-ui", "react-native"],
-  ["mobile-ui", "react-dom"],
+for (const [pkg, bannedImport, legalImport] of [
+  ["web-ui", "react-native", "@avuny/web-ui/blocks/settings/mode-toggle"],
+  ["mobile-ui", "react-dom", "@avuny/mobile-ui/blocks/sign-in"],
 ]) {
   test(`${pkg} eslint config: preset wired and anchored`, async () => {
     const eslint = new ESLint({
@@ -152,6 +152,18 @@ for (const [pkg, bannedImport] of [
         (m) => m.ruleId === "no-restricted-syntax" && m.severity === 2,
       ),
       `${pkg} blocks must ban palette classes via its own config, got ${JSON.stringify(styled.messages)}`,
+    );
+    const [legal] = await eslint.lintText(importOf(legalImport), {
+      filePath: fileURLToPath(
+        new URL(`../${pkg}/src/blocks/probe.ts`, import.meta.url),
+      ),
+    });
+    assert.equal(
+      legal.messages.filter(
+        (m) => m.ruleId === "@typescript-eslint/no-restricted-imports",
+      ).length,
+      0,
+      `${pkg} blocks must allow legal own-package import ${legalImport}, got ${JSON.stringify(legal.messages)}`,
     );
   });
 }

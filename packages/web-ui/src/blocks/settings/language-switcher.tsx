@@ -10,12 +10,14 @@ import { locales, localeLabels, type Locale, defaultLocale } from "@avuny/i18n"
 export type LanguageSwitcherProps = {
   locale: Locale
   updateLocale: (locale: Locale) => void
-  label?: string | null // translated text for screen readers
+  /** Translated screen-reader label, supplied by the host (required). */
+  label: string
 }
 
 export default function LanguageSwitcher({
   locale,
   updateLocale,
+  label,
 }: LanguageSwitcherProps) {
   return (
     <DropdownMenu>
@@ -25,9 +27,7 @@ export default function LanguageSwitcher({
         <div className="h-[1.2rem] w-[1.2rem]" lang={locale}>
           {localeLabels[locale] ?? localeLabels[defaultLocale]}
         </div>
-        <span className="sr-only">
-          {localeLabels[locale] ?? localeLabels[defaultLocale]}
-        </span>
+        <span className="sr-only">{label}</span>
       </DropdownMenuTrigger>
 
       <DropdownMenuContent align="end">

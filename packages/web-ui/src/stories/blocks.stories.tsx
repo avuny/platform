@@ -1,12 +1,16 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { useState } from "react"
+import { useContext, useState } from "react"
 import { Calculator } from "../blocks/calculator/calculator"
 import { AsyncCombobox } from "../blocks/form/async-combobox"
 import Loading from "../blocks/loading/loading"
 import { StepAlert } from "../blocks/multi-step/ui/step-alert"
 import { StepProgress } from "../blocks/multi-step/ui/step-progress"
 import { StatusProgress } from "../blocks/ui/status-progress"
-import { useBoardCopy } from "../../.storybook/locale"
+import { BoardLocaleContext, useBoardCopy } from "../../.storybook/locale"
+import { SidebarProvider } from "../components/sidebar"
+import { AppSidebar } from "../blocks/app-sidebar/app-sidebar"
+import { SidebarUserMenu } from "../blocks/app-sidebar/sidebar-user-menu"
+import { WorkspaceSwitcher } from "../blocks/app-sidebar/workspace-switcher"
 
 const meta: Meta = { title: "Blocks" }
 export default meta
@@ -124,6 +128,104 @@ export const ProgressBlocks: Story = {
         />
         <Loading />
       </div>
+    )
+  },
+}
+
+// Issue #65 cure train: photographs the sidebar-border/accent class
+// swap on WorkspaceSwitcher + SidebarUserMenu (header/footer) with a
+// nav group between them, in EN/AR x dark/light board globals.
+export const AppSidebarBlock: Story = {
+  render: () => {
+    const t = useBoardCopy()
+    const locale = useContext(BoardLocaleContext)
+    const [workspaceId, setWorkspaceId] = useState("acme")
+    return (
+      <SidebarProvider>
+        <div className="flex h-[calc(100svh-3rem)] overflow-hidden rounded-lg border border-border">
+          <AppSidebar
+            collapsible="none"
+            dir={locale === "ar" ? "rtl" : "ltr"}
+            navLabel={t("Main navigation", "التنقل الرئيسي")}
+            currentPath="/invoices"
+            header={
+              <WorkspaceSwitcher
+                workspaces={[
+                  {
+                    id: "acme",
+                    name: t("Acme Trading", "شركة الأفق للتجارة"),
+                    description: t("Growth plan", "خطة النمو"),
+                  },
+                  {
+                    id: "nile",
+                    name: t("Nile Supplies", "النيل للتوريدات"),
+                    description: t("Starter plan", "الخطة الأساسية"),
+                  },
+                ]}
+                activeId={workspaceId}
+                onSelect={setWorkspaceId}
+                labels={{
+                  switchWorkspace: t("Switch workspace", "تبديل مساحة العمل"),
+                  searchPlaceholder: t(
+                    "Search workspaces…",
+                    "ابحث عن مساحات العمل…"
+                  ),
+                  empty: t("No workspace found.", "لا توجد مساحة عمل."),
+                  create: t("Create workspace", "إنشاء مساحة عمل"),
+                }}
+              />
+            }
+            sections={[
+              {
+                id: "main",
+                label: t("Main", "الرئيسية"),
+                items: [
+                  {
+                    id: "dashboard",
+                    label: t("Dashboard", "لوحة التحكم"),
+                    href: "/dashboard",
+                  },
+                  {
+                    id: "invoices",
+                    label: t("Invoices", "الفواتير"),
+                    href: "/invoices",
+                    badge: { count: 3 },
+                  },
+                  {
+                    id: "customers",
+                    label: t("Customers", "العملاء"),
+                    href: "/customers",
+                  },
+                ],
+              },
+            ]}
+            footer={
+              <SidebarUserMenu
+                user={{
+                  name: t("Ada Lovelace", "ليلى حسن"),
+                  email: "ada@example.com",
+                }}
+                actions={[
+                  {
+                    id: "settings",
+                    label: t("Settings", "الإعدادات"),
+                    href: "/settings",
+                  },
+                  {
+                    id: "sign-out",
+                    label: t("Sign out", "تسجيل الخروج"),
+                    destructive: true,
+                    separatorBefore: true,
+                  },
+                ]}
+              />
+            }
+          />
+          <div className="flex-1 p-6 text-sm text-muted-foreground">
+            {t("Workspace content", "محتوى مساحة العمل")}
+          </div>
+        </div>
+      </SidebarProvider>
     )
   },
 }
