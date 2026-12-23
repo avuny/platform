@@ -31,6 +31,8 @@ export function hashOtpCode(
     .digest("hex");
 }
 
+const HEX_SHA256 = /^[0-9a-f]{64}$/;
+
 /** Constant-time comparison of a submitted code against a stored hash. */
 export function verifyOtpHash(
   secret: string,
@@ -38,8 +40,13 @@ export function verifyOtpHash(
   code: string,
   storedHash: string,
 ): boolean {
+  // Fail closed on anything that is not a 64-char lowercase hex digest.
+  // Checking length alone is not enough: Buffer.from("...", "hex")
+  // silently stops at the first non-hex pair, producing a short buffer
+  // that timingSafeEqual then throws on. A malformed stored row must
+  // read as "no match", never as an exception on the sign-in path.
+  if (!HEX_SHA256.test(storedHash)) return false;
   const calculated = hashOtpCode(secret, challengeId, code);
-  if (calculated.length !== storedHash.length) return false;
   return crypto.timingSafeEqual(
     Buffer.from(calculated, "hex"),
     Buffer.from(storedHash, "hex"),
@@ -54,6 +61,23 @@ export type OtpPurpose =
   | "FORGET_PASSWORD"
   | "REAUTHENTICATE";
 
+/** The claim that keeps a proof and an access token apart, both ways. */
+export const PROOF_TYPE = "auth-proof";
+
+/** Purposes bound to a signed-in identity (plan 4.4). */
+const BOUND_PURPOSES: ReadonlySet<OtpPurpose> = new Set([
+  "ADD_IDENTIFIER",
+  "UPDATE_IDENTIFIER",
+  "REAUTHENTICATE",
+]);
+const PURPOSES: ReadonlySet<string> = new Set([
+  "SIGN_UP",
+  "ADD_IDENTIFIER",
+  "UPDATE_IDENTIFIER",
+  "FORGET_PASSWORD",
+  "REAUTHENTICATE",
+]);
+
 export interface ProofPayload {
   /** The challenge the proof was issued for; single use is enforced on it. */
   jti: string;
@@ -65,34 +89,51 @@ export interface ProofPayload {
 }
 
 /**
- * Sign a verification proof (books D8): HS256, its own secret, short
- * TTL. Typed and purpose-bound so a proof can never pass as an access
- * token: the access token verifier requires `sub` and `sid` and is
- * keyed separately, and this verifier requires `purpose` and `jti`.
+ * Sign a verification proof (books D8, plan 4.4): HS256, its own secret,
+ * a short TTL, a `kid` so the key can rotate (plan 4.6), and an explicit
+ * `typ: "auth-proof"` claim. The type claim is what makes the separation
+ * real rather than hoped for: verifyProof requires it and the access
+ * token verifier refuses any token that carries it, so a proof cannot
+ * pass as an access token even if the two secrets are ever misconfigured
+ * to the same value.
  */
 export function signProof(
   secret: string,
+  kid: string,
   payload: ProofPayload,
   ttlSeconds: number,
 ): { token: string; expiresAt: string } {
   const expiresAt = new Date(Date.now() + ttlSeconds * 1000).toISOString();
-  const token = jwt.sign(payload, secret, {
+  const token = jwt.sign({ ...payload, typ: PROOF_TYPE }, secret, {
     algorithm: "HS256",
     expiresIn: ttlSeconds,
+    keyid: kid,
   });
   return { token, expiresAt };
 }
 
-/** Verify a proof; null when invalid, expired, or missing required claims. */
+/**
+ * Verify a proof; null when invalid, expired, mistyped, or when the
+ * purpose and the identity/session binding do not agree. A bound purpose
+ * without its identity (REAUTHENTICATE without session) is refused here
+ * rather than downstream, because a proof is what authorises the action.
+ */
 export function verifyProof(secret: string, token: string): ProofPayload | null {
   try {
     const decoded = jwt.verify(token, secret, {
       algorithms: ["HS256"],
-    }) as ProofPayload & jwt.JwtPayload;
-    if (!decoded.jti || !decoded.purpose || !decoded.identifier) return null;
+    }) as ProofPayload & jwt.JwtPayload & { typ?: string };
+    if (decoded.typ !== PROOF_TYPE) return null;
+    if (!decoded.jti || !decoded.identifier) return null;
+    if (!PURPOSES.has(decoded.purpose)) return null;
+    const purpose = decoded.purpose as OtpPurpose;
+    const bound = BOUND_PURPOSES.has(purpose);
+    if (bound && !decoded.sub) return null;
+    if (purpose === "REAUTHENTICATE" && (!decoded.sub || !decoded.sid)) return null;
+    if (!bound && (decoded.sub || decoded.sid)) return null;
     return {
       jti: decoded.jti,
-      purpose: decoded.purpose,
+      purpose,
       identifier: decoded.identifier,
       ...(decoded.sub ? { sub: decoded.sub } : {}),
       ...(decoded.sid ? { sid: decoded.sid } : {}),

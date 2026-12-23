@@ -5,6 +5,7 @@ import {
   verifyOtpHash,
   signProof,
   verifyProof,
+  PROOF_TYPE,
 } from "./otp.js";
 import { signAccessToken, verifyAccessToken } from "./tokens.js";
 
@@ -31,15 +32,21 @@ describe("otp codes (books shape)", () => {
     expect(verifyOtpHash("other-secret", "challenge-1", "123456", hash)).toBe(false);
   });
 
-  it("fails closed on a malformed stored hash", () => {
+  it("fails closed on a malformed stored hash, including a 64-char non-hex one", () => {
     expect(verifyOtpHash(OTP_SECRET, "c", "123456", "not-hex")).toBe(false);
+    // 64 chars of non-hex: Buffer.from(.., "hex") would decode short and
+    // timingSafeEqual would throw, which is why the guard is a pattern
+    // test and not a length test.
+    expect(verifyOtpHash(OTP_SECRET, "c", "123456", "z".repeat(64))).toBe(false);
+    expect(verifyOtpHash(OTP_SECRET, "c", "123456", "AB".repeat(32))).toBe(false);
+    expect(verifyOtpHash(OTP_SECRET, "c", "123456", "")).toBe(false);
   });
 });
 
 describe("verification proofs (plan 4.4, D-AUTH-07)", () => {
   it("round-trip with purpose, identifier and jti", () => {
     const { token, expiresAt } = signProof(
-      PROOF_SECRET,
+      PROOF_SECRET, "p1",
       { jti: "challenge-1", purpose: "SIGN_UP", identifier: "user@example.com" },
       900,
     );
@@ -51,21 +58,26 @@ describe("verification proofs (plan 4.4, D-AUTH-07)", () => {
     });
   });
 
-  it("cannot pass as an access token, and an access token cannot pass as a proof", () => {
-    const proof = signProof(
-      PROOF_SECRET,
-      { jti: "c1", purpose: "SIGN_UP", identifier: "user@example.com" },
+  it("cannot pass as an access token, even with the same secret and full binding", () => {
+    // The hard direction: a REAUTHENTICATE proof carries exactly the
+    // sub+sid an access token needs, so only the type claim separates
+    // them. Same secret on both sides on purpose.
+    const boundProof = signProof(
+      PROOF_SECRET, "p1",
+      {
+        jti: "c1", purpose: "REAUTHENTICATE", identifier: "user@example.com",
+        sub: "identity-1", sid: "session-1",
+      },
       900,
     ).token;
-    // Access tokens are keyed and shaped differently: no sub/sid here.
-    expect(verifyAccessToken(PROOF_SECRET, proof)).toBeNull();
+    expect(verifyAccessToken(PROOF_SECRET, boundProof)).toBeNull();
     const access = signAccessToken(PROOF_SECRET, "k1", { sub: "i1", sid: "s1" }, 900);
     expect(verifyProof(PROOF_SECRET, access.accessToken)).toBeNull();
   });
 
   it("rejects a proof signed with another secret or a tampered payload", () => {
     const { token } = signProof(
-      PROOF_SECRET,
+      PROOF_SECRET, "p1",
       { jti: "c1", purpose: "SIGN_UP", identifier: "user@example.com" },
       900,
     );
@@ -80,7 +92,7 @@ describe("verification proofs (plan 4.4, D-AUTH-07)", () => {
 
   it("keeps the identity and session binding when they are present", () => {
     const { token } = signProof(
-      PROOF_SECRET,
+      PROOF_SECRET, "p1",
       {
         jti: "c2", purpose: "REAUTHENTICATE",
         identifier: "user@example.com", sub: "identity-1", sid: "session-1",
@@ -90,5 +102,40 @@ describe("verification proofs (plan 4.4, D-AUTH-07)", () => {
     expect(verifyProof(PROOF_SECRET, token)).toMatchObject({
       sub: "identity-1", sid: "session-1", purpose: "REAUTHENTICATE",
     });
+  });
+
+  it("refuses a purpose outside the enum, and a binding that contradicts the purpose", () => {
+    const sign = (payload: Record<string, unknown>) =>
+      signProof(PROOF_SECRET, "p1", payload as never, 900).token;
+    // Any string purpose must not pass through as if it were typed.
+    expect(verifyProof(PROOF_SECRET, sign({
+      jti: "c", purpose: "LOGIN", identifier: "user@example.com",
+    }))).toBeNull();
+    // A bound purpose without its identity is refused at the verifier.
+    expect(verifyProof(PROOF_SECRET, sign({
+      jti: "c", purpose: "ADD_IDENTIFIER", identifier: "user@example.com",
+    }))).toBeNull();
+    // Re-auth needs the session too, not just the identity.
+    expect(verifyProof(PROOF_SECRET, sign({
+      jti: "c", purpose: "REAUTHENTICATE", identifier: "user@example.com",
+      sub: "identity-1",
+    }))).toBeNull();
+    // A public purpose must not carry a binding.
+    expect(verifyProof(PROOF_SECRET, sign({
+      jti: "c", purpose: "SIGN_UP", identifier: "user@example.com",
+      sub: "identity-1",
+    }))).toBeNull();
+  });
+
+  it("carries the proof type claim and a kid for rotation", () => {
+    const { token } = signProof(
+      PROOF_SECRET, "p1",
+      { jti: "c", purpose: "SIGN_UP", identifier: "user@example.com" },
+      900,
+    );
+    const header = JSON.parse(Buffer.from(token.split(".")[0]!, "base64url").toString());
+    const payload = JSON.parse(Buffer.from(token.split(".")[1]!, "base64url").toString());
+    expect(header.kid).toBe("p1");
+    expect(payload.typ).toBe(PROOF_TYPE);
   });
 });

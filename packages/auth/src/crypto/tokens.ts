@@ -43,7 +43,12 @@ export function signAccessToken(
   return { accessToken, accessTokenExpiresAt: expiresAt };
 }
 
-/** Verify an access token JWT; payload if valid, null otherwise. */
+/**
+ * Verify an access token JWT; payload if valid, null otherwise.
+ * A token carrying the proof type claim is refused outright, so a
+ * verification proof cannot pass as an access token even under a shared
+ * secret (plan 4.4: typed so a proof can never pass as one).
+ */
 export function verifyAccessToken(
   key: string,
   token: string,
@@ -51,7 +56,8 @@ export function verifyAccessToken(
   try {
     const decoded = jwt.verify(token, key, {
       algorithms: ["HS256"],
-    }) as AccessTokenPayload & jwt.JwtPayload;
+    }) as AccessTokenPayload & jwt.JwtPayload & { typ?: string };
+    if (decoded.typ) return null;
     if (!decoded.sub || !decoded.sid) return null;
     return { sub: decoded.sub, sid: decoded.sid };
   } catch {
