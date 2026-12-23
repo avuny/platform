@@ -8,7 +8,7 @@ const keys: OtpKeys = {
   proofSecret: "test-proof-secret", proofKid: "p1",
 };
 
-async function setup() {
+async function setup(options: { nodeEnv?: string } = {}) {
   const mem = createMemoryOtpStore();
   const sink = createMemoryDelivery();
   const clock = { at: new Date("2026-12-23T10:00:00Z") };
@@ -17,6 +17,7 @@ async function setup() {
   const app = createOtpRoutes(service, {
     delivery: sink.delivery,
     scheduleAfterResponse: (task) => { pending.push(task); },
+    ...options,
   });
   // The after-response queue: tests flush it explicitly, which is how a
   // deployment runs it once the response is on its way.
@@ -77,8 +78,14 @@ describe("send-otp route (plan 4.4, ruling §2.3)", () => {
     const { app } = await setup();
     const res = await app.request("/auth/send-otp", post({ identifier: "" }));
     expect(res.status).toBe(422);
-    // Books @avuny/hono validation shape, same as the sign-in routes.
-    expect(await res.json()).toMatchObject({ code: "VALIDATION_ERROR", type: "validation" });
+    // The exact shared shape from ./hono.ts and apiValidationErrorSchema,
+    // not a lookalike: success/type/code/message/errors[path,code,message].
+    const body = await res.json() as Record<string, unknown>;
+    expect(Object.keys(body).sort()).toEqual(["code", "errors", "message", "success", "type"]);
+    expect(body).toMatchObject({ success: false, type: "validation", code: "VALIDATION_ERROR" });
+    const errors = body.errors as Array<Record<string, unknown>>;
+    expect(Array.isArray(errors)).toBe(true);
+    expect(Array.isArray(errors[0]?.path)).toBe(true);
   });
 });
 
@@ -103,5 +110,55 @@ describe("verify-otp route", () => {
     const wrong = sink.sent[0]!.code === "000000" ? "111111" : "000000";
     expect((await app.request("/auth/verify-otp", post({ challengeId, code: wrong }))).status).toBe(400);
     expect((await app.request("/auth/verify-otp", post({ challengeId: "nope", code: wrong }))).status).toBe(400);
+  });
+});
+
+describe("client address (books #1685, shared with the sign-in routes)", () => {
+  it("in production ignores x-forwarded-for and uses cf-connecting-ip", async () => {
+    const { app, flush, mem } = await setup({ nodeEnv: "production" });
+    await app.request("/auth/send-otp", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-forwarded-for": "198.51.100.1",
+        "cf-connecting-ip": "203.0.113.9",
+      },
+      body: JSON.stringify({ identifier: "user@example.com" }),
+    });
+    await flush();
+    // The audit row carries the address the counter used; it must be the
+    // platform header, never the client-written one.
+    expect(mem.audit[0]?.ipAddress).toBe("203.0.113.9");
+  });
+
+  it("in production a rotating x-forwarded-for cannot rotate the IP cap", async () => {
+    const { app, flush, mem } = await setup({ nodeEnv: "production" });
+    for (let i = 0; i < 3; i++) {
+      await app.request("/auth/send-otp", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-forwarded-for": `198.51.100.${i + 1}`,
+        },
+        body: JSON.stringify({ identifier: `user${i}@example.com` }),
+      });
+    }
+    await flush();
+    // No trusted header in production means the fail-closed sentinel, the
+    // same address for all three, so the cap counts them together.
+    expect(new Set(mem.audit.map((e) => e.ipAddress))).toEqual(
+      new Set(["0.0.0.0"]),
+    );
+  });
+
+  it("rejects a non-literal cf-connecting-ip the same way", async () => {
+    const { app, flush, mem } = await setup({ nodeEnv: "production" });
+    await app.request("/auth/send-otp", {
+      method: "POST",
+      headers: { "content-type": "application/json", "cf-connecting-ip": "not-an-ip" },
+      body: JSON.stringify({ identifier: "user@example.com" }),
+    });
+    await flush();
+    expect(mem.audit[0]?.ipAddress).toBe("0.0.0.0");
   });
 });

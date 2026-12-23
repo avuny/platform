@@ -1,7 +1,7 @@
-import { createRoute, OpenAPIHono, type Hook } from "@hono/zod-openapi";
+import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
-import { z } from "@avuny/zod";
 import {
+  apiValidationErrorSchema,
   authErrorSchema,
   sendOtpRequestSchema,
   sendOtpResponseSchema,
@@ -16,30 +16,11 @@ import {
 } from "../errors.js";
 import type { OtpDelivery } from "./ports.js";
 import type { OtpService } from "./service.js";
+import { authValidationHook, getClientIp } from "../hono.js";
 
 // OTP routes (plan 4.4, ruling §2.3: send after the response). The
 // shape a client sees is the contract's, not this file's: 202 with the
 // challenge and never the code.
-// Books @avuny/hono validationHook shape, same as ./hono.ts: 422 with
-// the per-field issues. Local until @avuny/hono lands (issue #18).
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- books @avuny/hono Hook<any, any, any, any>
-const validationHook: Hook<any, any, any, any> = (result, c) => {
-  if (result.success) return undefined;
-  return c.json(
-    {
-      success: false,
-      type: "validation",
-      code: "VALIDATION_ERROR",
-      messageKey: authErrorMessageKey[AuthErrorCode.VALIDATION_ERROR],
-      issues: result.error.issues.map((issue) => ({
-        path: issue.path.join("."),
-        message: issue.message,
-      })),
-    },
-    authErrorHttpStatus[AuthErrorCode.VALIDATION_ERROR] as 422,
-  );
-};
-
 const sendOtpRoute = createRoute({
   method: "post",
   path: "/auth/send-otp",
@@ -56,7 +37,7 @@ const sendOtpRoute = createRoute({
     },
     422: {
       description: "Validation failed",
-      content: { "application/json": { schema: authErrorSchema } },
+      content: { "application/json": { schema: apiValidationErrorSchema } },
     },
     429: {
       description: "Rate limited or resend too soon",
@@ -85,7 +66,7 @@ const verifyOtpRoute = createRoute({
     },
     422: {
       description: "Validation failed",
-      content: { "application/json": { schema: authErrorSchema } },
+      content: { "application/json": { schema: apiValidationErrorSchema } },
     },
     429: {
       description: "Attempts exceeded",
@@ -102,6 +83,8 @@ export interface OtpRoutesOptions {
    * it detached, which is what a Node deployment does.
    */
   scheduleAfterResponse?: (task: () => Promise<void>) => void;
+  /** Books config.NODE_ENV: the forwarded IP is read only outside production. */
+  nodeEnv?: string;
   /** Books' purpose for this endpoint; sign-up is the default surface. */
   purpose?: "SIGN_UP" | "FORGET_PASSWORD";
   lang?: string;
@@ -110,12 +93,12 @@ export interface OtpRoutesOptions {
 
 export function createOtpRoutes(service: OtpService, options: OtpRoutesOptions) {
   const schedule = options.scheduleAfterResponse ?? ((task) => { void task(); });
-  const clientIp = (c: Context) => {
-    const ip = c.req.header("cf-connecting-ip")?.trim();
-    if (ip) return ip;
-    const forwarded = c.req.header("x-forwarded-for")?.split(",")[0]?.trim();
-    return forwarded || null;
-  };
+  // Books #1685, shared with the sign-in routes rather than
+  // re-implemented: cf-connecting-ip in production, XFF only outside
+  // production, and a non-literal address becomes the fail-closed
+  // sentinel so a rotating XFF cannot rotate the IP send cap.
+  const clientIp = (c: Context) =>
+    getClientIp((n) => c.req.header(n), options.nodeEnv) ?? null;
   const errorBody = (error: AuthErrorCode, acceptLanguage: string | null) => ({
     error,
     messageKey: authErrorMessageKey[error],
@@ -126,7 +109,7 @@ export function createOtpRoutes(service: OtpService, options: OtpRoutesOptions) 
     const status = authErrorHttpStatus[result.error];
     return c.json(errorBody(result.error, c.req.header("accept-language") ?? null), status as never);
   };
-  const app = new OpenAPIHono({ defaultHook: validationHook });
+  const app = new OpenAPIHono({ defaultHook: authValidationHook });
 
   app.openapi(sendOtpRoute, async (c) => {
     const { identifier } = c.req.valid("json");
@@ -154,6 +137,8 @@ export function createOtpRoutes(service: OtpService, options: OtpRoutesOptions) 
     // the delivery port, and a failure voids the challenge and records a
     // failure rather than a send.
     schedule(async () => {
+      // The delivery call and the audit are separate steps: a failure to
+      // write the audit must not void a code that did arrive.
       try {
         await options.delivery.send({
           to: issued.data.identifier,
@@ -161,16 +146,17 @@ export function createOtpRoutes(service: OtpService, options: OtpRoutesOptions) 
           purpose,
           ...(options.lang ? { lang: options.lang } : {}),
         });
-        await service.confirmSent({
-          challengeId: issued.data.challengeId, purpose,
-          identifier: issued.data.identifier, ip, userAgent, requestId,
-        });
       } catch {
         await service.failSend({
           challengeId: issued.data.challengeId, purpose,
           identifier: issued.data.identifier, ip, userAgent, requestId,
         });
+        return;
       }
+      await service.confirmSent({
+        challengeId: issued.data.challengeId, purpose,
+        identifier: issued.data.identifier, ip, userAgent, requestId,
+      });
     });
 
     return c.json(body, 202);
@@ -190,5 +176,3 @@ export function createOtpRoutes(service: OtpService, options: OtpRoutesOptions) 
 
   return app;
 }
-
-export { z };

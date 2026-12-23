@@ -105,13 +105,22 @@ export function signProof(
   /** Injected clock: the service passes its own `now`, tests pass a fake. */
   now: Date = new Date(),
 ): { token: string; expiresAt: string } {
-  const expiresAt = new Date(now.getTime() + ttlSeconds * 1000).toISOString();
-  const token = jwt.sign({ ...payload, typ: PROOF_TYPE }, secret, {
-    algorithm: "HS256",
-    expiresIn: ttlSeconds,
-    keyid: kid,
-  });
-  return { token, expiresAt };
+  const expiresAtDate = new Date(now.getTime() + ttlSeconds * 1000);
+  // iat/exp are set from the injected clock, not from `expiresIn`, so the
+  // signed expiry and the reported one are the same instant. `expiresIn`
+  // would compute from the real clock and a fake clock would move only
+  // the string.
+  const token = jwt.sign(
+    {
+      ...payload,
+      typ: PROOF_TYPE,
+      iat: Math.floor(now.getTime() / 1000),
+      exp: Math.floor(expiresAtDate.getTime() / 1000),
+    },
+    secret,
+    { algorithm: "HS256", keyid: kid },
+  );
+  return { token, expiresAt: expiresAtDate.toISOString() };
 }
 
 /**
@@ -120,11 +129,21 @@ export function signProof(
  * without its identity (REAUTHENTICATE without session) is refused here
  * rather than downstream, because a proof is what authorises the action.
  */
-export function verifyProof(secret: string, token: string): ProofPayload | null {
+export function verifyProof(
+  secret: string,
+  token: string,
+  /** The clock the expiry is judged against; the service passes its own. */
+  now: Date = new Date(),
+): ProofPayload | null {
   try {
+    // Expiry is judged below against `now`, not by jwt's real clock, so
+    // the signed exp and the check agree under an injected clock.
     const decoded = jwt.verify(token, secret, {
       algorithms: ["HS256"],
+      ignoreExpiration: true,
     }) as ProofPayload & jwt.JwtPayload & { typ?: string };
+    if (typeof decoded.exp !== "number") return null;
+    if (decoded.exp * 1000 <= now.getTime()) return null;
     if (decoded.typ !== PROOF_TYPE) return null;
     if (!decoded.jti || !decoded.identifier) return null;
     if (!PURPOSES.has(decoded.purpose)) return null;

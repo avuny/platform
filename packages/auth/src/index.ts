@@ -14,14 +14,6 @@ export {
 export { createOtpService, type OtpService, type OtpKeys } from "./otp/service.js";
 export type { OtpStore, OtpChallengeRecord, OtpDelivery, OtpDeliveryInput } from "./otp/ports.js";
 export { otpPolicy } from "./otp/policy.js";
-export { createOtpRoutes, type OtpRoutesOptions } from "./otp/routes.js";
-export {
-  generateOtpCode,
-  hashOtpCode,
-  verifyOtpHash,
-  signProof,
-  verifyProof,
-  PROOF_TYPE,
-  type OtpPurpose,
-  type ProofPayload,
-} from "./crypto/otp.js";
+// A composition root redeems proofs; it never mints codes or signs them,
+// so only the verifier and the types are public here.
+export { verifyProof, PROOF_TYPE, type OtpPurpose, type ProofPayload } from "./crypto/otp.js";

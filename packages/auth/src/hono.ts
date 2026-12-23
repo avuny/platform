@@ -32,7 +32,7 @@ import type { SessionPlatform } from "./types.js";
 // Books @avuny/hono validationHook shape: 422 VALIDATION_ERROR with
 // per-field issues. Local until @avuny/hono lands (issue #18).
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- books @avuny/hono Hook<any, any, any, any>
-const validationHook: Hook<any, any, any, any> = (result, c) => {
+export const authValidationHook: Hook<any, any, any, any> = (result, c) => {
   if (result.success) return undefined;
   return c.json(
     {
@@ -256,7 +256,7 @@ export function createAuthRoutes(
   };
   const clientIp = (c: Context) =>
     getClientIp((n) => c.req.header(n), options.nodeEnv) ?? null;
-  const app = new OpenAPIHono({ defaultHook: validationHook });
+  const app = new OpenAPIHono({ defaultHook: authValidationHook });
 
   const originRefused = (c: Context) =>
     Boolean(options.allowedOrigins?.length) &&
@@ -401,3 +401,7 @@ export async function requireAuthFromHeader(
 }
 
 export type { SessionTokens };
+// OTP routes live in ./otp/routes.ts but reach clients through this
+// entry, so a composition root importing @avuny/auth/hono gets both and
+// the package root stays free of Hono (AGENTS.md, plan 5.1).
+export { createOtpRoutes, type OtpRoutesOptions } from "./otp/routes.js";
