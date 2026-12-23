@@ -175,6 +175,7 @@ export function createOtpService(deps: {
         ...(challenge.sessionId ? { sid: challenge.sessionId } : {}),
       },
       otpPolicy.proofTtlSeconds,
+      at,
     );
     return ok({ verificationToken: proof.token, expiresAt: proof.expiresAt });
   }
