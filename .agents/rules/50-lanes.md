@@ -44,6 +44,10 @@
 - The coordinator re-audits merged PRs daily and publishes the
   result on #6 (sampling rule in `10-evidence.md`); a merged
   defect is named with reviewer, missed check, and cure issue.
+- Version bumps follow proof, never precede it: full gate merged
+  to `dev` first, then a separate bump PR. A bump is version +
+  changelog entry + proof links, or no merge; partial pass =
+  partial bump. `docs/versioning.md`
 
 ## Fleet Sync board (issue #6)
 
