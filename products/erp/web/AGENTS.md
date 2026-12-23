@@ -26,3 +26,5 @@ roles, email-only auth shell. No domain screens yet.
 - Access token is memory-only (`src/lib/session.ts`). Same-origin
   `/api` proxy in `vite.config.ts`; CSP/cache headers land with
   the deploy surface.
+
+**Frontend pack — read before building:** [`.agents/rules/70-frontend.md`](../../../.agents/rules/70-frontend.md), [headless-features skill](../../../.agents/skills/headless-features/SKILL.md), patterns [ui-layers](../../../docs/patterns/ui-layers.md), [shared-hooks](../../../docs/patterns/shared-hooks.md), [async-combobox](../../../docs/patterns/async-combobox.md), [frontend-standards](../../../docs/frontend-standards.md).
