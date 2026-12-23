@@ -37,3 +37,10 @@ export const clearSession = async (): Promise<void> => {
 
 export const hasSession = async (): Promise<boolean> =>
   (await readAccessToken()) !== null;
+
+// Boot guard decision (pure, tested): a restored session opens the
+// tabs shell, no session opens the auth shell. Token validity is
+// the api's call on first use (401 -> sign-in), never guessed here.
+export const initialRouteForSession = (
+  sessionPresent: boolean,
+): "/(tabs)" | "/sign-in" => (sessionPresent ? "/(tabs)" : "/sign-in");

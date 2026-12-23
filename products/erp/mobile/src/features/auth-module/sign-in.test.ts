@@ -3,7 +3,10 @@ import { signIn as signInRequest } from "../../api/index";
 import {
   clearSession,
   getCachedAccessToken,
+  hasSession,
+  initialRouteForSession,
   readAccessToken,
+  saveSession,
 } from "../../lib/session";
 import { signIn } from "./auth-api";
 import { signInSchema } from "./sign-in-schema";
@@ -119,5 +122,29 @@ describe("sign-in adapter (generated client behind auth-api.ts)", () => {
       code: "auth.signInFailed",
       fieldErrors: { email: "auth.emailInvalid" },
     });
+  });
+});
+
+describe("session hydration + boot guard", () => {
+  beforeEach(async () => {
+    secureStore.clear();
+    await clearSession();
+  });
+
+  it("reports no session and routes to sign-in on a fresh install", async () => {
+    await expect(hasSession()).resolves.toBe(false);
+    expect(getCachedAccessToken()).toBeNull();
+    expect(initialRouteForSession(false)).toBe("/sign-in");
+  });
+
+  it("restores a stored session, hydrating the mutator cache", async () => {
+    await saveSession({ accessToken: "access-9", refreshToken: "refresh-9" });
+    await clearSession();
+    secureStore.set("erp-mobile:access-token", "access-9");
+    secureStore.set("erp-mobile:refresh-token", "refresh-9");
+    expect(getCachedAccessToken()).toBeNull();
+    await expect(hasSession()).resolves.toBe(true);
+    expect(getCachedAccessToken()).toBe("access-9");
+    expect(initialRouteForSession(true)).toBe("/(tabs)");
   });
 });
