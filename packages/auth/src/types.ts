@@ -56,6 +56,8 @@ export interface AuditEventInput {
   ipAddress?: string | null;
   userAgent?: string | null;
   requestId?: string | null;
+  /** Which key version produced the HMACs in this row (schema column). */
+  keyVersion?: number | null;
   metadata?: Record<string, unknown>;
 }
 
@@ -63,4 +65,9 @@ export const AuthAuditEvent = {
   SIGN_IN: "auth.sign_in",
   SIGN_OUT: "auth.sign_out",
   REFRESH_REUSE_DETECTED: "auth.refresh_reuse_detected",
+  // S2 (plan 4.4). Books writes otp.sent and otp.verify_failed; the
+  // namespace here is auth.* like the rest of this package (divergence
+  // named in the PR body, same call as auth:errors.* for message keys).
+  OTP_SENT: "auth.otp_sent",
+  OTP_VERIFY_FAILED: "auth.otp_verify_failed",
 } as const;
