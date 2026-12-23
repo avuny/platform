@@ -18,8 +18,11 @@ silently dropped: `calendar combobox command direction field
 input-group input-otp kbd native-select sheet sidebar sonner spinner
 table`. Hand-port candidates if a mobile consumer proves need
 (`spinner`/`sheet` first); until then mobile hosts compose the mirror
-set. Blocks/screens layers mirror when a mobile host consumes them
-(#36), not speculatively.
+set. Blocks layer started under issue #69 (sign-in block, legal host
+consumption for #36): books mobile sign-in is scaffold only, so the
+block mirrors the books web `SignInForm` copy/callback contract,
+controlled and presentational; screens mirror when a host consumes
+them, not speculatively.
 
 Named divergences from registry source:
 - Imports `@/registry/uniwind/...` -> `@avuny/mobile-ui/...`
