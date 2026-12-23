@@ -12,6 +12,7 @@ named web-only abandonments and divergences (issue #35).
 
 Blocks layer (issue #69): hosts consume `@avuny/mobile-ui/blocks/*`
 (e.g. `blocks/sign-in`, controlled/presentational, copy via props,
-callbacks out — mirroring books web `SignInForm`); primitives stay
+callbacks out — mirroring books web `SignInForm`; `blocks/otp`,
+issue #83, mirroring books web `OtpField`); primitives stay
 private behind the `apps` boundary preset. Screens layer follows
 when a host consumes it, not speculatively.

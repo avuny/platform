@@ -18,11 +18,16 @@ silently dropped: `calendar combobox command direction field
 input-group input-otp kbd native-select sheet sidebar sonner spinner
 table`. Hand-port candidates if a mobile consumer proves need
 (`spinner`/`sheet` first); until then mobile hosts compose the mirror
-set. Blocks layer started under issue #69 (sign-in block, legal host
-consumption for #36): books mobile sign-in is scaffold only, so the
-block mirrors the books web `SignInForm` copy/callback contract,
-controlled and presentational; screens mirror when a host consumes
-them, not speculatively.
+set. `input-otp`'s consumer proved need under issue #83 (erp/mobile
+sign-up code step) and the need is met at block level, not by
+mirroring the primitive: `blocks/otp` (`OtpField`) composes the
+mirror set around a single transparent input with display-only slots,
+mirroring the books web `OtpField` contract; divergences are named in
+the block header. Blocks layer started under issue #69 (sign-in block,
+legal host consumption for #36): books mobile sign-in is scaffold
+only, so the block mirrors the books web `SignInForm` copy/callback
+contract, controlled and presentational; screens mirror when a host
+consumes them, not speculatively.
 
 Named divergences from registry source:
 - Imports `@/registry/uniwind/...` -> `@avuny/mobile-ui/...`
