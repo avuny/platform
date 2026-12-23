@@ -21,6 +21,9 @@
     "./lib/*": "./src/lib/*.ts",
     "./components/*": "./src/components/*.tsx",
     "./hooks/*": "./src/hooks/*.ts",
+    "./blocks/form/fields/input-field": "./src/blocks/form/fields/input-field.tsx",
+    "./blocks/form/form-shell": "./src/blocks/form/form-shell.tsx",
+    "./blocks/form/submit-button": "./src/blocks/form/submit-button.tsx",
     "./blocks/*": "./src/blocks/*",
     "./blocks/*/*": "./src/blocks/*/*",
     "./providers/*": "./src/providers/*.tsx"
