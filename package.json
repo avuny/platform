@@ -12,7 +12,8 @@
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "guidance-check": "node scripts/guidance-check.mjs",
-    "decisions-index": "node scripts/decisions-index.mjs"
+    "decisions-index": "node scripts/decisions-index.mjs",
+    "codegen": "node scripts/codegen.mjs"
   },
   "devDependencies": {
     "turbo": "^2.0.0",

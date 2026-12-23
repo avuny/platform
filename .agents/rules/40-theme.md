@@ -1,6 +1,6 @@
 # Theme
 
-- `packages/ui` holds components and role names (`bg-primary`,
+- `packages/web-ui` + `packages/mobile-ui` hold components/roles (`bg-primary`,
   `text-foreground`), no values. Each app injects values in its own
   `global.css`, generated from `packages/ui-tokens` role definitions.
 - Raw hex / px / fontSize outside theme files fail lint.

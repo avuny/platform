@@ -13,6 +13,13 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
+      - name: Codegen drift (OpenAPI snapshot + generated clients, #50)
+        run: |
+          pnpm codegen
+          git diff --exit-code -- products/erp/api/openapi.json products/erp/web/src/api || {
+            echo "::error::Generated code drifted. Run 'pnpm codegen' and commit the result; never hand-edit generated files."
+            exit 1
+          }
       - name: Guidance check (merge-blocking)
         run: pnpm guidance-check
       - name: Lint / typecheck / test (affected)

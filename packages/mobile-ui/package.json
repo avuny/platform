@@ -1,0 +1,58 @@
+{
+  "name": "@avuny/mobile-ui",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Mobile components mirroring @avuny/web-ui names/props/layers on Uniwind + React Native Reusables (Uniwind variant, source owned in-repo, issue #35); theme role names, no values.",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "clean:build": "rm -rf dist tsconfig.build.tsbuildinfo .turbo",
+    "clean:modules": "rm -rf node_modules",
+    "clean:all": "pnpm clean:modules && pnpm clean:build"
+  },
+  "exports": {
+    "./lib/*": "./src/lib/*.ts",
+    "./components/*": "./src/components/*.tsx"
+  },
+  "dependencies": {
+    "@rn-primitives/alert-dialog": "^1.5.2",
+    "@rn-primitives/avatar": "^1.5.2",
+    "@rn-primitives/checkbox": "^1.5.2",
+    "@rn-primitives/dialog": "^1.5.2",
+    "@rn-primitives/dropdown-menu": "^1.5.2",
+    "@rn-primitives/label": "^1.5.2",
+    "@rn-primitives/popover": "^1.5.2",
+    "@rn-primitives/select": "^1.5.2",
+    "@rn-primitives/separator": "^1.5.2",
+    "@rn-primitives/slot": "^1.5.2",
+    "@rn-primitives/switch": "^1.5.2",
+    "@rn-primitives/tabs": "^1.5.2",
+    "@rn-primitives/tooltip": "^1.5.2",
+    "class-variance-authority": "^0.7.1",
+    "cn": "^0.4.0",
+    "lucide-react-native": "^1.57.0"
+  },
+  "peerDependencies": {
+    "react": "^19.1.0",
+    "react-native": "0.81.5",
+    "react-native-reanimated": "~4.1.1",
+    "react-native-screens": "~4.16.0",
+    "uniwind": "^1.14.1"
+  },
+  "devDependencies": {
+    "@avuny/tsconfig": "workspace:*",
+    "@types/react": "^19",
+    "eslint": "^9.28.0",
+    "react": "19.1.0",
+    "react-native": "0.81.5",
+    "react-native-reanimated": "~4.1.1",
+    "react-native-screens": "~4.16.0",
+    "typescript": "~5.8.3",
+    "uniwind": "^1.14.1",
+    "vitest": "3.2.3"
+  }
+}
