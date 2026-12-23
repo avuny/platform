@@ -102,8 +102,10 @@ export function signProof(
   kid: string,
   payload: ProofPayload,
   ttlSeconds: number,
+  /** Injected clock: the service passes its own `now`, tests pass a fake. */
+  now: Date = new Date(),
 ): { token: string; expiresAt: string } {
-  const expiresAt = new Date(Date.now() + ttlSeconds * 1000).toISOString();
+  const expiresAt = new Date(now.getTime() + ttlSeconds * 1000).toISOString();
   const token = jwt.sign({ ...payload, typ: PROOF_TYPE }, secret, {
     algorithm: "HS256",
     expiresIn: ttlSeconds,
