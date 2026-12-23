@@ -1,0 +1,54 @@
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { boardManifest } from "./board-manifest";
+
+// Coverage contract (issue #65): the native board manifest must
+// carry an entry for every mirrored primitive, RNR-internal keep
+// and block on disk, so a new component cannot land board-less.
+// Removing any entry turns this red (inversion shown in PR #65
+// evidence); adding a component without an entry does too.
+const packageRoot = join(__dirname, "..", "..");
+
+function namesIn(folder: string): string[] {
+  return readdirSync(join(packageRoot, "src", folder))
+    .filter((f) => f.endsWith(".tsx"))
+    .map((f) => f.replace(/\.tsx$/, ""))
+    .sort();
+}
+
+describe("mobile-ui board manifest coverage", () => {
+  it("covers exactly the components and blocks on disk", () => {
+    const onDisk = [...namesIn("components"), ...namesIn("blocks")].sort();
+    const inManifest = boardManifest.map((e) => e.id).sort();
+    expect(inManifest).toEqual(onDisk);
+  });
+
+  it("points every entry at an existing source file", () => {
+    for (const e of boardManifest) {
+      expect(existsSync(join(packageRoot, e.source)), e.id).toBe(true);
+    }
+  });
+
+  it("gives every entry states, both themes and labelled EN/AR copy", () => {
+    for (const e of boardManifest) {
+      expect(e.states.length, e.id).toBeGreaterThan(0);
+      expect([...e.themes].sort(), e.id).toEqual(["dark", "light"]);
+      const enKeys = Object.keys(e.copy.en).sort();
+      const arKeys = Object.keys(e.copy.ar).sort();
+      expect(arKeys, e.id).toEqual(enKeys);
+      expect(enKeys.length, e.id).toBeGreaterThan(0);
+      for (const key of enKeys) {
+        expect(e.copy.en[key].trim(), `${e.id}.en.${key}`).not.toBe("");
+        expect(e.copy.ar[key].trim(), `${e.id}.ar.${key}`).not.toBe("");
+      }
+    }
+  });
+
+  it("keeps OTP slots ltr in AR and everything else rtl in AR", () => {
+    for (const e of boardManifest) {
+      expect(e.direction.en, e.id).toBe("ltr");
+      expect(e.direction.ar, e.id).toBe(e.id === "otp" ? "ltr" : "rtl");
+    }
+  });
+});
