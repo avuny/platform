@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Linter } from "eslint";
-import { LEVEL, mobileUi, webUi } from "./boundaries.mjs";
+import { LEVEL, apps, mobileUi, webUi } from "./boundaries.mjs";
 
 const linter = new Linter();
 const probe = (preset, filename, source) =>
@@ -79,3 +79,30 @@ for (const [name, preset, platformBan] of [
     }
   });
 }
+
+// Issue #69: hosts consume ui blocks/screens, never primitives.
+// The sign-in block export must pass the apps preset while the
+// primitive it composes is banned at error severity.
+test("apps: mobile-ui blocks allowed, primitives banned", () => {
+  const allowed = probe(
+    apps,
+    "src/probe.ts",
+    importOf("@avuny/mobile-ui/blocks/sign-in"),
+  );
+  assert.equal(
+    allowed.filter(
+      (m) => m.ruleId === "@typescript-eslint/no-restricted-imports",
+    ).length,
+    0,
+    `apps must allow @avuny/mobile-ui/blocks/sign-in, got ${JSON.stringify(allowed)}`,
+  );
+  const messages = probe(
+    apps,
+    "src/probe.ts",
+    importOf("@avuny/mobile-ui/components/button"),
+  );
+  assert.ok(
+    banned(messages, "@avuny/mobile-ui/components/button"),
+    `apps must ban @avuny/mobile-ui/components/button at error, got ${JSON.stringify(messages)}`,
+  );
+});
