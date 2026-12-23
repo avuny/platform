@@ -41,6 +41,12 @@ export const en = {
     passwordRequired: "Password is required.",
     passwordTooShort: "Password must be at least {min} characters.",
   },
+  admin: {
+    title: "Admin",
+    accessDenied: "You do not have access to this area.",
+    listEmpty: "Nothing to show yet.",
+    search: "Search",
+  },
 } as const;
 
 export type Resources = typeof en;
@@ -84,5 +90,11 @@ export const ar: { [K in keyof Resources]: Record<keyof Resources[K], string> } 
     emailInvalid: "أدخل عنوان بريد إلكتروني صالحًا.",
     passwordRequired: "كلمة المرور مطلوبة.",
     passwordTooShort: "يجب أن تكون كلمة المرور {min} أحرف على الأقل.",
+  },
+  admin: {
+    title: "الإدارة",
+    accessDenied: "ليس لديك صلاحية الوصول إلى هذه المنطقة.",
+    listEmpty: "لا يوجد ما يُعرض بعد.",
+    search: "بحث",
   },
 };
