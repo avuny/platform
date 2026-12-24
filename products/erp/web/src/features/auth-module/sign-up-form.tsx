@@ -7,6 +7,7 @@ import { OtpField } from "@avuny/web-ui/blocks/form/fields/otp-field";
 import { FormShell } from "@avuny/web-ui/blocks/form/form-shell";
 import { SubmitButton } from "@avuny/web-ui/blocks/form/submit-button";
 import { useMultiStep } from "@avuny/web-ui/blocks/multi-step/hooks/use-multi-step";
+import { isolateLtr } from "../../lib/bidi.js";
 import {
   useSendOtpCode,
   useSignUpWithOtp,
@@ -29,9 +30,6 @@ import {
 // component memory only. Schema messages are i18n keys, translated
 // host-side before blocks render them verbatim (sign-in pattern).
 const steps = ["email", "code", "password"] as const;
-
-const secondaryButtonClass =
-  "rounded-md border border-border px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground disabled:opacity-60";
 
 export const SignUpForm = ({
   onSignedUp,
@@ -147,13 +145,18 @@ export const SignUpForm = ({
   });
 
   const stepLabel = t("auth.stepOf", { current, total });
+  // Server WEAK_PASSWORD maps to auth.passwordTooShort, whose ICU
+  // copy carries {min}; every error render must pass it (005 cure).
+  const errorMessage = errorKey
+    ? t(errorKey, { min: passwordMinLength })
+    : null;
 
   if (step === "email") {
     return (
       <FormShell
         title={t("auth.signUpTitle")}
         description={t("auth.signUpEmailBody")}
-        errorMessage={errorKey ? t(errorKey) : null}
+        errorMessage={errorMessage}
       >
         <p className="text-sm text-muted-foreground">{stepLabel}</p>
         <form onSubmit={onEmailSubmit} noValidate className="grid gap-4">
@@ -185,8 +188,8 @@ export const SignUpForm = ({
     return (
       <FormShell
         title={t("auth.signUpCodeTitle")}
-        description={t("auth.signUpCodeBody", { email })}
-        errorMessage={errorKey ? t(errorKey) : null}
+        description={t("auth.signUpCodeBody", { email: isolateLtr(email) })}
+        errorMessage={errorMessage}
       >
         <p className="text-sm text-muted-foreground">{stepLabel}</p>
         {noticeKey ? (
@@ -209,28 +212,29 @@ export const SignUpForm = ({
             loadingLabel={t("auth.verifyingCode")}
           />
           <div className="flex flex-wrap gap-2">
-            <button
+            {/* Secondary actions on the legal form button block
+                (type=button + outline variant); no plain host
+                buttons, primitives stay inside web-ui (005 cure). */}
+            <SubmitButton
               type="button"
-              className={secondaryButtonClass}
+              variant="outline"
+              label={t("auth.resendCode")}
               disabled={sendOtp.isPending}
               onClick={() => {
                 void requestCode(email).then((ok) => {
                   if (ok) setNoticeKey("auth.codeResent");
                 });
               }}
-            >
-              {t("auth.resendCode")}
-            </button>
-            <button
+            />
+            <SubmitButton
               type="button"
-              className={secondaryButtonClass}
+              variant="outline"
+              label={t("auth.changeEmail")}
               onClick={() => {
                 setErrorKey(null);
                 back();
               }}
-            >
-              {t("auth.changeEmail")}
-            </button>
+            />
           </div>
         </form>
       </FormShell>
@@ -240,8 +244,8 @@ export const SignUpForm = ({
   return (
     <FormShell
       title={t("auth.signUpPasswordTitle")}
-      description={t("auth.signUpPasswordBody", { email })}
-      errorMessage={errorKey ? t(errorKey) : null}
+      description={t("auth.signUpPasswordBody", { email: isolateLtr(email) })}
+      errorMessage={errorMessage}
     >
       <p className="text-sm text-muted-foreground">{stepLabel}</p>
       <form onSubmit={onPasswordSubmit} noValidate className="grid gap-4">

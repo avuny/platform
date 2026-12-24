@@ -58,8 +58,18 @@ export function createMemorySignUpStore(deps: {
       }
       row.consumedAt = now;
 
-      // Step 2/3: the unique index decides, not a pre-check.
-      if (identifiers.some((i) => i.valueNormalised === account.identifierNormalised)) {
+      // Step 2/3: the unique index decides, not a pre-check, and it is
+      // on the PAIR: `identity_identifiers_type_value_uidx` is
+      // (type, value_normalised). Comparing the value alone would make
+      // this harness stricter than Postgres and every duplicate test
+      // written against it would assert the wrong behaviour.
+      if (
+        identifiers.some(
+          (i) =>
+            i.type === account.identifierType &&
+            i.valueNormalised === account.identifierNormalised,
+        )
+      ) {
         audit.push({
           eventType: AuthAuditEvent.SIGN_UP, outcome: "failure",
           identifierHmac: proof.identifierHmac, keyVersion: auditBase.keyVersion,
