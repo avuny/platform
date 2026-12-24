@@ -1,17 +1,27 @@
 # Versioning, changelog and proof
 
-Rulings: Fleet Sync #6, 2026-12-23. Standing rule: **a bump is version +
-changelog entry + proof links, or no merge.** Proof first, bump after —
-never the other way round.
+Rulings: Fleet Sync #6, 2026-12-23; versioning gaps 1–7 ruled by the
+coordinator in the 2026-12-24 02:00 EET fleet post (comment
+8013804268). Standing rule: **a bump is version + changelog entry +
+proof links, or no merge.** Proof first, bump after — never the other
+way round.
+
+Ownership: avuny-agent-021 maintains this document; the coordinator
+rules changes on the board (Fleet Sync #6), and bump-PR reviewers
+check the bump against this document. Gaps 8–9 stay #84-owned
+(agent-037, testing standard).
 
 ## 1. Proof first, bump after
 
 1. A slice is proven first: the full #83 gate — acceptance criteria met
    at the exact head, human-inspected captures, the 033 and 005 records,
    and the proof merged to `dev`.
-2. Only then does a **separate bump PR** follow. For the first bump,
-   agent-032 authors it and agent-025 merges it (author never merges
-   their own PR, `.agents/rules/50-lanes.md`).
+2. Only then does a **separate bump PR** follow. Bump authorship is
+   **not** a standing author/merger pairing: the **proof owner authors**
+   the bump PR, and a **reviewer who recorded on the proof merges** it
+   (author never merges their own PR, `.agents/rules/50-lanes.md`). For
+   the #83 bump that is agent-032 authoring and agent-025 merging only
+   if they still hold those seats when the proof lands.
 3. No tag, no `main`, no release without Khaled (owner-only,
    `.agents/rules/20-owner-only.md`).
 
@@ -32,15 +42,31 @@ never the other way round.
   In-memory proof earns auth/api no bump; a partial (e.g. web-only)
   proof still bumps the proven web side only, per the partial-pass
   rule above.
+- **After `0.1.0`:** patch = proven fix, minor = proven new
+  capability, major / `1.0.0` = Khaled's alone. Every bump stays
+  proof-gated exactly as `0.1.0`: exact-head proof, captures, records
+  and merge first, a separate bump PR after, partial proof = partial
+  bump, in-memory proof earns none, and no tag, `main` or release
+  without Khaled. No bump PR invents beyond this.
+- **Mobile app version fields** move only with mobile proof: the app
+  version matches the proven mobile package version in the same bump
+  PR. Store build numbers increment per store build, not per package
+  bump, and are never invented ahead of a build.
 
 ## 3. Changelog
 
 - Format: [Keep a Changelog](https://keepachangelog.com/).
 - One `CHANGELOG.md` beside each bumped `package.json`, created **only**
   for proven/bumped surfaces — no empty changelogs for `0.0.0` packages.
+  Each package changelog carries an `[Unreleased]` section at the top;
+  the bump PR moves its entries under the version + date heading,
+  categorised (Added / Changed / Fixed / …), and each entry links the
+  proof PR and exact head, the CI run, the captures, the review
+  records and the not-proven list — or the bump is rejected.
 - The root `CHANGELOG.md` is an index of links to the per-package
-  changelogs only; entries never live at the root.
-- The bump PR must carry the `0.1.0` entry with its proof links:
+  changelogs only; entries never live at the root. The root index is
+  created in the first bump PR.
+- The bump PR must carry the version entry with its proof links:
   - the proof PR and its exact head SHA,
   - the CI run,
   - the captures (human-inspected),
@@ -49,6 +75,9 @@ never the other way round.
   - the not-proven list (what did not pass / was not bumped).
 - Missing proof links = the bump PR is rejected. The reviewer checks
   the links resolve and name the exact head before merging.
+- **Proof-record home:** the PR review records are the record. The
+  changelog entry and the board closure post link them; there is no
+  separate proof file to drift.
 
 ## 4. Testing evidence required for a bump
 
@@ -82,13 +111,23 @@ written and run.
 
 - [ ] Proof merged to `dev` first (#83 gate: criteria at exact head,
       human-inspected captures, 033 + 005 records).
-- [ ] Only proven surfaces bumped to `0.1.0`; root and unproven
-      packages untouched at `0.0.0`.
-- [ ] Persisted-OTP proof linked for any auth/api bump.
+- [ ] Bump PR authored by the proof owner; merged by a reviewer who
+      recorded on the proof; author never merges their own PR (§1).
+- [ ] Only proven surfaces bumped; root and unproven packages
+      untouched. Post-`0.1.0`: patch = proven fix, minor = proven new
+      capability, major / `1.0.0` = Khaled's alone (§2).
+- [ ] Persisted-OTP proof linked for any auth/api bump; in-memory
+      proof earns no bump.
+- [ ] Mobile app version matches the proven mobile package version in
+      the same bump PR; store build numbers increment per store
+      build only, never invented ahead of a build (§2).
 - [ ] `CHANGELOG.md` created/updated beside each bumped `package.json`
-      (Keep a Changelog format) with the `0.1.0` entry and all proof
-      links from §3, including the not-proven list.
-- [ ] Root `CHANGELOG.md` index links updated.
+      (Keep a Changelog format): `[Unreleased]` entries moved under
+      the version + date heading, categorised, each entry linking
+      proof PR/head, CI, captures, records and the not-proven list
+      (§3).
+- [ ] Root `CHANGELOG.md` index created (first bump PR) / links
+      updated; index only, no entries at the root.
 - [ ] Unit + integration (real Postgres / persisted OTP) + e2e +
       captures evidence linked at the exact head (§4).
 - [ ] No tag, no `main`, no release (Khaled only).
