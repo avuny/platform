@@ -28,11 +28,13 @@ export function createMemorySignUpStore(deps: {
     async redeemSignUp(input: RedeemSignUpInput) {
       const { proof, account, audit: auditBase, now } = input;
       const row = challenges.get(proof.challengeId);
-      // Step 1: conditional consume. The row must be verified, unspent,
-      // unexpired, and its purpose and binding must match the proof.
+      // Step 1: conditional consume. The row must be verified and
+      // unspent, and its purpose and binding must match the proof.
+      // Expiry is not checked here: the row's expiresAt is the code TTL,
+      // the proof's own TTL is longer and verifyProof already enforced
+      // it, so checking the row would cut the proof short.
       if (
         !row || !row.verifiedAt || row.consumedAt ||
-        row.expiresAt.getTime() <= now.getTime() ||
         row.purpose !== proof.purpose || row.identifierHmac !== proof.identifierHmac
       ) {
         return { kind: "proof_invalid" };

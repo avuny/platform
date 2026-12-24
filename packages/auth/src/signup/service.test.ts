@@ -102,6 +102,16 @@ describe("proof validity, single use and duplicates", () => {
       .toMatchObject({ ok: false, error: "VERIFICATION_TOKEN_INVALID" });
   });
 
+  it("redeems after the code's TTL while the proof is still alive", async () => {
+    // The row's expiresAt is the 10-minute code TTL; the proof is good
+    // for 15. A user who verifies late still holds a live proof, so the
+    // redeem must not read the row's expiry.
+    const { service, clock, identifier, proofViaOtpService } = setup();
+    const { token } = await proofViaOtpService();
+    clock.at = new Date(clock.at.getTime() + 11 * 60_000);
+    expect((await service.signUp({ verificationToken: token, identifier, ...base })).ok).toBe(true);
+  });
+
   it("refuses a well-formed proof the OTP service never verified", async () => {
     const { service, identifier, binding } = setup();
     const forged = signProof(

@@ -44,9 +44,13 @@ export interface RedeemSignUpInput {
  *
  * The implementation owes exactly this:
  * 1. Conditionally consume the challenge in one statement: id, purpose
- *    and identifier binding must all match, the row must be verified,
- *    unspent and unexpired. No row matched -> `proof_invalid`, nothing
- *    written.
+ *    and identifier binding must all match, and the row must be verified
+ *    and unspent. No row matched -> `proof_invalid`, nothing written.
+ *    Expiry is the proof's, not the row's: the row's `expiresAt` is the
+ *    *code* TTL (10 min) while the proof lives 15 min and `verifyProof`
+ *    already enforces that. Checking the row here would truncate a
+ *    proof the user was promised to its code's lifetime, so the store
+ *    must not check it.
  * 2. Insert identity, identifier, credential, session. The identifier
  *    insert is `ON CONFLICT DO NOTHING`: the unique index, not a
  *    pre-check, decides the race.
