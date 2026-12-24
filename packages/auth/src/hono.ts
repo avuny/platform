@@ -1,7 +1,7 @@
 import { createRoute, OpenAPIHono, type Hook } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { z } from "@avuny/zod";
-import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { getCookie } from "hono/cookie";
 import {
   apiValidationErrorSchema,
   authErrorSchema,
@@ -15,7 +15,13 @@ import {
   authErrorMessageKey,
   type AuthResult,
 } from "./errors.js";
-import { authPolicy } from "./rules.js";
+import {
+  deleteRefreshTokenCookie,
+  originRefused as requestOriginRefused,
+  REFRESH_COOKIE,
+  setRefreshTokenCookie,
+  type RefreshCookieOptions,
+} from "./cookies.js";
 import type { AuthService, SessionTokens } from "./service.js";
 import type { SessionPlatform } from "./types.js";
 
@@ -121,30 +127,15 @@ const signOutRoute = createRoute({
     403: errorResponse("Origin not allowed"),
   },
 });
-const REFRESH_COOKIE = "refresh_token";
-const REFRESH_COOKIE_PATH = "/auth";
 
 // Translations are injected by the product api intl layer (books
 // pattern); auth owns codes + stable message keys only. Without a
 // translator, msg falls back to the message key itself.
-export interface AuthRoutesOptions {
+export interface AuthRoutesOptions extends RefreshCookieOptions {
   translateError?: (
     error: AuthErrorCode,
     acceptLanguage: string | null,
   ) => string;
-  /** Books config.NODE_ENV: forwarded IP is read only outside production. */
-  nodeEnv?: string;
-  /** Books config.COOKIE_SAMESITE / COOKIE_DOMAIN. */
-  cookieSameSite?: "lax" | "strict" | "none";
-  cookieDomain?: string;
-  /**
-   * Plan 4.6: every write that reads or sets an auth cookie checks an
-   * allowed Origin. When this list is set, a request carrying an Origin
-   * outside it is refused on the cookie paths. The product supplies it;
-   * an unset list means the check is not made, which the deployment
-   * must not leave unset in production.
-   */
-  allowedOrigins?: string[];
 }
 
 // The bucket a deployed request falls into when the platform address
@@ -240,28 +231,15 @@ export function createAuthRoutes(
       authErrorHttpStatus[result.error] as 401,
     );
   }
-  // Books setRefreshTokenCookie: HttpOnly, Secure in production or
-  // SameSite=None, config SameSite/domain, maxAge = refresh TTL.
-  const setRefreshCookie = (c: Context, refreshToken: string) => {
-    const sameSite = options.cookieSameSite ?? "lax";
-    setCookie(c, REFRESH_COOKIE, refreshToken, {
-      path: REFRESH_COOKIE_PATH,
-      httpOnly: true,
-      secure: options.nodeEnv === "production" || sameSite === "none",
-      sameSite:
-        sameSite === "none" ? "None" : sameSite === "strict" ? "Strict" : "Lax",
-      domain: options.cookieDomain || undefined,
-      maxAge: authPolicy.sessionIdleTtlSeconds,
-    });
-  };
+  // The cookie itself lives in ./cookies.ts so sign-up sets the same one.
+  const setRefreshCookie = (c: Context, refreshToken: string) =>
+    setRefreshTokenCookie(c, refreshToken, options);
   const clientIp = (c: Context) =>
     getClientIp((n) => c.req.header(n), options.nodeEnv) ?? null;
   const app = new OpenAPIHono({ defaultHook: authValidationHook });
 
   const originRefused = (c: Context) =>
-    Boolean(options.allowedOrigins?.length) &&
-    Boolean(c.req.header("origin")) &&
-    !options.allowedOrigins!.includes(c.req.header("origin")!);
+    requestOriginRefused(c, options.allowedOrigins);
   const platformFor = (c: Context) =>
     resolveClientPlatform({
       claimed: getClientPlatform((n) => c.req.header(n)),
@@ -379,10 +357,7 @@ export function createAuthRoutes(
       userAgent: c.req.header("user-agent") ?? null,
       requestId: c.req.header("x-request-id") ?? null,
     });
-    deleteCookie(c, REFRESH_COOKIE, {
-      path: REFRESH_COOKIE_PATH,
-      domain: options.cookieDomain || undefined,
-    });
+    deleteRefreshTokenCookie(c, options);
     if (!result.ok) return respondError(c, result);
     return c.json(true, 200);
   });
@@ -405,3 +380,4 @@ export type { SessionTokens };
 // entry, so a composition root importing @avuny/auth/hono gets both and
 // the package root stays free of Hono (AGENTS.md, plan 5.1).
 export { createOtpRoutes, type OtpRoutesOptions } from "./otp/routes.js";
+export { createSignUpRoutes, type SignUpRoutesOptions } from "./signup/routes.js";
