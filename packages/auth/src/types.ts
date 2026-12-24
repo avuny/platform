@@ -68,6 +68,7 @@ export const AuthAuditEvent = {
   // S2 (plan 4.4). Books keys verbatim: plan §3 adopts audit event keys
   // from books and they are immutable once shipped, so the auth.*
   // namespace does not extend to them.
+  SIGN_UP: "auth.sign_up",
   OTP_SENT: "otp.sent",
   OTP_VERIFY_FAILED: "otp.verify_failed",
 } as const;
