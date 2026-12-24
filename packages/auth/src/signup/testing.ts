@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { OtpChallengeRecord } from "../otp/ports.js";
-import { AuthAuditEvent, type AuditEventInput, type Identity, type SessionRecord } from "../types.js";
+import {
+  AuthAuditEvent, type AuditEventInput, type Identity,
+  type IdentifierRecord, type SessionRecord,
+} from "../types.js";
 import type { RedeemSignUpInput, SignUpStore } from "./ports.js";
 
 // In-memory sign-up store for tests. It models the single transaction the
@@ -23,10 +26,17 @@ export function createMemorySignUpStore(deps: {
    */
   identities?: Map<string, Identity>;
   sessions?: Map<string, SessionRecord>;
+  /**
+   * Shared identifier/password rows, same one-database argument:
+   * pass the same collections to createMemoryAuthStore so sign-in
+   * after sign-up reads the rows sign-up wrote (issue #83).
+   */
+  identifiers?: IdentifierRecord[];
+  passwords?: Map<string, string>;
 }) {
   const identities = deps.identities ?? new Map<string, Identity>();
-  const identifiers = new Map<string, string>();
-  const passwords = new Map<string, string>();
+  const identifiers = deps.identifiers ?? [];
+  const passwords = deps.passwords ?? new Map<string, string>();
   const sessions = deps.sessions ?? new Map<string, SessionRecord>();
   const audit: AuditEventInput[] = [];
   const { challenges } = deps;
@@ -49,7 +59,7 @@ export function createMemorySignUpStore(deps: {
       row.consumedAt = now;
 
       // Step 2/3: the unique index decides, not a pre-check.
-      if (identifiers.has(account.identifierNormalised)) {
+      if (identifiers.some((i) => i.valueNormalised === account.identifierNormalised)) {
         audit.push({
           eventType: AuthAuditEvent.SIGN_UP, outcome: "failure",
           identifierHmac: proof.identifierHmac, keyVersion: auditBase.keyVersion,
@@ -71,7 +81,12 @@ export function createMemorySignUpStore(deps: {
         userAgent: account.userAgent, createdAt: now,
       };
       identities.set(identity.id, identity);
-      identifiers.set(account.identifierNormalised, identity.id);
+      identifiers.push({
+        id: randomUUID(), identityId: identity.id,
+        type: account.identifierType,
+        valueNormalised: account.identifierNormalised,
+        isPrimary: true, verifiedAt: now,
+      });
       passwords.set(identity.id, account.passwordHash);
       sessions.set(session.id, session);
       audit.push({
@@ -90,8 +105,11 @@ export function createMemorySignUpStore(deps: {
     audit,
     identities,
     sessions,
+    identifiers,
+    passwords,
     passwordHashOf: (identityId: string) => passwords.get(identityId) ?? null,
-    identifierOwner: (normalised: string) => identifiers.get(normalised) ?? null,
+    identifierOwner: (normalised: string) =>
+      identifiers.find((i) => i.valueNormalised === normalised)?.identityId ?? null,
     isProofConsumed: (id: string) => Boolean(challenges.get(id)?.consumedAt),
   };
 }
