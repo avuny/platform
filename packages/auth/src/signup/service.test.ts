@@ -4,10 +4,11 @@ import { sessionTokensSchema } from "../contracts.js";
 import { signProof } from "../crypto/otp.js";
 import { createOtpService, type OtpKeys } from "../otp/service.js";
 import { createMemoryOtpStore } from "../otp/testing.js";
-import { createSignUpService } from "./service.js";
+import { createSignUpService, type SignUpKeys } from "./service.js";
 import { createMemorySignUpStore } from "./testing.js";
 
-const keys: OtpKeys = {
+// One key set for both services, as a composition root would wire it.
+const keys: OtpKeys & SignUpKeys = {
   otpSecret: "test-otp-secret", keyVersion: 1,
   proofSecret: "test-proof-secret", proofKid: "p1",
   accessTokenKey: "test-access-token-key",
