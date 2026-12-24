@@ -7,7 +7,13 @@ import { signInSchema } from "./sign-in-schema.js";
 // The generated client is mocked at the *-api.ts boundary: this
 // suite proves the adapter mapping (wire -> SignInResult, token
 // kept memory-only), not the api itself (erp/api app.test.ts).
-vi.mock("../../api/index.js", () => ({ signIn: vi.fn() }));
+vi.mock("../../api/index.js", () => ({
+  signIn: vi.fn(),
+  useGetMe: vi.fn(),
+  useSendOtp: vi.fn(),
+  useSignUp: vi.fn(),
+  useVerifyOtp: vi.fn(),
+}));
 
 const request = vi.mocked(signInRequest);
 const values = { email: "you@company.com", password: "long-enough" };

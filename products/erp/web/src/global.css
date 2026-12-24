@@ -4,6 +4,8 @@
    primitives); scanning all of web-ui src generated utilities for
    every component (131 kB CSS measured). Extend with each block. */
 @source "../../../../packages/web-ui/src/blocks/form/fields/input-field.tsx";
+@source "../../../../packages/web-ui/src/blocks/form/fields/otp-field.tsx";
+@source "../../../../packages/web-ui/src/components/input-otp.tsx";
 @source "../../../../packages/web-ui/src/blocks/form/form-shell.tsx";
 @source "../../../../packages/web-ui/src/blocks/form/required-mark.tsx";
 @source "../../../../packages/web-ui/src/blocks/form/submit-button.tsx";

@@ -8,20 +8,26 @@ import { createErpApiApp } from "./app.js";
 // Integration proof for the OTP + sign-up mount (issue #83): real
 // Hono app, real auth/OTP/sign-up services, in-memory stores. This
 // is labelled in-memory proof, never persisted proof: the persisted
-// leg waits on Khaled decision 1 (schema/store gate), and the three
-// memory stores are disjoint where production shares one database —
-// so `/auth/me` on a just-signed-up session is NOT proven here (the
-// session row lives in the sign-up memory store, `requireAuth` reads
-// the auth memory store) and is named as not-proven in the PR body.
+// leg waits on Khaled decision 1 (schema/store gate). The memory
+// stores share the rows production shares in one database — OTP
+// challenges into sign-up, sign-up identities/sessions into auth —
+// so `/auth/me` on a just-signed-up session IS proven here in-memory.
+// Sign-in after sign-up is still not proven: identifier/password rows
+// remain disjoint between the memory stores.
 function setup() {
   const clock = { at: new Date("2026-12-24T12:00:00Z") };
   const now = () => clock.at;
   const otpMem = createMemoryOtpStore();
+  const signUpMem = createMemorySignUpStore({ challenges: otpMem.challenges });
   const sink = createMemoryDelivery();
   const pending: Array<() => Promise<void>> = [];
   const { app } = createErpApiApp(
     {
-      store: createMemoryAuthStore().store,
+      // Shared identity/session maps, as production shares one database.
+      store: createMemoryAuthStore({
+        identities: signUpMem.identities,
+        sessions: signUpMem.sessions,
+      }).store,
       keys: {
         identifierHmacKey: "test-hmac", keyVersion: 1,
         accessTokenKey: "test-signing", accessTokenKid: "k1",
@@ -31,8 +37,7 @@ function setup() {
     {},
     {
       otpStore: otpMem.store,
-      // Shared challenge map, as production shares one database.
-      signUpStore: createMemorySignUpStore({ challenges: otpMem.challenges }).store,
+      signUpStore: signUpMem.store,
       delivery: sink.delivery,
       keys: {
         otpSecret: "test-otp-secret", keyVersion: 1,
@@ -129,6 +134,17 @@ describe("erp/api OTP + sign-up mount (in-memory proof)", () => {
     expect(body.identityId).toEqual(expect.any(String));
     expect(body.sessionId).toEqual(expect.any(String));
     expect(body.accessToken).toEqual(expect.any(String));
+
+    // Session proof (issue #83 criterion 4, in-memory): /auth/me reads
+    // the session sign-up just minted, same identity + session ids.
+    const me = await s.app.request("/auth/me", {
+      headers: { authorization: `Bearer ${body.accessToken}` },
+    });
+    expect(me.status).toBe(200);
+    expect(await me.json()).toEqual({
+      identityId: body.identityId,
+      sessionId: body.sessionId,
+    });
   });
 
   it("mobile: sign-up returns the refresh token in the body, no cookie", async () => {
