@@ -16,11 +16,18 @@ export function createMemorySignUpStore(deps: {
    * passing the map here is what keeps that true in tests.
    */
   challenges: Map<string, OtpChallengeRecord>;
+  /**
+   * Shared identity/session rows, as production shares one database
+   * with the auth store: pass the same maps to createMemoryAuthStore
+   * so `/auth/me` reads the session sign-up minted (issue #83).
+   */
+  identities?: Map<string, Identity>;
+  sessions?: Map<string, SessionRecord>;
 }) {
-  const identities = new Map<string, Identity>();
+  const identities = deps.identities ?? new Map<string, Identity>();
   const identifiers = new Map<string, string>();
   const passwords = new Map<string, string>();
-  const sessions = new Map<string, SessionRecord>();
+  const sessions = deps.sessions ?? new Map<string, SessionRecord>();
   const audit: AuditEventInput[] = [];
   const { challenges } = deps;
 
