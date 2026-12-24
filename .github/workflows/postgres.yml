@@ -46,30 +46,32 @@ jobs:
       - name: Install the Postgres test project (outside the workspace)
         run: pnpm --dir tests/postgres install --frozen-lockfile --ignore-workspace
 
-      # 1. No migrations directory: the step must succeed as a no-op. This is
-      #    dev's state today, and the state the auth migration lands into.
-      - name: Migrate with no migrations directory (no-op)
+      # 1. The owning package's runner applies the real migration to an empty
+      #    database. `db:migrate:ci` points at that runner now that the repo
+      #    has migrations; the schema barrel is built first because the drizzle
+      #    config reads ./dist/schema.js.
+      - name: Migrate the real schema into an empty database
         run: |
-          out=$(pnpm db:migrate:ci)
-          echo "$out"
-          echo "$out" | grep -q "nothing to apply" || { echo "::error::migrate did not report nothing to apply"; exit 1; }
-          echo "$out" | grep -q "applied 0 migration" || { echo "::error::migrate applied something with no migrations directory"; exit 1; }
+          pnpm --filter @avuny/erp-db build
+          pnpm db:migrate:ci
+          node tests/postgres/assert-table.mjs identities
 
-      # 2. The database is empty, and the test project asserts that against it.
-      - name: Postgres tests on the empty database
+      # 2. The test project against that database. Its emptiness check stands
+      #    down once a runner has recorded a migration, which is now the case.
+      - name: Postgres tests against the migrated database
         run: pnpm test:postgres
 
       # 3. A throwaway migration of this project's own: it must apply.
       - name: Migrate with the throwaway migration present
         run: |
-          out=$(MIGRATIONS_DIRS=tests/postgres/migrations pnpm db:migrate:ci)
+          out=$(MIGRATIONS_DIRS=tests/postgres/migrations node tests/postgres/apply-migrations.mjs)
           echo "$out"
           echo "$out" | grep -q "applied 1 migration" || { echo "::error::migrate did not apply the throwaway migration"; exit 1; }
 
       # 4. Running it again must change nothing and record the file as applied.
       - name: Re-run the migration (must be a no-op)
         run: |
-          out=$(MIGRATIONS_DIRS=tests/postgres/migrations pnpm db:migrate:ci)
+          out=$(MIGRATIONS_DIRS=tests/postgres/migrations node tests/postgres/apply-migrations.mjs)
           echo "$out"
           echo "$out" | grep -q "applied 0 migration" || { echo "::error::re-running the migration applied something again"; exit 1; }
           echo "$out" | grep -q "1 already applied" || { echo "::error::the migration was not recorded as already applied"; exit 1; }

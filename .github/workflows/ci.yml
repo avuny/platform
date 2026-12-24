@@ -6,24 +6,6 @@ on:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    # The auth migration must apply to an empty database, and the race
-    # suite that follows it needs a real Postgres. Ephemeral container,
-    # throwaway credentials: no secret, no hosted database, nothing that
-    # belongs to an account.
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: avuny_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
@@ -47,12 +29,6 @@ jobs:
           fi
       - name: Guidance check (merge-blocking)
         run: pnpm guidance-check
-      - name: Migrate the auth schema into an empty database
-        env:
-          DATABASE_URL: postgres://postgres:postgres@localhost:5432/avuny_test
-        run: |
-          pnpm --filter @avuny/erp-db build
-          pnpm --filter @avuny/erp-db db:migrate
       - name: Lint / typecheck / test (affected)
         run: |
           pnpm exec turbo run lint typecheck test --filter='...[origin/dev]' || pnpm lint && pnpm typecheck && pnpm test
