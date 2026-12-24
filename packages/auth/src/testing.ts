@@ -6,6 +6,13 @@ import type {
 
 // In-memory store for tests only (plan 5.1 ./testing). Production
 // uses ./drizzle against real Postgres; race proof runs there.
+// OTP/sign-up memory stores re-exported here (coordinator routing
+// 8027748805) so a composition root's tests and the OpenAPI snapshot
+// stub reach every test double through this one entry. Note the
+// sign-up store takes the OTP store's challenge map: wiring must
+// share one map instance, as production shares one database.
+export { createMemoryDelivery, createMemoryOtpStore } from "./otp/testing.js";
+export { createMemorySignUpStore } from "./signup/testing.js";
 export function createMemoryAuthStore() {
   const identities = new Map<string, Identity>();
   const identifiers: IdentifierRecord[] = [];
