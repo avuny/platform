@@ -1,7 +1,11 @@
 import { identifierBinding } from "../binding.js";
 import { hashPassword } from "../crypto/password.js";
 import { verifyProof, type OtpPurpose } from "../crypto/otp.js";
-import { generateRefreshToken, hashRefreshToken } from "../crypto/tokens.js";
+import {
+  generateRefreshToken,
+  hashRefreshToken,
+  signAccessToken,
+} from "../crypto/tokens.js";
 import { AuthErrorCode, fail, ok, type AuthResult } from "../errors.js";
 import {
   authPolicy,
@@ -18,6 +22,9 @@ export interface SignUpKeys {
   /** Same proof secret and kid the OTP service signs with. */
   proofSecret: string;
   proofKid: string;
+  /** Same access-token key and kid sign-in mints with. */
+  accessTokenKey: string;
+  accessTokenKid: string;
 }
 
 export interface SignUpInput {
@@ -31,10 +38,16 @@ export interface SignUpInput {
   requestId?: string | null;
 }
 
+/**
+ * The same shape sign-in returns (`sessionTokensSchema`), because a
+ * client that just signed up is signed in. Sign-up mints the access
+ * token here rather than handing the route a second token minter.
+ */
 export interface SignUpResult {
   identityId: string;
   sessionId: string;
-  /** Issued here so the session and its token are created together. */
+  accessToken: string;
+  accessTokenExpiresAt: string;
   refreshToken: string;
 }
 
@@ -122,9 +135,17 @@ export function createSignUpService(deps: {
       // failure row.
       return fail(AuthErrorCode.INVALID_CREDENTIALS);
     }
+    const { accessToken, accessTokenExpiresAt } = signAccessToken(
+      keys.accessTokenKey,
+      keys.accessTokenKid,
+      { sub: outcome.identity.id, sid: outcome.session.id },
+      authPolicy.accessTokenTtlSeconds,
+    );
     return ok({
       identityId: outcome.identity.id,
       sessionId: outcome.session.id,
+      accessToken,
+      accessTokenExpiresAt,
       refreshToken,
     });
   }

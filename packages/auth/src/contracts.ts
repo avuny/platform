@@ -90,11 +90,16 @@ export const verifyOtpResponseSchema = z.object({
 });
 export type VerifyOtpResponse = z.infer<typeof verifyOtpResponseSchema>;
 
-// Sign-up redeems a proof; the identifier comes from the proof, never
-// from the body, so a client cannot sign up an identifier it did not
-// receive a code for.
+// Sign-up redeems a proof and submits the identifier the code was sent
+// to. The proof carries only the destination's HMAC, never the
+// plaintext, so the identifier cannot be recovered from it and the body
+// is the only place it can come from. Resubmission is safe because
+// sign-up recomputes the binding HMAC from the submitted identifier and
+// refuses unless it equals the proof's: a client cannot sign up an
+// identifier it did not receive a code for.
 export const signUpRequestSchema = z.object({
   verificationToken: z.string().min(1),
+  identifier: z.string().min(1),
   password: z.string().min(1),
 });
 export type SignUpRequest = z.infer<typeof signUpRequestSchema>;

@@ -1,14 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { identifierBinding } from "../binding.js";
+import { sessionTokensSchema } from "../contracts.js";
 import { signProof } from "../crypto/otp.js";
 import { createOtpService, type OtpKeys } from "../otp/service.js";
 import { createMemoryOtpStore } from "../otp/testing.js";
-import { createSignUpService } from "./service.js";
+import { createSignUpService, type SignUpKeys } from "./service.js";
 import { createMemorySignUpStore } from "./testing.js";
 
-const keys: OtpKeys = {
+// One key set for both services, as a composition root would wire it.
+const keys: OtpKeys & SignUpKeys = {
   otpSecret: "test-otp-secret", keyVersion: 1,
   proofSecret: "test-proof-secret", proofKid: "p1",
+  accessTokenKey: "test-access-token-key",
+  accessTokenKid: "a1",
 };
 
 const ip = "203.0.113.7";
@@ -61,6 +65,20 @@ describe("sign-up redeems a proof the OTP service actually issued", () => {
     expect(rows[0].outcome).toBe("success");
     expect(rows[0].metadata).toMatchObject({ identifierType: "email" });
     expect(signup.isProofConsumed(challengeId)).toBe(true);
+  });
+
+  it("returns the same token shape sign-in returns", async () => {
+    const { service, identifier, proofViaOtpService } = setup();
+    const { token } = await proofViaOtpService();
+    const result = await service.signUp({ verificationToken: token, identifier, ...base });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    // The contract a client validates against, not a hand-written shape.
+    const parsed = sessionTokensSchema.parse(result.data);
+    expect(parsed.identityId).toBe(result.data.identityId);
+    expect(parsed.accessToken.split(".")).toHaveLength(3);
+    expect(Date.parse(parsed.accessTokenExpiresAt)).toBeGreaterThan(Date.now());
+    expect(parsed.refreshToken).toBe(result.data.refreshToken);
   });
 
   it("refuses a proof issued for another destination", async () => {
