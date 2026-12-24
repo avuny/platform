@@ -1,15 +1,26 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { signIn as signInRequest } from "../../api/index.js";
+import { getAccessToken, setAccessToken } from "../../lib/session.js";
 import { signIn } from "./auth-api.js";
-import { mapSignInError } from "./map-server-errors.js";
 import { signInSchema } from "./sign-in-schema.js";
+
+// The generated client is mocked at the *-api.ts boundary: this
+// suite proves the adapter mapping (wire -> SignInResult, token
+// kept memory-only), not the api itself (erp/api app.test.ts).
+vi.mock("../../api/index.js", () => ({
+  signIn: vi.fn(),
+  useGetMe: vi.fn(),
+  useSendOtp: vi.fn(),
+  useSignUp: vi.fn(),
+  useVerifyOtp: vi.fn(),
+}));
+
+const request = vi.mocked(signInRequest);
+const values = { email: "you@company.com", password: "long-enough" };
 
 describe("sign-in schema (email-only, D-AUTH-06)", () => {
   it("accepts a valid email and password", () => {
-    const result = signInSchema.safeParse({
-      email: "you@company.com",
-      password: "long-enough",
-    });
-    expect(result.success).toBe(true);
+    expect(signInSchema.safeParse(values).success).toBe(true);
   });
 
   it("rejects a username identifier and short password with keys", () => {
@@ -36,15 +47,48 @@ describe("sign-in schema (email-only, D-AUTH-06)", () => {
   });
 });
 
-describe("sign-in stub adapter", () => {
-  it("reports not-configured until auth contracts merge", async () => {
-    const result = await signIn({
-      email: "you@company.com",
-      password: "long-enough",
+describe("sign-in adapter (generated client behind auth-api.ts)", () => {
+  beforeEach(() => {
+    request.mockReset();
+    setAccessToken(null);
+  });
+
+  it("sends identifier + password and keeps the access token", async () => {
+    request.mockResolvedValue({
+      accessToken: "token-1",
+      accessTokenExpiresAt: "2026-12-23T06:00:00Z",
+      identityId: "id-1",
+      sessionId: "session-1",
+    } as never);
+    await expect(signIn(values)).resolves.toEqual({ ok: true });
+    expect(request).toHaveBeenCalledWith({
+      identifier: values.email,
+      password: values.password,
     });
-    expect(result).toEqual({ ok: false, code: "auth.notConfigured" });
-    expect(
-      mapSignInError(result as Extract<typeof result, { ok: false }>),
-    ).toEqual({ formErrorKey: "auth.notConfigured", fieldErrors: {} });
+    expect(getAccessToken()).toBe("token-1");
+  });
+
+  it("maps INVALID_CREDENTIALS to the host i18n key", async () => {
+    request.mockRejectedValue({
+      code: "INVALID_CREDENTIALS",
+      messageKey: "auth:errors.INVALID_CREDENTIALS",
+    });
+    await expect(signIn(values)).resolves.toEqual({
+      ok: false,
+      code: "auth.invalidCredentials",
+    });
+    expect(getAccessToken()).toBeNull();
+  });
+
+  it("renames wire field errors onto form fields", async () => {
+    request.mockRejectedValue({
+      code: "VALIDATION_ERROR",
+      fieldErrors: { identifier: { code: "invalid_format" } },
+    });
+    await expect(signIn(values)).resolves.toEqual({
+      ok: false,
+      code: "auth.signInFailed",
+      fieldErrors: { email: "auth.emailInvalid" },
+    });
   });
 });

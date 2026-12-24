@@ -1,112 +1,134 @@
 import { standardSchemaResolver } from "@hookform/resolvers/standard-schema";
-import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { useEffect, useRef } from "react";
+import type { Resolver } from "react-hook-form";
 import { useTranslation } from "react-i18next";
+import { ApiError } from "@avuny/api-client/errors";
+import { useApiForm } from "@avuny/api-client/form";
+import { InputField } from "@avuny/web-ui/blocks/form/fields/input-field";
+import { FormShell } from "@avuny/web-ui/blocks/form/form-shell";
+import { SubmitButton } from "@avuny/web-ui/blocks/form/submit-button";
 import { signIn } from "./auth-api.js";
-import { mapSignInError } from "./map-server-errors.js";
 import {
   passwordMinLength,
   signInSchema,
   type SignInValues,
 } from "./sign-in-schema.js";
 
-// Email-only sign-in shell (D-AUTH-06). Inline errors first; toast
-// is reserved for session/auth exceptional events. No host-local
-// reusable components: primitives come from @avuny/web-ui once #35
-// merges (#36 integration); until then plain semantic elements with
-// theme roles only, swapped at that integration.
+// Email-only sign-in (D-AUTH-06). Form wiring is the headless kit
+// (@avuny/api-client/form, #50): useApiForm owns submit + server
+// error mapping, auth-api.ts owns the generated client. Markup
+// comes from @avuny/web-ui blocks only; primitives stay inside
+// web-ui, no host-local reusable components. Schema/server
+// messages are i18n keys (contracts/kit carry keys only, D-0004),
+// translated host-side before the blocks render them, since
+// InputField displays fieldState.error.message verbatim. Inline
+// errors first; toast is reserved for session exceptional events.
 export const SignInForm = ({
   onSignedIn,
 }: {
   onSignedIn: () => void;
 }) => {
   const { t } = useTranslation();
-  const [formErrorKey, setFormErrorKey] = useState<string | null>(null);
-  const {
-    register,
-    handleSubmit,
-    setError,
-    formState: { errors, isSubmitting },
-  } = useForm<SignInValues>({
-    resolver: standardSchemaResolver(signInSchema),
-    defaultValues: { email: "", password: "" },
-  });
 
+  const translateRef = useRef(t);
+  useEffect(() => {
+    translateRef.current = t;
+  }, [t]);
   const translate = (key: string | undefined): string | undefined =>
-    key ? t(key, { min: passwordMinLength }) : undefined;
+    key ? translateRef.current(key, { min: passwordMinLength }) : undefined;
 
-  const onSubmit = handleSubmit(async (values) => {
-    setFormErrorKey(null);
-    const result = await signIn(values);
-    if (result.ok) {
-      onSignedIn();
-      return;
-    }
-    const mapped = mapSignInError(result);
-    for (const [field, key] of Object.entries(mapped.fieldErrors)) {
-      setError(field as keyof SignInValues, { message: key });
-    }
-    setFormErrorKey(mapped.formErrorKey);
-  });
+  const resolver: Resolver<SignInValues> = async (values, context, options) => {
+    const baseResolver = standardSchemaResolver(
+      signInSchema,
+    ) as Resolver<SignInValues>;
+    const result = await baseResolver(values, context, options);
+    const errors = Object.fromEntries(
+      Object.entries(result.errors).map(([field, error]) => [
+        field,
+        error && "message" in error
+          ? { ...error, message: translate(error.message as string) }
+          : error,
+      ]),
+    );
+    return { ...result, errors } as typeof result;
+  };
 
-  const inputClass =
-    "w-full rounded-md border border-input bg-card px-3 py-2 text-start text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  const { form, onSubmit, isSubmitting, errorMessageKey } =
+    useApiForm<SignInValues, { ok: true }>({
+      resolver,
+      defaultValues: { email: "", password: "" },
+      submit: async (values) => {
+        const result = await signIn(values);
+        if (result.ok) return result;
+        // Kit contract: throw on failure; server field errors and
+        // the root messageKey land via mapApiErrorToForm.
+        throw new ApiError({
+          code: result.code,
+          messageKey: result.code,
+          fieldErrors: Object.fromEntries(
+            Object.entries(result.fieldErrors ?? {}).map(([field, key]) => [
+              field,
+              { code: key, messageKey: key },
+            ]),
+          ),
+        });
+      },
+      onSuccess: () => onSignedIn(),
+      resetOnCode: { "auth.invalidCredentials": ["password"] },
+    });
+
+  // Server field errors arrive as i18n keys; translate once before
+  // InputField renders them verbatim (resolver errors already are).
+  const fieldErrors = form.formState.errors;
+  useEffect(() => {
+    for (const field of ["email", "password"] as const) {
+      const message = fieldErrors[field]?.message;
+      if (message?.startsWith("auth.")) {
+        form.setError(field, {
+          type: "server",
+          message: translate(message),
+        });
+      }
+    }
+  }, [fieldErrors, form]);
 
   return (
-    <form onSubmit={onSubmit} noValidate className="grid gap-4">
-      <div className="grid gap-1.5">
-        <label htmlFor="sign-in-email" className="text-sm font-medium">
-          {t("auth.email")}
-        </label>
-        <input
-          id="sign-in-email"
+    <FormShell
+      title={t("auth.signInTitle")}
+      description={t("auth.signInBody")}
+      errorMessage={errorMessageKey ? t(errorMessageKey) : null}
+    >
+      <form onSubmit={onSubmit} noValidate className="grid gap-4">
+        <InputField
+          control={form.control}
+          name="email"
           type="email"
           autoComplete="email"
-          dir="ltr"
-          placeholder={t("auth.emailPlaceholder")}
-          aria-invalid={Boolean(errors.email)}
-          className={inputClass}
-          {...register("email")}
+          inputMode="email"
+          // Email identifiers are LTR data inside an RTL page; the
+          // block has no dir prop yet (named gap for web-ui), so the
+          // direction is set on the input element only, label stays
+          // in page direction.
+          className="[&_input]:[direction:ltr]"
+          copy={{
+            label: t("auth.email"),
+            placeholder: t("auth.emailPlaceholder"),
+            required: true,
+          }}
         />
-        {errors.email ? (
-          <p role="alert" className="text-sm text-destructive">
-            {translate(errors.email.message)}
-          </p>
-        ) : null}
-      </div>
-      <div className="grid gap-1.5">
-        <label htmlFor="sign-in-password" className="text-sm font-medium">
-          {t("auth.password")}
-        </label>
-        <input
-          id="sign-in-password"
+        <InputField
+          control={form.control}
+          name="password"
           type="password"
           autoComplete="current-password"
-          aria-invalid={Boolean(errors.password)}
-          className={inputClass}
-          {...register("password")}
+          copy={{ label: t("auth.password"), required: true }}
         />
-        {errors.password ? (
-          <p role="alert" className="text-sm text-destructive">
-            {translate(errors.password.message)}
-          </p>
-        ) : null}
-      </div>
-      {formErrorKey ? (
-        <p
-          role="alert"
-          className="rounded-md border border-border bg-muted px-3 py-2 text-sm text-muted-foreground"
-        >
-          {t(formErrorKey)}
-        </p>
-      ) : null}
-      <button
-        type="submit"
-        disabled={isSubmitting}
-        className="rounded-md bg-primary px-4 py-2 font-medium text-primary-foreground disabled:opacity-60"
-      >
-        {isSubmitting ? t("auth.submitting") : t("auth.submit")}
-      </button>
-    </form>
+        <SubmitButton
+          loading={isSubmitting}
+          label={t("auth.submit")}
+          loadingLabel={t("auth.submitting")}
+        />
+      </form>
+    </FormShell>
   );
 };

@@ -13,11 +13,20 @@ import type {
 // share one map instance, as production shares one database.
 export { createMemoryDelivery, createMemoryOtpStore } from "./otp/testing.js";
 export { createMemorySignUpStore } from "./signup/testing.js";
-export function createMemoryAuthStore() {
-  const identities = new Map<string, Identity>();
+export function createMemoryAuthStore(deps: {
+  /**
+   * Shared identity/session rows. In production the auth and sign-up
+   * stores are the same database, so a session minted by sign-up is
+   * readable by requireAuth/`/auth/me`; passing the sign-up store's
+   * maps here is what keeps that true in tests (issue #83).
+   */
+  identities?: Map<string, Identity>;
+  sessions?: Map<string, SessionRecord>;
+} = {}) {
+  const identities = deps.identities ?? new Map<string, Identity>();
   const identifiers: IdentifierRecord[] = [];
   const passwords = new Map<string, string>();
-  const sessions = new Map<string, SessionRecord>();
+  const sessions = deps.sessions ?? new Map<string, SessionRecord>();
   const refreshTokens = new Map<string, RefreshTokenRecord>();
   const throttle = new Map<string, number>();
   const audit: AuditEventInput[] = [];

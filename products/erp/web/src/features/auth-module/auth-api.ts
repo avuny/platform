@@ -1,22 +1,250 @@
+import { parseApiError } from "@avuny/api-client/errors";
+import {
+  signIn as signInRequest,
+  useGetMe,
+  useSendOtp,
+  useSignUp,
+  useVerifyOtp,
+} from "../../api/index.js";
+import { setAccessToken } from "../../lib/session.js";
 import type { SignInValues } from "./sign-in-schema.js";
 
-// Named stub adapter. Swap: generated erp/api client (orval) behind
-// this *-api.ts boundary only, consuming @avuny/auth/contracts, once
-// #26 (auth) and the erp/api OpenAPI merge. Until then sign-in
-// reports not-configured instead of pretending to authenticate.
-// Server field errors map onto form fields (books pattern); the
-// shape below is the contract this module already honours.
+// The one *-api.ts boundary for auth (#36 swap after #50 kit PR #73
+// merged): only this module imports the Orval-generated client;
+// screens/forms consume the normalised SignInResult and never see
+// the generated client or the wire shapes. Server errors carry
+// code + messageKey in the api catalogue namespace
+// (`auth:errors.*`); the host i18n keys below are this surface's
+// own copy, mapped here so the kit/form layer stays key-only.
+// Web refresh stays an httpOnly cookie set by the api; only the
+// memory-only access token is kept host-side (session.ts).
 export type SignInResult =
   | { ok: true }
   | {
       ok: false;
-      code: "auth.notConfigured" | "auth.invalidCredentials";
+      /** Host i18n key for the form-level error. */
+      code: string;
       fieldErrors?: Partial<Record<keyof SignInValues, string>>;
     };
+
+const hostKeyByServerCode: Record<string, string> = {
+  INVALID_CREDENTIALS: "auth.invalidCredentials",
+  ACCOUNT_SUSPENDED: "auth.accountSuspended",
+  TOO_MANY_ATTEMPTS: "auth.tooManyAttempts",
+  NETWORK_ERROR: "auth.networkError",
+  OTP_INVALID: "auth.otpInvalid",
+  OTP_EXPIRED: "auth.otpExpired",
+  OTP_ATTEMPTS_EXCEEDED: "auth.otpAttemptsExceeded",
+  OTP_RESEND_TOO_SOON: "auth.otpResendTooSoon",
+  OTP_RATE_LIMITED: "auth.otpRateLimited",
+  OTP_DELIVERY_FAILED: "auth.otpDeliveryFailed",
+  VERIFICATION_TOKEN_INVALID: "auth.verificationExpired",
+  WEAK_PASSWORD: "auth.passwordTooShort",
+  UNAUTHENTICATED: "auth.sessionExpired",
+};
+
+/** Server code -> host i18n key; unknown codes use the fallback. */
+export const hostAuthErrorKey = (error: unknown, fallback: string): string =>
+  hostKeyByServerCode[parseApiError(error).code] ?? fallback;
+
+/**
+ * The fetch mutator returns the unwrapped body; generated types wrap
+ * it as { data, status, headers }. Accept the mutator shape first.
+ */
+const unwrapBody = <T>(response: unknown): T => {
+  const record = response as Record<string, unknown>;
+  const data = record.data;
+  return (
+    data && typeof data === "object" && !("challengeId" in record) &&
+    !("verificationToken" in record) && !("accessToken" in record) &&
+    !("identityId" in record)
+      ? data
+      : record
+  ) as T;
+};
+
+// Wire field name -> form field name (email-only UI, D-AUTH-06).
+const formFieldByWireField: Record<string, keyof SignInValues> = {
+  identifier: "email",
+  email: "email",
+  password: "password",
+};
+
+const hostFieldKey = (field: keyof SignInValues): string =>
+  field === "email" ? "auth.emailInvalid" : "auth.passwordRequired";
 
 export const signIn = async (
   values: SignInValues,
 ): Promise<SignInResult> => {
-  void values;
-  return { ok: false, code: "auth.notConfigured" };
+  try {
+    const response = await signInRequest({
+      identifier: values.email,
+      password: values.password,
+    });
+    // The fetch mutator returns the unwrapped body; the generated
+    // type wraps it as { data, status }. Accept the mutator shape
+    // first, fall back to the generated wrapper.
+    const body = (
+      "accessToken" in response ? response : response.data
+    ) as { accessToken?: unknown };
+    if (typeof body.accessToken !== "string" || !body.accessToken) {
+      return { ok: false, code: "auth.signInFailed" };
+    }
+    setAccessToken(body.accessToken);
+    return { ok: true };
+  } catch (error) {
+    const apiError = parseApiError(error);
+    const fieldErrors: Partial<Record<keyof SignInValues, string>> = {};
+    for (const wireField of Object.keys(apiError.fieldErrors ?? {})) {
+      const field = formFieldByWireField[wireField];
+      if (field && !fieldErrors[field]) {
+        fieldErrors[field] = hostFieldKey(field);
+      }
+    }
+    return {
+      ok: false,
+      code: hostKeyByServerCode[apiError.code] ?? "auth.signInFailed",
+      ...(Object.keys(fieldErrors).length > 0 ? { fieldErrors } : {}),
+    };
+  }
+};
+
+// Sign-up with OTP (issue #83): generated hooks live behind this
+// boundary only; the form consumes normalised results and host i18n
+// keys, never wire shapes or the server `msg`. challengeId and the
+// verification token stay in component memory only (never stored);
+// the access token goes to session.ts memory on success.
+export type SendOtpResult =
+  | { ok: true; challengeId: string; resendAvailableAt: string }
+  | { ok: false; code: string };
+
+export type VerifyOtpResult =
+  | { ok: true; verificationToken: string }
+  | { ok: false; code: string };
+
+export type SignUpResult =
+  | { ok: true; identityId: string; sessionId: string }
+  | { ok: false; code: string };
+
+export const useSendOtpCode = () => {
+  const mutation = useSendOtp();
+  return {
+    isPending: mutation.isPending,
+    sendOtpCode: async (email: string): Promise<SendOtpResult> => {
+      try {
+        const response = await mutation.mutateAsync({
+          data: { identifier: email },
+        });
+        const body = unwrapBody<{
+          challengeId?: unknown;
+          resendAvailableAt?: unknown;
+        }>(response);
+        if (typeof body.challengeId !== "string" || !body.challengeId) {
+          return { ok: false, code: "auth.signUpFailed" };
+        }
+        return {
+          ok: true,
+          challengeId: body.challengeId,
+          resendAvailableAt:
+            typeof body.resendAvailableAt === "string"
+              ? body.resendAvailableAt
+              : "",
+        };
+      } catch (error) {
+        return { ok: false, code: hostAuthErrorKey(error, "auth.signUpFailed") };
+      }
+    },
+  };
+};
+
+export const useVerifyOtpCode = () => {
+  const mutation = useVerifyOtp();
+  return {
+    isPending: mutation.isPending,
+    verifyOtpCode: async (
+      challengeId: string,
+      code: string,
+    ): Promise<VerifyOtpResult> => {
+      try {
+        const response = await mutation.mutateAsync({
+          data: { challengeId, code },
+        });
+        const body = unwrapBody<{ verificationToken?: unknown }>(response);
+        if (
+          typeof body.verificationToken !== "string" ||
+          !body.verificationToken
+        ) {
+          return { ok: false, code: "auth.signUpFailed" };
+        }
+        return { ok: true, verificationToken: body.verificationToken };
+      } catch (error) {
+        return { ok: false, code: hostAuthErrorKey(error, "auth.signUpFailed") };
+      }
+    },
+  };
+};
+
+export const useSignUpWithOtp = () => {
+  const mutation = useSignUp();
+  return {
+    isPending: mutation.isPending,
+    signUpWithOtp: async (input: {
+      email: string;
+      password: string;
+      verificationToken: string;
+    }): Promise<SignUpResult> => {
+      try {
+        const response = await mutation.mutateAsync({
+          data: {
+            identifier: input.email,
+            password: input.password,
+            verificationToken: input.verificationToken,
+          },
+        });
+        const body = unwrapBody<{
+          accessToken?: unknown;
+          identityId?: unknown;
+          sessionId?: unknown;
+        }>(response);
+        if (
+          typeof body.accessToken !== "string" || !body.accessToken ||
+          typeof body.identityId !== "string" ||
+          typeof body.sessionId !== "string"
+        ) {
+          return { ok: false, code: "auth.signUpFailed" };
+        }
+        setAccessToken(body.accessToken);
+        return {
+          ok: true,
+          identityId: body.identityId,
+          sessionId: body.sessionId,
+        };
+      } catch (error) {
+        return { ok: false, code: hostAuthErrorKey(error, "auth.signUpFailed") };
+      }
+    },
+  };
+};
+
+export interface CurrentIdentity {
+  identityId: string;
+  sessionId: string;
+}
+
+/** Signed-in landing identity from GET /auth/me (session proof). */
+export const useCurrentIdentity = () => {
+  const query = useGetMe({
+    query: {
+      select: (response) =>
+        unwrapBody<CurrentIdentity>(response),
+    },
+  });
+  return {
+    identity: query.data ?? null,
+    isPending: query.isPending,
+    isError: query.isError,
+    errorKey: query.isError
+      ? hostAuthErrorKey(query.error, "auth.sessionExpired")
+      : null,
+  };
 };

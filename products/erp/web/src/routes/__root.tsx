@@ -43,6 +43,12 @@ const RootLayout = () => {
             >
               {t("shell.signIn")}
             </Link>
+            <Link
+              to="/sign-up"
+              className="text-muted-foreground hover:text-foreground"
+            >
+              {t("shell.signUp")}
+            </Link>
           </nav>
           <div className="ms-auto flex items-center gap-2">
             <button

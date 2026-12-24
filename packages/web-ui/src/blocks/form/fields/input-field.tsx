@@ -13,7 +13,7 @@ import {
   FieldLabel,
 } from "@avuny/web-ui/components/field"
 import { Input } from "@avuny/web-ui/components/input"
-import type { FieldCopy } from "@avuny/web-ui/blocks/types"
+import type { FieldCopy } from "../../types"
 import { RequiredMark } from "../required-mark"
 
 export type InputFieldProps<

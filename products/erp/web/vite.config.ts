@@ -19,6 +19,9 @@ export default defineConfig({
       "/api": {
         target: process.env.ERP_API_ORIGIN ?? "http://localhost:8787",
         changeOrigin: false,
+        // Generated client base is /api; erp/api serves /auth/* at
+        // its root, so strip the prefix (first live consumer, #83).
+        rewrite: (path) => path.replace(/^\/api/, ""),
       },
     },
   },
