@@ -1,0 +1,193 @@
+import {
+  createMemoryAuthStore, createMemoryDelivery, createMemoryOtpStore,
+  createMemorySignUpStore,
+} from "@avuny/auth/testing";
+import { describe, expect, it } from "vitest";
+import { createErpApiApp } from "./app.js";
+
+// Integration proof for the OTP + sign-up mount (issue #83): real
+// Hono app, real auth/OTP/sign-up services, in-memory stores. This
+// is labelled in-memory proof, never persisted proof: the persisted
+// leg waits on Khaled decision 1 (schema/store gate), and the three
+// memory stores are disjoint where production shares one database —
+// so `/auth/me` on a just-signed-up session is NOT proven here (the
+// session row lives in the sign-up memory store, `requireAuth` reads
+// the auth memory store) and is named as not-proven in the PR body.
+function setup() {
+  const clock = { at: new Date("2026-12-24T12:00:00Z") };
+  const now = () => clock.at;
+  const otpMem = createMemoryOtpStore();
+  const sink = createMemoryDelivery();
+  const pending: Array<() => Promise<void>> = [];
+  const { app } = createErpApiApp(
+    {
+      store: createMemoryAuthStore().store,
+      keys: {
+        identifierHmacKey: "test-hmac", keyVersion: 1,
+        accessTokenKey: "test-signing", accessTokenKid: "k1",
+      },
+      now,
+    },
+    {},
+    {
+      otpStore: otpMem.store,
+      // Shared challenge map, as production shares one database.
+      signUpStore: createMemorySignUpStore({ challenges: otpMem.challenges }).store,
+      delivery: sink.delivery,
+      keys: {
+        otpSecret: "test-otp-secret", keyVersion: 1,
+        proofSecret: "test-proof-secret", proofKid: "p1",
+      },
+      scheduleAfterResponse: (task) => { pending.push(task); },
+      now,
+    },
+  );
+  const flushDelivery = async () => {
+    for (const task of pending.splice(0)) await task();
+  };
+  return { app, clock, sink, flushDelivery };
+}
+
+const json = (body: unknown, headers: Record<string, string> = {}) => ({
+  method: "POST",
+  headers: { "content-type": "application/json", ...headers },
+  body: JSON.stringify(body),
+});
+
+type Setup = ReturnType<typeof setup>;
+
+/** Send an OTP through the real route and read the code from the sink. */
+async function sendOtp({ app, sink, flushDelivery }: Setup, identifier: string) {
+  const before = sink.sent.length;
+  const res = await app.request("/auth/send-otp", json({ identifier }));
+  expect(res.status).toBe(202);
+  const body = await res.json() as { challengeId: string };
+  expect(body).not.toHaveProperty("code");
+  await flushDelivery();
+  expect(sink.sent.length).toBe(before + 1);
+  const delivered = sink.sent[sink.sent.length - 1];
+  expect(delivered.to).toBe(identifier);
+  return { challengeId: body.challengeId, code: delivered.code };
+}
+
+async function proofFor(setupResult: Setup, identifier: string) {
+  const { challengeId, code } = await sendOtp(setupResult, identifier);
+  const res = await setupResult.app.request(
+    "/auth/verify-otp", json({ challengeId, code }),
+  );
+  expect(res.status).toBe(200);
+  const body = await res.json() as { verificationToken: string };
+  return body.verificationToken;
+}
+
+describe("erp/api OTP + sign-up mount (in-memory proof)", () => {
+  it("web: send -> wrong code translated -> verify -> weak password 422, proof redeemable -> sign-up 201 cookie-only", async () => {
+    const s = setup();
+    const identifier = "new-web@example.com";
+    const { challengeId, code } = await sendOtp(s, identifier);
+
+    const wrong = code === "000000" ? "111111" : "000000";
+    const bad = await s.app.request("/auth/verify-otp", {
+      ...json({ challengeId, code: wrong }),
+      headers: { "content-type": "application/json", "accept-language": "ar-EG,ar;q=0.9" },
+    });
+    expect(bad.status).toBe(400);
+    const badBody = await bad.json() as { error: string; messageKey: string; msg: string };
+    expect(badBody.error).toBe("OTP_INVALID");
+    expect(badBody.messageKey).toBe("auth:errors.OTP_INVALID");
+    expect(badBody.msg).not.toBe(badBody.messageKey); // Arabic catalogue filled it
+
+    const verified = await s.app.request(
+      "/auth/verify-otp", json({ challengeId, code }),
+    );
+    expect(verified.status).toBe(200);
+    const { verificationToken } = await verified.json() as { verificationToken: string };
+
+    // D-AUTH-05: weak password is 422 and leaves the proof usable.
+    const weak = await s.app.request("/auth/sign-up", json(
+      { verificationToken, identifier, password: "short" },
+      { origin: "https://erp.example" },
+    ));
+    expect(weak.status).toBe(422);
+    expect(await weak.json()).toMatchObject({
+      error: "WEAK_PASSWORD", messageKey: "auth:errors.WEAK_PASSWORD",
+    });
+
+    const res = await s.app.request("/auth/sign-up", json(
+      { verificationToken, identifier, password: "correct-horse-9" },
+      { origin: "https://erp.example" },
+    ));
+    expect(res.status).toBe(201);
+    const cookie = res.headers.get("set-cookie") ?? "";
+    expect(cookie).toContain("refresh_token=");
+    expect(cookie.toLowerCase()).toContain("httponly");
+    const body = await res.json() as {
+      identityId: string; sessionId: string; accessToken: string;
+      refreshToken?: string;
+    };
+    expect(body.refreshToken).toBeUndefined(); // cookie in, cookie out
+    expect(body.identityId).toEqual(expect.any(String));
+    expect(body.sessionId).toEqual(expect.any(String));
+    expect(body.accessToken).toEqual(expect.any(String));
+  });
+
+  it("mobile: sign-up returns the refresh token in the body, no cookie", async () => {
+    const s = setup();
+    const identifier = "new-mobile@example.com";
+    const verificationToken = await proofFor(s, identifier);
+    const res = await s.app.request("/auth/sign-up", json(
+      { verificationToken, identifier, password: "correct-horse-9" },
+      { "x-client-platform": "mobile" },
+    ));
+    expect(res.status).toBe(201);
+    expect(res.headers.get("set-cookie")).toBeNull();
+    expect(await res.json()).toMatchObject({ refreshToken: expect.any(String) });
+  });
+
+  it("duplicate identifier: fresh proof, sign-up answers 401 INVALID_CREDENTIALS", async () => {
+    const s = setup();
+    const identifier = "dup@example.com";
+    const first = await proofFor(s, identifier);
+    const created = await s.app.request("/auth/sign-up", json(
+      { verificationToken: first, identifier, password: "correct-horse-9" },
+      { "x-client-platform": "mobile" },
+    ));
+    expect(created.status).toBe(201);
+
+    s.clock.at = new Date(s.clock.at.getTime() + 61_000); // past resend cooldown
+    const second = await proofFor(s, identifier);
+    const res = await s.app.request("/auth/sign-up", json(
+      { verificationToken: second, identifier, password: "correct-horse-9" },
+      { "x-client-platform": "mobile" },
+    ));
+    expect(res.status).toBe(401);
+    expect(await res.json()).toMatchObject({ error: "INVALID_CREDENTIALS" });
+  });
+
+  it("D-AUTH-07 no-reissue: a second send closes the first challenge", async () => {
+    const s = setup();
+    const identifier = "reissue@example.com";
+    const first = await sendOtp(s, identifier);
+    s.clock.at = new Date(s.clock.at.getTime() + 61_000);
+    const second = await sendOtp(s, identifier);
+    const stale = await s.app.request(
+      "/auth/verify-otp", json({ challengeId: first.challengeId, code: first.code }),
+    );
+    expect(stale.status).toBe(400);
+    const fresh = await s.app.request(
+      "/auth/verify-otp", json({ challengeId: second.challengeId, code: second.code }),
+    );
+    expect(fresh.status).toBe(200);
+  });
+
+  it("mounted app serves exactly the seven auth paths in OpenAPI", async () => {
+    const { app } = setup();
+    const doc = await app.request("/openapi.json");
+    expect(doc.status).toBe(200);
+    const body = await doc.json() as { paths: Record<string, unknown> };
+    expect(Object.keys(body.paths).sort()).toEqual([
+      "/auth/me", "/auth/refresh", "/auth/send-otp", "/auth/sign-in",
+      "/auth/sign-out", "/auth/sign-up", "/auth/verify-otp",
+    ]);
+  });
+});
