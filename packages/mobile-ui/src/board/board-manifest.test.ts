@@ -89,7 +89,46 @@ describe("mobile-ui board manifest coverage", () => {
       "muted",
     ]);
     const dropdown = boardManifest.find((e) => e.id === "dropdown-menu");
-    expect(dropdown?.states).toEqual(["closed", "open", "destructive-item"]);
+    expect(dropdown?.states).toEqual([
+      "closed",
+      "open",
+      "destructive-item",
+      "disabled-item",
+      "checkbox-item-checked",
+      "checkbox-item-unchecked",
+      "radio-item-selected",
+      "radio-item-unselected",
+      "sub-menu-open",
+      "label-separator-shortcut",
+    ]);
+  });
+
+  it("shows every compound menu/select/tab state the source exports", () => {
+    // Compound-state audit at dev 70e73182 (issue #65 prep):
+    // components/dropdown-menu.tsx exports CheckboxItem,
+    // RadioItem/RadioGroup, Sub/SubTrigger/SubContent, Label,
+    // Separator, Shortcut and disabled items — the manifest
+    // showed none of them. components/select.tsx exports
+    // Group/Label/Separator and disabled items; components/
+    // tabs.tsx triggers take disabled. A native board built
+    // from the old manifest would invent these states (and
+    // their EN/AR copy) under capture pressure. Removing any
+    // state turns this red.
+    const select = boardManifest.find((e) => e.id === "select");
+    expect(select?.states).toEqual([
+      "closed",
+      "open",
+      "selected",
+      "disabled",
+      "disabled-item",
+      "group-label-separator",
+    ]);
+    const tabs = boardManifest.find((e) => e.id === "tabs");
+    expect(tabs?.states).toEqual([
+      "first-active",
+      "second-active",
+      "disabled-trigger",
+    ]);
   });
 
   it("keeps OTP slots ltr in AR and everything else rtl in AR", () => {
