@@ -10,10 +10,11 @@ import { createErpApiApp } from "./app.js";
 // is labelled in-memory proof, never persisted proof: the persisted
 // leg waits on Khaled decision 1 (schema/store gate). The memory
 // stores share the rows production shares in one database — OTP
-// challenges into sign-up, sign-up identities/sessions into auth —
-// so `/auth/me` on a just-signed-up session IS proven here in-memory.
-// Sign-in after sign-up is still not proven: identifier/password rows
-// remain disjoint between the memory stores.
+// challenges into sign-up, sign-up identities/sessions/identifiers/
+// passwords into auth — so `/auth/me` on a just-signed-up session and
+// sign-in after sign-up ARE proven here in-memory. Refresh after
+// sign-up is still not proven: the sign-up memory store drops the
+// refresh-token row.
 function setup() {
   const clock = { at: new Date("2026-12-24T12:00:00Z") };
   const now = () => clock.at;
@@ -23,10 +24,13 @@ function setup() {
   const pending: Array<() => Promise<void>> = [];
   const { app } = createErpApiApp(
     {
-      // Shared identity/session maps, as production shares one database.
+      // Shared identity/session/identifier/password rows, as
+      // production shares one database.
       store: createMemoryAuthStore({
         identities: signUpMem.identities,
         sessions: signUpMem.sessions,
+        identifiers: signUpMem.identifiers,
+        passwords: signUpMem.passwords,
       }).store,
       keys: {
         identifierHmacKey: "test-hmac", keyVersion: 1,
@@ -194,6 +198,44 @@ describe("erp/api OTP + sign-up mount (in-memory proof)", () => {
       "/auth/verify-otp", json({ challengeId: second.challengeId, code: second.code }),
     );
     expect(fresh.status).toBe(200);
+  });
+
+  it("sign-in after sign-up: same credentials 200 + /auth/me, wrong password 401", async () => {
+    const s = setup();
+    const identifier = "returning@example.com";
+    const verificationToken = await proofFor(s, identifier);
+    const created = await s.app.request("/auth/sign-up", json(
+      { verificationToken, identifier, password: "correct-horse-9" },
+      { "x-client-platform": "mobile" },
+    ));
+    expect(created.status).toBe(201);
+    const createdBody = await created.json() as { identityId: string };
+
+    const wrong = await s.app.request("/auth/sign-in", json(
+      { identifier, password: "wrong-horse-9" },
+      { "x-client-platform": "mobile" },
+    ));
+    expect(wrong.status).toBe(401);
+    expect(await wrong.json()).toMatchObject({ error: "INVALID_CREDENTIALS" });
+
+    const res = await s.app.request("/auth/sign-in", json(
+      { identifier, password: "correct-horse-9" },
+      { "x-client-platform": "mobile" },
+    ));
+    expect(res.status).toBe(200);
+    const body = await res.json() as {
+      identityId: string; sessionId: string; accessToken: string;
+    };
+    expect(body.identityId).toBe(createdBody.identityId);
+
+    const me = await s.app.request("/auth/me", {
+      headers: { authorization: `Bearer ${body.accessToken}` },
+    });
+    expect(me.status).toBe(200);
+    expect(await me.json()).toEqual({
+      identityId: body.identityId,
+      sessionId: body.sessionId,
+    });
   });
 
   it("mounted app serves exactly the seven auth paths in OpenAPI", async () => {
