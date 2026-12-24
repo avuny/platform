@@ -96,7 +96,11 @@ export const SignInForm = ({
     <FormShell
       title={t("auth.signInTitle")}
       description={t("auth.signInBody")}
-      errorMessage={errorMessageKey ? t(errorMessageKey) : null}
+      errorMessage={
+        errorMessageKey
+          ? t(errorMessageKey, { min: passwordMinLength })
+          : null
+      }
     >
       <form onSubmit={onSubmit} noValidate className="grid gap-4">
         <InputField
