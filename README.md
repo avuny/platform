@@ -82,6 +82,7 @@ for the path you touch — nearest wins, exceptions written explicitly.
   boundaries, theme, lanes, guidance)
 - Procedures: `.agents/skills/` · Operating flow: `.agents/workflows/`
 - Decisions: `docs/decisions/` (one file per decision)
+- Books operating lessons — citable approvals, head voids, proofs that can fail, silent failures: `docs/books-operating-lessons.md`
 - Repo memory: `docs/memory/` (roster/lanes, decisions index, lessons)
 - Frontend pack — read before building: [`.agents/rules/70-frontend.md`](.agents/rules/70-frontend.md), [headless-features skill](.agents/skills/headless-features/SKILL.md), patterns [ui-layers](docs/patterns/ui-layers.md), [shared-hooks](docs/patterns/shared-hooks.md), [async-combobox](docs/patterns/async-combobox.md), [frontend decisions and standards](docs/frontend-standards.md)
 - Auth build plan: `docs/plans/auth-build-plan.md`
