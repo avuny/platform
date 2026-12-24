@@ -131,6 +131,25 @@ describe("mobile-ui board manifest coverage", () => {
     ]);
   });
 
+  it("shows the OTP focused-slot state the source renders natively", () => {
+    // blocks/otp.tsx: focused state (useState) rings the active
+    // slot border-ring/bg-accent on native — the manifest showed
+    // empty/partial/complete/error/disabled only, so a native
+    // board built from it would never photograph the focused
+    // slot. Input/textarea focus rings are web-only
+    // (Platform.select web), so they are not native board states.
+    // Removing the focused state turns this red.
+    const otp = boardManifest.find((e) => e.id === "otp");
+    expect(otp?.states).toEqual([
+      "empty",
+      "partial",
+      "complete",
+      "focused",
+      "error",
+      "disabled",
+    ]);
+  });
+
   it("keeps OTP slots ltr in AR and everything else rtl in AR", () => {
     for (const e of boardManifest) {
       expect(e.direction.en, e.id).toBe("ltr");
