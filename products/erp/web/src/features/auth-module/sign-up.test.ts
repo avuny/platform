@@ -1,4 +1,9 @@
+import i18next from "i18next";
+import ICU from "i18next-icu";
 import { describe, expect, it, vi } from "vitest";
+import { ar, en } from "../../i18n/resources.js";
+import { isolateLtr } from "../../lib/bidi.js";
+import { passwordMinLength } from "./sign-in-schema.js";
 import { hostAuthErrorKey } from "./auth-api.js";
 import {
   otpCodeLength,
@@ -86,5 +91,30 @@ describe("server code -> host i18n key mapping", () => {
       .toBe("auth.signUpFailed");
     expect(hostAuthErrorKey(new Error("boom"), "auth.signUpFailed"))
       .toBe("auth.signUpFailed");
+  });
+});
+
+describe("error copy interpolation (005 cure: WEAK_PASSWORD {min})", () => {
+  it("renders passwordTooShort with min in en and ar, no placeholder left", async () => {
+    for (const [lng, resources] of [
+      ["en", en],
+      ["ar", ar],
+    ] as const) {
+      const instance = i18next.createInstance();
+      await instance.use(ICU).init({
+        lng,
+        resources: { [lng]: { translation: resources } },
+        interpolation: { escapeValue: false },
+      });
+      const rendered = instance.t("auth.passwordTooShort", {
+        min: passwordMinLength,
+      });
+      expect(rendered).toContain(String(passwordMinLength));
+      expect(rendered).not.toContain("{min}");
+      const body = instance.t("auth.signUpCodeBody", {
+        email: isolateLtr("you@company.com"),
+      });
+      expect(body).toContain("\u2066you@company.com\u2069");
+    }
   });
 });

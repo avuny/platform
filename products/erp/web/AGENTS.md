@@ -27,6 +27,8 @@ roles, email-only auth shell. No domain screens yet.
   components, no `@avuny/ui` stub imports. Header/welcome plain
   buttons remain until a legal block covers them (mode/language
   blocks carry hard-coded English copy; named gap for web-ui).
+  Sign-up secondary actions use the form button block
+  (type=button, outline variant).
 - Access token is memory-only (`src/lib/session.ts`). Same-origin
   `/api` proxy in `vite.config.ts`; CSP/cache headers land with
   the deploy surface.
