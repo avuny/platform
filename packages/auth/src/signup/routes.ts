@@ -1,5 +1,7 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
+import { getCookie } from "hono/cookie";
+import { z } from "@avuny/zod";
 import {
   apiValidationErrorSchema,
   authErrorSchema,
@@ -8,6 +10,7 @@ import {
 } from "../contracts.js";
 import {
   originRefused,
+  REFRESH_COOKIE,
   setRefreshTokenCookie,
   type RefreshCookieOptions,
 } from "../cookies.js";
@@ -25,6 +28,13 @@ import type { SignUpService } from "./service.js";
 // the same rule as sign-in: a web request gets it as an HttpOnly cookie
 // and never in the body, a mobile request gets it in the body. Auth owns
 // that rule (./cookies.ts); a host mounts this and never forks it.
+// The 422 slot carries two different bodies and both are real: the
+// validation hook answers with `apiValidationErrorSchema`, and a weak
+// password answers with `authErrorSchema`. Declaring only the first
+// would publish a schema the weak-password body does not match, and the
+// generated client would be wrong the day 032 mounts this.
+const signUp422Schema = z.union([apiValidationErrorSchema, authErrorSchema]);
+
 const signUpRoute = createRoute({
   method: "post",
   path: "/auth/sign-up",
@@ -53,7 +63,7 @@ const signUpRoute = createRoute({
     },
     422: {
       description: "Weak password or validation failure",
-      content: { "application/json": { schema: apiValidationErrorSchema } },
+      content: { "application/json": { schema: signUp422Schema } },
     },
   },
 });
@@ -85,7 +95,11 @@ export function createSignUpRoutes(
   const platformFor = (c: Context) =>
     resolveClientPlatform({
       claimed: getClientPlatform((n) => c.req.header(n)),
-      hasRefreshCookie: false,
+      // Plan 4.6: a refresh token that arrived as a cookie leaves only
+      // as a cookie. A request that carries one is a browser whatever
+      // the client claims, which is what stops a script from claiming
+      // mobile and walking away with the token in a body.
+      hasRefreshCookie: Boolean(getCookie(c, REFRESH_COOKIE)),
       origin: c.req.header("origin"),
     });
   const app = new OpenAPIHono({ defaultHook: authValidationHook });

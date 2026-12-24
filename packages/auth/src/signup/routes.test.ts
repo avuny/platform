@@ -82,6 +82,29 @@ describe("sign-up route", () => {
     expect(sessionTokensSchema.safeParse(body).success).toBe(true);
   });
 
+  it("resolves web when a refresh cookie arrives, whatever the client claims", async () => {
+    // Plan 4.6 / delta 73: a refresh token that arrived as a cookie
+    // leaves only as a cookie. Mobile header, cookie present, no Origin
+    // is the script-claims-mobile case, and it must get the web shape.
+    const { app, proofFor } = await setup({ nodeEnv: "production" });
+    const identifier = "cookie@example.com";
+    const token = await proofFor(identifier);
+    const res = await app.request(
+      "/auth/sign-up",
+      post({ verificationToken: token, identifier, password: "correct-horse-9" }, {
+        "x-client-platform": "mobile",
+        cookie: "refresh_token=stale-session",
+      }),
+    );
+    expect(res.status).toBe(201);
+    const cookie = res.headers.get("set-cookie") ?? "";
+    expect(cookie).toContain("refresh_token=");
+    expect(cookie).toContain("HttpOnly");
+    expect(cookie).toContain("Path=/auth");
+    const body = await res.json() as Record<string, unknown>;
+    expect(body).not.toHaveProperty("refreshToken");
+  });
+
   it("refuses an invalid proof with the contract's error body", async () => {
     const { app } = await setup();
     const res = await app.request(
@@ -131,6 +154,38 @@ describe("sign-up route", () => {
     const body = await res.json() as Record<string, unknown>;
     expect(body).toMatchObject({ code: "VALIDATION_ERROR" });
     expect(JSON.stringify(body)).toContain("identifier");
+  });
+
+  it("answers 401 when the identifier is already registered", async () => {
+    const { app, clock, proofFor } = await setup();
+    const identifier = "dup@example.com";
+    const first = await proofFor(identifier);
+    expect((await app.request(
+      "/auth/sign-up",
+      post({ verificationToken: first, identifier, password: "correct-horse-9" }),
+    )).status).toBe(201);
+    // A second proof for the same identifier, past the resend cooldown.
+    clock.at = new Date(clock.at.getTime() + 61_000);
+    const second = await proofFor(identifier);
+    const res = await app.request(
+      "/auth/sign-up",
+      post({ verificationToken: second, identifier, password: "correct-horse-9" }),
+    );
+    expect(res.status).toBe(401);
+    expect(await res.json()).toMatchObject({ error: "INVALID_CREDENTIALS" });
+  });
+
+  it("publishes both 422 bodies in the OpenAPI document", async () => {
+    const { app } = await setup();
+    const doc = app.getOpenAPIDocument({
+      openapi: "3.1.0",
+      info: { title: "auth", version: "0" },
+    }) as { paths: Record<string, { post: { responses: Record<string, { content?: Record<string, { schema?: unknown }> }> } }> };
+    const responses = doc.paths["/auth/sign-up"]!.post.responses;
+    const schema = JSON.stringify(responses["422"]!.content!["application/json"]!.schema);
+    // Both the validation body and the auth error body are described.
+    expect(schema).toContain("VALIDATION_ERROR");
+    expect(schema).toContain("messageKey");
   });
 
   it("refuses an Origin outside the allowlist before any account work", async () => {
