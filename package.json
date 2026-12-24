@@ -14,7 +14,7 @@
     "guidance-check": "node scripts/guidance-check.mjs",
     "decisions-index": "node scripts/decisions-index.mjs",
     "codegen": "node scripts/codegen.mjs",
-    "db:migrate:ci": "node tests/postgres/apply-migrations.mjs",
+    "db:migrate:ci": "pnpm --filter @avuny/erp-db db:migrate",
     "test:postgres": "node scripts/test-postgres.mjs"
   },
   "devDependencies": {
