@@ -22,10 +22,17 @@ export function createMemoryAuthStore(deps: {
    */
   identities?: Map<string, Identity>;
   sessions?: Map<string, SessionRecord>;
+  /**
+   * Shared identifier/password rows, same one-database argument:
+   * passing the sign-up store's collections here is what makes
+   * sign-in after sign-up provable in tests (issue #83).
+   */
+  identifiers?: IdentifierRecord[];
+  passwords?: Map<string, string>;
 } = {}) {
   const identities = deps.identities ?? new Map<string, Identity>();
-  const identifiers: IdentifierRecord[] = [];
-  const passwords = new Map<string, string>();
+  const identifiers = deps.identifiers ?? [];
+  const passwords = deps.passwords ?? new Map<string, string>();
   const sessions = deps.sessions ?? new Map<string, SessionRecord>();
   const refreshTokens = new Map<string, RefreshTokenRecord>();
   const throttle = new Map<string, number>();
