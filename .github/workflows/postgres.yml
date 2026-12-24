@@ -1,0 +1,85 @@
+name: Postgres
+
+# Proves the database mechanics this repo depends on, on their own and before
+# anything depends on them: an ephemeral postgres:16, a migrate step that
+# no-ops while no migrations directory exists and applies one when it does, and
+# a Postgres-backed test project that runs when DATABASE_URL is set and skips
+# cleanly when it is not.
+#
+# Deliberately its own workflow file, not a job in ci.yml: the auth lane has a
+# held branch that edits ci.yml, and this file must not collide with it.
+on:
+  pull_request:
+  push:
+    branches: [dev, main]
+
+jobs:
+  postgres:
+    name: Postgres (migrate + db tests)
+    runs-on: ubuntu-latest
+    # Throwaway and disposable by construction: a service container that lives
+    # for this job only, literal credentials that are not secrets, and a
+    # database that dies with the runner. No hosted database, no secret, no
+    # provider account.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: avuny
+          POSTGRES_PASSWORD: avuny
+          POSTGRES_DB: avuny_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U avuny -d avuny_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgres://avuny:avuny@127.0.0.1:5432/avuny_ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - name: Install the Postgres test project (outside the workspace)
+        run: pnpm --dir tests/postgres install --frozen-lockfile --ignore-workspace
+
+      # 1. No migrations directory: the step must succeed as a no-op. This is
+      #    dev's state today, and the state the auth migration lands into.
+      - name: Migrate with no migrations directory (no-op)
+        run: |
+          out=$(pnpm db:migrate:ci)
+          echo "$out"
+          echo "$out" | grep -q "nothing to apply" || { echo "::error::migrate did not report nothing to apply"; exit 1; }
+          echo "$out" | grep -q "applied 0 migration" || { echo "::error::migrate applied something with no migrations directory"; exit 1; }
+
+      # 2. The database is empty, and the test project asserts that against it.
+      - name: Postgres tests on the empty database
+        run: pnpm test:postgres
+
+      # 3. A throwaway migration of this project's own: it must apply.
+      - name: Migrate with the throwaway migration present
+        run: |
+          out=$(MIGRATIONS_DIRS=tests/postgres/migrations pnpm db:migrate:ci)
+          echo "$out"
+          echo "$out" | grep -q "applied 1 migration" || { echo "::error::migrate did not apply the throwaway migration"; exit 1; }
+
+      # 4. Running it again must change nothing and record the file as applied.
+      - name: Re-run the migration (must be a no-op)
+        run: |
+          out=$(MIGRATIONS_DIRS=tests/postgres/migrations pnpm db:migrate:ci)
+          echo "$out"
+          echo "$out" | grep -q "applied 0 migration" || { echo "::error::re-running the migration applied something again"; exit 1; }
+          echo "$out" | grep -q "1 already applied" || { echo "::error::the migration was not recorded as already applied"; exit 1; }
+
+      - name: The throwaway migration's table exists
+        run: node tests/postgres/assert-table.mjs ci_probe_migration
+
+      # 5. Without DATABASE_URL the project skips, and the step still passes.
+      - name: Postgres tests skip without DATABASE_URL
+        run: |
+          out=$(env -u DATABASE_URL pnpm test:postgres)
+          echo "$out"
+          echo "$out" | grep -q "SKIP" || { echo "::error::tests did not skip without DATABASE_URL"; exit 1; }

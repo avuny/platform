@@ -1,0 +1,12 @@
+{
+  "name": "avuny-platform-postgres-tests",
+  "private": true,
+  "type": "module",
+  "description": "Postgres-backed CI checks. Run from the repo root with `pnpm test:postgres`; skipped when DATABASE_URL is unset.",
+  "scripts": {
+    "test": "node --test db.test.mjs"
+  },
+  "dependencies": {
+    "pg": "^8.13.1"
+  }
+}
