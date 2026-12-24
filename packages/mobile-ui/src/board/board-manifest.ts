@@ -91,7 +91,7 @@ export const boardManifest: readonly BoardEntry[] = [
     errorMessage: "البريد أو كلمة المرور غير صحيحة.",
   }),
   {
-    ...entry("otp", "block", ["empty", "partial", "complete", "error", "disabled"], {
+    ...entry("otp", "block", ["empty", "partial", "complete", "focused", "error", "disabled"], {
       label: "Verification code", errorMessage: "That code is incorrect.",
     }, {
       label: "رمز التحقق", errorMessage: "هذا الرمز غير صحيح.",
