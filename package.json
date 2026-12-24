@@ -13,7 +13,9 @@
     "test": "turbo run test",
     "guidance-check": "node scripts/guidance-check.mjs",
     "decisions-index": "node scripts/decisions-index.mjs",
-    "codegen": "node scripts/codegen.mjs"
+    "codegen": "node scripts/codegen.mjs",
+    "db:migrate:ci": "node tests/postgres/apply-migrations.mjs",
+    "test:postgres": "node scripts/test-postgres.mjs"
   },
   "devDependencies": {
     "turbo": "^2.0.0",
