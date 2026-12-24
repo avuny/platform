@@ -306,6 +306,178 @@
         ]
       }
     },
+    "/auth/send-otp": {
+      "post": {
+        "operationId": "sendOtp",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "identifier": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "identifier"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "challengeId": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "expiresAt": {
+                      "type": "string"
+                    },
+                    "resendAvailableAt": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "challengeId",
+                    "expiresAt",
+                    "resendAvailableAt"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Challenge created"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "VALIDATION_ERROR"
+                      ],
+                      "type": "string"
+                    },
+                    "errors": {
+                      "items": {
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "number"
+                                }
+                              ]
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "path",
+                          "code",
+                          "message"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "type": {
+                      "enum": [
+                        "validation"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "type",
+                    "code",
+                    "message",
+                    "errors"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "INVALID_CREDENTIALS",
+                        "ACCOUNT_SUSPENDED",
+                        "TOO_MANY_ATTEMPTS",
+                        "REFRESH_TOKEN_INVALID",
+                        "REFRESH_TOKEN_REUSED",
+                        "SESSION_NOT_FOUND",
+                        "WEAK_PASSWORD",
+                        "OTP_INVALID",
+                        "OTP_EXPIRED",
+                        "OTP_ATTEMPTS_EXCEEDED",
+                        "OTP_RESEND_TOO_SOON",
+                        "OTP_RATE_LIMITED",
+                        "OTP_DELIVERY_FAILED",
+                        "VERIFICATION_TOKEN_INVALID",
+                        "UNAUTHENTICATED",
+                        "VALIDATION_ERROR"
+                      ],
+                      "type": "string"
+                    },
+                    "messageKey": {
+                      "type": "string"
+                    },
+                    "msg": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "messageKey",
+                    "msg"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Rate limited or resend too soon"
+          }
+        },
+        "summary": "Send a one-time code",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/auth/sign-in": {
       "post": {
         "operationId": "signIn",
@@ -681,6 +853,540 @@
           }
         },
         "summary": "Sign out and revoke the current session",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/sign-up": {
+      "post": {
+        "operationId": "signUp",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "identifier": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "password": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "verificationToken": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "verificationToken",
+                  "identifier",
+                  "password"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "accessToken": {
+                      "type": "string"
+                    },
+                    "accessTokenExpiresAt": {
+                      "type": "string"
+                    },
+                    "identityId": {
+                      "type": "string"
+                    },
+                    "refreshToken": {
+                      "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "identityId",
+                    "sessionId",
+                    "accessToken",
+                    "accessTokenExpiresAt"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Account created and session issued"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "INVALID_CREDENTIALS",
+                        "ACCOUNT_SUSPENDED",
+                        "TOO_MANY_ATTEMPTS",
+                        "REFRESH_TOKEN_INVALID",
+                        "REFRESH_TOKEN_REUSED",
+                        "SESSION_NOT_FOUND",
+                        "WEAK_PASSWORD",
+                        "OTP_INVALID",
+                        "OTP_EXPIRED",
+                        "OTP_ATTEMPTS_EXCEEDED",
+                        "OTP_RESEND_TOO_SOON",
+                        "OTP_RATE_LIMITED",
+                        "OTP_DELIVERY_FAILED",
+                        "VERIFICATION_TOKEN_INVALID",
+                        "UNAUTHENTICATED",
+                        "VALIDATION_ERROR"
+                      ],
+                      "type": "string"
+                    },
+                    "messageKey": {
+                      "type": "string"
+                    },
+                    "msg": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "messageKey",
+                    "msg"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Invalid, expired or mismatched verification proof"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "INVALID_CREDENTIALS",
+                        "ACCOUNT_SUSPENDED",
+                        "TOO_MANY_ATTEMPTS",
+                        "REFRESH_TOKEN_INVALID",
+                        "REFRESH_TOKEN_REUSED",
+                        "SESSION_NOT_FOUND",
+                        "WEAK_PASSWORD",
+                        "OTP_INVALID",
+                        "OTP_EXPIRED",
+                        "OTP_ATTEMPTS_EXCEEDED",
+                        "OTP_RESEND_TOO_SOON",
+                        "OTP_RATE_LIMITED",
+                        "OTP_DELIVERY_FAILED",
+                        "VERIFICATION_TOKEN_INVALID",
+                        "UNAUTHENTICATED",
+                        "VALIDATION_ERROR"
+                      ],
+                      "type": "string"
+                    },
+                    "messageKey": {
+                      "type": "string"
+                    },
+                    "msg": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "messageKey",
+                    "msg"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Identifier already registered"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "INVALID_CREDENTIALS",
+                        "ACCOUNT_SUSPENDED",
+                        "TOO_MANY_ATTEMPTS",
+                        "REFRESH_TOKEN_INVALID",
+                        "REFRESH_TOKEN_REUSED",
+                        "SESSION_NOT_FOUND",
+                        "WEAK_PASSWORD",
+                        "OTP_INVALID",
+                        "OTP_EXPIRED",
+                        "OTP_ATTEMPTS_EXCEEDED",
+                        "OTP_RESEND_TOO_SOON",
+                        "OTP_RATE_LIMITED",
+                        "OTP_DELIVERY_FAILED",
+                        "VERIFICATION_TOKEN_INVALID",
+                        "UNAUTHENTICATED",
+                        "VALIDATION_ERROR"
+                      ],
+                      "type": "string"
+                    },
+                    "messageKey": {
+                      "type": "string"
+                    },
+                    "msg": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "messageKey",
+                    "msg"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Origin not allowed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "VALIDATION_ERROR"
+                          ],
+                          "type": "string"
+                        },
+                        "errors": {
+                          "items": {
+                            "properties": {
+                              "code": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              },
+                              "path": {
+                                "items": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "number"
+                                    }
+                                  ]
+                                },
+                                "type": "array"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "code",
+                              "message"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "success": {
+                          "enum": [
+                            false
+                          ],
+                          "type": "boolean"
+                        },
+                        "type": {
+                          "enum": [
+                            "validation"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "success",
+                        "type",
+                        "code",
+                        "message",
+                        "errors"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "error": {
+                          "enum": [
+                            "INVALID_CREDENTIALS",
+                            "ACCOUNT_SUSPENDED",
+                            "TOO_MANY_ATTEMPTS",
+                            "REFRESH_TOKEN_INVALID",
+                            "REFRESH_TOKEN_REUSED",
+                            "SESSION_NOT_FOUND",
+                            "WEAK_PASSWORD",
+                            "OTP_INVALID",
+                            "OTP_EXPIRED",
+                            "OTP_ATTEMPTS_EXCEEDED",
+                            "OTP_RESEND_TOO_SOON",
+                            "OTP_RATE_LIMITED",
+                            "OTP_DELIVERY_FAILED",
+                            "VERIFICATION_TOKEN_INVALID",
+                            "UNAUTHENTICATED",
+                            "VALIDATION_ERROR"
+                          ],
+                          "type": "string"
+                        },
+                        "messageKey": {
+                          "type": "string"
+                        },
+                        "msg": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "messageKey",
+                        "msg"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Weak password or validation failure"
+          }
+        },
+        "summary": "Create an account from a verified proof",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/verify-otp": {
+      "post": {
+        "operationId": "verifyOtp",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "challengeId": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "code": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "challengeId",
+                  "code"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "expiresAt": {
+                      "type": "string"
+                    },
+                    "verificationToken": {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "verificationToken",
+                    "expiresAt"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Verified"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "INVALID_CREDENTIALS",
+                        "ACCOUNT_SUSPENDED",
+                        "TOO_MANY_ATTEMPTS",
+                        "REFRESH_TOKEN_INVALID",
+                        "REFRESH_TOKEN_REUSED",
+                        "SESSION_NOT_FOUND",
+                        "WEAK_PASSWORD",
+                        "OTP_INVALID",
+                        "OTP_EXPIRED",
+                        "OTP_ATTEMPTS_EXCEEDED",
+                        "OTP_RESEND_TOO_SOON",
+                        "OTP_RATE_LIMITED",
+                        "OTP_DELIVERY_FAILED",
+                        "VERIFICATION_TOKEN_INVALID",
+                        "UNAUTHENTICATED",
+                        "VALIDATION_ERROR"
+                      ],
+                      "type": "string"
+                    },
+                    "messageKey": {
+                      "type": "string"
+                    },
+                    "msg": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "messageKey",
+                    "msg"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Invalid or expired code"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "VALIDATION_ERROR"
+                      ],
+                      "type": "string"
+                    },
+                    "errors": {
+                      "items": {
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "number"
+                                }
+                              ]
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "path",
+                          "code",
+                          "message"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "type": {
+                      "enum": [
+                        "validation"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "type",
+                    "code",
+                    "message",
+                    "errors"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "INVALID_CREDENTIALS",
+                        "ACCOUNT_SUSPENDED",
+                        "TOO_MANY_ATTEMPTS",
+                        "REFRESH_TOKEN_INVALID",
+                        "REFRESH_TOKEN_REUSED",
+                        "SESSION_NOT_FOUND",
+                        "WEAK_PASSWORD",
+                        "OTP_INVALID",
+                        "OTP_EXPIRED",
+                        "OTP_ATTEMPTS_EXCEEDED",
+                        "OTP_RESEND_TOO_SOON",
+                        "OTP_RATE_LIMITED",
+                        "OTP_DELIVERY_FAILED",
+                        "VERIFICATION_TOKEN_INVALID",
+                        "UNAUTHENTICATED",
+                        "VALIDATION_ERROR"
+                      ],
+                      "type": "string"
+                    },
+                    "messageKey": {
+                      "type": "string"
+                    },
+                    "msg": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "messageKey",
+                    "msg"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Attempts exceeded"
+          }
+        },
+        "summary": "Verify a one-time code and receive a proof",
         "tags": [
           "auth"
         ]
