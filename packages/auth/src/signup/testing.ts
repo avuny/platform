@@ -1,54 +1,88 @@
 import { randomUUID } from "node:crypto";
-import type { AuditEventInput, Identity, SessionRecord } from "../types.js";
-import type { SignUpStore } from "./ports.js";
+import type { OtpChallengeRecord } from "../otp/ports.js";
+import { AuthAuditEvent, type AuditEventInput, type Identity, type SessionRecord } from "../types.js";
+import type { RedeemSignUpInput, SignUpStore } from "./ports.js";
 
-// In-memory sign-up store for tests. The real one is a transaction
-// behind decision 1; this models the same decisions: a duplicate
-// identifier is a typed result, and the proof consume is conditional.
-export function createMemorySignUpStore() {
+// In-memory sign-up store for tests. It models the single transaction the
+// port requires: the consume, the account writes and the audit row are
+// applied together, and the duplicate case commits the consume while
+// rolling the account writes back. A real implementation does this in
+// Postgres; this one is synchronous between the check and the writes, so
+// it proves the decisions, not atomicity.
+export function createMemorySignUpStore(deps: {
+  /**
+   * The OTP store's challenge rows. In production both stores are the
+   * same database, so the redeem reads the row the OTP service wrote;
+   * passing the map here is what keeps that true in tests.
+   */
+  challenges: Map<string, OtpChallengeRecord>;
+}) {
   const identities = new Map<string, Identity>();
-  const identifiers = new Map<string, string>(); // normalised -> identityId
+  const identifiers = new Map<string, string>();
   const passwords = new Map<string, string>();
   const sessions = new Map<string, SessionRecord>();
   const audit: AuditEventInput[] = [];
-  const verifiedProofs = new Set<string>();
-  const consumedProofs = new Set<string>();
+  const { challenges } = deps;
 
   const store: SignUpStore = {
-    async createAccount(input) {
-      if (identifiers.has(input.identifierNormalised)) return { kind: "duplicate" };
+    async redeemSignUp(input: RedeemSignUpInput) {
+      const { proof, account, audit: auditBase, now } = input;
+      const row = challenges.get(proof.challengeId);
+      // Step 1: conditional consume. The row must be verified, unspent,
+      // unexpired, and its purpose and binding must match the proof.
+      if (
+        !row || !row.verifiedAt || row.consumedAt ||
+        row.expiresAt.getTime() <= now.getTime() ||
+        row.purpose !== proof.purpose || row.identifierHmac !== proof.identifierHmac
+      ) {
+        return { kind: "proof_invalid" };
+      }
+      row.consumedAt = now;
+
+      // Step 2/3: the unique index decides, not a pre-check.
+      if (identifiers.has(account.identifierNormalised)) {
+        audit.push({
+          eventType: AuthAuditEvent.SIGN_UP, outcome: "failure",
+          identifierHmac: proof.identifierHmac, keyVersion: auditBase.keyVersion,
+          ipAddress: account.ip, userAgent: account.userAgent,
+          requestId: auditBase.requestId,
+          metadata: { ...auditBase.metadata, reason: "duplicate" },
+        });
+        return { kind: "duplicate" };
+      }
+
       const identity: Identity = {
         id: randomUUID(), status: "active", securityVersion: 1,
-        lastSignInAt: input.now, lastActiveAt: input.now, deletedAt: null,
+        lastSignInAt: now, lastActiveAt: now, deletedAt: null,
+      };
+      const session: SessionRecord = {
+        id: randomUUID(), identityId: identity.id, platform: account.platform,
+        idleExpiresAt: account.idleExpiresAt, absoluteExpiresAt: account.absoluteExpiresAt,
+        revokedAt: null, revokeReason: null, ip: account.ip,
+        userAgent: account.userAgent, createdAt: now,
       };
       identities.set(identity.id, identity);
-      identifiers.set(input.identifierNormalised, identity.id);
-      passwords.set(identity.id, input.passwordHash);
-      const session: SessionRecord = {
-        id: randomUUID(), identityId: identity.id, platform: input.platform,
-        idleExpiresAt: input.idleExpiresAt, absoluteExpiresAt: input.absoluteExpiresAt,
-        revokedAt: null, revokeReason: null, ip: input.ip,
-        userAgent: input.userAgent, createdAt: input.now,
-      };
+      identifiers.set(account.identifierNormalised, identity.id);
+      passwords.set(identity.id, account.passwordHash);
       sessions.set(session.id, session);
+      audit.push({
+        eventType: AuthAuditEvent.SIGN_UP, outcome: "success",
+        subjectIdentityId: identity.id, sessionId: session.id,
+        identifierHmac: proof.identifierHmac, keyVersion: auditBase.keyVersion,
+        ipAddress: account.ip, userAgent: account.userAgent,
+        requestId: auditBase.requestId, metadata: auditBase.metadata,
+      });
       return { kind: "created", identity, session };
     },
-    async consumeSignUpProof(id) {
-      if (!verifiedProofs.has(id) || consumedProofs.has(id)) return false;
-      consumedProofs.add(id);
-      return true;
-    },
-    async writeAudit(event) { audit.push(event); },
   };
 
   return {
     store,
     audit,
-    passwordHashOf: (identityId: string) => passwords.get(identityId) ?? null,
-    identifiers,
+    identities,
     sessions,
-    /** A proof the OTP service has verified; sign-up may spend it once. */
-    markProofVerified(id: string) { verifiedProofs.add(id); },
-    isProofConsumed: (id: string) => consumedProofs.has(id),
+    passwordHashOf: (identityId: string) => passwords.get(identityId) ?? null,
+    identifierOwner: (normalised: string) => identifiers.get(normalised) ?? null,
+    isProofConsumed: (id: string) => Boolean(challenges.get(id)?.consumedAt),
   };
 }

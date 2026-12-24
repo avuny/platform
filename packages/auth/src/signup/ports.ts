@@ -1,37 +1,62 @@
+import type { OtpPurpose } from "../crypto/otp.js";
 import type { IdentifierType } from "../rules.js";
 import type { Identity, SessionRecord } from "../types.js";
 
-// Sign-up ports (plan 4.4/4.5, S2). The store owes one transaction:
-// identity, primary identifier, password credential, session and the
-// auth.sign_up audit row either all exist or none do, and the proof is
-// consumed in that same transaction so a crash cannot spend a proof
-// without creating the account.
-export interface SignUpStore {
-  /**
-   * Create everything, or nothing. `identity` and `identifier` are
-   * conditional on the identifier still being free: a duplicate must
-   * come back as `duplicate` rather than as a driver error, because the
-   * unique index is the only place the race can be decided.
-   */
-  createAccount(input: {
+export type RedeemSignUpOutcome =
+  | { kind: "created"; identity: Identity; session: SessionRecord }
+  | { kind: "duplicate" }
+  | { kind: "proof_invalid" };
+
+export interface RedeemSignUpInput {
+  proof: {
+    challengeId: string;
+    /** SIGN_UP only. Enforced in the same statement as the consume. */
+    purpose: OtpPurpose;
+    /** Purpose-prefixed HMAC of the submitted identifier (binding.ts). */
+    identifierHmac: string;
+  };
+  account: {
     identifierType: IdentifierType;
     identifierNormalised: string;
     passwordHash: string;
     platform: SessionRecord["platform"];
     idleExpiresAt: Date;
     absoluteExpiresAt: Date;
+    refreshTokenHash: string;
     ip: string | null;
     userAgent: string | null;
-    refreshTokenHash: string;
-    now: Date;
-  }): Promise<
-    | { kind: "created"; identity: Identity; session: SessionRecord }
-    | { kind: "duplicate" }
-  >;
-  /**
-   * Conditional single-use consume of a SIGN_UP proof. Same contract as
-   * the OTP store's: true only for the call that spends it.
-   */
-  consumeSignUpProof(id: string, now: Date): Promise<boolean>;
-  writeAudit(event: import("../types.js").AuditEventInput): Promise<void>;
+  };
+  audit: {
+    keyVersion: number;
+    requestId: string | null;
+    metadata: Record<string, unknown>;
+  };
+  now: Date;
+}
+
+/**
+ * Sign-up port (plan §4.1, review finding 2). One method, because the
+ * work is one transaction: proof consume, identity, identifier,
+ * credential, session and the `auth.sign_up` row commit together or not
+ * at all. Three separate calls could not be joined by any Drizzle
+ * implementation behind the schema decision, and a crash between them
+ * would spend a proof without creating an account.
+ *
+ * The implementation owes exactly this:
+ * 1. Conditionally consume the challenge in one statement: id, purpose
+ *    and identifier binding must all match, the row must be verified,
+ *    unspent and unexpired. No row matched -> `proof_invalid`, nothing
+ *    written.
+ * 2. Insert identity, identifier, credential, session. The identifier
+ *    insert is `ON CONFLICT DO NOTHING`: the unique index, not a
+ *    pre-check, decides the race.
+ * 3. Conflict -> `duplicate`. The consume still commits (ruled
+ *    behaviour: a proof that survives a duplicate attempt is a guessing
+ *    surface for an identifier that already exists), the account writes
+ *    roll back to their savepoint, and an `auth.sign_up` row is written
+ *    with `outcome: "failure"` and `metadata.reason: "duplicate"`.
+ * 4. Success -> `auth.sign_up` with `outcome: "success"`, then commit.
+ */
+export interface SignUpStore {
+  redeemSignUp(input: RedeemSignUpInput): Promise<RedeemSignUpOutcome>;
 }

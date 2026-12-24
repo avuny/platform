@@ -6,9 +6,9 @@ import {
   verifyOtpHash,
   type OtpPurpose,
 } from "../crypto/otp.js";
+import { identifierBinding } from "../binding.js";
 import { hmacHex } from "../crypto/tokens.js";
 import { AuthErrorCode, fail, ok, type AuthResult } from "../errors.js";
-import { normalizeIdentifier } from "../rules.js";
 import { AuthAuditEvent } from "../types.js";
 import { otpPolicy } from "./policy.js";
 import type { OtpStore } from "./ports.js";
@@ -59,8 +59,11 @@ export function createOtpService(deps: {
   const { store, keys } = deps;
   // B3: the send cap is per identifier *and purpose* (books), so the
   // purpose is part of the counter key.
+  // The formula is shared with sign-up (binding.ts): this value is both
+  // the counter key and the proof's identifier binding, so it cannot be
+  // computed twice.
   const identifierKey = (value: string, purpose: OtpPurpose) =>
-    hmacHex(keys.otpSecret, `${purpose}:${normalizeIdentifier(value)}`);
+    identifierBinding(keys.otpSecret, purpose, value);
   const ipKey = (ip: string | null) => hmacHex(keys.otpSecret, `ip:${ip ?? "unknown"}`);
 
   async function issue(input: IssueOtpInput): Promise<AuthResult<IssueOtpResult>> {
