@@ -1,6 +1,6 @@
 # @avuny/entitlements
 
-Universal entitlements kernel — pure core + contracts vocabulary + pure validation slices (#125, #149, #155), migrated
+Universal entitlements kernel — pure core + contracts vocabulary + pure validation/switch-decision slices (#125, #149, #155, #158), migrated
 books-first from `avuny/books` `packages/entitlements` at `a5915c8f`
 per `docs/plans/entitlements-kernel-prep.md` (#51) and D-0007.
 Books keeps running on its own copy untouched.
@@ -34,11 +34,19 @@ Books keeps running on its own copy untouched.
   unlimited) — and `monthPeriod`, the `YYYY-MM` usage-counter period
   key in the organization's timezone. Draft/publish storage and the
   usage counters themselves are persistence, later gated slices.
+- Switch decisions (#158): `planModuleSwitch` / `finishModuleSwitchOff`
+  / `listModuleStates` and `planFeatureSwitch` /
+  `finishFeatureSwitchOn` / `finishFeatureSwitchOff` — the pure
+  decision halves of the books module/feature switches (registry and
+  snapshot injected, check ordering unchanged; facts providers are
+  consulted only at the point books consults them). The switch
+  writes, snapshot loading and recompute are persistence, later gated
+  slices.
 
 The product module registry (`keys` + `dependsOn`/`switchable`/
 `defaultOn`) is injected — the kernel imports no product catalog.
 Catalog, system plans, prices and trial/grace policy values are
-product seed (D-0007). Persistence (recompute, switches, usage,
+product seed (D-0007). Persistence (recompute, switch writes, usage,
 plan-version storage, lifecycle application, catalog sync), table
 definitions and billing are later slices; no schema here.
 
