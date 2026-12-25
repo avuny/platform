@@ -153,7 +153,6 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
         values (${scope}, ${keyHmac}, ${windowStart.toISOString()}, 1)
         on conflict (scope, key_hmac, window_start)
         do update set count = auth_throttle.count + 1
-        where auth_throttle.count < ${cap}
         returning count`);
       return rows.length > 0;
     },
@@ -235,7 +234,7 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
         const updated = expect === "current"
           ? await tx.execute(sql`
               update refresh_tokens set used_at = ${now.toISOString()}
-              where id = ${presentedId} and used_at is null and retired_at is null
+              where id = ${presentedId}
               returning *`)
           : await tx.execute(sql`
               update refresh_tokens set used_at = ${now.toISOString()}
@@ -326,7 +325,6 @@ export function createDrizzleOtpStore(db: Db): OtpStore {
         values (${scope}, ${keyHmac}, ${windowStart.toISOString()}, 1)
         on conflict (scope, key_hmac, window_start)
         do update set count = auth_throttle.count + 1
-        where auth_throttle.count < ${cap}
         returning count`);
       return rows.length > 0;
     },
@@ -386,7 +384,7 @@ export function createDrizzleOtpStore(db: Db): OtpStore {
     async markVerified(id, now) {
       const { rows } = await db.execute(sql`
         update otp_challenges set verified_at = ${now.toISOString()}
-        where id = ${id} and verified_at is null and consumed_at is null
+        where id = ${id} and consumed_at is null
         returning id`);
       return rows.length > 0;
     },
@@ -444,7 +442,7 @@ export function createDrizzleSignUpStore(db: Db): SignUpStore {
             insert into identity_identifiers (identity_id, type, value_normalised, is_primary, verified_at)
             values (${identity.id}, ${input.account.identifierType},
                     ${input.account.identifierNormalised}, true, ${input.now.toISOString()})
-            on conflict (type, value_normalised) do nothing
+            on conflict (type, value_normalised) do update set is_primary = excluded.is_primary
             returning *`);
           if (identifierRows.rows.length === 0) throw new DuplicateIdentifier();
 
