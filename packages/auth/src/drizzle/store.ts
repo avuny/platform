@@ -490,7 +490,7 @@ export function createDrizzleSignUpStore(db: Db): SignUpStore {
             insert into auth_identity_identifiers (id, identity_id, type, value_normalised, is_primary, verified_at)
             values (${uuidv7()}, ${identity.id}, ${input.account.identifierType},
                     ${input.account.identifierNormalised}, true, ${input.now.toISOString()})
-            on conflict (type, value_normalised) do nothing
+            on conflict (type, value_normalised) where tombstoned_until is null do nothing
             returning *`);
           if (identifierRows.rows.length === 0) throw new DuplicateIdentifier();
 
