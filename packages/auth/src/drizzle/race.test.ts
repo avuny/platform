@@ -178,12 +178,17 @@ withDatabase("drizzle store races against Postgres", () => {
     );
     expect(consumed.rows[0].n).toBe(2);
 
+    // Ordered in the test, not by SQL: audit_outcome is an enum, and
+    // Postgres sorts enums by declaration order ("success", "failure"),
+    // not lexically - which is what caught the first version of this
+    // assertion (run 51761827182).
     const audits = await client.query(
-      "select outcome, metadata from audit_events where event_type = 'auth.sign_up' order by outcome",
+      "select outcome, metadata from audit_events where event_type = 'auth.sign_up'",
     );
     expect(audits.rows).toHaveLength(2);
-    expect(audits.rows.map((r) => r.outcome)).toEqual(["failure", "success"]);
-    expect(audits.rows[0].metadata.reason).toBe("duplicate");
+    expect(audits.rows.map((r) => r.outcome as string).sort()).toEqual(["failure", "success"]);
+    const failure = audits.rows.find((r) => r.outcome === "failure");
+    expect(failure.metadata.reason).toBe("duplicate");
   });
 });
 
