@@ -23,7 +23,10 @@ Every approval verdict names:
 - CI run on that head: workflow, run id or link, conclusion.
   "CI green" without the run is not evidence.
 - Documents checked, by name: issue acceptance criteria, plan,
-  rules, `AGENTS.md`, decision records relied on.
+  rules, `AGENTS.md`, decision records relied on — and, when the PR
+  produces documents that define an interface two packages share,
+  those documents compared against each other, naming the fields
+  compared and the one that disagreed.
 - Criteria verified, one by one: each acceptance criterion marked
   verified with its proof (run, capture, quoted response), or
   explicitly not verified. No silent skips.
