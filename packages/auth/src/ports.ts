@@ -127,6 +127,15 @@ export interface AuthKeys {
   /** Access-token signing key; kid enables rotation (plan 4.6). */
   accessTokenKey: string;
   accessTokenKid: string;
+  /**
+   * 6A: the keys this service will verify, by kid. When set, a token is
+   * verified with the key its own kid names and a token whose kid is
+   * unknown is refused - that is what makes rotation possible without
+   * logging every session out. When unset, the single accessTokenKey is
+   * used and the kid header is not consulted, which is the pre-rotation
+   * behaviour.
+   */
+  accessTokenKeys?: Record<string, string>;
 }
 
 export interface AuthDeps {

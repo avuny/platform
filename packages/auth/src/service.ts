@@ -9,7 +9,7 @@ import {
   hashRefreshToken,
   hmacHex,
   signAccessToken,
-  verifyAccessToken,
+  verifyAccessTokenWithKeys,
 } from "./crypto/tokens.js";
 import { AuthErrorCode, fail, ok, type AuthResult } from "./errors.js";
 import type { AuthDeps } from "./ports.js";
@@ -320,7 +320,7 @@ export function createAuthService(deps: AuthDeps) {
     // Books requireAuth: every failure is UNAUTHENTICATED 401 —
     // invalid token, inactive/revoked session, non-active user are
     // indistinguishable to the caller.
-    const claims = verifyAccessToken(keys.accessTokenKey, accessToken);
+    const claims = verifyAccessTokenWithKeys(keys, accessToken);
     if (!claims) return fail(AuthErrorCode.UNAUTHENTICATED);
     const session = await store.getSession(claims.sid);
     if (!session || session.identityId !== claims.sub || session.revokedAt) {

@@ -44,6 +44,26 @@ export function signAccessToken(
 }
 
 /**
+ * Verify by kid when a key map is configured (plan 4.6 rotation): the
+ * token's own kid selects the key, and an unknown or missing kid is
+ * refused rather than falling back to any key that happens to verify.
+ * Without a map this is the single-key verify, unchanged.
+ */
+export function verifyAccessTokenWithKeys(
+  keys: { accessTokenKey: string; accessTokenKeys?: Record<string, string> },
+  token: string,
+): AccessTokenPayload | null {
+  const map = keys.accessTokenKeys;
+  if (!map) return verifyAccessToken(keys.accessTokenKey, token);
+  const decoded = jwt.decode(token, { complete: true }) as
+    | { header?: { kid?: unknown } }
+    | null;
+  const kid = decoded?.header?.kid;
+  if (typeof kid !== "string" || !map[kid]) return null;
+  return verifyAccessToken(map[kid], token);
+}
+
+/**
  * Verify an access token JWT; payload if valid, null otherwise.
  * A token carrying the proof type claim is refused outright, so a
  * verification proof cannot pass as an access token even under a shared
