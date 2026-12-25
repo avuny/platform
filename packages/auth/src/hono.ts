@@ -2,6 +2,7 @@ import { createRoute, OpenAPIHono, type Hook } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { z } from "@avuny/zod";
 import { getCookie } from "hono/cookie";
+import { bodyLimit } from "hono/body-limit";
 import {
   apiValidationErrorSchema,
   authErrorSchema,
@@ -22,6 +23,7 @@ import {
   setRefreshTokenCookie,
   type RefreshCookieOptions,
 } from "./cookies.js";
+import { authPolicy } from "./rules.js";
 import type { AuthService, SessionTokens } from "./service.js";
 import type { SessionPlatform } from "./types.js";
 
@@ -237,6 +239,23 @@ export function createAuthRoutes(
   const clientIp = (c: Context) =>
     getClientIp((n) => c.req.header(n), options.nodeEnv) ?? null;
   const app = new OpenAPIHono({ defaultHook: authValidationHook });
+  // Input limit (6B): an auth body is a few short fields, so anything
+  // larger is refused before it is parsed. No new error code is invented
+  // for this - the code set is books-verbatim - so the status carries the
+  // meaning and the body keeps the shipped VALIDATION_ERROR code.
+  app.use(
+    bodyLimit({
+      maxSize: authPolicy.requestBodyMaxBytes,
+      onError: (c) =>
+        c.json(
+          errorBody(
+            AuthErrorCode.VALIDATION_ERROR,
+            c.req.header("accept-language") ?? null,
+          ),
+          413,
+        ),
+    }),
+  );
 
   const originRefused = (c: Context) =>
     requestOriginRefused(c, options.allowedOrigins);

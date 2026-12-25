@@ -1,6 +1,7 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { getCookie } from "hono/cookie";
+import { bodyLimit } from "hono/body-limit";
 import { z } from "@avuny/zod";
 import {
   apiValidationErrorSchema,
@@ -21,6 +22,7 @@ import {
   type AuthResult,
 } from "../errors.js";
 import { authValidationHook, getClientIp, getClientPlatform, resolveClientPlatform } from "../hono.js";
+import { authPolicy } from "../rules.js";
 import type { SignUpService } from "./service.js";
 
 // Sign-up route (plan 4.4, books apps/server auth/hono-routes/sign-up).
@@ -103,6 +105,17 @@ export function createSignUpRoutes(
       origin: c.req.header("origin"),
     });
   const app = new OpenAPIHono({ defaultHook: authValidationHook });
+  // Input limit (6B), same rule and same status as the sign-in routes.
+  app.use(
+    bodyLimit({
+      maxSize: authPolicy.requestBodyMaxBytes,
+      onError: (c) =>
+        c.json(
+          errorBody(AuthErrorCode.VALIDATION_ERROR, c.req.header("accept-language") ?? null),
+          413,
+        ),
+    }),
+  );
 
   app.openapi(signUpRoute, async (c) => {
     // Plan 4.6: this route sets an auth cookie, so it checks its Origin
