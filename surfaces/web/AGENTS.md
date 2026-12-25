@@ -41,3 +41,4 @@ updates `<html lang dir>`; lang/dir/theme are set pre-paint (no
 flash). Access token memory-only; CSRF on mutations; platform header
 on API calls. Same-origin auth shape from books (#1591),
 single-flight refresh.
+Read before building: headless-features skill (`.agents/skills/headless-features/SKILL.md`), patterns `docs/patterns/ui-layers.md`/`shared-hooks.md`/`async-combobox.md`/`frontend-migration.md`.

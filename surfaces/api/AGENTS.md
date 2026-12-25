@@ -7,3 +7,4 @@ Hono OpenAPI like books apps/server (createRoute/OpenAPIHono,
 Inherits root `AGENTS.md` and `.agents/rules/`. Product layers
 (`products/*/AGENTS.md`, then the surface folder inside the product)
 add specifics; exceptions to this layer are written there with reason.
+Auth-adjacent work: read `docs/plans/auth-build-plan.md` and `docs/decisions/D-0004-auth-contracts-subpath.md` first.
