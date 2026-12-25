@@ -1,0 +1,816 @@
+# @avuny/sync-server — Specification
+
+Status: draft for review. This document is the normative
+specification of the reusable server-side sync kernel. It
+defines what any conforming implementation must do,
+independent of any consuming product. Words MUST, MUST
+NOT, SHOULD and MAY are normative. Items marked
+**DECISION NEEDED** are open choices that must be
+resolved and recorded before the affected behaviour is
+implemented; an implementation MUST NOT silently pick a
+side.
+
+## 1. Purpose
+
+`@avuny/sync-server` is the server half of a
+server-authoritative offline-sync protocol. Devices
+capture work while offline and submit it later; the
+server is the single authority that accepts, orders,
+versions and redistributes that work. The kernel owns
+the protocol mechanics that are identical for every
+consumer:
+
+- mutation intake with idempotency and per-entry results;
+- entity versioning and conflict detection/storage;
+- a complete, ordered down-sync feed with checkpoints,
+  tombstones and bootstrap;
+- an optional capture lifecycle for work that must not
+  take effect until a later, explicit promotion step;
+- attachment upload authorisation and confirmation;
+- streaming-read token minting and stream-definition
+  rendering, when a streaming read path is configured;
+- a tamper-evident audit chain, drift reconciliation,
+  health and observability surfaces.
+
+The kernel knows no domain. Every domain fact — which
+entities exist, how a mutation changes them, who may do
+what, what a capture means — is supplied by the
+consuming product through the adapter port in §5.
+
+## 2. Scope and non-scope
+
+In scope: everything listed in §1, the generic tables in
+§6, the HTTP route factory in §13, testing fakes, and
+the conformance criteria in §16.
+
+Out of scope, owned elsewhere:
+
+- Wire shapes, error codes and message keys: owned by
+  `@avuny/sync-contracts`. This package consumes them; it
+  MUST NOT redefine or fork them.
+- Device-side storage, outbox, retry scheduling and UI:
+  owned by the client package and the consuming app.
+- Domain rules, domain tables, domain permissions
+  catalogues, seeds and migrations: owned by the
+  product. The kernel defines table *definitions* (§6);
+  the product owns its database, connection and
+  migration history.
+- Identity, sessions and membership storage: the kernel
+  consumes them through ports (§5); it MUST NOT own
+  credentials or session state.
+- Object storage itself: the kernel authorises and
+  confirms uploads against a configured S3-compatible
+  store; it does not store bytes.
+- The streaming service itself: the kernel mints tokens
+  and renders stream definitions; it does not run the
+  streamer.
+
+## 3. Terminology
+
+- **Tenant**: the isolation boundary. Every kernel row,
+  query, token and feed entry belongs to exactly one
+  tenant. Called `org` in column names.
+- **Actor**: an authenticated principal (user or service)
+  acting inside one tenant. **Device**: a client
+  installation identified by a client-generated
+  `deviceId`, bound to an actor at first use (§11.4).
+- **Entity**: a named record type declared in the
+  product registry (e.g. a string name). **Entity
+  instance**: one record, identified by `entityId`.
+- **Mutation**: one client-submitted change: idempotency
+  key, entity, entityId, op (`create`/`update`/`delete`),
+  opaque patch, `baseVersion`, `schemaVersion`,
+  `deviceId`, `clientTimestamp`.
+- **Capture**: a mutation accepted and stored without
+  taking domain effect, awaiting promotion. **Promotion**:
+  the product-defined step that turns a capture into
+  domain effect. **Delegate** entities skip capture and
+  apply directly through the product applier.
+- **Change feed**: the ordered log of accepted changes
+  used for down-sync. **Checkpoint**: an opaque,
+  monotonic cursor into the feed. **Tombstone**: a feed
+  entry recording a deletion.
+- **Conflict**: a mutation whose `baseVersion` does not
+  match the current server version of its instance.
+- **Adapter**: the product-supplied implementation of
+  the port in §5. **Kernel**: this package.
+
+## 4. Dependency rules
+
+Dependency direction is a strict DAG:
+
+- This package MAY import `@avuny/sync-contracts`, a
+  router library (for the route factory), an ORM/query
+  layer for the generic tables, and small pure utilities
+  (canonical JSON, hashing, JWT signing).
+- This package MUST NOT import the client package, any
+  product package, product contracts, or domain code.
+  Entity names, patch shapes and permission keys MUST
+  arrive through the adapter, never through imports.
+- The route factory MUST be separable: the kernel core
+  MUST be usable and testable without HTTP, and HTTP
+  concerns (status codes, headers, path shape) MUST live
+  only in the factory layer.
+- The kernel MUST NOT read environment variables or hold
+  secrets directly. All configuration, including signing
+  keys and storage credentials, is passed in by the
+  composition root through the adapter config (§5.8).
+- Table definitions are exported via a dedicated subpath
+  (`./drizzle`); importing the kernel core MUST NOT
+  require a database driver to be configured.
+- Testing fakes are exported via `./testing` and MUST
+  NOT be reachable from the main entry point.
+
+## 5. Product adapter port
+
+A product integrates by supplying one adapter object.
+The kernel MUST validate the adapter at construction
+(unknown/duplicate entity names, missing applier for a
+writable entity, capture entity without promoter when
+promotion is enabled) and fail fast with a named error,
+never at first request.
+
+### 5.1 Entity registry
+
+Each entry declares: `name` (string), `writable`
+(boolean), `mode`: `delegate` | `capture` |
+`reference` (read-only down-sync only), patch schema
+(used by the applier, opaque to the kernel), and
+conflict policy (`version-conflict` default;
+`append-only` for entities that never conflict;
+`last-writer-wins` only where the product accepts data
+loss explicitly). The kernel MUST reject mutations for
+unregistered entities, non-writable entities, and ops
+the registry does not allow, with per-entry failures
+(§7), never by crashing the batch.
+
+### 5.2 Appliers
+
+For each writable entity: `apply(ctx, mutation, tx)`
+returning `{ serverId, version, payload }`, executed
+inside the kernel's transaction. The applier MUST
+validate references, recompute any derived values, and
+MUST NOT trust client-supplied totals, prices, ownership
+or timestamps. `ctx` carries tenant, actor, device and
+the idempotency key. An applier signals domain failure
+by throwing a typed error carrying a contracts error
+code; any other throw is treated as transient (§7.4).
+
+### 5.3 Promoter (optional)
+
+Required only if any entity uses `capture` mode.
+`promote(ctx, capture, tx-or-saga)` performs the
+product steps that give a capture domain effect, plus
+optional `precheck` (period/quota/eligibility gates)
+run before any step. See §9 for lifecycle semantics the
+kernel guarantees around it.
+
+### 5.4 Permissions
+
+A checker for the kernel operations (`push`, `pull`,
+`read`, `promote`, `resolve`, `attachments`,
+`stream-token`) plus delegated domain permissions the
+applier/promoter consults. The kernel MUST check the
+operation permission on every entry point, before any
+state change, and MUST NOT cache a positive decision
+across requests.
+
+### 5.5 Membership
+
+`isActiveMember(tenantId, actorId)` gating token minting
+and, where configured, every sync operation. A revoked
+member MUST fail closed immediately, including for
+previously issued streaming tokens at next mint (§10).
+
+### 5.6 References
+
+Existence/activity checks for records a mutation points
+at. The kernel provides the call site and error mapping;
+the product provides the lookup. Reference checks MUST
+be tenant-scoped.
+
+### 5.7 Stream definitions (optional)
+
+Product-supplied read-stream queries for the streaming
+path. Every definition MUST filter by the tenant claim
+as its first predicate; the kernel MUST refuse to render
+a definition that does not reference the tenant claim.
+Definitions are data, rendered deterministically, with a
+drift check (§10.3).
+
+### 5.8 Config
+
+Limits (batch size, pull page size, attachment size and
+types), TTLs (presign, token, promotion lease,
+idempotency claim lease), retention periods (§8.4),
+storage endpoint/credentials reference, streaming
+audience/issuer/key id/signing key. Every value MUST
+have a documented default or be required; there MUST be
+no hidden constants that change protocol behaviour.
+
+### 5.9 Activity log
+
+A human-readable audit sink beside the hash chain
+(§12). Best-effort: activity-log failure MUST NOT roll
+back an accepted mutation, and MUST be observable
+(counter/log), never silent.
+
+### 5.10 Change-feed writer
+
+The port through which **online** domain writes (any
+write not arriving as a sync mutation) append to the
+change feed inside the same database transaction as the
+domain change. See the completeness invariant in §8.1:
+whichever down-sync model is chosen, this port or its
+streaming equivalent is mandatory, not optional.
+
+## 6. Generic tables
+
+Defined once by this package, exported via `./drizzle`,
+re-exported by each product's db package; migrations are
+owned per product. All tables carry `tenant_id` (tenant)
+as a plain column the product migration constrains;
+entity is text validated against the registry — the
+kernel MUST NOT bake entity name lists into CHECK
+constraints.
+
+1. **applied_mutations** — idempotency ledger. PK
+   `(tenant_id, idempotency_key)`. Columns: payload hash,
+   status (`in_flight` | `completed` | `failed`),
+   claim lease expiry, stored per-entry result,
+   entity/entityId, actor, device, created/updated
+   timestamps. The lease columns are mandatory (§7.2).
+2. **change_log** — the feed. Monotonic `change_id`
+   (bigserial or equivalent), org, entity, entityId,
+   version, op, payload (full resulting state or
+   tombstone marker), origin (mutation key / online /
+   promotion), created timestamp. Unique constraint on
+   `(tenant_id, entity, entity_id, version)` (§7.5).
+3. **tombstones** — may be a view/marker over change_log
+   or its own table; either way deletion entries MUST
+   be retained per §8.4 and MUST be distinguishable in
+   pull responses.
+4. **conflicts** — conflict records as columns, not
+   schema-in-JSON: mutation key, entity, entityId,
+   baseVersion, serverVersion, client patch, server
+   payload snapshot, status (`open` | `resolved` |
+   `superseded`), resolution (mode, patch, resolver,
+   resolved-at, resolution idempotency key).
+5. **captures** — capture lifecycle rows: capture id,
+   org, entity, entityId, patch, status (§9), lease
+   expiry, failure reason code, promoted reference
+   (product document id), actor/device, timestamps,
+   expiry deadline where the product sets one.
+6. **attachments** — upload rows: attachment id, org,
+   object key, declared size/type, status
+   (`presigned` | `uploaded` | `confirmed` | `failed` |
+   `expired`), parent reference (entity + entityId),
+   actor/device, timestamps.
+7. **audit_chain** — per-tenant hash chain: `(tenant_id,
+   seq)` unique, prev hash, entry hash, canonical
+   payload, created timestamp (§12).
+8. **devices** — device registry: `(tenant_id, device_id)`,
+   actor binding, first/last seen, revoked-at (§11.4).
+
+Indexes MUST cover: feed pull by `(tenant_id, change_id)`,
+latest version by `(tenant_id, entity, entity_id)`,
+conflict lookup by mutation key, capture lease sweep,
+attachment expiry sweep, audit verify by `(tenant_id,
+seq)`.
+
+## 7. Mutation intake
+
+### 7.1 Batch semantics
+
+- A batch is an ordered list, size-capped by config
+  (default 100). The kernel MUST process entries
+  sequentially in submission order; later entries MAY
+  depend on earlier ones.
+- The batch response is always a success envelope with
+  one result per entry, in order: `applied`,
+  `duplicate`, `conflict`, or `failed` with a contracts
+  reason code. A single bad entry MUST NOT fail the
+  whole batch at the transport level. Authentication,
+  permission and malformed-envelope failures are
+  transport-level errors, before any entry is processed.
+- Each entry is applied in its own transaction: domain
+  effect (via applier) or capture insert, change-feed
+  append, conflict record, and idempotency completion
+  commit or roll back together. There MUST NOT be a
+  state where domain effect committed but the feed or
+  the stored result did not.
+
+### 7.2 Idempotency
+
+- The client-generated key is the idempotency key,
+  scoped by tenant: PK `(tenant_id, key)`. The same key in
+  two tenants is two unrelated operations and MUST NOT
+  leak stored results across tenants.
+- Claim protocol: inserting the claim row and applying
+  MUST be crash-safe. Either claim+apply+complete happen
+  in one transaction, or the claim carries a lease
+  (owner token + expiry) and a replay that finds an
+  expired lease MUST reclaim and re-apply, while a
+  replay that finds a live lease returns a retryable
+  in-flight result. A crash at any point MUST NEVER
+  leave a key permanently in-flight, and MUST NEVER
+  cause the client to be told a permanent failure for a
+  transient crash. This is the single hardest invariant
+  in this spec; it requires a crash-injection test
+  (§16).
+- Payload identity: SHA-256 over canonical JSON of
+  entity, entityId, op, patch, baseVersion,
+  schemaVersion. Client timestamp and deviceId are
+  excluded (contracts SPEC §8.2 is normative here) so a refreshed retry is the same operation.
+  Same key with a different payload hash is a per-entry
+  permanent failure (key reuse), never a silent apply.
+- Replay of a completed key returns the stored result
+  verbatim, marked `duplicate`, with no re-apply and no
+  new feed entry. Replay storms (many concurrent
+  identical submissions) MUST converge to exactly one
+  apply; losers observe either the stored result or a
+  retryable in-flight, never an error that burns the
+  key.
+
+### 7.3 Ordering and dependence
+
+Within a batch, order is submission order. Across
+batches and devices there is no global order guarantee
+beyond feed order (§8); products MUST NOT assume
+cross-device causality. A failed/conflicting entry does
+not roll back earlier entries in the batch; dependents
+of a failed entry are the client's responsibility to
+hold, and the kernel MUST report results precisely
+enough for the client to do so.
+
+### 7.4 Failure classification
+
+Every per-entry failure is classified `permanent`
+(validation, permission, unknown entity, key reuse,
+version conflict is its own result) or `transient`
+(infrastructure, downstream unavailable, in-flight
+lease). Transient failures MUST NOT be stored as the
+key's final result; the same key MUST be retryable and
+succeed later. Permanent failures MAY be stored, and
+the stored result MUST say so. The classification of
+every contracts error code MUST be total (compile-time
+exhaustive), so a new code cannot ship unclassified.
+
+### 7.5 Versioning and conflicts
+
+- Each entity instance has a server version, starting at
+  1 on create, incremented by exactly 1 per accepted
+  change, assigned by the server only.
+- An update/delete mutation carries `baseVersion`. It
+  applies iff `baseVersion` equals the current server
+  version. The check MUST be concurrency-safe: two
+  concurrent mutations with the same `baseVersion` MUST
+  NOT both apply. Acceptable mechanisms: unique
+  constraint on `(tenant_id, entity, entity_id, version)`
+  in the feed with conflict-on-violation handling, or
+  row lock on the instance's latest feed row inside the
+  apply transaction. Read-then-write without either is
+  non-conforming.
+- On mismatch, the result is `conflict` carrying the
+  current server version, and a conflict record (§6.4)
+  is stored in the same transaction. The domain state
+  MUST NOT change.
+- `append-only` entities never conflict; `create` with
+  an existing entityId is a conflict unless the registry
+  declares client-idempotent create, in which case an
+  identical payload returns `duplicate`-equivalent
+  success and a different payload conflicts.
+- Resolution (`keepMine` / `keepTheirs` / `merge` with
+  patch) is itself an idempotent mutation against the
+  current server version, recorded on the conflict row.
+  Resolving an already-resolved conflict with the same
+  resolution key returns the stored outcome; with a
+  different key it fails permanently. If the instance
+  moved again since the conflict, resolution MUST
+  re-conflict rather than overwrite.
+- Multi-device same-actor editing is a normal case, not
+  an edge case: all rules above apply unchanged.
+
+### 7.6 Schema version
+
+Mutations carry `schemaVersion`. The kernel MUST accept
+a configured window of versions (current and at least
+one previous) and reject others with a permanent,
+distinct reason code that clients can surface as
+"upgrade required". Hard equality with a single version
+is non-conforming. Unknown fields in the envelope MUST
+be ignored; unknown entities fail per §5.1. The
+accepted window and the minimum supported client
+version are config, reported by the health/status
+surface (§14).
+
+## 8. Down-sync: feed, pull, bootstrap
+
+### 8.1 Completeness invariant
+
+**Every accepted change to a synced entity, from any
+origin — sync mutation, promotion, or online domain
+write — MUST become visible to down-sync exactly once,
+in feed order, tenant-scoped.** A feed containing only
+sync-originated changes is non-conforming.
+
+**DECISION NEEDED — down-sync model.** Options:
+(a) *Change-feed primary*: online writes append to
+`change_log` in-transaction via the §5.10 port; pull/
+bootstrap are the read path; streaming, if present, is
+an optimisation over the same feed.
+(b) *Streaming primary*: a streaming service reads
+domain tables directly; pull/bootstrap remain as
+fallback and MUST still satisfy the invariant for
+entities the streams cover, or be explicitly scoped to
+a named subset with the gap documented per entity.
+(c) *Feed-only, no streaming*: simplest, polling
+latency accepted.
+The choice, per product or globally, must be
+recorded before implementation; shipping two
+half-complete read paths is non-conforming under any
+option.
+
+### 8.2 Pull
+
+- Request: checkpoint (opaque), page limit (capped,
+  default 500). Response: ordered changes after the
+  checkpoint, new checkpoint, `hasMore`, server time.
+- Checkpoint is monotonic per tenant and MUST NOT be
+  derived from wall-clock timestamps. Pull MUST return
+  a consistent cut: no gaps, no duplicates across pages
+  when the client advances by returned checkpoints, even
+  while writes continue concurrently.
+- Tombstones are returned as deletion entries. Payloads
+  are full resulting state (not diffs) unless the
+  registry declares a diff format per entity.
+- Pull is permission-gated (`pull`) and tenant-scoped;
+  a checkpoint minted for one tenant MUST NOT read
+  another tenant's feed (checkpoints are validated
+  against the caller's tenant, never trusted).
+
+### 8.3 Bootstrap
+
+- Bootstrap returns a consistent snapshot of all synced
+  entities for the tenant plus the checkpoint the
+  snapshot corresponds to, paged. Snapshot and
+  checkpoint MUST be mutually consistent: applying the
+  snapshot then pulling from its checkpoint yields
+  exactly current state, with no missed or double-applied
+  change.
+- Bootstrap MUST be a snapshot, not a replay of feed
+  history; its cost MUST NOT grow with feed length.
+- Reference entities (§5.1) are included in bootstrap
+  and pull like any other entity.
+
+### 8.4 Checkpoint expiry and retention
+
+- Feed entries, tombstones, applied-mutation results,
+  conflict records and audit entries each have a
+  retention period (config). A purge job MUST actually
+  run on schedule (§12.2 runner) and MUST be observable
+  (last run, rows purged).
+- A checkpoint older than the oldest retained feed
+  entry returns the distinct checkpoint-expired error
+  (HTTP 410 class), instructing bootstrap. Expiry MUST
+  be based on what was actually purged, not merely on
+  age: if nothing was purged, old checkpoints still
+  work.
+- Retention MUST exceed the maximum supported offline
+  duration; that duration is a product decision the
+  config must state. Purging idempotency results before
+  a client could still retry reopens double-apply;
+  applied-mutation retention MUST exceed the client's
+  maximum retry horizon.
+- **DECISION NEEDED — retention periods** per table and
+  maximum supported offline duration. Options are
+  product policy (e.g. 90 days results / 180 days feed)
+  but the purge mechanism and expiry semantics above
+  are not optional.
+
+## 9. Capture and promotion lifecycle
+
+Applies only when capture-mode entities exist.
+
+**DECISION NEEDED — capture generality.** Options:
+(a) kernel owns the full lifecycle below for all
+products; (b) kernel owns lifecycle + lease, product
+owns all semantics via promoter; (c) capture is not
+kernel at all and products implement it over delegate
+entities. This spec assumes (b); if (c) is chosen, §9
+moves out of the kernel and captures table with it.
+
+- States: `captured` → `promoting` (leased) →
+  `promoted` | `failed` (retryable) | `expired` |
+  `rejected` (permanent, product-decided). Every
+  transition is recorded with actor and timestamp.
+- A capture MUST NOT take domain effect, appear in the
+  feed as domain state, or be visible to other devices
+  as applied work, before promotion succeeds. It MAY be
+  visible to its originator as pending state.
+- Promotion claim is atomic with a lease (default 15
+  minutes). Concurrent promotion of the same capture:
+  exactly one proceeds; others receive a retryable
+  in-flight result, never a second execution.
+- Crash mid-promotion: after lease expiry the capture
+  MUST be recoverable to `failed`/retryable via a
+  recover operation, and re-promotion MUST be safe:
+  product steps MUST be idempotent or carry a recovery
+  marker the promoter checks before re-executing a
+  step. Partial domain effects from a crashed saga MUST
+  be either rolled back, completed by recovery, or
+  surfaced in reconciliation (§12.2) — never invisible.
+- Prechecks (eligibility gates) run before any saga
+  step; a failed precheck leaves the capture untouched
+  with a named reason.
+- Promotion failure is data, not a transport error: the
+  response carries status and reason code. Expiry
+  deadlines (where configured) are evaluated against
+  server time, never client timestamps; clock skew on
+  devices MUST NOT extend or shorten a deadline.
+- On successful promotion, the resulting domain change
+  enters the feed (§8.1) in the same transaction as the
+  capture's transition to `promoted`, or, for
+  multi-transaction sagas, the feed append and the
+  transition are reconciled by §12.2 with a bounded,
+  stated window.
+
+## 10. Streaming read path (optional)
+
+### 10.1 Token minting
+
+- Tokens are asymmetric-signed JWTs (RS256 or stronger)
+  with `kid`, configured audience and issuer, tenant
+  claim, actor claim, short TTL (default 900s).
+  Symmetric signing MUST be refused when the deployment
+  is marked production.
+- Minting MUST check active membership (§5.5) at mint
+  time. Unconfigured streaming returns a distinct
+  unavailable error so clients can fall back to pull;
+  it MUST NOT mint a token that cannot work.
+- Key rotation MUST be possible without downtime:
+  multiple `kid`s accepted by the streamer, minting
+  switches by config. Private keys arrive via config
+  (§5.8), never from the environment inside the kernel.
+
+### 10.2 Stream definitions
+
+Product-supplied (§5.7), tenant claim first predicate,
+rendered deterministically from code with a drift test
+comparing rendered output to the deployed definition.
+A definition MUST NOT select another tenant's rows
+under any claim value, including missing/null claims —
+missing claim yields zero rows, never all rows.
+
+### 10.3 Proof
+
+Streaming is not "supported" until compile-checked
+against a live streaming instance with a tenant-only
+visibility proof (§16). Until then it MUST be behind
+config defaulting to off.
+
+## 11. Tenancy, isolation, security
+
+### 11.1 Tenant scoping
+
+Every query, insert, update and delete in the kernel
+MUST be tenant-scoped. Tenant identity comes from the
+authenticated context, never from request body fields.
+Cross-tenant identifiers in a request (entityId,
+capture id, attachment id, conflict id, checkpoint)
+MUST behave as not-found, never as forbidden-with-
+existence-leak, and never return another tenant's data
+or stored idempotency result.
+
+**DECISION NEEDED — tenancy enforcement depth.**
+Options: (a) service-level scoping only, with isolation
+tests; (b) database row-level security with the tenant
+set per transaction, requiring a driver/pooling mode
+that can carry session state; (c) schema-per-tenant.
+The kernel MUST be written so (b) can be enabled without
+API change (tenant available on every transaction), and
+the choice recorded with the tenancy decision.
+
+### 11.2 Permissions
+
+Checked per operation (§5.4) before state change.
+Delegated domain permissions are checked by
+applier/promoter at apply/promote time, not only at
+capture time: a permission revoked between capture and
+promotion MUST block promotion.
+
+### 11.3 Payload safety
+
+Patches are untrusted input: size-capped, parsed by the
+product schema in the applier, never merged blindly
+into domain rows by the kernel. Stored payloads
+(conflict client patch, capture patch, feed payload)
+are personal-data-bearing: retention (§8.4) and
+deletion policy MUST cover them, and audit hashing MUST
+NOT make deletion impossible to honour — hash inputs
+are canonical payloads, so the deletion story
+(redaction vs chain break vs crypto-shredding) is a
+**DECISION NEEDED** item with privacy ownership.
+
+### 11.4 Devices
+
+First use of a `deviceId` registers it bound to
+(tenant, actor). A device presenting under a different
+actor or tenant MUST be rejected or explicitly
+re-bound through a product flow, never silently
+adopted. Revocation MUST exist: a revoked device fails
+push, pull and token mint immediately. Device identity
+is not authentication; it never substitutes for actor
+credentials.
+
+### 11.5 Abuse bounds
+
+Batch size, page size, attachment size/type, request
+rate hooks and payload size are config-capped.
+Replay storms and oversized batches MUST degrade to
+per-entry or transport errors, never to unbounded work
+or memory (bootstrap/pull stream page by page; no
+whole-snapshot materialisation in memory).
+
+## 12. Audit and reconciliation
+
+### 12.1 Audit chain
+
+Per-tenant append-only hash chain:
+`hash = SHA-256(prev_hash || canonical_json(payload))`,
+sequence unique per tenant. Appends MUST be serialised
+per tenant (advisory lock, serialisable retry, or
+single-writer queue) so concurrent appends never
+collide-and-drop: an accepted mutation's audit entry is
+either present or its absence is a counted, alertable
+failure — best-effort-silent is non-conforming. Verify
+walks the chain in bounded pages (no fixed cap that
+stops verifying recent entries), detects tamper, gaps
+and reordering, and reports the first bad sequence.
+The chain provides tamper-evidence, not completeness;
+the spec and health surface MUST say so.
+
+### 12.2 Reconciliation
+
+A scheduled runner (not merely a seeded job row)
+executes drift checks on a configured cadence and
+records each run: started/finished, findings by class,
+errors. Minimum drift classes: promoted capture
+without feed entry or domain reference; capture stuck
+in `promoting` past lease; old `failed` captures;
+audit chain verification failure; unconfirmed
+attachments past TTL; tombstones/feed past retention
+with purge not running; idempotency claims stuck
+in-flight past lease; devices unseen past a threshold
+(informational). Reconciliation is read-only by
+default: it reports, and any auto-correction MUST be
+per-class, opt-in, and itself audited. A runner that
+has not run within its cadence is a health failure
+(§14), not a silent state.
+
+## 13. HTTP route factory
+
+The factory mounts, under a product-chosen prefix:
+submit mutations, pull, bootstrap, sync status, health,
+get/resolve conflict, promote capture, recover capture,
+attachment presign, attachment confirm, streaming
+token, run reconciliation (admin-gated). Requirements:
+
+- Request/response bodies are the contracts schemas,
+  validated at the boundary; invalid bodies are
+  transport errors with contracts codes.
+- Status codes follow the contracts error map
+  exhaustively; per-entry failures inside a batch are
+  data (§7.1), promotion failure is data (§9).
+- Tenant and actor come from the host app's auth
+  context via injected extractors; the factory MUST NOT
+  parse credentials itself.
+- Routes are thin: no protocol logic in handlers. Every
+  behaviour above MUST be reachable through the core
+  API without HTTP, for testing and non-HTTP transports.
+
+## 14. Observability and health
+
+- Health/status surface reports: kernel version,
+  accepted schema-version window, down-sync model in
+  effect, streaming configured or not, last
+  reconciliation run and finding counts, last purge
+  run, oldest retained feed entry age, stuck in-flight
+  claim count, stuck promoting count. It MUST NOT leak
+  tenant data to unauthenticated callers; detailed
+  status is permission-gated, liveness is not.
+- Metrics (counters/histograms, product-exported):
+  mutations by result class, conflicts opened/resolved,
+  pull pages and checkpoint age, bootstrap count,
+  promotion outcomes, attachment confirm failures,
+  audit append failures, purge rows. Silent per-device
+  breakage MUST be detectable server-side: status
+  includes per-tenant last successful push/pull
+  aggregates.
+- Logs are structured, carry tenant/actor/device/
+  mutation-key correlation ids, and MUST NOT contain
+  patch payloads or tokens.
+
+## 15. Errors
+
+All failures use contracts error codes; the kernel MUST
+NOT invent stringly-typed errors. Each code has: HTTP
+status class, failure classification (§7.4), and a
+message key; message catalogues are product-owned.
+Per-entry results carry code + classification so clients
+can decide retry vs surface-to-user without parsing
+prose. New kernel behaviour that can fail MUST add its
+code to contracts first.
+
+## 16. Conformance and proof criteria
+
+An implementation is conforming only when all of the
+following are demonstrated by automated tests against
+real infrastructure, not fakes alone:
+
+1. **Crash-injection idempotency**: kill between claim
+   and complete, and between apply and response; replay
+   converges to exactly one apply, key never burned
+   (§7.2).
+2. **Concurrency**: parallel same-`baseVersion` updates
+   (exactly one applies), parallel identical submissions
+   (exactly one applies), parallel promotion (exactly
+   one executes), parallel audit appends (none dropped).
+3. **Isolation**: cross-tenant probes on every entry
+   point including stored-result replay, checkpoint,
+   conflict, capture, attachment and token paths return
+   not-found and leak nothing.
+4. **Down-sync completeness**: an online domain write
+   (not via sync) appears in pull/bootstrap or stream
+   per the chosen model (§8.1); bootstrap+pull
+   consistency under concurrent writes.
+5. **Real database**: atomicity and isolation suites run
+   against the real database engine with real
+   transactions and rollback; fake-repository suites are
+   additional, never sufficient.
+6. **Real object storage**: presign → upload → confirm
+   against a real S3-compatible endpoint, including
+   size/type signature binding: an upload exceeding the
+   declared size or differing in type MUST be rejected
+   by signature or confirm, and confirm MUST NOT skip
+   checks when the store omits metadata — missing
+   metadata is a failure, not a pass. Parent reference
+   existence and permission are checked at confirm.
+   Content sniffing/malware policy is product config,
+   stated explicitly even if "none".
+7. **Streaming proof** (if enabled): definitions
+   compile on a live instance; tenant A token sees zero
+   tenant B rows; missing claim sees zero rows; revoked
+   member cannot mint.
+8. **Retention/expiry**: purge runs, old checkpoint gets
+   the expiry error and bootstraps successfully,
+   unpurged old checkpoint still pulls.
+9. **Reconciliation**: runner executes on schedule in a
+   test deployment and detects seeded drift of each
+   class in §12.2.
+10. **Boundary**: import-boundary test proves no client,
+    product or domain imports; export-surface snapshot
+    pins the public API.
+
+Until 1–6 pass, the package MUST be described as a
+documented design with unit tests, not as production
+sync.
+
+## 17. Open decisions summary
+
+- **DECISION NEEDED** down-sync model (§8.1): feed
+  primary / streaming primary / feed-only.
+- **DECISION NEEDED** tenancy enforcement depth
+  (§11.1): service-level / RLS / schema-per-tenant.
+- **DECISION NEEDED** retention periods and maximum
+  offline duration (§8.4).
+- **DECISION NEEDED** capture generality (§9): kernel
+  lifecycle / lifecycle+product semantics / no kernel
+  capture.
+- **DECISION NEEDED** personal-data deletion vs audit
+  chain and stored payloads (§11.3).
+- **DECISION NEEDED** conflict policy defaults per
+  entity class (§5.1) and whether merge resolution is
+  kernel-supported or product-only.
+
+## 18. Genericity requirements
+
+18.1 The kernel MUST serve any application shape: web,
+desktop, mobile, server-to-server, single-user
+personal, guest/pre-account, and multi-user shared-data
+apps; append-only and mutable entities; small and large
+payloads within contracts limits. Tenant is a scope
+identifier that may degenerate to a single scope;
+capture/promotion is an optional adapter policy, never
+presumed by intake, feed, or conflict handling.
+
+18.2 No framework or runtime lock-in beyond declared
+ports: storage/ORM, router, identity/auth, clock, id
+generation, attachment object storage and streaming
+service sit behind adapter ports or are explicitly
+justified in the adapter contract. The kernel MUST NOT
+import a product framework or a specific cloud SDK.
+
+18.3 Examples use abstract entities only (record,
+document, item). No example may presume a product
+domain, financial posting, or a conflict policy.

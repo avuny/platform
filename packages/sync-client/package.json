@@ -1,0 +1,12 @@
+{
+  "name": "@avuny/sync-client",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Reusable sync client engine: identity-scoped outbox, checkpoint pull, mutation drain, conflicts, attachment queue, host port. Product supplies entity registry and host adapter.",
+  "scripts": {
+    "build": "node -e \"console.log('build placeholder: @avuny/sync-client (docs only, see docs/PROGRESS.md)')\"",
+    "lint": "node -e \"console.log('lint placeholder: @avuny/sync-client (docs only, see docs/PROGRESS.md)')\"",
+    "typecheck": "node -e \"console.log('typecheck placeholder: @avuny/sync-client (docs only, see docs/PROGRESS.md)')\"",
+    "test": "node -e \"console.log('test placeholder: @avuny/sync-client (docs only, see docs/PROGRESS.md)')\""
+  }
+}
