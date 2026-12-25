@@ -5,10 +5,14 @@ ported books-first from books `a5915c8f`. Test-only: production code
 never imports this package. Products and packages depend on it from
 their test setup; it imports no product code.
 
-Slice 1 (this package as landed) is the skeleton: the shapes that
-need no decision and no database. The integration rig (S2) stays
-gated on decision 1 + the runtime-driver ruling; CI wiring of the
-expensive tiers is S4. Nothing here claims a rig exists yet.
+Slice 1 landed the skeleton: the shapes that need no decision and
+no database. Slice 2a wires the CI-tier rule into CI as an
+advisory reporter (below) and records the remaining slice
+criteria. The integration rig (S2 proper) stays gated on the
+runtime-driver ruling (#165; decision 1 ruled 2026-12-25);
+gating the expensive tiers is S4. Nothing here claims a rig
+exists yet. First consumer: `products/erp/web` spreads
+`playwrightDefaults` into its Playwright config.
 
 ## Tier contract
 
@@ -39,7 +43,7 @@ segment required, local host required (remote only behind explicit
 server-reported `current_database()` re-checked before any schema
 drop. Every future reset/seed helper must pass this guard first.
 
-## CI tiers (proposal, rule landed — wiring is S4)
+## CI tiers (rule landed; advisory wiring S2a, gating S4)
 
 `decideCiTier` is books' `scripts/ci-tier.mjs` rule adapted to
 platform paths, as a tested pure function:
@@ -57,6 +61,15 @@ platform paths, as a tested pure function:
   rule tiers only the expensive integration/e2e jobs once they
   exist (S4); it must never weaken `verify`. Draft-vs-ready
   evidence is named in PR bodies.
+
+S2a adoption: `.github/workflows/ci.yml` runs
+`scripts/ci-tier.mjs` (thin shell over `parseCiTierEnv` /
+`formatCiTierSummary` in `src/ci-tier-cli.ts`, unit-tested) on
+every PR and dev/main push, classifying the real diff and
+writing the decision to the job summary. It gates nothing and
+adds no job; it proves the rule end-to-end on real diffs before
+S4 lets it gate expensive jobs. An unreadable diff classifies as
+empty and fails safe to the full expensive tier in the report.
 
 ## Books base: TAKE / FIX / ABANDON
 
@@ -83,9 +96,27 @@ platform paths, as a tested pure function:
   check (books re-checks inside its reset helper; platform has no
   driver yet, so the check is separated for the S2 rig to call).
 
-## Not proven by slice 1
+## Remaining slices (S2–S5 criteria, incl. #134 fold)
 
-No integration rig, no Playwright run, no CI job consumes
-`decideCiTier` yet, and no product imports this package. Those are
-S2–S5 of #84, each with its own exact-head proof. The proof for
-this slice is this package's own unit tests at the PR head.
+- S2 proper (gated: driver ruling #165): integration rig in CI —
+  `test:int` convention, Postgres service, erp/api auth paths
+  (sign-in/OTP/session) against a real DB through the
+  safe-database guard; contract tests for the auth store ports
+  and the race suites distributed to the tier that proves them
+  (#134 fold, re-verified against dev when S2 starts).
+- S3: Playwright e2e signup-OTP journey on the capture sink
+  (erp/web harness exists; journey spec is the slice).
+- S4: `decideCiTier` gates the expensive integration/e2e jobs;
+  advisory reporter from S2a becomes the gate, `verify` untiered.
+- S5: captures workflow — EN/AR × light/dark, exact-head
+  artifact, human-inspected, no pixel-diff; native captures stay
+  decision 4 (Maestro rejected, #134 fold).
+- Books must-not-copy list stands in TAKE/FIX/ABANDON above;
+  every later slice re-checks it before porting.
+
+## Not proven by S2a
+
+No integration rig, no e2e journey run, and the tier decision
+gates no job yet. Proof for this slice: this package's unit
+tests (rule + CLI adapter) and the advisory step's job summary
+on the PR's exact head.
