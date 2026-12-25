@@ -18,7 +18,16 @@ const tscBuild = (pkgDir) =>
   run(join(root, pkgDir, "node_modules/.bin/tsc"), ["-p", "tsconfig.build.json"], join(root, pkgDir));
 
 // Snapshot needs built @avuny/zod + @avuny/auth + erp/api dist.
-for (const pkg of ["packages/zod", "packages/auth", "packages/api-client", "products/erp/api"]) {
+// erp/api also imports @avuny/hono + @avuny/logger (#162), whose
+// exports resolve to dist, so build them before erp/api.
+for (const pkg of [
+  "packages/zod",
+  "packages/auth",
+  "packages/logger",
+  "packages/hono",
+  "packages/api-client",
+  "products/erp/api",
+]) {
   if (existsSync(join(root, pkg, "tsconfig.build.json"))) tscBuild(pkg);
 }
 run("node", ["scripts/write-openapi-snapshot.mjs"], join(root, "products/erp/api"));
