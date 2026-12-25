@@ -7,8 +7,8 @@ by lint/CI/gate and the story no longer teaches anything.
 
 ## 2026-12-24 — books' operating scars, transferred
 
-Three weeks of building books produced rules this repo has not had to
-earn yet: citable approvals, what a head move voids, proofs that can
+Building books (first commit 2026-10-15) produced rules this repo has
+not had to earn yet: citable approvals, what a head move voids, proofs that can
 fail, and three silent failures that looked like quiet success. Full
 transfer, each rule with the failure behind it:
 `../books-operating-lessons.md`. Rules that already have a home here

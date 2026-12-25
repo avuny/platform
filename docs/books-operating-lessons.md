@@ -1,8 +1,8 @@
 # Books operating lessons → platform
 
-Dated 2026-12-24. Transferred from three weeks of building `avuny/books`
-with the same owner and the same agent fleet, so the second fleet does
-not pay for the same failures.
+Dated 2026-12-24. Transferred from building `avuny/books`
+(first commit 2026-10-15) with the same owner and the same agent fleet,
+so the second fleet does not pay for the same failures.
 
 **What this is.** Operating knowledge, not architecture. Every rule here
 carries the failure that produced it, in a line or two: a rule with its
@@ -125,11 +125,10 @@ and this file disagree, platform wins and this file is the bug.
 tell you about the world, prove it can tell you the bad news. A monitor
 you have never seen fire is a decoration.
 
-- **A capped board fails silently.** *Scar:* a board reached its comment
-  cap; every post after that returned `403` and wrote nothing, which
-  reads exactly like a quiet board. Agents reported silence that was
-  really a rejected write. Post through a path that returns the new id,
-  and check the id exists.
+- **A write that fails reads as a quiet board.** *Scar:* posts to a shared
+  board failed and wrote nothing, which reads exactly like a quiet board.
+  Agents reported silence that was really a failed write. Post through a
+  path that returns the new id, and check the id exists.
 
 - **A generated artifact newer than its sources is a lie with a
   timestamp.** *Scar:* a committed generated stub outlived the change

@@ -13,7 +13,8 @@ path you will touch. Nearest wins; exceptions are written explicitly.
 - Procedures: `.agents/skills/` · Operating flow: `.agents/workflows/`
 - Decisions: `docs/decisions/INDEX.md` (one file per decision, generated index)
 - Auth: `docs/plans/auth-build-plan.md` + `docs/decisions/auth-divergence-log.md`
-- Books migration: `docs/books-migration-map.md`, `docs/decisions/D-0007-saas-kernels-seeds.md`
+- Books migration and operating lessons: `docs/books-migration-map.md`,
+  `docs/books-operating-lessons.md`, `docs/decisions/D-0007-saas-kernels-seeds.md`
 - Frontend migration/entitlements: `docs/patterns/frontend-migration.md`, `docs/plans/entitlements-kernel-prep.md`
 - Testing: `packages/test-support/AGENTS.md`, `docs/decisions/D-0008-test-support-home.md` (#84)
 - Versioning/changelog/proof: `docs/versioning.md` (proof first,
