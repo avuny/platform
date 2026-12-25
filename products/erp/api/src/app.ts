@@ -11,6 +11,8 @@ import {
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import { swaggerUI } from "@hono/swagger-ui";
 import { z } from "@avuny/zod";
+import { requestLogger } from "@avuny/hono";
+import type { Logger } from "@avuny/logger";
 import { translateAuthError } from "./intl/auth-messages.js";
 
 // Composition root wiring (books apps/server cleaned: app factory
@@ -74,6 +76,13 @@ export interface ErpApiOtpSignUpDeps {
  */
 export interface ErpApiAppOptions {
   docsEnabled?: boolean;
+  /**
+   * Logger constructed by the entry AFTER parseEnv (level from
+   * validated config, #162). When present, requestLogger mounts
+   * first with this logger injected — never the import-time
+   * singleton. Absent in tests that do not assert logging.
+   */
+  logger?: Logger;
 }
 
 export interface ErpApiApp {
@@ -92,6 +101,9 @@ export function createErpApiApp(
 ): ErpApiApp {
   const auth = createAuthService(authDeps);
   const app = new OpenAPIHono();
+  if (options.logger) {
+    app.use("*", requestLogger(options.logger));
+  }
   app.route(
     "/",
     createAuthRoutes(auth, { translateError: translateAuthError, ...routeOptions }),

@@ -28,6 +28,8 @@
   "dependencies": {
     "@avuny/auth": "workspace:*",
     "@avuny/erp-db": "workspace:*",
+    "@avuny/hono": "workspace:*",
+    "@avuny/logger": "workspace:*",
     "@avuny/zod": "workspace:*",
     "@hono/swagger-ui": "^0.5.3",
     "@hono/zod-openapi": "^1.6.4",

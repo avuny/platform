@@ -1,6 +1,10 @@
 import pino, { type Logger, type LoggerOptions } from "pino"
 
-const env = process.env.NODE_ENV ?? "development"
+// Fail-closed (#162, programme #136 decision 2): an unset NODE_ENV
+// is NOT development. Permissive behaviour (pretty transport, debug
+// level) requires explicit development; the entry validates env via
+// parseEnv before constructing its logger from typed config.
+const env = process.env.NODE_ENV ?? "production"
 const isDev = env === "development"
 const isTest = env === "test"
 
