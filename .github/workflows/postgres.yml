@@ -58,7 +58,7 @@ jobs:
           # (run 51760158964, step 8).
           pnpm exec turbo run build --filter=@avuny/erp-db
           pnpm db:migrate:ci
-          node tests/postgres/assert-table.mjs identities
+          node tests/postgres/assert-table.mjs auth_identities
 
       # 1b. The auth race suite against the same migrated database. It
       #     skips without DATABASE_URL, which is why it is green in the
