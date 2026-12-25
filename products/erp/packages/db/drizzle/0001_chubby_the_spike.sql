@@ -1,1 +1,0 @@
-ALTER TABLE "identities" ADD COLUMN "last_active_at" timestamp with time zone;

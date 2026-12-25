@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Client, Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import {
-  createDrizzleAuthStore, createDrizzleOtpStore, createDrizzleSignUpStore,
+  createDrizzleAuthStore, createDrizzleOtpStore, createDrizzleSignUpStore, uuidv7,
 } from "./store.js";
 
 // Race proof for the drizzle adapters (plan 4.1-4.3). Runs only when
@@ -48,8 +48,8 @@ withDatabase("drizzle store races against Postgres", () => {
     // The tables are the migrated schema; truncating is the cheapest way
     // to give every case an empty database without re-migrating.
     await client.query(`truncate table
-      audit_events, auth_throttle, otp_challenges, refresh_tokens,
-      sessions, password_credentials, identity_identifiers, identities
+      auth_audit_events, auth_throttle, auth_otp_challenges, auth_refresh_tokens,
+      auth_sessions, auth_password_credentials, auth_identity_identifiers, auth_identities
       restart identity cascade`);
   });
 
@@ -118,7 +118,7 @@ withDatabase("drizzle store races against Postgres", () => {
 
     const winners = [a, b].filter((r) => r !== null);
     expect(winners).toHaveLength(1);
-    const { rows } = await client.query("select token_hash from refresh_tokens where parent_id = $1", [presented.id]);
+    const { rows } = await client.query("select token_hash from auth_refresh_tokens where parent_id = $1", [presented.id]);
     expect(rows).toHaveLength(1);
     expect(rows[0].token_hash).toBe(winners[0]!.tokenHash);
   });
@@ -146,7 +146,7 @@ withDatabase("drizzle store races against Postgres", () => {
     expect(await store.createSession(input)).toBeNull();
 
     await store.setIdentityStatus(identityId, "active", now);
-    await client.query("update identities set security_version = 2 where id = $1", [identityId]);
+    await client.query("update auth_identities set security_version = 2 where id = $1", [identityId]);
     expect(await store.createSession(input)).toBeNull();
 
     // And the happy path still works at the version it expects.
@@ -159,14 +159,14 @@ withDatabase("drizzle store races against Postgres", () => {
     const store = createDrizzleAuthStore(db as never);
     const identityId = await seedIdentity(client);
     await client.query(
-      "insert into password_credentials (identity_id, hash, algorithm, params) values ($1, 'old', 'pbkdf2-sha256', '{}'::jsonb)",
+      "insert into auth_password_credentials (identity_id, hash) values ($1, 'old')",
       [identityId],
     );
 
     expect(await store.updatePasswordHash(identityId, "rehash", 1)).toBe(true);
-    await client.query("update identities set security_version = 2 where id = $1", [identityId]);
+    await client.query("update auth_identities set security_version = 2 where id = $1", [identityId]);
     expect(await store.updatePasswordHash(identityId, "stale-rehash", 1)).toBe(false);
-    const { rows } = await client.query("select hash from password_credentials where identity_id = $1", [identityId]);
+    const { rows } = await client.query("select hash from auth_password_credentials where identity_id = $1", [identityId]);
     expect(rows[0].hash).toBe("rehash");
   });
 
@@ -181,7 +181,7 @@ withDatabase("drizzle store races against Postgres", () => {
     await store.touchLastActive(identityId, now);
 
     const { rows } = await client.query(
-      "select last_active_at from identities where id = $1",
+      "select last_active_at from auth_identities where id = $1",
       [identityId],
     );
     expect(rows[0].last_active_at).not.toBeNull();
@@ -230,16 +230,16 @@ withDatabase("drizzle store races against Postgres", () => {
     const kinds = [a.kind, b.kind].sort();
     expect(kinds).toEqual(["created", "duplicate"]);
 
-    const identities = await client.query("select count(*)::int as n from identities");
+    const identities = await client.query("select count(*)::int as n from auth_identities");
     expect(identities.rows[0].n).toBe(1);
-    const identifiers = await client.query("select count(*)::int as n from identity_identifiers");
+    const identifiers = await client.query("select count(*)::int as n from auth_identity_identifiers");
     expect(identifiers.rows[0].n).toBe(1);
 
     // Both proofs are spent: the duplicate attempt still commits its
     // consume (ruled behaviour, a surviving proof would be a guessing
     // surface for an identifier that exists).
     const consumed = await client.query(
-      "select count(*)::int as n from otp_challenges where consumed_at is not null",
+      "select count(*)::int as n from auth_otp_challenges where consumed_at is not null",
     );
     expect(consumed.rows[0].n).toBe(2);
 
@@ -248,7 +248,7 @@ withDatabase("drizzle store races against Postgres", () => {
     // not lexically - which is what caught the first version of this
     // assertion (run 51761827182).
     const audits = await client.query(
-      "select outcome, metadata from audit_events where event_type = 'auth.sign_up'",
+      "select outcome, metadata from auth_audit_events where event_type = 'auth.sign_up'",
     );
     expect(audits.rows).toHaveLength(2);
     expect(audits.rows.map((r) => r.outcome as string).sort()).toEqual(["failure", "success"]);
@@ -258,8 +258,12 @@ withDatabase("drizzle store races against Postgres", () => {
 });
 
 async function seedIdentity(client: Client): Promise<string> {
-  const { rows } = await client.query(
-    "insert into identities (status, security_version) values ('active', 1) returning id",
+  // PKs are app-generated (L2), so the test supplies the id the way the
+  // adapter does.
+  const id = uuidv7();
+  await client.query(
+    "insert into auth_identities (id, status, security_version) values ($1, 'active', 1)",
+    [id],
   );
-  return rows[0].id as string;
+  return id;
 }

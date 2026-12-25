@@ -1,19 +1,18 @@
 {
-  "id": "c57af18e-b823-4a27-a9c0-228940e63bd5",
+  "id": "54dd28af-8a89-455a-89b7-3cd12a024f01",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
-    "public.audit_events": {
-      "name": "audit_events",
+    "public.auth_audit_events": {
+      "name": "auth_audit_events",
       "schema": "",
       "columns": {
         "id": {
           "name": "id",
           "type": "uuid",
           "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
+          "notNull": true
         },
         "occurred_at": {
           "name": "occurred_at",
@@ -30,7 +29,7 @@
         },
         "outcome": {
           "name": "outcome",
-          "type": "audit_outcome",
+          "type": "auth_audit_outcome",
           "typeSchema": "public",
           "primaryKey": false,
           "notNull": true
@@ -83,11 +82,23 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'{}'::jsonb"
+        },
+        "prev_hash": {
+          "name": "prev_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "row_hash": {
+          "name": "row_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
         }
       },
       "indexes": {
-        "audit_events_subject_occurred_idx": {
-          "name": "audit_events_subject_occurred_idx",
+        "auth_audit_events_subject_occurred_idx": {
+          "name": "auth_audit_events_subject_occurred_idx",
           "columns": [
             {
               "expression": "subject_identity_id",
@@ -107,8 +118,8 @@
           "method": "btree",
           "with": {}
         },
-        "audit_events_type_occurred_idx": {
-          "name": "audit_events_type_occurred_idx",
+        "auth_audit_events_type_occurred_idx": {
+          "name": "auth_audit_events_type_occurred_idx",
           "columns": [
             {
               "expression": "event_type",
@@ -144,8 +155,7 @@
           "name": "id",
           "type": "uuid",
           "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
+          "notNull": true
         },
         "scope": {
           "name": "scope",
@@ -200,29 +210,48 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "auth_throttle_window_start_idx": {
+          "name": "auth_throttle_window_start_idx",
+          "columns": [
+            {
+              "expression": "window_start",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "auth_throttle_count_check": {
+          "name": "auth_throttle_count_check",
+          "value": "\"auth_throttle\".\"count\" >= 0"
+        }
+      },
       "isRLSEnabled": false
     },
-    "public.identities": {
-      "name": "identities",
+    "public.auth_identities": {
+      "name": "auth_identities",
       "schema": "",
       "columns": {
         "id": {
           "name": "id",
           "type": "uuid",
           "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
+          "notNull": true
         },
         "status": {
           "name": "status",
-          "type": "identity_status",
+          "type": "auth_identity_status",
           "typeSchema": "public",
           "primaryKey": false,
           "notNull": true,
@@ -237,6 +266,12 @@
         },
         "last_sign_in_at": {
           "name": "last_sign_in_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_active_at": {
+          "name": "last_active_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -260,19 +295,23 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "auth_identities_security_version_check": {
+          "name": "auth_identities_security_version_check",
+          "value": "\"auth_identities\".\"security_version\" >= 1"
+        }
+      },
       "isRLSEnabled": false
     },
-    "public.identity_identifiers": {
-      "name": "identity_identifiers",
+    "public.auth_identity_identifiers": {
+      "name": "auth_identity_identifiers",
       "schema": "",
       "columns": {
         "id": {
           "name": "id",
           "type": "uuid",
           "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
+          "notNull": true
         },
         "identity_id": {
           "name": "identity_id",
@@ -282,7 +321,7 @@
         },
         "type": {
           "name": "type",
-          "type": "identifier_type",
+          "type": "auth_identifier_type",
           "typeSchema": "public",
           "primaryKey": false,
           "notNull": true
@@ -321,8 +360,8 @@
         }
       },
       "indexes": {
-        "identity_identifiers_type_value_uidx": {
-          "name": "identity_identifiers_type_value_uidx",
+        "auth_identity_identifiers_type_value_uidx": {
+          "name": "auth_identity_identifiers_type_value_uidx",
           "columns": [
             {
               "expression": "type",
@@ -338,42 +377,63 @@
             }
           ],
           "isUnique": true,
+          "where": "\"auth_identity_identifiers\".\"tombstoned_until\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "auth_identity_identifiers_one_primary_uidx": {
+          "name": "auth_identity_identifiers_one_primary_uidx",
+          "columns": [
+            {
+              "expression": "identity_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"auth_identity_identifiers\".\"is_primary\" and \"auth_identity_identifiers\".\"tombstoned_until\" is null",
           "concurrently": false,
           "method": "btree",
           "with": {}
         }
       },
       "foreignKeys": {
-        "identity_identifiers_identity_id_identities_id_fk": {
-          "name": "identity_identifiers_identity_id_identities_id_fk",
-          "tableFrom": "identity_identifiers",
-          "tableTo": "identities",
+        "auth_identity_identifiers_identity_id_auth_identities_id_fk": {
+          "name": "auth_identity_identifiers_identity_id_auth_identities_id_fk",
+          "tableFrom": "auth_identity_identifiers",
+          "tableTo": "auth_identities",
           "columnsFrom": [
             "identity_id"
           ],
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "auth_identity_identifiers_primary_verified_check": {
+          "name": "auth_identity_identifiers_primary_verified_check",
+          "value": "not \"auth_identity_identifiers\".\"is_primary\" or \"auth_identity_identifiers\".\"verified_at\" is not null"
+        }
+      },
       "isRLSEnabled": false
     },
-    "public.otp_challenges": {
-      "name": "otp_challenges",
+    "public.auth_otp_challenges": {
+      "name": "auth_otp_challenges",
       "schema": "",
       "columns": {
         "id": {
           "name": "id",
           "type": "uuid",
           "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
+          "notNull": true
         },
         "purpose": {
           "name": "purpose",
@@ -451,8 +511,8 @@
         }
       },
       "indexes": {
-        "otp_challenges_one_pending_uidx": {
-          "name": "otp_challenges_one_pending_uidx",
+        "auth_otp_challenges_one_pending_uidx": {
+          "name": "auth_otp_challenges_one_pending_uidx",
           "columns": [
             {
               "expression": "identifier_hmac",
@@ -468,21 +528,95 @@
             }
           ],
           "isUnique": true,
-          "where": "\"otp_challenges\".\"verified_at\" is null and \"otp_challenges\".\"consumed_at\" is null",
+          "where": "\"auth_otp_challenges\".\"verified_at\" is null and \"auth_otp_challenges\".\"consumed_at\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "auth_otp_challenges_expires_at_idx": {
+          "name": "auth_otp_challenges_expires_at_idx",
+          "columns": [
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "auth_otp_challenges_identity_id_idx": {
+          "name": "auth_otp_challenges_identity_id_idx",
+          "columns": [
+            {
+              "expression": "identity_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}
         }
       },
-      "foreignKeys": {},
+      "foreignKeys": {
+        "auth_otp_challenges_identity_id_auth_identities_id_fk": {
+          "name": "auth_otp_challenges_identity_id_auth_identities_id_fk",
+          "tableFrom": "auth_otp_challenges",
+          "tableTo": "auth_identities",
+          "columnsFrom": [
+            "identity_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "auth_otp_challenges_session_id_auth_sessions_id_fk": {
+          "name": "auth_otp_challenges_session_id_auth_sessions_id_fk",
+          "tableFrom": "auth_otp_challenges",
+          "tableTo": "auth_sessions",
+          "columnsFrom": [
+            "session_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "auth_otp_challenges_purpose_check": {
+          "name": "auth_otp_challenges_purpose_check",
+          "value": "\"auth_otp_challenges\".\"purpose\" in ('SIGN_UP', 'ADD_IDENTIFIER', 'UPDATE_IDENTIFIER', 'FORGET_PASSWORD', 'REAUTHENTICATE')"
+        },
+        "auth_otp_challenges_attempts_check": {
+          "name": "auth_otp_challenges_attempts_check",
+          "value": "\"auth_otp_challenges\".\"attempts\" >= 0"
+        },
+        "auth_otp_challenges_attempt_bounds_check": {
+          "name": "auth_otp_challenges_attempt_bounds_check",
+          "value": "\"auth_otp_challenges\".\"max_attempts\" > 0 and \"auth_otp_challenges\".\"attempts\" <= \"auth_otp_challenges\".\"max_attempts\""
+        },
+        "auth_otp_challenges_expiry_order_check": {
+          "name": "auth_otp_challenges_expiry_order_check",
+          "value": "\"auth_otp_challenges\".\"expires_at\" > \"auth_otp_challenges\".\"created_at\""
+        }
+      },
       "isRLSEnabled": false
     },
-    "public.password_credentials": {
-      "name": "password_credentials",
+    "public.auth_password_credentials": {
+      "name": "auth_password_credentials",
       "schema": "",
       "columns": {
         "identity_id": {
@@ -497,19 +631,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "algorithm": {
-          "name": "algorithm",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "params": {
-          "name": "params",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
-        },
         "updated_at": {
           "name": "updated_at",
           "type": "timestamp with time zone",
@@ -520,17 +641,17 @@
       },
       "indexes": {},
       "foreignKeys": {
-        "password_credentials_identity_id_identities_id_fk": {
-          "name": "password_credentials_identity_id_identities_id_fk",
-          "tableFrom": "password_credentials",
-          "tableTo": "identities",
+        "auth_password_credentials_identity_id_auth_identities_id_fk": {
+          "name": "auth_password_credentials_identity_id_auth_identities_id_fk",
+          "tableFrom": "auth_password_credentials",
+          "tableTo": "auth_identities",
           "columnsFrom": [
             "identity_id"
           ],
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
@@ -540,16 +661,15 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.provider_links": {
-      "name": "provider_links",
+    "public.auth_provider_links": {
+      "name": "auth_provider_links",
       "schema": "",
       "columns": {
         "id": {
           "name": "id",
           "type": "uuid",
           "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
+          "notNull": true
         },
         "identity_id": {
           "name": "identity_id",
@@ -602,8 +722,8 @@
         }
       },
       "indexes": {
-        "provider_links_provider_subject_uidx": {
-          "name": "provider_links_provider_subject_uidx",
+        "auth_provider_links_provider_subject_uidx": {
+          "name": "auth_provider_links_provider_subject_uidx",
           "columns": [
             {
               "expression": "provider",
@@ -623,8 +743,8 @@
           "method": "btree",
           "with": {}
         },
-        "provider_links_identity_provider_uidx": {
-          "name": "provider_links_identity_provider_uidx",
+        "auth_provider_links_identity_provider_uidx": {
+          "name": "auth_provider_links_identity_provider_uidx",
           "columns": [
             {
               "expression": "identity_id",
@@ -646,36 +766,44 @@
         }
       },
       "foreignKeys": {
-        "provider_links_identity_id_identities_id_fk": {
-          "name": "provider_links_identity_id_identities_id_fk",
-          "tableFrom": "provider_links",
-          "tableTo": "identities",
+        "auth_provider_links_identity_id_auth_identities_id_fk": {
+          "name": "auth_provider_links_identity_id_auth_identities_id_fk",
+          "tableFrom": "auth_provider_links",
+          "tableTo": "auth_identities",
           "columnsFrom": [
             "identity_id"
           ],
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "auth_provider_links_provider_check": {
+          "name": "auth_provider_links_provider_check",
+          "value": "\"auth_provider_links\".\"provider\" in ('google', 'apple', 'github', 'microsoft')"
+        },
+        "auth_provider_links_token_key_pair_check": {
+          "name": "auth_provider_links_token_key_pair_check",
+          "value": "(\"auth_provider_links\".\"token_encrypted\" is null) = (\"auth_provider_links\".\"key_version\" is null)"
+        }
+      },
       "isRLSEnabled": false
     },
-    "public.provider_revocations": {
-      "name": "provider_revocations",
+    "public.auth_provider_revocations": {
+      "name": "auth_provider_revocations",
       "schema": "",
       "columns": {
         "id": {
           "name": "id",
           "type": "uuid",
           "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
+          "notNull": true
         },
         "provider": {
           "name": "provider",
@@ -725,16 +853,15 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.refresh_tokens": {
-      "name": "refresh_tokens",
+    "public.auth_refresh_tokens": {
+      "name": "auth_refresh_tokens",
       "schema": "",
       "columns": {
         "id": {
           "name": "id",
           "type": "uuid",
           "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
+          "notNull": true
         },
         "session_id": {
           "name": "session_id",
@@ -775,8 +902,8 @@
         }
       },
       "indexes": {
-        "refresh_tokens_token_hash_uidx": {
-          "name": "refresh_tokens_token_hash_uidx",
+        "auth_refresh_tokens_token_hash_uidx": {
+          "name": "auth_refresh_tokens_token_hash_uidx",
           "columns": [
             {
               "expression": "token_hash",
@@ -790,8 +917,23 @@
           "method": "btree",
           "with": {}
         },
-        "refresh_tokens_parent_id_idx": {
-          "name": "refresh_tokens_parent_id_idx",
+        "auth_refresh_tokens_session_id_idx": {
+          "name": "auth_refresh_tokens_session_id_idx",
+          "columns": [
+            {
+              "expression": "session_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "auth_refresh_tokens_parent_id_idx": {
+          "name": "auth_refresh_tokens_parent_id_idx",
           "columns": [
             {
               "expression": "parent_id",
@@ -807,17 +949,30 @@
         }
       },
       "foreignKeys": {
-        "refresh_tokens_session_id_sessions_id_fk": {
-          "name": "refresh_tokens_session_id_sessions_id_fk",
-          "tableFrom": "refresh_tokens",
-          "tableTo": "sessions",
+        "auth_refresh_tokens_session_id_auth_sessions_id_fk": {
+          "name": "auth_refresh_tokens_session_id_auth_sessions_id_fk",
+          "tableFrom": "auth_refresh_tokens",
+          "tableTo": "auth_sessions",
           "columnsFrom": [
             "session_id"
           ],
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "auth_refresh_tokens_parent_id_auth_refresh_tokens_id_fk": {
+          "name": "auth_refresh_tokens_parent_id_auth_refresh_tokens_id_fk",
+          "tableFrom": "auth_refresh_tokens",
+          "tableTo": "auth_refresh_tokens",
+          "columnsFrom": [
+            "parent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -827,16 +982,15 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.sessions": {
-      "name": "sessions",
+    "public.auth_sessions": {
+      "name": "auth_sessions",
       "schema": "",
       "columns": {
         "id": {
           "name": "id",
           "type": "uuid",
           "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
+          "notNull": true
         },
         "identity_id": {
           "name": "identity_id",
@@ -847,6 +1001,12 @@
         "platform": {
           "name": "platform",
           "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "authenticated_at": {
+          "name": "authenticated_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
         },
@@ -895,8 +1055,8 @@
         }
       },
       "indexes": {
-        "sessions_identity_id_idx": {
-          "name": "sessions_identity_id_idx",
+        "auth_sessions_identity_live_idx": {
+          "name": "auth_sessions_identity_live_idx",
           "columns": [
             {
               "expression": "identity_id",
@@ -906,44 +1066,54 @@
             }
           ],
           "isUnique": false,
+          "where": "\"auth_sessions\".\"revoked_at\" is null",
           "concurrently": false,
           "method": "btree",
           "with": {}
         }
       },
       "foreignKeys": {
-        "sessions_identity_id_identities_id_fk": {
-          "name": "sessions_identity_id_identities_id_fk",
-          "tableFrom": "sessions",
-          "tableTo": "identities",
+        "auth_sessions_identity_id_auth_identities_id_fk": {
+          "name": "auth_sessions_identity_id_auth_identities_id_fk",
+          "tableFrom": "auth_sessions",
+          "tableTo": "auth_identities",
           "columnsFrom": [
             "identity_id"
           ],
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "auth_sessions_platform_check": {
+          "name": "auth_sessions_platform_check",
+          "value": "\"auth_sessions\".\"platform\" in ('web', 'mobile')"
+        },
+        "auth_sessions_expiry_order_check": {
+          "name": "auth_sessions_expiry_order_check",
+          "value": "\"auth_sessions\".\"idle_expires_at\" <= \"auth_sessions\".\"absolute_expires_at\""
+        }
+      },
       "isRLSEnabled": false
     }
   },
   "enums": {
-    "public.audit_outcome": {
-      "name": "audit_outcome",
+    "public.auth_audit_outcome": {
+      "name": "auth_audit_outcome",
       "schema": "public",
       "values": [
         "success",
         "failure"
       ]
     },
-    "public.identifier_type": {
-      "name": "identifier_type",
+    "public.auth_identifier_type": {
+      "name": "auth_identifier_type",
       "schema": "public",
       "values": [
         "email",
@@ -951,8 +1121,8 @@
         "username"
       ]
     },
-    "public.identity_status": {
-      "name": "identity_status",
+    "public.auth_identity_status": {
+      "name": "auth_identity_status",
       "schema": "public",
       "values": [
         "active",

@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { AuthStore } from "../ports.js";
@@ -19,6 +20,20 @@ import type {
 // builder-version differences.
 
 type Db = NodePgDatabase<Record<string, never>>;
+
+// L2: primary keys are app-generated UUIDv7, so the id is time-ordered
+// and no database default is needed (schema.ts has no defaultRandom()).
+export function uuidv7(): string {
+  const bytes = randomBytes(16);
+  const ts = BigInt(Date.now());
+  for (let i = 0; i < 6; i += 1) {
+    bytes[i] = Number((ts >> BigInt(8 * (5 - i))) & 0xffn);
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x70;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = bytes.toString("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
 type Row = Record<string, unknown>;
 
 const date = (v: unknown): Date | null => (v == null ? null : v instanceof Date ? v : new Date(String(v)));
@@ -93,17 +108,42 @@ function toChallenge(r: Row): OtpChallengeRecord {
 }
 
 async function writeAudit(db: Db, event: AuditEventInput): Promise<void> {
+  // N2: each row carries the hash of the row before it and its own hash,
+  // computed in the same statement that reads the predecessor, so a
+  // deleted or edited row is detectable without touching the rows. The
+  // chain is sha256 here because the audit port carries no key yet;
+  // threading an HMAC key through it is LATER work and is named as such
+  // on #166 rather than implied to be done.
+  const canonical = JSON.stringify({
+    eventType: event.eventType,
+    outcome: event.outcome,
+    subjectIdentityId: event.subjectIdentityId ?? null,
+    sessionId: event.sessionId ?? null,
+    identifierHmac: event.identifierHmac ?? null,
+    keyVersion: event.keyVersion ?? null,
+    ipAddress: event.ipAddress ?? null,
+    userAgent: event.userAgent ?? null,
+    requestId: event.requestId ?? null,
+    metadata: event.metadata ?? {},
+  });
   await db.execute(sql`
-    insert into audit_events (
-      event_type, outcome, subject_identity_id, session_id, identifier_hmac,
-      key_version, ip_address, user_agent, request_id, metadata
-    ) values (
-      ${event.eventType}, ${event.outcome}, ${event.subjectIdentityId ?? null},
-      ${event.sessionId ?? null}, ${event.identifierHmac ?? null},
-      ${event.keyVersion ?? null}, ${event.ipAddress ?? null},
-      ${event.userAgent ?? null}, ${event.requestId ?? null},
-      ${JSON.stringify(event.metadata ?? {})}::jsonb
-    )`);
+    insert into auth_audit_events (
+      id, event_type, outcome, subject_identity_id, session_id, identifier_hmac,
+      key_version, ip_address, user_agent, request_id, metadata, prev_hash, row_hash
+    )
+    select
+      ${uuidv7()}, ${event.eventType}, ${event.outcome},
+      ${event.subjectIdentityId ?? null}, ${event.sessionId ?? null},
+      ${event.identifierHmac ?? null}, ${event.keyVersion ?? null},
+      ${event.ipAddress ?? null}, ${event.userAgent ?? null},
+      ${event.requestId ?? null}, ${JSON.stringify(event.metadata ?? {})}::jsonb,
+      p.prev,
+      encode(sha256(convert_to(p.prev || ${canonical}, 'utf8')), 'hex')
+    from (
+      select coalesce(
+        (select row_hash from auth_audit_events order by occurred_at desc, id desc limit 1), ''
+      ) as prev
+    ) p`);
 }
 
 export function createDrizzleAuthStore(db: Db): AuthStore {
@@ -120,8 +160,8 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
           i.id as identity_id_pk, i.status as status,
           i.security_version as security_version, i.last_sign_in_at as last_sign_in_at,
           i.deleted_at as deleted_at
-        from identity_identifiers ident
-        join identities i on i.id = ident.identity_id
+        from auth_identity_identifiers ident
+        join auth_identities i on i.id = ident.identity_id
         where ident.type = ${type} and ident.value_normalised = ${valueNormalised}
         limit 1`);
       const row = rows[0] as Row | undefined;
@@ -134,13 +174,13 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
 
     async getPasswordHash(identityId) {
       const { rows } = await db.execute(sql`
-        select hash from password_credentials where identity_id = ${identityId} limit 1`);
+        select hash from auth_password_credentials where identity_id = ${identityId} limit 1`);
       return rows[0] ? String((rows[0] as Row).hash) : null;
     },
 
     async getIdentity(identityId) {
       const { rows } = await db.execute(sql`
-        select * from identities where id = ${identityId} limit 1`);
+        select * from auth_identities where id = ${identityId} limit 1`);
       return rows[0] ? toIdentity(rows[0] as Row) : null;
     },
 
@@ -149,8 +189,8 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
     // read count = cap-1 and all be allowed.
     async reserveThrottle(scope, keyHmac, windowStart, cap) {
       const { rows } = await db.execute(sql`
-        insert into auth_throttle (scope, key_hmac, window_start, count)
-        values (${scope}, ${keyHmac}, ${windowStart.toISOString()}, 1)
+        insert into auth_throttle (id, scope, key_hmac, window_start, count)
+        values (${uuidv7()}, ${scope}, ${keyHmac}, ${windowStart.toISOString()}, 1)
         on conflict (scope, key_hmac, window_start)
         do update set count = auth_throttle.count + 1
         where auth_throttle.count < ${cap}
@@ -176,7 +216,7 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
     async createSession(input) {
       return db.transaction(async (tx) => {
         const locked = await tx.execute(sql`
-          select id, status, security_version from identities
+          select id, status, security_version from auth_identities
           where id = ${input.identityId} for update`);
         const identity = locked.rows[0] as Row | undefined;
         if (!identity) return null;
@@ -184,17 +224,19 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
         if (Number(identity.security_version) !== input.expectedSecurityVersion) return null;
 
         const sessionRows = await tx.execute(sql`
-          insert into sessions (
-            identity_id, platform, idle_expires_at, absolute_expires_at, ip, user_agent
+          insert into auth_sessions (
+            id, identity_id, platform, authenticated_at, idle_expires_at,
+            absolute_expires_at, ip, user_agent
           ) values (
-            ${input.identityId}, ${input.platform}, ${input.idleExpiresAt.toISOString()},
+            ${uuidv7()}, ${input.identityId}, ${input.platform}, now(),
+            ${input.idleExpiresAt.toISOString()},
             ${input.absoluteExpiresAt.toISOString()}, ${input.ip}, ${input.userAgent}
           ) returning *`);
         const session = toSession(sessionRows.rows[0] as Row);
 
         const tokenRows = await tx.execute(sql`
-          insert into refresh_tokens (session_id, parent_id, token_hash)
-          values (${session.id}, null, ${input.refreshTokenHash}) returning *`);
+          insert into auth_refresh_tokens (id, session_id, parent_id, token_hash)
+          values (${uuidv7()}, ${session.id}, null, ${input.refreshTokenHash}) returning *`);
         const refreshToken = toRefreshToken(tokenRows.rows[0] as Row);
 
         return { session, refreshToken };
@@ -203,25 +245,25 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
 
     async getSession(sessionId) {
       const { rows } = await db.execute(sql`
-        select * from sessions where id = ${sessionId} limit 1`);
+        select * from auth_sessions where id = ${sessionId} limit 1`);
       return rows[0] ? toSession(rows[0] as Row) : null;
     },
 
     async findRefreshToken(tokenHash) {
       const { rows } = await db.execute(sql`
-        select * from refresh_tokens where token_hash = ${tokenHash} limit 1`);
+        select * from auth_refresh_tokens where token_hash = ${tokenHash} limit 1`);
       return rows[0] ? toRefreshToken(rows[0] as Row) : null;
     },
 
     async getRefreshToken(id) {
       const { rows } = await db.execute(sql`
-        select * from refresh_tokens where id = ${id} limit 1`);
+        select * from auth_refresh_tokens where id = ${id} limit 1`);
       return rows[0] ? toRefreshToken(rows[0] as Row) : null;
     },
 
     async findRefreshTokenByParent(parentId) {
       const { rows } = await db.execute(sql`
-        select * from refresh_tokens where parent_id = ${parentId}
+        select * from auth_refresh_tokens where parent_id = ${parentId}
         order by created_at desc limit 1`);
       return rows[0] ? toRefreshToken(rows[0] as Row) : null;
     },
@@ -234,18 +276,18 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
       return db.transaction(async (tx) => {
         const updated = expect === "current"
           ? await tx.execute(sql`
-              update refresh_tokens set used_at = ${now.toISOString()}
+              update auth_refresh_tokens set used_at = ${now.toISOString()}
               where id = ${presentedId} and used_at is null and retired_at is null
               returning *`)
           : await tx.execute(sql`
-              update refresh_tokens set used_at = ${now.toISOString()}
+              update auth_refresh_tokens set used_at = ${now.toISOString()}
               where id = ${presentedId} and used_at is not null and retired_at is null
               returning *`);
         const presented = updated.rows[0] as Row | undefined;
         if (!presented) return null;
         const inserted = await tx.execute(sql`
-          insert into refresh_tokens (session_id, parent_id, token_hash)
-          values (${String(presented.session_id)}, ${presentedId}, ${newTokenHash})
+          insert into auth_refresh_tokens (id, session_id, parent_id, token_hash)
+          values (${uuidv7()}, ${String(presented.session_id)}, ${presentedId}, ${newTokenHash})
           returning *`);
         return toRefreshToken(inserted.rows[0] as Row);
       });
@@ -253,7 +295,7 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
 
     async retireRefreshToken(id, now) {
       const { rows } = await db.execute(sql`
-        update refresh_tokens set retired_at = ${now.toISOString()}
+        update auth_refresh_tokens set retired_at = ${now.toISOString()}
         where id = ${id} and retired_at is null
         returning id`);
       return rows.length > 0;
@@ -261,13 +303,13 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
 
     async revokeSession(sessionId, reason, now) {
       await db.execute(sql`
-        update sessions set revoked_at = ${now.toISOString()}, revoke_reason = ${reason}
+        update auth_sessions set revoked_at = ${now.toISOString()}, revoke_reason = ${reason}
         where id = ${sessionId} and revoked_at is null`);
     },
 
     async revokeAllSessions(identityId, reason, now) {
       const { rows } = await db.execute(sql`
-        update sessions set revoked_at = ${now.toISOString()}, revoke_reason = ${reason}
+        update auth_sessions set revoked_at = ${now.toISOString()}, revoke_reason = ${reason}
         where identity_id = ${identityId} and revoked_at is null
         returning id`);
       return rows.length;
@@ -275,7 +317,7 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
 
     async setIdentityStatus(identityId, status, now) {
       const { rows } = await db.execute(sql`
-        update identities set status = ${status},
+        update auth_identities set status = ${status},
           deleted_at = case when ${status} = 'deleted' then ${now.toISOString()}::timestamptz else deleted_at end
         where id = ${identityId} returning *`);
       return rows[0] ? toIdentity(rows[0] as Row) : null;
@@ -283,7 +325,7 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
 
     async touchLastSignIn(identityId, now) {
       await db.execute(sql`
-        update identities set last_sign_in_at = ${now.toISOString()}
+        update auth_identities set last_sign_in_at = ${now.toISOString()}
         where id = ${identityId}`);
     },
 
@@ -295,7 +337,7 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
     // a silent no-op.
     async touchLastActive(identityId, now) {
       await db.execute(sql`
-        update identities set last_active_at = ${now.toISOString()}
+        update auth_identities set last_active_at = ${now.toISOString()}
         where id = ${identityId}`);
     },
 
@@ -303,10 +345,10 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
     // password cannot land after a reset bumped the version.
     async updatePasswordHash(identityId, hash, expectedSecurityVersion) {
       const { rows } = await db.execute(sql`
-        update password_credentials set hash = ${hash}, updated_at = now()
+        update auth_password_credentials set hash = ${hash}, updated_at = now()
         where identity_id = ${identityId}
           and exists (
-            select 1 from identities
+            select 1 from auth_identities
             where identities.id = ${identityId}
               and identities.security_version = ${expectedSecurityVersion}
           )
@@ -324,8 +366,8 @@ export function createDrizzleOtpStore(db: Db): OtpStore {
   return {
     async reserveSend(scope, keyHmac, windowStart, cap) {
       const { rows } = await db.execute(sql`
-        insert into auth_throttle (scope, key_hmac, window_start, count)
-        values (${scope}, ${keyHmac}, ${windowStart.toISOString()}, 1)
+        insert into auth_throttle (id, scope, key_hmac, window_start, count)
+        values (${uuidv7()}, ${scope}, ${keyHmac}, ${windowStart.toISOString()}, 1)
         on conflict (scope, key_hmac, window_start)
         do update set count = auth_throttle.count + 1
         where auth_throttle.count < ${cap}
@@ -342,7 +384,7 @@ export function createDrizzleOtpStore(db: Db): OtpStore {
 
     async lastChallengeAt(identifierHmac, purpose) {
       const { rows } = await db.execute(sql`
-        select created_at from otp_challenges
+        select created_at from auth_otp_challenges
         where identifier_hmac = ${identifierHmac} and purpose = ${purpose}
         order by created_at desc limit 1`);
       return rows[0] ? date((rows[0] as Row).created_at) : null;
@@ -354,11 +396,11 @@ export function createDrizzleOtpStore(db: Db): OtpStore {
     async createChallenge(input) {
       return db.transaction(async (tx) => {
         await tx.execute(sql`
-          update otp_challenges set consumed_at = ${input.now.toISOString()}
+          update auth_otp_challenges set consumed_at = ${input.now.toISOString()}
           where identifier_hmac = ${input.identifierHmac} and purpose = ${input.purpose}
             and verified_at is null and consumed_at is null`);
         const { rows } = await tx.execute(sql`
-          insert into otp_challenges (
+          insert into auth_otp_challenges (
             id, purpose, identifier_hmac, code_hmac, key_version, identity_id,
             session_id, max_attempts, expires_at
           ) values (
@@ -372,13 +414,13 @@ export function createDrizzleOtpStore(db: Db): OtpStore {
 
     async findChallenge(id) {
       const { rows } = await db.execute(sql`
-        select * from otp_challenges where id = ${id} limit 1`);
+        select * from auth_otp_challenges where id = ${id} limit 1`);
       return rows[0] ? toChallenge(rows[0] as Row) : null;
     },
 
     async incrementAttempts(id) {
       const { rows } = await db.execute(sql`
-        update otp_challenges set attempts = attempts + 1
+        update auth_otp_challenges set attempts = attempts + 1
         where id = ${id} returning attempts`);
       return rows[0] ? Number((rows[0] as Row).attempts) : 0;
     },
@@ -387,7 +429,7 @@ export function createDrizzleOtpStore(db: Db): OtpStore {
     // can move the row, so at most one proof is issued (D-AUTH-07).
     async markVerified(id, now) {
       const { rows } = await db.execute(sql`
-        update otp_challenges set verified_at = ${now.toISOString()}
+        update auth_otp_challenges set verified_at = ${now.toISOString()}
         where id = ${id} and verified_at is null and consumed_at is null
         returning id`);
       return rows.length > 0;
@@ -395,14 +437,14 @@ export function createDrizzleOtpStore(db: Db): OtpStore {
 
     async consumeChallenge(id, now) {
       await db.execute(sql`
-        update otp_challenges set consumed_at = ${now.toISOString()}
+        update auth_otp_challenges set consumed_at = ${now.toISOString()}
         where id = ${id} and consumed_at is null`);
     },
 
     // Binding is part of the statement, not a check before it.
     async consumeProof({ id, purpose, identityId, sessionId, now }) {
       const { rows } = await db.execute(sql`
-        update otp_challenges set consumed_at = ${now.toISOString()}
+        update auth_otp_challenges set consumed_at = ${now.toISOString()}
         where id = ${id} and verified_at is not null and consumed_at is null
           and purpose = ${purpose}
           and (${identityId}::uuid is null or identity_id = ${identityId}::uuid)
@@ -427,7 +469,7 @@ export function createDrizzleSignUpStore(db: Db): SignUpStore {
     async redeemSignUp(input: RedeemSignUpInput): Promise<RedeemSignUpOutcome> {
       return db.transaction(async (tx) => {
         const consumed = await tx.execute(sql`
-          update otp_challenges set consumed_at = ${input.now.toISOString()}
+          update auth_otp_challenges set consumed_at = ${input.now.toISOString()}
           where id = ${input.proof.challengeId}
             and verified_at is not null and consumed_at is null
             and purpose = ${input.proof.purpose}
@@ -438,25 +480,26 @@ export function createDrizzleSignUpStore(db: Db): SignUpStore {
         await tx.execute(sql`savepoint account`);
         try {
           const identityRows = await tx.execute(sql`
-            insert into identities (status, security_version, last_sign_in_at)
-            values ('active', 1, ${input.now.toISOString()}) returning *`);
+            insert into auth_identities (id, status, security_version, last_sign_in_at, last_active_at)
+            values (${uuidv7()}, 'active', 1, ${input.now.toISOString()}, ${input.now.toISOString()})
+            returning *`);
           const identity = toIdentity(identityRows.rows[0] as Row);
 
           const identifierRows = await tx.execute(sql`
-            insert into identity_identifiers (identity_id, type, value_normalised, is_primary, verified_at)
-            values (${identity.id}, ${input.account.identifierType},
+            insert into auth_identity_identifiers (id, identity_id, type, value_normalised, is_primary, verified_at)
+            values (${uuidv7()}, ${identity.id}, ${input.account.identifierType},
                     ${input.account.identifierNormalised}, true, ${input.now.toISOString()})
             on conflict (type, value_normalised) do nothing
             returning *`);
           if (identifierRows.rows.length === 0) throw new DuplicateIdentifier();
 
           await tx.execute(sql`
-            insert into password_credentials (identity_id, hash, algorithm, params)
-            values (${identity.id}, ${input.account.passwordHash}, 'pbkdf2-sha256', '{}'::jsonb)`);
+            insert into auth_password_credentials (identity_id, hash)
+            values (${identity.id}, ${input.account.passwordHash})`);
 
           const sessionRows = await tx.execute(sql`
-            insert into sessions (identity_id, platform, idle_expires_at, absolute_expires_at, ip, user_agent)
-            values (${identity.id}, ${input.account.platform},
+            insert into auth_sessions (id, identity_id, platform, authenticated_at, idle_expires_at, absolute_expires_at, ip, user_agent)
+            values (${uuidv7()}, ${identity.id}, ${input.account.platform}, ${input.now.toISOString()},
                     ${input.account.idleExpiresAt.toISOString()},
                     ${input.account.absoluteExpiresAt.toISOString()},
                     ${input.account.ip}, ${input.account.userAgent})
@@ -464,8 +507,8 @@ export function createDrizzleSignUpStore(db: Db): SignUpStore {
           const session = toSession(sessionRows.rows[0] as Row);
 
           await tx.execute(sql`
-            insert into refresh_tokens (session_id, parent_id, token_hash)
-            values (${session.id}, null, ${input.account.refreshTokenHash})`);
+            insert into auth_refresh_tokens (id, session_id, parent_id, token_hash)
+            values (${uuidv7()}, ${session.id}, null, ${input.account.refreshTokenHash})`);
 
           await tx.execute(sql`release savepoint account`);
 

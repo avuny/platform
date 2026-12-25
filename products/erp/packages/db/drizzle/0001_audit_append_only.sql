@@ -1,0 +1,11 @@
+-- N1: the audit table is append-only at the database's own level.
+-- The application role may insert and select, never update or delete,
+-- so "never touch audit rows" (I2) is a permission rather than a
+-- convention someone has to remember.
+--
+-- Roles are environment-specific, so this revokes the broad default
+-- and leaves the application grant commented: a database where the app
+-- runs as the owner still records the intent, and one with a dedicated
+-- role gets the restriction by uncommenting a line at provisioning.
+revoke update, delete, truncate on table "auth_audit_events" from public;
+-- grant insert, select on table "auth_audit_events" to <app_role>;
