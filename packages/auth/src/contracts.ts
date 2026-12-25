@@ -103,3 +103,53 @@ export const signUpRequestSchema = z.object({
   password: z.string().min(1),
 });
 export type SignUpRequest = z.infer<typeof signUpRequestSchema>;
+
+// S3 account management (plan slice S3). Shapes taken from books
+// packages/contracts/src/user/schemas.ts verbatim: the change-password
+// body, the session row, the sessions list, and the revoke path param.
+// No routes and no store live here; these are the shapes the gated
+// route layer will validate against, and the ones a client can code
+// against today.
+//
+// Change email is deliberately absent: books has no change-email or
+// identifier-management route (its PATCH /users/me updates name only),
+// so there is no shape to take. That element needs a ruling before it
+// has a contract (issue #112).
+// Books PASSWORD_MIN_LENGTH (packages/contracts/src/user/constants.ts:
+// 8, with a 72-byte ceiling checked in validatePassword). Held here as
+// a literal because contracts may import only zod and ./errors.js
+// (D-0004); contracts.test.ts asserts it equals
+// authPolicy.password.minLength, so the two cannot drift apart.
+export const passwordMinLength = 8;
+
+export const changePasswordRequestSchema = z.object({
+  currentPassword: z.string().min(1),
+  // Books enforces PASSWORD_MIN_LENGTH here and the 72-byte ceiling in
+  // validatePassword (D-AUTH-05); the ceiling stays a service rule so a
+  // weak password is refused before any proof is consumed.
+  newPassword: z.string().min(passwordMinLength),
+});
+export type ChangePasswordRequest = z.infer<typeof changePasswordRequestSchema>;
+
+// Books SessionItemSchema. `current` marks the session making the
+// request; the route layer sets it, a client never sends it.
+export const sessionItemSchema = z.object({
+  id: z.string().uuid(),
+  platform: z.enum(["web", "mobile"]),
+  deviceName: z.string().nullable(),
+  ipAddress: z.string().nullable(),
+  createdAt: z.string().datetime(),
+  lastUsedAt: z.string().datetime(),
+  current: z.boolean(),
+});
+export type SessionItem = z.infer<typeof sessionItemSchema>;
+
+// Books answers a bare array here, not an envelope.
+export const sessionsListResponseSchema = z.array(sessionItemSchema);
+export type SessionsListResponse = z.infer<typeof sessionsListResponseSchema>;
+
+// DELETE /sessions/{id}: books validates the path param as a uuid.
+export const revokeSessionParamsSchema = z.object({
+  id: z.string().uuid(),
+});
+export type RevokeSessionParams = z.infer<typeof revokeSessionParamsSchema>;

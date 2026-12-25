@@ -13,6 +13,7 @@ export const authErrorsAr: Record<AuthErrorCode, string> = {
   REFRESH_TOKEN_REUSED: "تم اكتشاف مشكلة أمنية. يرجى تسجيل الدخول مجددًا.",
   UNAUTHENTICATED: "يلزم تسجيل الدخول.",
   WEAK_PASSWORD: "كلمة المرور لا تستوفي الحد الأدنى من المتطلبات.",
+  INVALID_CURRENT_PASSWORD: "كلمة المرور الحالية غير صحيحة.",
   VALIDATION_ERROR: "الطلب غير صالح.",
   OTP_INVALID: "هذا الرمز غير صحيح.",
   OTP_EXPIRED: "انتهت صلاحية هذا الرمز. اطلب رمزًا جديدًا.",
