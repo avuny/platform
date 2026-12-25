@@ -1,11 +1,22 @@
--- N1: the audit table is append-only at the database's own level.
--- The application role may insert and select, never update or delete,
--- so "never touch audit rows" (I2) is a permission rather than a
--- convention someone has to remember.
+-- N1: what this migration enforces, stated exactly.
 --
--- Roles are environment-specific, so this revokes the broad default
--- and leaves the application grant commented: a database where the app
--- runs as the owner still records the intent, and one with a dedicated
--- role gets the restriction by uncommenting a line at provisioning.
+-- It revokes update, delete and truncate on the audit table from
+-- public. In a database where the application connects as a role that
+-- is not the table owner and is not a member of the owner role, and
+-- that role was granted only insert and select, audit rows cannot be
+-- changed by the application. That is the arrangement I2 ("never touch
+-- audit rows") is meant to rest on.
+--
+-- It does not enforce that on its own. public holds none of those
+-- privileges by default, and a table owner - which is the usual shape
+-- of a development database and of an application role that ran the
+-- migrations - is unaffected by a revoke. So "append-only at the
+-- database's own level" is true only once provisioning grants the
+-- application role insert and select and nothing else.
+--
+-- The application role is environment-specific, so it is not named
+-- here. Naming it, or accepting this file as public-only with the
+-- provisioning step recorded, is the coordinator's call (#166); the
+-- grant below stays commented until that role has a name.
 revoke update, delete, truncate on table "auth_audit_events" from public;
 -- grant insert, select on table "auth_audit_events" to <app_role>;

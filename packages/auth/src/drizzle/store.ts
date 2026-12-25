@@ -45,7 +45,9 @@ function toIdentity(r: Row): Identity {
     status: r.status as Identity["status"],
     securityVersion: Number(r.security_version),
     lastSignInAt: date(r.last_sign_in_at),
-    // No last_active_at column in the approved draft; see touchLastActive.
+    // M1: last_active_at is in migration 0000 and is written on refresh
+    // by touchLastActive below, so this reads the real column and is
+    // null only before the first refresh.
     lastActiveAt: date(r.last_active_at),
     deletedAt: date(r.deleted_at),
   };
@@ -107,43 +109,87 @@ function toChallenge(r: Row): OtpChallengeRecord {
   };
 }
 
+// Canonical JSON: object keys sorted at every level. jsonb does not
+// preserve key order, so a hash over the object as written would stop
+// matching the row as soon as Postgres reordered the metadata keys.
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, v]) => v !== undefined)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(",")}}`;
+}
+
+// Advisory lock key for the audit chain. Arbitrary but fixed: every
+// append in every process takes the same key, which is the whole point.
+const AUDIT_CHAIN_LOCK = 4_155_044_100_001;
+
 async function writeAudit(db: Db, event: AuditEventInput): Promise<void> {
-  // N2: each row carries the hash of the row before it and its own hash,
-  // computed in the same statement that reads the predecessor, so a
-  // deleted or edited row is detectable without touching the rows. The
-  // chain is sha256 here because the audit port carries no key yet;
+  // N2: the chain is linear, and every column of the row is bound into
+  // it. Two properties, two mechanisms:
+  //
+  // - Linearity: the append runs inside a transaction holding a
+  //   transaction-scoped advisory lock, so the predecessor is read by
+  //   one writer at a time. Reading the predecessor without the lock
+  //   let two concurrent writers take the same prev_hash and fork the
+  //   chain, and a fork tip can then be deleted with nothing to notice
+  //   (the earlier version of this function did exactly that).
+  // - Coverage: the canonical string carries id and occurred_at as well
+  //   as the payload, so editing a row's timestamp or replacing its id
+  //   is detectable, not only editing the event fields.
+  //
+  // occurred_at is generated here and forced strictly forward when two
+  // events land in the same millisecond, because the chain order has to
+  // be a total order for verification to mean anything. The bump is one
+  // millisecond, only on collision, and never applied to the event's own
+  // clock reading otherwise.
+  //
+  // The chain is sha256 here because the audit port carries no key yet;
   // threading an HMAC key through it is LATER work and is named as such
   // on #166 rather than implied to be done.
-  const canonical = JSON.stringify({
-    eventType: event.eventType,
-    outcome: event.outcome,
-    subjectIdentityId: event.subjectIdentityId ?? null,
-    sessionId: event.sessionId ?? null,
-    identifierHmac: event.identifierHmac ?? null,
-    keyVersion: event.keyVersion ?? null,
-    ipAddress: event.ipAddress ?? null,
-    userAgent: event.userAgent ?? null,
-    requestId: event.requestId ?? null,
-    metadata: event.metadata ?? {},
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(${AUDIT_CHAIN_LOCK})`);
+    const previous = await tx.execute(sql`
+      select row_hash, occurred_at from auth_audit_events
+      order by occurred_at desc, id desc limit 1`);
+    const previousRow = previous.rows[0] as Row | undefined;
+    const previousHash = previousRow ? String(previousRow.row_hash) : "";
+    const previousAt = previousRow ? date(previousRow.occurred_at) : null;
+    const nowMs = Date.now();
+    const occurredAt = new Date(
+      previousAt ? Math.max(nowMs, previousAt.getTime() + 1) : nowMs,
+    ).toISOString();
+    const id = uuidv7();
+    const canonical = canonicalJson({
+      id,
+      occurredAt,
+      eventType: event.eventType,
+      outcome: event.outcome,
+      subjectIdentityId: event.subjectIdentityId ?? null,
+      sessionId: event.sessionId ?? null,
+      identifierHmac: event.identifierHmac ?? null,
+      keyVersion: event.keyVersion ?? null,
+      ipAddress: event.ipAddress ?? null,
+      userAgent: event.userAgent ?? null,
+      requestId: event.requestId ?? null,
+      metadata: event.metadata ?? {},
+    });
+    await tx.execute(sql`
+      insert into auth_audit_events (
+        id, occurred_at, event_type, outcome, subject_identity_id, session_id,
+        identifier_hmac, key_version, ip_address, user_agent, request_id,
+        metadata, prev_hash, row_hash
+      ) values (
+        ${id}, ${occurredAt}::timestamptz, ${event.eventType}, ${event.outcome},
+        ${event.subjectIdentityId ?? null}, ${event.sessionId ?? null},
+        ${event.identifierHmac ?? null}, ${event.keyVersion ?? null},
+        ${event.ipAddress ?? null}, ${event.userAgent ?? null},
+        ${event.requestId ?? null}, ${canonicalJson(event.metadata ?? {})}::jsonb,
+        ${previousHash},
+        encode(sha256(convert_to(${previousHash} || ${canonical}, 'utf8')), 'hex')
+      )`);
   });
-  await db.execute(sql`
-    insert into auth_audit_events (
-      id, event_type, outcome, subject_identity_id, session_id, identifier_hmac,
-      key_version, ip_address, user_agent, request_id, metadata, prev_hash, row_hash
-    )
-    select
-      ${uuidv7()}, ${event.eventType}, ${event.outcome},
-      ${event.subjectIdentityId ?? null}, ${event.sessionId ?? null},
-      ${event.identifierHmac ?? null}, ${event.keyVersion ?? null},
-      ${event.ipAddress ?? null}, ${event.userAgent ?? null},
-      ${event.requestId ?? null}, ${JSON.stringify(event.metadata ?? {})}::jsonb,
-      p.prev,
-      encode(sha256(convert_to(p.prev || ${canonical}, 'utf8')), 'hex')
-    from (
-      select coalesce(
-        (select row_hash from auth_audit_events order by occurred_at desc, id desc limit 1), ''
-      ) as prev
-    ) p`);
 }
 
 export function createDrizzleAuthStore(db: Db): AuthStore {
@@ -159,10 +205,12 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
           ident.verified_at as verified_at,
           i.id as identity_id_pk, i.status as status,
           i.security_version as security_version, i.last_sign_in_at as last_sign_in_at,
-          i.deleted_at as deleted_at
+          i.last_active_at as last_active_at, i.deleted_at as deleted_at
         from auth_identity_identifiers ident
         join auth_identities i on i.id = ident.identity_id
         where ident.type = ${type} and ident.value_normalised = ${valueNormalised}
+          and ident.tombstoned_until is null
+        order by ident.created_at desc, ident.id desc
         limit 1`);
       const row = rows[0] as Row | undefined;
       if (!row) return null;
@@ -329,12 +377,12 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
         where id = ${identityId}`);
     },
 
-    // Books updateUserLastActive on refresh. The column is additive
-    // (migration 0001): the approved draft omitted it while this port,
-    // the service's refresh path, the memory store and books all
-    // assumed it. The service wraps this call in .catch(() =>
-    // undefined), which is exactly why it must be a real write and not
-    // a silent no-op.
+    // Books updateUserLastActive on refresh. The column is in migration
+    // 0000 (M1): the approved draft omitted it while this port, the
+    // service's refresh path, the memory store and books all assumed it,
+    // and the amendment put it back. The service wraps this call in
+    // .catch(() => undefined), which is exactly why it must be a real
+    // write and not a silent no-op.
     async touchLastActive(identityId, now) {
       await db.execute(sql`
         update auth_identities set last_active_at = ${now.toISOString()}

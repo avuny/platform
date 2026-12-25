@@ -92,9 +92,9 @@ export interface AuthStore {
   touchLastSignIn(identityId: string, now: Date): Promise<void>;
   /**
    * Books updateUserLastActive on refresh. Stored in
-   * identities.last_active_at, added by migration 0001: the approved
-   * draft omitted the column while this port, the refresh path, the
-   * memory store and books all assumed it (#10, #6 11:12).
+   * identities.last_active_at, in migration 0000 (the M1 amendment):
+   * the approved draft omitted the column while this port, the refresh
+   * path, the memory store and books all assumed it (#10, #6 11:12).
    */
   touchLastActive(identityId: string, now: Date): Promise<void>;
   /**

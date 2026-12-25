@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Client, Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -255,7 +256,110 @@ withDatabase("drizzle store races against Postgres", () => {
     const failure = audits.rows.find((r) => r.outcome === "failure");
     expect(failure.metadata.reason).toBe("duplicate");
   });
+  it("does not resolve a tombstoned identifier, and resolves the live one that replaced it", async () => {
+    // H1 makes the uniques partial, so a tombstoned value can be claimed
+    // again. That makes the lookup's own filter load-bearing: without it
+    // sign-in for the new account can resolve to the erased one.
+    const store = createDrizzleAuthStore(db as never);
+    const value = "tombstoned@example.com";
+    const erased = await seedIdentity(client);
+    await client.query(
+      `insert into auth_identity_identifiers
+         (id, identity_id, type, value_normalised, is_primary, verified_at, tombstoned_until)
+       values ($1, $2, 'email', $3, false, now(), now())`,
+      [uuidv7(), erased, value],
+    );
+
+    // Only a tombstoned row: the lookup must find nothing.
+    expect(await store.findIdentifier("email", value)).toBeNull();
+
+    const live = await seedIdentity(client);
+    await client.query("update auth_identities set last_active_at = now() where id = $1", [live]);
+    await client.query(
+      `insert into auth_identity_identifiers
+         (id, identity_id, type, value_normalised, is_primary, verified_at)
+       values ($1, $2, 'email', $3, true, now())`,
+      [uuidv7(), live, value],
+    );
+
+    const found = await store.findIdentifier("email", value);
+    expect(found?.identity.id).toBe(live);
+    // The same query carries last_active_at: a lookup that forgot it left
+    // Identity.lastActiveAt null on every sign-in path.
+    expect(found?.identity.lastActiveAt).toBeInstanceOf(Date);
+  });
+
+  it("serialises concurrent audit appends into one linear chain", async () => {
+    // Two properties, both checked here because either one alone passes
+    // for a broken chain:
+    // - linearity: concurrent appends must not take the same predecessor.
+    //   Remove the advisory lock and the prev_hash values collide.
+    // - coverage: every column is bound, id and occurred_at included, so
+    //   this test recomputes each row's hash from the row as stored.
+    //   Drop a field from the canonical string and the recomputation
+    //   stops matching.
+    const store = createDrizzleAuthStore(db as never);
+    const writers = 8;
+    await Promise.all(
+      Array.from({ length: writers }, (_, i) =>
+        store.writeAudit({
+          eventType: "auth.sign_in",
+          outcome: "failure",
+          requestId: `req-${i}`,
+          metadata: { attempt: i },
+        }),
+      ),
+    );
+
+    const { rows } = await client.query(
+      `select id, occurred_at, event_type, outcome, subject_identity_id, session_id,
+              identifier_hmac, key_version, ip_address::text as ip_address, user_agent,
+              request_id, metadata, prev_hash, row_hash
+         from auth_audit_events order by occurred_at asc, id asc`,
+    );
+    expect(rows).toHaveLength(writers);
+    expect(rows[0].prev_hash).toBe("");
+    for (let i = 1; i < rows.length; i += 1) {
+      expect(rows[i].prev_hash).toBe(rows[i - 1].row_hash);
+    }
+    const predecessors = rows.slice(1).map((r) => r.prev_hash as string);
+    expect(new Set(predecessors).size).toBe(predecessors.length);
+
+    for (const row of rows) {
+      const canonical = canonicalJson({
+        id: row.id,
+        occurredAt: (row.occurred_at as Date).toISOString(),
+        eventType: row.event_type,
+        outcome: row.outcome,
+        subjectIdentityId: row.subject_identity_id,
+        sessionId: row.session_id,
+        identifierHmac: row.identifier_hmac,
+        keyVersion: row.key_version,
+        ipAddress: row.ip_address,
+        userAgent: row.user_agent,
+        requestId: row.request_id,
+        metadata: row.metadata,
+      });
+      const recomputed = createHash("sha256")
+        .update(`${row.prev_hash as string}${canonical}`, "utf8")
+        .digest("hex");
+      expect(recomputed).toBe(row.row_hash);
+    }
+  });
 });
+
+// The test recomputes the chain with its own copy of the canonical form
+// rather than importing the adapter's, so a field silently dropped from
+// the adapter's canonical string shows up as a mismatch instead of
+// agreeing with itself.
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, v]) => v !== undefined)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(",")}}`;
+}
 
 async function seedIdentity(client: Client): Promise<string> {
   // PKs are app-generated (L2), so the test supplies the id the way the
