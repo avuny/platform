@@ -369,15 +369,33 @@ export function createAuthRoutes(
       service,
       c.req.header("authorization"),
     );
-    if (!auth.ok) return respondError(c, auth);
-    const result = await service.signOut({
-      sessionId: auth.data.sessionId,
+    // 6A: an access token expires in 15 minutes, and a client that can no
+    // longer sign out keeps a live session and a live refresh token while
+    // its cookie is deleted. The refresh cookie is the credential of last
+    // resort: it identifies the same session, it is the thing the browser
+    // still holds, and the Origin check above already ran. No credential
+    // at all is still a 401.
+    const cookieToken = getCookie(c, REFRESH_COOKIE);
+    if (!auth.ok && !cookieToken) return respondError(c, auth);
+    if (auth.ok) {
+      const result = await service.signOut({
+        sessionId: auth.data.sessionId,
+        ip: clientIp(c),
+        userAgent: c.req.header("user-agent") ?? null,
+        requestId: c.req.header("x-request-id") ?? null,
+      });
+      deleteRefreshTokenCookie(c, options);
+      if (!result.ok) return respondError(c, result);
+      return c.json(true, 200);
+    }
+    const byCookie = await service.signOutWithRefreshToken({
+      refreshToken: cookieToken as string,
       ip: clientIp(c),
       userAgent: c.req.header("user-agent") ?? null,
       requestId: c.req.header("x-request-id") ?? null,
     });
     deleteRefreshTokenCookie(c, options);
-    if (!result.ok) return respondError(c, result);
+    if (!byCookie.ok) return respondError(c, byCookie);
     return c.json(true, 200);
   });
 

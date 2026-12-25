@@ -279,6 +279,40 @@ export function createAuthService(deps: AuthDeps) {
     return ok(true);
   }
 
+  /**
+   * 6A: sign-out with the refresh token as the credential.
+   *
+   * The bearer path needs an unexpired access token, so fifteen minutes
+   * after sign-in a client cannot sign out at all: the cookie is deleted
+   * in the browser while the session and its refresh token stay live for
+   * the whole idle TTL. This path finds the session from the refresh
+   * token instead. It is idempotent and reveals nothing: an unknown or
+   * already-revoked token is a success, because the caller's intent is
+   * "end this session" and there is no session left to end.
+   */
+  async function signOutWithRefreshToken(input: {
+    refreshToken: string;
+    ip: string | null;
+    userAgent: string | null;
+    requestId?: string | null;
+  }): Promise<AuthResult<true>> {
+    const at = now();
+    const presented = await store.findRefreshToken(hashRefreshToken(input.refreshToken));
+    if (!presented) return ok(true);
+    const session = await store.getSession(presented.sessionId);
+    if (session && !session.revokedAt) {
+      await store.revokeSession(session.id, "sign_out", at);
+      await store.writeAudit({
+        eventType: AuthAuditEvent.SIGN_OUT, outcome: "success",
+        subjectIdentityId: session.identityId, sessionId: session.id,
+        ipAddress: input.ip, userAgent: input.userAgent,
+        requestId: input.requestId ?? null,
+        metadata: { credential: "refresh_token" },
+      });
+    }
+    return ok(true);
+  }
+
   /** Session row checked on every request: revocation is immediate. */
   async function requireAuth(accessToken: string): Promise<
     AuthResult<{ identityId: string; sessionId: string }>
@@ -312,6 +346,6 @@ export function createAuthService(deps: AuthDeps) {
     return ok(true);
   }
 
-  return { signIn, refresh, signOut, requireAuth, suspendIdentity };
+  return { signIn, refresh, signOut, signOutWithRefreshToken, requireAuth, suspendIdentity };
 }
 export type AuthService = ReturnType<typeof createAuthService>;
