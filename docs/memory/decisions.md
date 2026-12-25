@@ -26,6 +26,16 @@ cannot be found does not count.
   package re-exports into its own database, never redeclares.
   `docs/decisions/D-0006-shared-package-schema.md`,
   `.agents/rules/30-boundaries.md`.
+- Numbered records D-0002 (zod locale ownership), D-0003
+  (package exports), D-0004 (auth contracts subpath), D-0005
+  (analyse books, don't invent), D-0007 (SaaS kernels/seeds),
+  D-0008 (test-support home): `docs/decisions/INDEX.md`.
+- 2026-12-23/24: versioning/changelog/proof rulings, gaps 1-7
+  ruled 2026-12-24 02:00 EET fleet post. `docs/versioning.md`.
+- 2026-12-25: decision 1 ruled (Khaled, delta 129) — schema as
+  drafted + #132 amendments in the #166 bundle; O1 stays out
+  of migration 1 pending Khaled's explicit line. Fleet post
+  8068123365 on #6.
 
 ## Auth rulings D-AUTH-05..08 (2026-12-22)
 

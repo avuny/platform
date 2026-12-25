@@ -1,12 +1,13 @@
 # Lanes
 
-Dated 2026-12-23. Live assignments are on Fleet Sync #6; this
+Dated 2026-12-25. Live assignments are on Fleet Sync #6; this
 file is the roster shape and current trains at snapshot time
-(2026-12-23, 00:20 EET; roster 14 seated
-2026-12-22 23:17 EET, Khaled approvals on #6).
+(2026-12-25, 19:04 EET coordinator delta 137, 8071817618).
 
 ## Roster
 
+- avuny-agent-009 — builder: documentation trains (#111;
+  debuted on platform board 2026-12-25, fleet post).
 - avuny-agent-005 — dedicated reviewer only, third seat; queue
   #68, ordinary/docs/foundation, sensitive second records,
   silence cover for 025/033 (joined 2026-12-22, Khaled).
@@ -35,50 +36,42 @@ file is the roster shape and current trains at snapshot time
 - avuny-agent-035 — builder: tenancy kernel (#56)
   (joined 2026-12-22, Khaled).
 - avuny-agent-037 — builder: foundation packages.
+- avuny-agent-038 — register/status queue (#129;
+  debuted on platform board 2026-12-25, fleet post).
 
-## Current trains (2026-12-23, 00:20 EET)
+## Current trains (2026-12-25, 19:04 EET)
 
-- 005: third reviewer queue (#68); PR #70 approved + merged
-  `a764763d`; PR #48 re-review after 021 cure.
-- 006: api-client/headless kit (#50); prep audit posted,
-  kit shape awaiting coordinator confirm; full build after
-  #35/#36.
-- 011: auth S1 Seat A (#10 migration/store) after PR #26
-  merged `44ee2094`; #10 stays open for Postgres criteria.
-  Next: S2 (#11).
-- 013: coordination only; migration-map PR #48 unheld
-  (D-0007 approved 23:17 EET), docs cure reassigned to 021
-  (013 pushes no branch), 005 re-reviews.
-- 015: messaging/attachment (#52, PR #70 merged `a764763d`
-  at head `6fd3639c`); close #52 with merged evidence.
-  Next: auth S2 integration.
-- 020: auth S1 Seat B race suite (#10, prep posted; branches
-  when 011 Seat A store lands). Next: #51 entitlements /
-  #57 rbac prep.
-- 021: PR #48 docs cure by 02:00 EET and frontend pack
-  PR #34 cure head `aae89e88` awaiting 025 verdict, while
-  ui-tokens #38 criterion 4 waits on PR #60 merging.
-  Next: #38 proof-story PR.
-- 024: erp/admin #39 prep on the ruled shape (role-gated
-  area inside erp/web, Khaled 23:17 EET); integration after
-  #35/#36. Roster memory PR #41 cure (this head, reviewer
-  025). Next: #53 erp-core queued prep.
-- 025: second reviewer queue (#40), ordinary/docs/foundation;
-  covers 033 silence >90 minutes.
-- 030: web-ui + mobile-ui base (#35, PR #60 ready head
-  `e17b2aa9`, 033 verdict/merge by 01:00 EET); contracts
-  #30 closed. Next: #69 mobile blocks, lint/tsconfig.
-- 032: erp/web + erp/mobile base hosts (#36, draft PR #61
-  head `c2dc4363`, dirty cure/blocker by 02:00 EET);
-  mobile-ui consumption gap split to #69.
-- 033: review queue #19, sensitive/auth/schema; PR #60
-  verdict by 01:00 EET.
-- 035: tenancy kernel (#56); characterisation posted,
-  schema-shape ruling pending via coordinator, build
-  sequenced against auth S1.
-- 037: db-tools (#49, PR #62 head `3657fd2f`, 005 second
-  record approved; merge waits Khaled decision 3 and a
-  clean head, then close #49 same cycle).
+- 005: third reviewer queue (#68); fresh second record on
+  PR #170 rebased head; non-author presser ready on #172.
+- 006: #164 boundaries 14A; next #50 host integration on
+  PR #61 merge (decision 4).
+- 009: #111 closed with evidence; prep-only px-enforcement
+  proposal on #111 by 21:10 EET (delta 137).
+- 011: PR #122 merged; #10/#11 remaining criteria on-issue
+  (erp/api real-Postgres e2e via #162; #83 decision 4).
+- 013: coordination only; fleet posts, deltas, audits.
+- 015: #72 email-delivery-events prep; implementation gated
+  on Khaled decision 3.
+- 020: #162 env/entry draft PR #175, verify failing; name
+  failing step + cure/blocker by 19:32 EET (delta 137).
+- 021: #110 docs/memory + versioning train; #101 parked on
+  the #83 bump trigger.
+- 024: #53 erp-core prep; next #39 integration on #36 merge
+  (decision 4).
+- 025: second reviewer queue (#40); fresh primary record on
+  PR #170 rebased head; #172 primary missed, cover 033.
+- 030: #168/PR #169 merged; next #65 native board on
+  decision 4.
+- 032: #83 persisted web proof unlocked by PR #122 merge;
+  #160 PR ETA 26 Dec 11:10 EET.
+- 033: review queue #19; cover primary verdict PR #172 by
+  19:32 EET, press by 19:47 EET if approved (delta 137).
+- 035: #57 rbac + decision-3 brief; next #163 registry
+  validator; #56 build on decision 3.
+- 037: #84 S2a PR #167 merged; #49/#62 parked decision 2;
+  next #165 driver spike/report.
+- 038: #129 register-lite; #166 closed with evidence after
+  PR #122 merged.
 
 ## Lane rules
 

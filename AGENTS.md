@@ -19,7 +19,8 @@ path you will touch. Nearest wins; exceptions are written explicitly.
 - Testing: `packages/test-support/AGENTS.md` + `README.md` (tier
   contract, advisory CI-tier step), `docs/decisions/D-0008-test-support-home.md` (#84)
 - Versioning/changelog/proof: `docs/versioning.md` (proof first,
-  bump after; root `CHANGELOG.md` is a link index only)
+  bump after; root `CHANGELOG.md` link index is created in
+  the first bump PR, entries live beside bumped packages)
 - Repo memory: `docs/memory/` (roster/lanes, decisions index,
   lessons, dated board snapshot; pointers, never copies)
 - Enforcement: `.github/workflows/`, `packages/lint-config/`
