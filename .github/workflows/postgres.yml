@@ -13,17 +13,23 @@ on:
   push:
     branches: [dev, main]
 
+permissions:
+  contents: read
+concurrency:
+  group: postgres-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   postgres:
     name: Postgres (migrate + db tests)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     # Throwaway and disposable by construction: a service container that lives
     # for this job only, literal credentials that are not secrets, and a
     # database that dies with the runner. No hosted database, no secret, no
     # provider account.
     services:
       postgres:
-        image: postgres:16
+        image: postgres:16.4 # pinned minor (#160); digest pin is a named follow-up
         env:
           POSTGRES_USER: avuny
           POSTGRES_PASSWORD: avuny
@@ -38,9 +44,9 @@ jobs:
     env:
       DATABASE_URL: postgres://avuny:avuny@127.0.0.1:5432/avuny_ci
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - name: Install the Postgres test project (outside the workspace)
@@ -69,6 +75,8 @@ jobs:
       # 2. The test project against that database. Its emptiness check stands
       #    down once a runner has recorded a migration, which is now the case.
       - name: Postgres tests against the migrated database
+        env:
+          REQUIRE_DB: "1"
         run: pnpm test:postgres
 
       # 3. A throwaway migration of this project's own: it must apply.
