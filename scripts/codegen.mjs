@@ -19,9 +19,15 @@ const tscBuild = (pkgDir) =>
 
 // Snapshot needs built @avuny/zod + @avuny/auth + erp/api dist.
 // erp/api also imports @avuny/hono + @avuny/logger (#162), whose
-// exports resolve to dist, so build them before erp/api.
+// exports resolve to dist, so build them before erp/api; @avuny/hono
+// in turn imports @avuny/utils + @avuny/contracts/errors +
+// @avuny/i18n (all dist-resolved), so the full closure builds in
+// dependency order: zod first (utils/contracts depend on it).
 for (const pkg of [
   "packages/zod",
+  "packages/utils",
+  "packages/contracts",
+  "packages/i18n",
   "packages/auth",
   "packages/logger",
   "packages/hono",
