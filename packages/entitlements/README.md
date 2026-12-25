@@ -1,0 +1,35 @@
+# @avuny/entitlements
+
+Universal entitlements kernel — pure core slice (#125), migrated
+books-first from `avuny/books` `packages/entitlements` at `a5915c8f`
+per `docs/plans/entitlements-kernel-prep.md` (#51) and D-0007.
+Books keeps running on its own copy untouched.
+
+## API
+
+- `createEntitlementResolver(registry)` — pure resolver
+  (`resolveEntitlements`, `resolveValues`); caller loads inputs,
+  passes `now`, stores the snapshot. Same inputs, same snapshot.
+- `applySubscriptionEvent` / subscription machine — pure state
+  machine, lifecycle policy injected.
+- `diffVersions`, `mergeGenerous` — plan-version diff/merge.
+- `canDisable` — feature-disable blockers as data.
+- `withTrialEntitlements(rows, keyInfo, registry)` — trial overlay.
+- `isModuleEffective`, `isFeatureEffective`, `limitFromSnapshot`,
+  `checkLimit` — pure snapshot readers; finite-only limit keys are
+  injected so storage/document quotas never read as unlimited.
+- Vocabulary: entitlement kinds, module/feature/access states,
+  subscription statuses, `LIMIT_UNLIMITED`, refusal error codes,
+  snapshot/value schemas and types.
+
+The product module registry (`keys` + `dependsOn`/`switchable`/
+`defaultOn`) is injected — the kernel imports no product catalog.
+Catalog, system plans, prices and trial/grace policy values are
+product seed (D-0007). Persistence (recompute, switches, usage,
+plan-version storage, lifecycle application, catalog sync), table
+definitions and billing are later slices; no schema here.
+
+## Who may import
+
+Any product surface or universal package. This package imports
+only `@avuny/zod`; never a product, `@avuny/db`, or drizzle.
