@@ -31,8 +31,9 @@ train re-measures used-only scope before code.
   `*_ar`/`*_en` columns — scalable translations pattern.
 - Two-layer theme: ui packages own role names and components,
   per-app `global.css` owns values; dark and light both
-  first-class, EN/AR RTL, no raw hex/px/fontSize outside
-  theme files, no Arabic letter-spacing.
+  first-class, EN/AR RTL, no raw hex or fontSize outside theme
+  files (lint-enforced); px from the token scale, review-enforced
+  until a scoped lint rule exists; no Arabic letter-spacing.
 - Headless features: shared view models/controllers, surface
   markup (web-ui/mobile-ui mirror names and props), thin
   hosts, list state in URL, features never navigate.
