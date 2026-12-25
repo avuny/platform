@@ -8,18 +8,39 @@
 import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createMemoryAuthStore } from "@avuny/auth/testing";
+import {
+  createMemoryAuthStore, createMemoryDelivery, createMemoryOtpStore,
+  createMemorySignUpStore,
+} from "@avuny/auth/testing";
 import { createErpApiApp } from "../dist/app.js";
 
-const { app } = createErpApiApp({
-  store: createMemoryAuthStore().store,
-  keys: {
-    identifierHmacKey: "openapi-snapshot-stub",
-    keyVersion: 1,
-    accessTokenKey: "openapi-snapshot-stub",
-    accessTokenKid: "snapshot",
+// Stub OTP/sign-up deps in the same commit as the mount (issue #83,
+// coordinator routing 8027748805) so the snapshot carries all seven
+// auth paths; the sign-up stub shares the OTP stub's challenge map.
+const otpMem = createMemoryOtpStore();
+const { app } = createErpApiApp(
+  {
+    store: createMemoryAuthStore().store,
+    keys: {
+      identifierHmacKey: "openapi-snapshot-stub",
+      keyVersion: 1,
+      accessTokenKey: "openapi-snapshot-stub",
+      accessTokenKid: "snapshot",
+    },
   },
-});
+  {},
+  {
+    otpStore: otpMem.store,
+    signUpStore: createMemorySignUpStore({ challenges: otpMem.challenges }).store,
+    delivery: createMemoryDelivery().delivery,
+    keys: {
+      otpSecret: "openapi-snapshot-stub",
+      keyVersion: 1,
+      proofSecret: "openapi-snapshot-stub",
+      proofKid: "snapshot",
+    },
+  },
+);
 
 const res = await app.request("/openapi.json");
 if (!res.ok) throw new Error(`openapi.json: HTTP ${res.status}`);

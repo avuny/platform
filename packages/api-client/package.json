@@ -7,9 +7,41 @@
   "private": true,
   "description": "Universal headless api-client kit: fetch mutator for Orval-generated clients, messageKey error parsing, form/cursor/list-state/boundary logic. No markup, no translations.",
   "exports": {
-    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js", "default": "./dist/index.js" },
-    "./errors": { "types": "./dist/errors.d.ts", "import": "./dist/errors.js", "default": "./dist/errors.js" },
-    "./mutator": { "types": "./dist/mutator.d.ts", "import": "./dist/mutator.js", "default": "./dist/mutator.js" }
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./errors": {
+      "types": "./dist/errors.d.ts",
+      "import": "./dist/errors.js",
+      "default": "./dist/errors.js"
+    },
+    "./mutator": {
+      "types": "./dist/mutator.d.ts",
+      "import": "./dist/mutator.js",
+      "default": "./dist/mutator.js"
+    },
+    "./form": {
+      "types": "./dist/form.d.ts",
+      "import": "./dist/form.js",
+      "default": "./dist/form.js"
+    },
+    "./cursor": {
+      "types": "./dist/cursor.d.ts",
+      "import": "./dist/cursor.js",
+      "default": "./dist/cursor.js"
+    },
+    "./list-state": {
+      "types": "./dist/list-state.d.ts",
+      "import": "./dist/list-state.js",
+      "default": "./dist/list-state.js"
+    },
+    "./boundary": {
+      "types": "./dist/boundary.d.ts",
+      "import": "./dist/boundary.js",
+      "default": "./dist/boundary.js"
+    }
   },
   "scripts": {
     "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
@@ -23,9 +55,29 @@
   },
   "devDependencies": {
     "@avuny/tsconfig": "workspace:*",
+    "@tanstack/react-query": "^5.67.0",
     "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
     "eslint": "^9.28.0",
+    "react": "^19.0.0",
+    "react-hook-form": "^7.62.0",
     "typescript": "~5.8.3",
     "vitest": "3.2.3"
+  },
+  "peerDependencies": {
+    "@tanstack/react-query": "^5.67.0",
+    "react": "^19.0.0",
+    "react-hook-form": "^7.62.0"
+  },
+  "peerDependenciesMeta": {
+    "@tanstack/react-query": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    },
+    "react-hook-form": {
+      "optional": true
+    }
   }
 }

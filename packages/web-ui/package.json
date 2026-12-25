@@ -21,6 +21,11 @@
     "./lib/*": "./src/lib/*.ts",
     "./components/*": "./src/components/*.tsx",
     "./hooks/*": "./src/hooks/*.ts",
+    "./blocks/form/fields/input-field": "./src/blocks/form/fields/input-field.tsx",
+    "./blocks/form/form-shell": "./src/blocks/form/form-shell.tsx",
+    "./blocks/form/submit-button": "./src/blocks/form/submit-button.tsx",
+    "./blocks/form/fields/otp-field": "./src/blocks/form/fields/otp-field.tsx",
+    "./blocks/multi-step/hooks/use-multi-step": "./src/blocks/multi-step/hooks/use-multi-step.ts",
     "./blocks/*": "./src/blocks/*",
     "./blocks/*/*": "./src/blocks/*/*",
     "./providers/*": "./src/providers/*.tsx"
@@ -45,6 +50,7 @@
   },
   "devDependencies": {
     "@avuny/tsconfig": "workspace:*",
+    "@avuny/ui-tokens": "workspace:*",
     "@fontsource-variable/geist": "^5.3.1",
     "@fontsource-variable/noto-sans-arabic": "^5.3.1",
     "@storybook/react-vite": "^11.0.7",

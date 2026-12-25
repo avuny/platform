@@ -1,7 +1,12 @@
-import { createAuthService, type AuthDeps } from "@avuny/auth";
+import {
+  createAuthService, createOtpService, createSignUpService,
+  type AuthDeps, type AuthService, type OtpDelivery, type OtpKeys,
+  type OtpService, type OtpStore, type SignUpService, type SignUpStore,
+} from "@avuny/auth";
 import { authErrorMessageKey, authErrorSchema } from "@avuny/auth/contracts";
 import {
-  createAuthRoutes, requireAuthFromHeader, type AuthRoutesOptions,
+  createAuthRoutes, createOtpRoutes, createSignUpRoutes,
+  requireAuthFromHeader, type AuthRoutesOptions, type OtpRoutesOptions,
 } from "@avuny/auth/hono";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import { swaggerUI } from "@hono/swagger-ui";
@@ -41,16 +46,78 @@ const meRoute = createRoute({
   },
 });
 
+/**
+ * OTP + sign-up mount deps (issue #83, coordinator routing
+ * 8027748805). Optional until the persisted store lands (Khaled
+ * decision 1): without them the app serves sign-in only, exactly as
+ * before. The sign-up service's access-token key/kid are taken from
+ * `authDeps.keys`, never passed twice, so a sign-up session is
+ * minted with the same key sign-in and `/auth/me` verify with.
+ * Cookie/platform resolution stays in `@avuny/auth/hono`; this host
+ * mounts the factories and never forks that logic.
+ */
+export interface ErpApiOtpSignUpDeps {
+  otpStore: OtpStore;
+  signUpStore: SignUpStore;
+  delivery: OtpDelivery;
+  keys: OtpKeys;
+  scheduleAfterResponse?: OtpRoutesOptions["scheduleAfterResponse"];
+  now?: () => Date;
+}
+
+export interface ErpApiApp {
+  app: OpenAPIHono;
+  auth: AuthService;
+  /** Present only when OTP/sign-up deps were mounted. */
+  otp?: OtpService;
+  signUp?: SignUpService;
+}
+
 export function createErpApiApp(
   authDeps: AuthDeps,
   routeOptions: Omit<AuthRoutesOptions, "translateError"> = {},
-) {
+  otpSignUpDeps?: ErpApiOtpSignUpDeps,
+): ErpApiApp {
   const auth = createAuthService(authDeps);
   const app = new OpenAPIHono();
   app.route(
     "/",
     createAuthRoutes(auth, { translateError: translateAuthError, ...routeOptions }),
   );
+  let otp: ReturnType<typeof createOtpService> | undefined;
+  let signUp: ReturnType<typeof createSignUpService> | undefined;
+  if (otpSignUpDeps) {
+    otp = createOtpService({
+      store: otpSignUpDeps.otpStore,
+      keys: otpSignUpDeps.keys,
+      now: otpSignUpDeps.now,
+    });
+    signUp = createSignUpService({
+      store: otpSignUpDeps.signUpStore,
+      keys: {
+        ...otpSignUpDeps.keys,
+        accessTokenKey: authDeps.keys.accessTokenKey,
+        accessTokenKid: authDeps.keys.accessTokenKid,
+      },
+      now: otpSignUpDeps.now,
+    });
+    app.route(
+      "/",
+      createOtpRoutes(otp, {
+        delivery: otpSignUpDeps.delivery,
+        scheduleAfterResponse: otpSignUpDeps.scheduleAfterResponse,
+        nodeEnv: routeOptions.nodeEnv,
+        translateError: translateAuthError,
+      }),
+    );
+    app.route(
+      "/",
+      createSignUpRoutes(signUp, {
+        ...routeOptions,
+        translateError: translateAuthError,
+      }),
+    );
+  }
   app.openapi(meRoute, async (c) => {
     const result = await requireAuthFromHeader(
       auth,
@@ -85,5 +152,5 @@ export function createErpApiApp(
     c.body(openApiDocument, 200, { "content-type": "application/json" }),
   );
   app.get("/docs", swaggerUI({ url: "/openapi.json" }));
-  return { app, auth };
+  return { app, auth, otp, signUp };
 }

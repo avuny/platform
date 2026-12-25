@@ -61,6 +61,7 @@ export const HOST_ROLES = [
   "radius",
   "font-sans",
   "font-heading",
+  "font-app",
   "neutral-h",
   "tracking-heading",
 ] as const;

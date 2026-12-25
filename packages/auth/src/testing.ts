@@ -6,11 +6,34 @@ import type {
 
 // In-memory store for tests only (plan 5.1 ./testing). Production
 // uses ./drizzle against real Postgres; race proof runs there.
-export function createMemoryAuthStore() {
-  const identities = new Map<string, Identity>();
-  const identifiers: IdentifierRecord[] = [];
-  const passwords = new Map<string, string>();
-  const sessions = new Map<string, SessionRecord>();
+// OTP/sign-up memory stores re-exported here (coordinator routing
+// 8027748805) so a composition root's tests and the OpenAPI snapshot
+// stub reach every test double through this one entry. Note the
+// sign-up store takes the OTP store's challenge map: wiring must
+// share one map instance, as production shares one database.
+export { createMemoryDelivery, createMemoryOtpStore } from "./otp/testing.js";
+export { createMemorySignUpStore } from "./signup/testing.js";
+export function createMemoryAuthStore(deps: {
+  /**
+   * Shared identity/session rows. In production the auth and sign-up
+   * stores are the same database, so a session minted by sign-up is
+   * readable by requireAuth/`/auth/me`; passing the sign-up store's
+   * maps here is what keeps that true in tests (issue #83).
+   */
+  identities?: Map<string, Identity>;
+  sessions?: Map<string, SessionRecord>;
+  /**
+   * Shared identifier/password rows, same one-database argument:
+   * passing the sign-up store's collections here is what makes
+   * sign-in after sign-up provable in tests (issue #83).
+   */
+  identifiers?: IdentifierRecord[];
+  passwords?: Map<string, string>;
+} = {}) {
+  const identities = deps.identities ?? new Map<string, Identity>();
+  const identifiers = deps.identifiers ?? [];
+  const passwords = deps.passwords ?? new Map<string, string>();
+  const sessions = deps.sessions ?? new Map<string, SessionRecord>();
   const refreshTokens = new Map<string, RefreshTokenRecord>();
   const throttle = new Map<string, number>();
   const audit: AuditEventInput[] = [];

@@ -60,3 +60,46 @@ export const apiValidationErrorSchema = z.object({
     }),
   ),
 });
+
+// S2 surface (plan 4.4). These describe the API a client sees and hold
+// under any ruling on the four open S2 divergences: nothing here decides
+// where the destination is stored, how send limits are counted, or when
+// delivery happens.
+export const sendOtpRequestSchema = z.object({
+  identifier: z.string().min(1),
+});
+export type SendOtpRequest = z.infer<typeof sendOtpRequestSchema>;
+
+// Books SendOtpResponseSchema: the code never appears in a response.
+export const sendOtpResponseSchema = z.object({
+  challengeId: z.string().min(1),
+  expiresAt: z.string(),
+  resendAvailableAt: z.string(),
+});
+export type SendOtpResponse = z.infer<typeof sendOtpResponseSchema>;
+
+export const verifyOtpRequestSchema = z.object({
+  challengeId: z.string().min(1),
+  code: z.string().min(1),
+});
+export type VerifyOtpRequest = z.infer<typeof verifyOtpRequestSchema>;
+
+export const verifyOtpResponseSchema = z.object({
+  verificationToken: z.string().min(1),
+  expiresAt: z.string(),
+});
+export type VerifyOtpResponse = z.infer<typeof verifyOtpResponseSchema>;
+
+// Sign-up redeems a proof and submits the identifier the code was sent
+// to. The proof carries only the destination's HMAC, never the
+// plaintext, so the identifier cannot be recovered from it and the body
+// is the only place it can come from. Resubmission is safe because
+// sign-up recomputes the binding HMAC from the submitted identifier and
+// refuses unless it equals the proof's: a client cannot sign up an
+// identifier it did not receive a code for.
+export const signUpRequestSchema = z.object({
+  verificationToken: z.string().min(1),
+  identifier: z.string().min(1),
+  password: z.string().min(1),
+});
+export type SignUpRequest = z.infer<typeof signUpRequestSchema>;

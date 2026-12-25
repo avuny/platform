@@ -31,6 +31,10 @@ import type {
   RefreshToken403,
   RefreshToken422,
   RefreshTokenBody,
+  SendOtp202,
+  SendOtp422,
+  SendOtp429,
+  SendOtpBody,
   SignIn200,
   SignIn401,
   SignIn403,
@@ -38,7 +42,18 @@ import type {
   SignIn429,
   SignInBody,
   SignOut401,
-  SignOut403
+  SignOut403,
+  SignUp201,
+  SignUp400,
+  SignUp401,
+  SignUp403,
+  SignUp422,
+  SignUpBody,
+  VerifyOtp200,
+  VerifyOtp400,
+  VerifyOtp422,
+  VerifyOtp429,
+  VerifyOtpBody
 } from './model';
 
 import { customInstance } from '../lib/api-mutator.ts';
@@ -303,6 +318,102 @@ export const useRefreshToken = <TError = RefreshToken401 | RefreshToken403 | Ref
       return useMutation(getRefreshTokenMutationOptions(options), queryClient);
     }
 
+export type sendOtpResponse202 = {
+  data: SendOtp202
+  status: 202
+}
+
+export type sendOtpResponse422 = {
+  data: SendOtp422
+  status: 422
+}
+
+export type sendOtpResponse429 = {
+  data: SendOtp429
+  status: 429
+}
+
+export type sendOtpResponseSuccess = (sendOtpResponse202) & {
+  headers: Headers;
+};
+export type sendOtpResponseError = (sendOtpResponse422 | sendOtpResponse429) & {
+  headers: Headers;
+};
+
+export type sendOtpResponse = (sendOtpResponseSuccess | sendOtpResponseError)
+
+export const getSendOtpUrl = () => {
+
+
+
+
+  return `/auth/send-otp`
+}
+
+/**
+ * @summary Send a one-time code
+ */
+export const sendOtp = async (sendOtpBody?: SendOtpBody, options?: Parameters<typeof customInstance>[1]): Promise<sendOtpResponse> => {
+
+  return customInstance<sendOtpResponse>(getSendOtpUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(sendOtpBody)
+  }
+);}
+
+
+
+
+
+export const getSendOtpMutationKey = () => ['sendOtp'] as const;
+
+export const getSendOtpMutationOptions = <TError = SendOtp422 | SendOtp429,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendOtp>>, TError,SendOtpMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof sendOtp>>, TError,SendOtpMutationVariables, TContext> => {
+
+const mutationKey = getSendOtpMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof sendOtp>>, SendOtpMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  sendOtp(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SendOtpMutationResult = NonNullable<Awaited<ReturnType<typeof sendOtp>>>
+    export type SendOtpMutationBody = SendOtpBody | undefined
+    export type SendOtpMutationError = SendOtp422 | SendOtp429
+    export type SendOtpMutationVariables = {data?: SendOtpBody}
+
+    /** @summary Send a one-time code */
+export const useSendOtp = <TError = SendOtp422 | SendOtp429,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendOtp>>, TError,SendOtpMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof sendOtp>>,
+        TError,
+        SendOtpMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSendOtpMutationOptions(options), queryClient);
+    }
+
 export type signInResponse200 = {
   data: SignIn200
   status: 200
@@ -503,4 +614,211 @@ export const useSignOut = <TError = SignOut401 | SignOut403,
         TContext
       > => {
       return useMutation(getSignOutMutationOptions(options), queryClient);
+    }
+
+export type signUpResponse201 = {
+  data: SignUp201
+  status: 201
+}
+
+export type signUpResponse400 = {
+  data: SignUp400
+  status: 400
+}
+
+export type signUpResponse401 = {
+  data: SignUp401
+  status: 401
+}
+
+export type signUpResponse403 = {
+  data: SignUp403
+  status: 403
+}
+
+export type signUpResponse422 = {
+  data: SignUp422
+  status: 422
+}
+
+export type signUpResponseSuccess = (signUpResponse201) & {
+  headers: Headers;
+};
+export type signUpResponseError = (signUpResponse400 | signUpResponse401 | signUpResponse403 | signUpResponse422) & {
+  headers: Headers;
+};
+
+export type signUpResponse = (signUpResponseSuccess | signUpResponseError)
+
+export const getSignUpUrl = () => {
+
+
+
+
+  return `/auth/sign-up`
+}
+
+/**
+ * @summary Create an account from a verified proof
+ */
+export const signUp = async (signUpBody?: SignUpBody, options?: Parameters<typeof customInstance>[1]): Promise<signUpResponse> => {
+
+  return customInstance<signUpResponse>(getSignUpUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(signUpBody)
+  }
+);}
+
+
+
+
+
+export const getSignUpMutationKey = () => ['signUp'] as const;
+
+export const getSignUpMutationOptions = <TError = SignUp400 | SignUp401 | SignUp403 | SignUp422,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof signUp>>, TError,SignUpMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof signUp>>, TError,SignUpMutationVariables, TContext> => {
+
+const mutationKey = getSignUpMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof signUp>>, SignUpMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  signUp(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SignUpMutationResult = NonNullable<Awaited<ReturnType<typeof signUp>>>
+    export type SignUpMutationBody = SignUpBody | undefined
+    export type SignUpMutationError = SignUp400 | SignUp401 | SignUp403 | SignUp422
+    export type SignUpMutationVariables = {data?: SignUpBody}
+
+    /** @summary Create an account from a verified proof */
+export const useSignUp = <TError = SignUp400 | SignUp401 | SignUp403 | SignUp422,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof signUp>>, TError,SignUpMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof signUp>>,
+        TError,
+        SignUpMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSignUpMutationOptions(options), queryClient);
+    }
+
+export type verifyOtpResponse200 = {
+  data: VerifyOtp200
+  status: 200
+}
+
+export type verifyOtpResponse400 = {
+  data: VerifyOtp400
+  status: 400
+}
+
+export type verifyOtpResponse422 = {
+  data: VerifyOtp422
+  status: 422
+}
+
+export type verifyOtpResponse429 = {
+  data: VerifyOtp429
+  status: 429
+}
+
+export type verifyOtpResponseSuccess = (verifyOtpResponse200) & {
+  headers: Headers;
+};
+export type verifyOtpResponseError = (verifyOtpResponse400 | verifyOtpResponse422 | verifyOtpResponse429) & {
+  headers: Headers;
+};
+
+export type verifyOtpResponse = (verifyOtpResponseSuccess | verifyOtpResponseError)
+
+export const getVerifyOtpUrl = () => {
+
+
+
+
+  return `/auth/verify-otp`
+}
+
+/**
+ * @summary Verify a one-time code and receive a proof
+ */
+export const verifyOtp = async (verifyOtpBody?: VerifyOtpBody, options?: Parameters<typeof customInstance>[1]): Promise<verifyOtpResponse> => {
+
+  return customInstance<verifyOtpResponse>(getVerifyOtpUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(verifyOtpBody)
+  }
+);}
+
+
+
+
+
+export const getVerifyOtpMutationKey = () => ['verifyOtp'] as const;
+
+export const getVerifyOtpMutationOptions = <TError = VerifyOtp400 | VerifyOtp422 | VerifyOtp429,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof verifyOtp>>, TError,VerifyOtpMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof verifyOtp>>, TError,VerifyOtpMutationVariables, TContext> => {
+
+const mutationKey = getVerifyOtpMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof verifyOtp>>, VerifyOtpMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  verifyOtp(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type VerifyOtpMutationResult = NonNullable<Awaited<ReturnType<typeof verifyOtp>>>
+    export type VerifyOtpMutationBody = VerifyOtpBody | undefined
+    export type VerifyOtpMutationError = VerifyOtp400 | VerifyOtp422 | VerifyOtp429
+    export type VerifyOtpMutationVariables = {data?: VerifyOtpBody}
+
+    /** @summary Verify a one-time code and receive a proof */
+export const useVerifyOtp = <TError = VerifyOtp400 | VerifyOtp422 | VerifyOtp429,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof verifyOtp>>, TError,VerifyOtpMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof verifyOtp>>,
+        TError,
+        VerifyOtpMutationVariables,
+        TContext
+      > => {
+      return useMutation(getVerifyOtpMutationOptions(options), queryClient);
     }
