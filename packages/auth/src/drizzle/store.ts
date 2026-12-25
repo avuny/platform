@@ -349,8 +349,8 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
         where identity_id = ${identityId}
           and exists (
             select 1 from auth_identities
-            where identities.id = ${identityId}
-              and identities.security_version = ${expectedSecurityVersion}
+            where auth_identities.id = ${identityId}
+              and auth_identities.security_version = ${expectedSecurityVersion}
           )
         returning identity_id`);
       return rows.length > 0;
@@ -402,11 +402,12 @@ export function createDrizzleOtpStore(db: Db): OtpStore {
         const { rows } = await tx.execute(sql`
           insert into auth_otp_challenges (
             id, purpose, identifier_hmac, code_hmac, key_version, identity_id,
-            session_id, max_attempts, expires_at
+            session_id, max_attempts, expires_at, created_at
           ) values (
             ${input.id}, ${input.purpose}, ${input.identifierHmac}, ${input.codeHmac},
             ${input.keyVersion}, ${input.identityId}, ${input.sessionId},
-            ${input.maxAttempts}, ${input.expiresAt.toISOString()}
+            ${input.maxAttempts}, ${input.expiresAt.toISOString()},
+            ${input.now.toISOString()}
           ) returning *`);
         return toChallenge(rows[0] as Row);
       });
