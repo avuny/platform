@@ -12,6 +12,10 @@ export const AuthErrorCode = {
   REFRESH_TOKEN_INVALID: "REFRESH_TOKEN_INVALID",
   REFRESH_TOKEN_REUSED: "REFRESH_TOKEN_REUSED",
   SESSION_NOT_FOUND: "SESSION_NOT_FOUND",
+  // S3 (books packages/contracts/src/user/errors.ts + auth
+  // errors-http-map.ts): the change-password route answers 403 when the
+  // current password is wrong. Books verbatim, immutable once shipped.
+  INVALID_CURRENT_PASSWORD: "INVALID_CURRENT_PASSWORD",
   // D-AUTH-05 (Khaled 2026-12-22): 422 on every route that sets a
   // password, validated before any proof is consumed.
   WEAK_PASSWORD: "WEAK_PASSWORD",
@@ -37,6 +41,7 @@ export const authErrorHttpStatus: Record<AuthErrorCode, number> = {
   REFRESH_TOKEN_INVALID: 401,
   REFRESH_TOKEN_REUSED: 401,
   SESSION_NOT_FOUND: 404,
+  INVALID_CURRENT_PASSWORD: 403,
   WEAK_PASSWORD: 422,
   OTP_INVALID: 400,
   OTP_EXPIRED: 400,
@@ -63,6 +68,7 @@ export const authErrorMessageKey: Record<AuthErrorCode, string> = {
   REFRESH_TOKEN_INVALID: "auth:errors.REFRESH_TOKEN_INVALID",
   REFRESH_TOKEN_REUSED: "auth:errors.REFRESH_TOKEN_REUSED",
   SESSION_NOT_FOUND: "auth:errors.SESSION_NOT_FOUND",
+  INVALID_CURRENT_PASSWORD: "auth:errors.INVALID_CURRENT_PASSWORD",
   WEAK_PASSWORD: "auth:errors.WEAK_PASSWORD",
   OTP_INVALID: "auth:errors.OTP_INVALID",
   OTP_EXPIRED: "auth:errors.OTP_EXPIRED",

@@ -13,6 +13,7 @@ export const authErrorsEn: Record<AuthErrorCode, string> = {
   REFRESH_TOKEN_REUSED: "A security issue was detected. Please sign in again.",
   UNAUTHENTICATED: "Authentication required.",
   WEAK_PASSWORD: "The password does not meet the minimum requirements.",
+  INVALID_CURRENT_PASSWORD: "The current password is incorrect.",
   VALIDATION_ERROR: "The request is invalid.",
   OTP_INVALID: "That code is not correct.",
   OTP_EXPIRED: "That code has expired. Request a new one.",
