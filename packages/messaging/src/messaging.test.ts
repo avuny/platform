@@ -3,6 +3,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it, vi } from "vitest"
 import { CaptureMessageSender } from "./capture-message-sender.js"
+import { ConsoleMessageSender } from "./console-message-sender.js"
 import { ChannelMessageSender } from "./channel-message-sender.js"
 import { otpPurposeLabel } from "./otp-purpose-label.js"
 import type { MessageSender } from "./port.js"
@@ -230,5 +231,32 @@ describe("otpPurposeLabel (books spec ported)", () => {
   it("words sign-up and password reset plainly", () => {
     expect(otpPurposeLabel("SIGN_UP")).toBe("sign-up")
     expect(otpPurposeLabel("FORGET_PASSWORD")).toBe("password reset")
+  })
+})
+
+describe("console sender message hygiene (#162)", () => {
+  it("keeps OTP code, recipient and link out of the message string", async () => {
+    const calls: Array<{ fields: unknown; message: string }> = []
+    const sender = new ConsoleMessageSender({
+      info: (fields, message) => calls.push({ fields, message }),
+      warn: () => undefined,
+      debug: () => undefined,
+    })
+    await sender.sendOtp(otp)
+    await sender.sendInvitation({
+      to: otp.to,
+      type: "email",
+      orgName: "Acme",
+      link: "https://app.example/accept?token=secret-token",
+      expiresAt: new Date("2026-12-29T00:00:00Z"),
+    })
+    for (const call of calls) {
+      expect(call.message).not.toContain("123456")
+      expect(call.message).not.toContain(otp.to)
+      expect(call.message).not.toContain("secret-token")
+    }
+    // Structured fields still carry them for the dev console;
+    // logger redaction covers `code` (packages/logger).
+    expect(calls[0]?.fields).toMatchObject({ code: "123456", to: otp.to })
   })
 })

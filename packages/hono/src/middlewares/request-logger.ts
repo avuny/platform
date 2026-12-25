@@ -2,12 +2,15 @@
 // Register first: app.use("*", requestLogger())
 import { randomUUID } from "node:crypto"
 import { createMiddleware } from "hono/factory"
-import { logger } from "@avuny/logger"
+import { logger, type Logger } from "@avuny/logger"
 
-export const requestLogger = () =>
+// The entry injects a logger constructed from validated config
+// (#162); the import-time singleton remains the default for
+// existing callers.
+export const requestLogger = (injected: Logger = logger) =>
   createMiddleware(async (c, next) => {
     const requestId = c.req.header("x-request-id") ?? randomUUID()
-    const log = logger.child({
+    const log = injected.child({
       requestId,
       method: c.req.method,
       path: c.req.path,

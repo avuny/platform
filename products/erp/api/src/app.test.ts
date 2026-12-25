@@ -1,12 +1,16 @@
 import { hashPassword } from "@avuny/auth";
 import { createMemoryAuthStore } from "@avuny/auth/testing";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import type { Logger } from "@avuny/logger";
 import type { AuthRoutesOptions } from "@avuny/auth/hono";
 import { createErpApiApp } from "./app.js";
 
 // Integration: real Hono app + real auth service (in-memory store
 // until the schema gate lets the drizzle store + Postgres land).
-async function setup(routeOptions: Omit<AuthRoutesOptions, "translateError"> = {}) {
+async function setup(
+  routeOptions: Omit<AuthRoutesOptions, "translateError"> = {},
+  docsEnabled = true,
+) {
   const mem = createMemoryAuthStore();
   mem.seedIdentity({
     identifier: {
@@ -21,7 +25,7 @@ async function setup(routeOptions: Omit<AuthRoutesOptions, "translateError"> = {
       identifierHmacKey: "test-hmac", keyVersion: 1,
       accessTokenKey: "test-signing", accessTokenKid: "k1",
     },
-  }, routeOptions);
+  }, routeOptions, undefined, { docsEnabled });
   return { app, mem };
 }
 const json = (body: unknown) => ({
@@ -115,6 +119,38 @@ describe("erp/api auth integration", () => {
     );
     const docs = await app.request("/docs");
     expect(docs.status).toBe(200);
+  });
+
+  it("docs are gated off by default (#162 7B fail-closed)", async () => {
+    const { app } = await setup({}, false);
+    expect((await app.request("/openapi.json")).status).toBe(404);
+    expect((await app.request("/docs")).status).toBe(404);
+    expect((await app.request("/health")).status).toBe(200);
+  });
+
+  it("request logging uses the injected logger, not the singleton (#162)", async () => {
+    const childLog = { info: vi.fn(), error: vi.fn() };
+    const logger = { child: vi.fn(() => childLog) } as unknown as Logger;
+    const mem = createMemoryAuthStore();
+    const { app } = createErpApiApp({
+      store: mem.store,
+      keys: {
+        identifierHmacKey: "test-hmac", keyVersion: 1,
+        accessTokenKey: "test-signing", accessTokenKid: "k1",
+      },
+    }, {}, undefined, { logger });
+    const res = await app.request("/health", {
+      headers: { "x-request-id": "req-162" },
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-request-id")).toBe("req-162");
+    expect(logger.child).toHaveBeenCalledWith(
+      expect.objectContaining({ requestId: "req-162", method: "GET", path: "/health" }),
+    );
+    expect(childLog.info).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 200 }),
+      "request completed",
+    );
   });
 
   it("mobile platform (header, books pattern) receives refresh token in body", async () => {

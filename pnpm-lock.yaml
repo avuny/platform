@@ -619,6 +619,12 @@ importers:
       '@avuny/erp-db':
         specifier: workspace:*
         version: link:../packages/db
+      '@avuny/hono':
+        specifier: workspace:*
+        version: link:../../../packages/hono
+      '@avuny/logger':
+        specifier: workspace:*
+        version: link:../../../packages/logger
       '@avuny/zod':
         specifier: workspace:*
         version: link:../../../packages/zod

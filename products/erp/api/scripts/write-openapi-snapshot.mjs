@@ -40,6 +40,9 @@ const { app } = createErpApiApp(
       proofKid: "snapshot",
     },
   },
+  // Docs gated off by default (#162 7B); snapshot generation is
+  // the explicit opt-in consumer.
+  { docsEnabled: true },
 );
 
 const res = await app.request("/openapi.json");
