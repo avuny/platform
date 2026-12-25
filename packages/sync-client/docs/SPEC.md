@@ -1,6 +1,6 @@
 # @avuny/sync-client — Specification
 
-Status: draft for owner review. This document is the
+Status: draft. This document is the
 normative specification of the reusable client sync
 engine. It defines behaviour, invariants, ports and
 conformance criteria only. Implementation history,
@@ -22,8 +22,9 @@ recorded in this file by amendment.
 ## 1. Purpose
 
 `@avuny/sync-client` is a server-authoritative,
-offline-first sync engine for a single-device client
-application. The device captures user intent locally,
+offline-first sync engine for a client application,
+which may run on one or many devices per user. The
+client captures user intent locally,
 durably, and without connectivity; the server is the
 authority that accepts, rejects, or conflicts each
 mutation; the device applies server state through a
@@ -58,7 +59,7 @@ In scope:
   and an optional streaming engine behind a port, one
   owner at a time, persisted switch state.
 - Identity scoping: every queue, checkpoint and wipe is
-  scoped to (tenant, user, device).
+  scoped by the canonical identity key (§3, §15).
 - Sign-out and identity-switch guards.
 - Local schema migration safety with a non-empty
   outbox.
@@ -91,11 +92,18 @@ Out of scope:
 
 ## 3. Terminology
 
-- **Tenant**: the isolation boundary server-side
-  (organisation, workspace, account). Opaque string id.
-- **Identity**: the triple (tenantId, userId, deviceId)
-  that scopes all local sync state. A change to any
-  component is an identity switch (§15).
+- **Tenant**: the isolation boundary, always present.
+  Opaque string id. A single-user application uses a
+  synthetic tenant; there is no tenant-less mode.
+- **Identity key**: the canonical key defined by
+  `@avuny/sync-contracts`, composed of the mandatory
+  tenantId plus userId and deviceId where the product
+  uses them. User and device are explicitly optional
+  components: absence is a distinct, recorded value in
+  the key, never an omitted filter. The identity key
+  scopes all local sync state; a change to any present
+  component, or to which components are present, is an
+  identity switch (§15).
 - **Mutation**: one client-originated intent:
   idempotency key, entity name, entity id, operation
   (create / update / delete), opaque patch payload,
@@ -118,8 +126,16 @@ Out of scope:
   and recovery, never silently dropped.
 - **Host**: the consuming application, which supplies
   ports (§6).
-- **Registry**: product-supplied entity definitions
-  (§7).
+- **Registry**: the canonical entity descriptors defined
+  by `@avuny/sync-contracts`, consumed by the client
+  with client callbacks added (§7). The client extends
+  the descriptor; it never redefines it.
+- **Dependency**: a declared prerequisite mutation, by
+  idempotency key, that must be applied before a
+  dependent mutation may apply (§9).
+- **Stale fencing**: server refusal of mutation intake
+  because the client has been offline beyond the
+  declared offline window (§9.3).
 
 ## 4. Dependency rules
 
@@ -198,13 +214,13 @@ Required ports:
   Tenant identity MUST travel in the request path or
   headers as the contracts package defines, never as a
   client-asserted body field the server must trust.
-- **Identity provider**: current (tenantId, userId,
-  deviceId), plus a change notification or a guarantee
-  the host stops the instance before identity changes.
-- **Id generator**: collision-resistant, time-ordered
-  unique ids for idempotency keys and attachment ids.
-  Ids MUST be generated once per mutation and never
-  regenerated on retry.
+- **Identity provider**: current canonical identity key
+  (mandatory tenantId; userId and deviceId where used),
+  plus a change notification or a guarantee the host
+  stops the instance before identity changes.
+- **Id generator**: UUIDv7 ids for idempotency keys and
+  attachment ids. Ids MUST be generated once per
+  mutation and never regenerated on retry.
 - **Clock**: wall-clock now, and a monotonic timer for
   scheduling. The engine MUST NOT trust wall clock for
   ordering, expiry enforcement, or checkpoint logic
@@ -246,39 +262,55 @@ Host contract rules:
 
 ## 7. Entity registry contract
 
-The product declares every synced entity in a registry.
-The engine knows entity names and mechanics only; it
-MUST NOT contain domain tables, field names, or
-per-entity branches.
+The product declares every synced entity using the
+canonical entity descriptor defined by
+`@avuny/sync-contracts`. That descriptor is the single
+authority for entity name, writability, payload schema,
+capture applicability, the client reconciliation policy
+field, and the server concurrency policy field. The
+client consumes the descriptor exactly as defined and
+adds callbacks only; it MUST NOT redefine, rename,
+subset, default, or alias any descriptor field or value.
+The descriptor fields are exactly: `entity`,
+`processingMode` (`direct` | `capture`), `readOnly`
+(boolean; no separate writable/reference flag),
+`serverConcurrencyPolicy` (`version` | `append-only` |
+`last-write-wins`), `clientReconciliationPolicy`
+(`server-wins` | `keep-local-pending` |
+`manual-conflict`), and `patchSchemaRef`. The shared
+registry example in contracts SPEC section 5.2
+(`record-a`, `record-b`, `reference-c`,
+`registryVersion: 3`) is normative here too, supplied
+unchanged to client and server.
 
-Each registry entry MUST declare:
+Client reconciliation policy and server concurrency
+policy are separate descriptor fields with separate
+meanings: the former governs how the client presents
+and resolves a conflict locally; the latter governs how
+the server arbitrates concurrent writes. The client
+MUST implement the behaviour of every canonical client
+reconciliation policy value exactly as the contracts
+package defines it, MUST NOT invent client-local policy
+names or values, and MUST NOT infer one policy from the
+other. A descriptor carrying an unknown policy value is
+a contract error at instance creation.
 
-- `name`: stable wire name. Renaming is a protocol
-  change (§14), never a refactor.
+For each canonical descriptor, the client adds only:
+
 - `table`: the local table object for synced rows.
 - `apply(tx, change)`: writes one server change (upsert
   or tombstone) inside the engine's transaction.
   MUST be deterministic, MUST NOT perform network or
   timer work, MUST NOT commit or roll back.
-- `wipeSet`: how bootstrap clears this entity's synced
-  rows for the current identity scope (§11).
-- `writable`: whether the client may enqueue mutations
-  for this entity, or it is read-only reference data.
-- `conflictPolicy`: one of `explicit` (surface to user,
-  default), `server-wins`, `client-rebase` — per entity,
-  declared, never inferred. Financially or legally
-  significant entities SHOULD be `explicit`.
-- `payloadSchema`: runtime validator for mutation
-  patches and change payloads for this entity, from the
-  contracts layer or product contracts.
-- Optional: `capturePolicy` hooks for products whose
-  server defers posting (pending-state tracking,
-  expiry, promotion trigger). The engine provides the
-  lifecycle mechanics; the product provides semantics.
-  Ordering constraints between captures (for example
-  document before its payment) MUST be declared as
-  registry dependencies, not caller folklore, if the
-  product relies on them.
+- `wipe`: how bootstrap clears this entity's synced
+  rows for the current identity key (§11).
+
+Optional client hooks (for example capture pending-state
+tracking or a promotion trigger) attach to the
+descriptor's canonical capture declaration; they do not
+add descriptor fields. Ordering constraints between
+mutations are declared per mutation as dependencies
+(§9), never as registry folklore.
 
 Registry rules:
 
@@ -295,10 +327,11 @@ Registry rules:
   round-trip, including unit/scale traps (minor vs
   major units, decimal strings vs floats). Money and
   quantities MUST NOT pass through binary floats.
-- SC-REG-4: Local entity tables MUST carry tenant scope
-  columns and indexes as §8 requires, and MUST NOT
+- SC-REG-4: Local entity tables MUST carry the identity
+  key columns and indexes as §8 requires, and MUST NOT
   rely on foreign-key cascades for sync deletes; the
-  registry wipe/delete order is explicit.
+  wipe/delete order follows the canonical descriptor
+  ordering and the client `wipe` callbacks.
 - SC-REG-5: The registry is fixed for the life of an
   instance. Adding an entity is an app upgrade (§14),
   not a runtime mutation.
@@ -312,18 +345,24 @@ definitions have one home in this package.
 
 - **outbox**: one row per pending/failed mutation.
   Columns MUST include: monotonic local sequence,
-  idempotency key (unique), tenantId, userId, deviceId,
-  entity, entityId, operation, patch payload, base
-  version, schema version, client timestamp, attempts,
-  status, last error code, next-attempt time.
+  idempotency key, the identity key columns (tenantId
+  always; userId and deviceId recorded as present value
+  or explicit absence), entity, entityId, operation,
+  patch payload, base version, schema version, declared
+  dependencies, client timestamp, attempts, status,
+  last error code, next-attempt time. Idempotency
+  uniqueness is scoped: the unique constraint is
+  (tenantId, idempotency key), never the key alone as a
+  global claim.
   SC-TBL-1: Every outbox query (list, count, drain,
-  sign-out check) MUST filter by the full identity
-  scope. There is no unscoped read path.
-- **sync_state**: one row per identity scope: checkpoint,
+  sign-out check) MUST filter by the full canonical
+  identity key, including explicit absence of optional
+  components. There is no unscoped read path.
+- **sync_state**: one row per identity key: checkpoint,
   inbound engine owner, switch-in-progress flag, last
   successful pull/push times, schema version last seen,
-  dead-letter count. Keyed by (tenantId, userId,
-  deviceId).
+  dead-letter count, recovery state (§9.3). Keyed by the
+  canonical identity key.
 - **attachment_queue**: one row per pending upload:
   identity scope, local reference, parent entity/id,
   state (§13 of attachment lifecycle, §12 numbering
@@ -337,9 +376,9 @@ definitions have one home in this package.
 Table rules:
 
 - SC-TBL-2: Generic tables MUST have unique constraints
-  that make double-enqueue of one idempotency key and
-  double-registration of one attachment impossible at
-  the storage layer, not only in code.
+  that make double-enqueue of one (tenantId, idempotency
+  key) pair and double-registration of one attachment
+  impossible at the storage layer, not only in code.
 - SC-TBL-3: Indexes MUST support the engine's access
   patterns: outbox by (scope, status, sequence);
   attachment queue by (scope, state); dead-letter by
@@ -370,7 +409,14 @@ Table rules:
   writable, payload passes the entity payload schema,
   identity scope matches the instance identity.
   Validation failure MUST leave local state untouched.
-- SC-OUT-5: Editing a record that already has a pending
+- SC-OUT-5: Enqueue MAY declare dependencies: the
+  idempotency keys of prerequisite mutations that must
+  be applied before this mutation may apply, within or
+  across batches. Declared dependencies are persisted
+  with the row, sent exactly as the contracts envelope
+  defines, and enforced by the server; the client MUST
+  NOT rely on batch position alone to express them.
+- SC-OUT-6: Editing a record that already has a pending
   mutation: the product declares per entity whether
   mutations coalesce or append. Either way, ordering
   relative to other entities' mutations and the base
@@ -391,15 +437,32 @@ Table rules:
   `failed` mark the row with the server reason code and
   stop the flush — later mutations MUST NOT overtake a
   conflicted/failed head within the same drain.
+  `dependency-blocked` keeps the row pending with its
+  original idempotency key, records the blocking
+  prerequisite, and schedules retry only after that
+  prerequisite is applied; it is neither failure nor
+  conflict and MUST NOT mint a new key.
+- SC-DRN-2a: An `applied` result for a delete of a
+  record already absent server-side (delete-absent) is
+  success: the row is deleted locally, dependents are
+  unblocked, and the subsequent feed/tombstone handling
+  (§11) MUST tolerate the already-absent local row
+  without error or resurrection.
 - SC-DRN-3 (failed-head rule): A conflicted or
   permanently failed row blocks its dependents in every
   later drain until resolved, retried under a new key
   by explicit product action, or dead-lettered by
-  explicit product action. Dependents MUST NOT silently
-  overtake in a later drain. Independent mutations
-  (declared dependency graph, §7) MAY proceed only if
-  the product declared them independent; default is
-  strict order.
+  explicit product action. Dependents — declared
+  dependencies (§9.1) and later mutations in strict
+  order — MUST NOT silently overtake in a later drain
+  or a later batch. The server enforces declared
+  in-batch dependencies; the client additionally holds
+  dependents of a failed or dependency-blocked head
+  across batches and drains until the prerequisite
+  applies or is explicitly resolved. Independent
+  mutations MAY proceed only where no dependency is
+  declared and the canonical descriptor permits
+  reordering; default is strict order.
 - SC-DRN-4: A crash after server apply but before local
   result recording MUST replay as `duplicate`, never as
   a second application and never as permanent failure.
@@ -427,15 +490,47 @@ Table rules:
   mutexes). Concurrent drain calls coalesce or queue;
   they MUST NOT double-send a batch.
 
+### 9.3 Stale fencing and recovery
+
+- SC-FENCE-1: When the server refuses mutation intake
+  because the client is outside the declared offline
+  window (stale fencing, as classified by the contracts
+  package), the client MUST preserve every pending
+  mutation verbatim: same rows, same idempotency keys,
+  same order, same dependencies. It MUST NOT silently
+  drop, expire, coalesce, or automatically re-key old
+  intent to make it acceptable.
+- SC-FENCE-2: The instance MUST enter a distinct,
+  user-visible recovery state (queryable in the state
+  snapshot, §18) that names the refusal, the pending
+  counts, and the recovery path. It is not the auth,
+  transient, or permanent-failure state.
+- SC-FENCE-3: Recovery flow: stop intake attempts,
+  bootstrap or pull to current server state under the
+  §11 safety invariants (queued intent untouched), then
+  surface each preserved mutation for explicit product/
+  user decision: resubmit as new intent, edit, or
+  discard through the guarded action. Resubmission is a
+  new mutation created by that explicit decision, linked
+  to the preserved original for audit; the engine MUST
+  NOT perform it automatically.
+- SC-FENCE-4: A crash or restart during recovery MUST
+  return to the same recovery state with the same
+  preserved rows. Recovery state is durable, not
+  in-memory.
+
 ## 10. Error taxonomy and scheduling
 
 Every failure the engine observes MUST be classified
 into exactly one class, and behaviour follows the class:
 
-- **Auth**: credentials expired, forbidden, device
-  revoked. Stop draining/pulling, surface a typed
-  event, wait for host re-authentication. MUST NOT
-  retry on a timer, MUST NOT mark rows failed.
+- **Auth**: credentials expired, forbidden, or
+  `SYNC_DEVICE_REVOKED`. Stop draining/pulling, preserve
+  the outbox and all queued state exactly, surface a
+  typed event distinguishing revocation from session
+  expiry, and wait for host re-authentication or device
+  re-registration. MUST NOT retry on a timer, MUST NOT
+  mark rows failed, MUST NOT wipe.
 - **Permanent**: the server definitively rejected this
   mutation (validation, policy, gone). Mark failed with
   reason code, apply the failed-head rule, surface.
@@ -452,6 +547,30 @@ into exactly one class, and behaviour follows the class:
 - **Local**: storage full, corrupted local row, host
   port failure. Abort transaction, surface, preserve
   queued data.
+
+Deterministic mapping. The wire classification and
+`retryable` flag from `@avuny/sync-contracts`, together
+with the HTTP status for whole-request failures or the
+per-entry result status for batch failures, map to
+exactly one client class; the client MUST NOT re-derive
+classification from message text or local heuristics:
+
+| Wire signal | Client class |
+| --- | --- |
+| classification `auth`, or HTTP 401/403, incl. `SYNC_DEVICE_REVOKED` | Auth |
+| per-entry `conflict` result | Conflict |
+| per-entry `blocked` result, `SYNC_DEPENDENCY_BLOCKED`, classification `dependency-blocked` | Transient (held, §9.2) |
+| classification `permanent`, `retryable: false`, per-entry `failed` | Permanent |
+| classification `transient`, `retryable: true`, HTTP 408/429/5xx, transport throw, unknown outcome | Transient |
+| classification `stale-client` (`SYNC_STALE_CLIENT`) | Recovery (§9.3), not a failure class |
+| response fails schema validation, unknown error code/enum, missing/extra per-entry results, version outside window | Contract |
+| storage, host-port, or other local failure with no server response | Local |
+
+- SC-ERR-0: Local failures MUST be reported as local
+  outcomes only. The engine MUST NOT fabricate a server
+  result, reason code, or per-entry status for a
+  mutation the server never decided, and MUST NOT mark
+  a row with a server outcome it did not receive.
 
 Scheduling rules:
 
@@ -630,6 +749,34 @@ that has never run against a live service.
   data. Retention, display and dead-letter handling
   follow §17/§19 privacy rules.
 
+### 13.1 Lifecycle state mapping
+
+Capture, attachment, and conflict lifecycles have one
+canonical wire state vocabulary, defined by
+`@avuny/sync-contracts`. Client internal states MUST map
+exactly onto those wire states — same names, same
+transitions — and MUST NOT introduce client-only states
+that the wire cannot express. Local bookkeeping (attempt
+counts, next-attempt time) is metadata, not state.
+
+| Lifecycle | Client rule |
+| --- | --- |
+| Capture | Internal state equals the canonical capture wire state at every observable point; transitions only along canonical edges; retryable vs terminal follows the contracts classification of the deciding result. |
+| Attachment | Queue state (§19) mirrors the canonical attachment wire state; `done` only on canonical confirm success; transient return-to-queued only where the wire state permits retry. |
+| Conflict | Open/resolved state mirrors the canonical conflict wire state; a resolution submission does not mark resolved until the server result decides it. |
+
+- SC-LIFE-1: Every canonical transition MUST have a
+  defined client behaviour for: success, retryable
+  failure (stay or return per canonical edge, same
+  idempotency key), terminal failure (visible terminal
+  state with reason code), and crash between local
+  record and server decision (recover to the last
+  durable state and reconcile by same-key retry or
+  status fetch, never guess).
+- SC-LIFE-2: A wire state or transition the client does
+  not recognise is a contract error (§10): preserve
+  local state, surface, never coerce to a known state.
+
 ## 14. Wire boundary, schema versions, unknown data
 
 - SC-WIRE-1: Every server response MUST be parsed at
@@ -678,10 +825,13 @@ Versioning:
 
 ## 15. Identity, tenancy, sign-out
 
-- SC-ID-1: Identity scope (tenantId, userId, deviceId)
-  is part of every generic-table row and every query.
-  There is no code path that reads or sends another
-  scope's queue under the current identity.
+- SC-ID-1: The canonical identity key is part of every
+  generic-table row and every query. Tenant is always
+  present (synthetic tenant for single-user apps); user
+  and device components are present or explicitly
+  absent, and absence is part of the key. There is no
+  code path that reads or sends another identity key's
+  queue under the current identity.
 - SC-ID-2: Identity switch (tenant change, user change,
   or both) MUST stop the engine, run the sign-out guard
   for the old scope, and start the new scope with its
@@ -703,23 +853,33 @@ Versioning:
   dead-letter, and local attachment files via host
   callback. Partial wipe states MUST be recoverable or
   detectable on next start.
-- SC-ID-5: Device identity is registered, not merely
-  asserted, where the server supports it: the client
-  MUST handle device-revoked as the auth class, stop
-  syncing, preserve local data, and surface distinctly
-  from session expiry.
+- SC-ID-5: Where the contracts capability set declares
+  device registration, the client MUST register the
+  device through the host port before first sync, send
+  the registered device component of the identity key,
+  and handle `SYNC_DEVICE_REVOKED` as the auth class:
+  stop draining and pulling immediately, preserve the
+  outbox and all local data, surface revocation
+  distinctly from session expiry, and resume only after
+  explicit re-registration under host control. Where
+  device registration is not declared, deviceId is
+  absent from the identity key and the client MUST NOT
+  fabricate one. Revocation MUST NOT trigger wipe,
+  re-keying, or silent re-registration.
 
-**DECISION NEEDED — tenancy model.** Options:
-(a) one identity scope per local store file, switch =
-close and open another store; simplest isolation,
-wipe = delete file, but switching cost and duplicated
-reference data. (b) multi-scope store with scope
-columns everywhere (this spec's default assumption);
-switch is cheap, every query must be scope-filtered
-forever, one missed filter is a cross-tenant leak.
-(c) one tenant per store, multiple users. The decision
-MUST be recorded before tables are finalised; SC-ID-1
-holds under every option.
+**DECISION NEEDED — local store model.** Tenant is
+always the isolation boundary; the open question is
+only local layout. Options: (a) one identity key per
+local store file, switch = close and open another
+store; simplest isolation, wipe = delete file, but
+switching cost and duplicated reference data.
+(b) multi-key store with identity-key columns
+everywhere (this spec's default assumption); switch is
+cheap, every query must be key-filtered forever, one
+missed filter is a cross-tenant leak. (c) one tenant
+per store, multiple users/devices. The decision MUST
+be recorded before tables are finalised; SC-ID-1 holds
+under every option.
 
 **DECISION NEEDED — guest / pre-account identity.**
 Products may capture data before an account exists and
@@ -901,9 +1061,11 @@ integrated, and progress records MUST say so plainly.
 3. Streaming engine adoption (§12): checkpoint-only,
    optional per product, or streaming primary; and the
    down-sync primary model it implies.
-4. Conflict default policy per entity class (§7) and
-   whether independent-mutation overtaking (§9) is ever
-   allowed.
+4. Whether independent-mutation overtaking (§9) is ever
+   allowed where no dependency is declared. (Client
+   reconciliation and server concurrency policy values
+   are canonical descriptor fields, §7, not client
+   decisions.)
 5. Encryption at rest requirement (§17): mandatory or
    per-product recorded decision.
 6. Dead-letter and failed-row retention bounds (§17,
@@ -917,9 +1079,10 @@ integrated, and progress records MUST say so plainly.
 desktop, mobile, server-to-server, single-user
 personal, guest/pre-account, and multi-user shared-data
 apps; append-only and mutable entities; small and large
-payloads within contracts limits. Identity scope may be
-a single anonymous scope; tenant/user/device are
-optional components of scope, never assumed present.
+payloads within contracts limits. A single-user app
+uses a synthetic tenant; tenant is always present,
+while user and device are optional identity-key
+components, never assumed present.
 
 22.2 No framework or runtime lock-in beyond declared
 ports: storage, transport, identity/auth, clock, id

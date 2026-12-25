@@ -5,12 +5,17 @@ decisions (§21) are recorded and the sequence gate in
 §6 opens. This plan MAY know the source system; SPEC.md
 must not.
 
-Source evidence: avuny/books `packages/sync` on main,
+Source evidence: avuny/books `packages/sync` at pinned
+commit a5915c8fb0df00975483138aba51c1e7e4ea9025,
 reviewed 2026-12-25 (sync-analysis slices 1 and 3,
-reviewer challenge). Line references are to
+reviewer challenge; Codex review cure applied to this
+plan). Line references are to
 `packages/sync/…` in books unless stated. Source size:
 14 modules, ~3,490 LOC; tests 5 files, 44 cases,
 ~1,433 LOC, all against an in-memory fake.
+
+Progress counts at cure: 93 checkboxes, 3 checked
+(docs drafting only), 90 open.
 
 Verdict carried into this plan: migrate the design, not
 the package as-is. The protocol core is sound; the
@@ -54,10 +59,10 @@ tier under ADD.
 | Item | Source evidence | Change | SPEC |
 | --- | --- | --- | --- |
 | Host port | `host.ts:86-98` configure-once | Instance factory `createSyncClient(host)`; lifecycle states; config validation listing all problems; identity provider + clock + uploader + telemetry ports added | SC-INST-*, §6 |
-| Entity handling | `checkpoint.ts:166-588` 420-line switch; `schema.ts:122-376` 11 domain tables hard-imported | Entity registry inversion: product supplies table + apply + wipeSet + conflict policy + payload schema + dependencies; engine has zero per-entity branches | §7 |
+| Entity handling | `checkpoint.ts:166-588` 420-line switch; `schema.ts:122-376` 11 domain tables hard-imported | Consume canonical descriptor from sync-contracts (authority; client reconciliation and server concurrency are separate descriptor fields); client adds callbacks only (table, apply, wipe); no client-local policy vocabulary; engine has zero per-entity branches | §7 |
 | Table injection | `host.ts:90-93` injects 2 tables while domain tables are hard-imported (theatre) | Generic tables defined in package schema subpath; entity tables only via registry | SC-TBL-*, SC-REG-4 |
 | Public API | `src/index.ts:17-29` export-* barrel, ~90 symbols incl. test resets and internals | Narrow named API, `./schema` + `./testing` subpaths, export-surface snapshot, sideEffects false, storage/ORM as peer | SC-DEP-4/5 |
-| Conflict client | `conflicts.ts:59-71` body building only; policy in header comment | Registry-declared per-entity policy; conflicted local record marking; pull must not overwrite conflicted record; multi-device test | §13 |
+| Conflict client | `conflicts.ts:59-71` body building only; policy in header comment | Implement every canonical client-reconciliation value as contracts defines; conflicted local record marking; pull must not overwrite conflicted record; multi-device test | §13 |
 | Capture lifecycle | `promotion.ts:60-170` ordering is caller folklore; lease/409/stale-recovery sound | Optional registry capturePolicy with declared dependencies; keep lease semantics client-side as mechanics, product owns meaning | §7 |
 | Sign-out guard | `signout.ts:18-23` hardcoded English string, no wipe function, no call site | Codes + counts API; scoped transactional wipe; host call-site is wiring-proof criterion | SC-ID-3/4 |
 | Bootstrap fetch | `promotion.ts:172-198` pages correctly but accumulates whole snapshot in memory, ignores counts | Streaming/staged pages, completeness verification, memory bound | SC-BOOT-2/4 |
@@ -121,6 +126,13 @@ calling the package reusable.
 | Export-surface snapshot + schema-diff test | API widening and definition drift must fail CI | SC-DEP-4, SC-MIG-4 |
 | Usage example + wiring-proof checklist in README | Assembled-but-never-started must be impossible to mistake for integrated | §20 |
 | Guest/claim identity mechanics (per SPEC decision) | No source equivalent; hardest tenancy case | §15 |
+| Declared batch dependencies + dependency-blocked handling | Server enforces in-batch dependencies; client declares, holds dependents across batches/drains, same-key retry after prerequisite | SC-OUT-5, SC-DRN-2/3 |
+| Stale-fencing recovery state + preserved-intent flow | Offline-window refusal must never drop or auto-rekey old intent | §9.3 |
+| Device registration/revocation capability handling | `SYNC_DEVICE_REVOKED`: stop, preserve outbox, surface, explicit re-registration only | SC-ID-5 |
+| Deterministic wire-to-client error mapping table | Classification/retryable + status maps to exactly one client class; local failures never fabricated as server results | §10, SC-ERR-0 |
+| Lifecycle state mapping (capture/attachment/conflict) | Internal states map exactly to canonical wire states; crash-recovery table per transition | §13.1 |
+| Delete-absent success handling | Applied delete of absent record unblocks dependents; feed tombstone tolerates absent local row | SC-DRN-2a |
+| Shared registry example consumption | One canonical descriptor example from contracts consumed unchanged by client, server and reference app in tests; drift fails CI | §7, §9 |
 
 ## 6. Sequence and gates
 
@@ -218,6 +230,29 @@ follow-up. No reliability claim without evidence.
 - Network chaos: offline, flaky, duplicate, reordered
   and slow responses; auth expiry mid-drain; server
   5xx storms; retry-after honoured.
+- Shared registry example consumption test: the
+  canonical descriptor example is consumed unchanged;
+  unknown policy values and descriptor drift fail.
+- Dependency tests: in-batch and cross-batch declared
+  dependencies, dependency-blocked same-key retry,
+  failed-head protection across drains.
+- Stale-fencing tests: intake refusal preserves rows,
+  keys and order; recovery state survives restart;
+  resubmission only by explicit decision.
+- Device revocation tests: stop, preserve, surface,
+  no silent re-registration; absent-device capability.
+- Error-mapping matrix tests: every wire
+  classification/retryable/status combination maps to
+  exactly one client class; local failure fabricates
+  no server result.
+- Lifecycle mapping tests: capture/attachment/conflict
+  internal states equal canonical wire states across
+  success, retryable, terminal and crash paths.
+- Delete-absent tests: applied success, dependents
+  unblock, tombstone tolerates absent local row.
+- Cross-package conformance tests: shared fixtures and
+  descriptor example run against client, server and
+  contracts together (see e2e phase below).
 - Identity-scope leak tests: tenant/user/guest switch
   with pending rows in every status; nothing posts,
   pulls, wipes or counts across scopes.

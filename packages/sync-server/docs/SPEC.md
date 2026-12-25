@@ -8,7 +8,13 @@ NOT, SHOULD and MAY are normative. Items marked
 **DECISION NEEDED** are open choices that must be
 resolved and recorded before the affected behaviour is
 implemented; an implementation MUST NOT silently pick a
-side.
+side. `@avuny/sync-contracts` is the authority for wire
+shapes, registry descriptor fields and values, lifecycle
+wire vocabulary, and error codes/classification. This
+specification extends those definitions with server
+behaviour; it MUST NOT redefine, rename, or fork them.
+Where this document and contracts disagree, contracts
+win and this document is defective.
 
 ## 1. Purpose
 
@@ -67,25 +73,40 @@ Out of scope, owned elsewhere:
 
 ## 3. Terminology
 
-- **Tenant**: the isolation boundary. Every kernel row,
-  query, token and feed entry belongs to exactly one
-  tenant. Called `org` in column names.
-- **Actor**: an authenticated principal (user or service)
-  acting inside one tenant. **Device**: a client
-  installation identified by a client-generated
-  `deviceId`, bound to an actor at first use (§11.4).
+- **Tenant**: the isolation boundary, always present.
+  Every kernel row, query, token and feed entry belongs
+  to exactly one tenant. A single-user or personal app
+  uses one synthetic tenant per account/installation;
+  there is no tenant-less mode. Tenant identity comes
+  from authentication/routing, never from a request body.
+- **Actor/user**: an authenticated principal acting
+  inside one tenant. User scope is explicit configuration
+  (§11.4): either tenant-only identity or tenant+user
+  identity; it is never inferred from payload fields.
+- **Device**: a client installation identified by a
+  UUIDv7 `deviceId`. Device registration is an explicit
+  configured capability (§11.4), never implicit.
+- **Identity key**: the exact scope tuple used for
+  idempotency, checkpoint, device and stale-fence state:
+  `(tenantId)` in tenant-only mode, or
+  `(tenantId, userId)` in tenant+user mode, extended
+  with `deviceId` only where §11.4 says so. Null/ absent
+  user or device values MUST NOT silently merge scopes.
 - **Entity**: a named record type declared in the
   product registry (e.g. a string name). **Entity
   instance**: one record, identified by `entityId`.
-- **Mutation**: one client-submitted change: idempotency
-  key, entity, entityId, op (`create`/`update`/`delete`),
-  opaque patch, `baseVersion`, `schemaVersion`,
-  `deviceId`, `clientTimestamp`.
+- **Mutation**: one client-submitted change in the
+  contracts envelope: UUIDv7 idempotency key, entity,
+  UUIDv7 entityId, op (`create`/`update`/`delete`),
+  opaque patch, `baseVersion`, `schemaVersion`, declared
+  batch dependencies (§7.3), and the optional fields
+  contracts defines.
 - **Capture**: a mutation accepted and stored without
   taking domain effect, awaiting promotion. **Promotion**:
   the product-defined step that turns a capture into
-  domain effect. **Delegate** entities skip capture and
-  apply directly through the product applier.
+  domain effect. Entities whose canonical descriptor has
+  processing mode `direct` apply immediately through the
+  product applier; mode `capture` uses §9.
 - **Change feed**: the ordered log of accepted changes
   used for down-sync. **Checkpoint**: an opaque,
   monotonic cursor into the feed. **Tombstone**: a feed
@@ -126,27 +147,57 @@ Dependency direction is a strict DAG:
 A product integrates by supplying one adapter object.
 The kernel MUST validate the adapter at construction
 (unknown/duplicate entity names, missing applier for a
-writable entity, capture entity without promoter when
-promotion is enabled) and fail fast with a named error,
-never at first request.
+`readOnly: false` entity, capture entity without promoter when
+promotion is enabled, missing explicit scope/device
+configuration in §11.4) and fail fast with a named
+error, never at first request.
 
-### 5.1 Entity registry
+### 5.1 Entity registry — canonical descriptor consumed
 
-Each entry declares: `name` (string), `writable`
-(boolean), `mode`: `delegate` | `capture` |
-`reference` (read-only down-sync only), patch schema
-(used by the applier, opaque to the kernel), and
-conflict policy (`version-conflict` default;
-`append-only` for entities that never conflict;
-`last-writer-wins` only where the product accepts data
-loss explicitly). The kernel MUST reject mutations for
-unregistered entities, non-writable entities, and ops
-the registry does not allow, with per-entry failures
-(§7), never by crashing the batch.
+The registry is the canonical descriptor map defined by
+`@avuny/sync-contracts`; the server consumes it and adds
+callbacks only. It MUST NOT define a server-local
+descriptor dialect. Each descriptor carries exactly the
+contracts fields, including:
+
+- `entity` (registry key, echoed for validation);
+- `processingMode`: `direct` | `capture`;
+- `readOnly` (boolean: reference data, server-owned,
+  clients MUST NOT mutate; there is no separate writable
+  or reference flag);
+- `serverConcurrencyPolicy`: `version` | `append-only`
+  | `last-write-wins`, the server-enforced policy. The
+  server MUST NOT invent synonyms or additional values;
+- `clientReconciliationPolicy`: `server-wins` |
+  `keep-local-pending` | `manual-conflict`, the
+  client-facing policy, a separate field from
+  `serverConcurrencyPolicy`. The server validates and
+  passes it through where contracts requires, but MUST
+  NOT use it to decide apply/conflict outcomes, and MUST
+  NOT collapse the two policies into one field;
+- `patchSchemaRef` (name + version of the product
+  patch/payload schema; the schema itself is opaque to
+  the kernel).
+Invalid field combinations are rejected at construction
+exactly as contracts specifies. The shared registry
+example in contracts SPEC section 5.2 (`record-a`,
+`record-b`, `reference-c`, `registryVersion: 3`) is the
+normative example here too, supplied unchanged.
+
+Server extension is callbacks only, keyed by entity
+name: an applier for each `readOnly: false` entity (§5.2) and a
+promoter where mode is `capture` (§5.3). The kernel
+MUST reject mutations for unregistered entities,
+`readOnly: true` entities, and ops the descriptor
+does not allow, with per-entry failures (§7), never by
+crashing the batch. One shared registry example fixture
+is normative across contracts, client and server
+conformance suites; a descriptor accepted by one package
+and rejected or reinterpreted by another is a defect.
 
 ### 5.2 Appliers
 
-For each writable entity: `apply(ctx, mutation, tx)`
+For each `readOnly: false` entity: `apply(ctx, mutation, tx)`
 returning `{ serverId, version, payload }`, executed
 inside the kernel's transaction. The applier MUST
 validate references, recompute any derived values, and
@@ -158,7 +209,7 @@ code; any other throw is treated as transient (§7.4).
 
 ### 5.3 Promoter (optional)
 
-Required only if any entity uses `capture` mode.
+Required only if any descriptor has processing mode `capture`.
 `promote(ctx, capture, tx-or-saga)` performs the
 product steps that give a capture domain effect, plus
 optional `precheck` (period/quota/eligibility gates)
@@ -169,7 +220,7 @@ kernel guarantees around it.
 
 A checker for the kernel operations (`push`, `pull`,
 `read`, `promote`, `resolve`, `attachments`,
-`stream-token`) plus delegated domain permissions the
+`stream-token`) plus product domain permissions the
 applier/promoter consults. The kernel MUST check the
 operation permission on every entry point, before any
 state change, and MUST NOT cache a positive decision
@@ -232,7 +283,11 @@ owned per product. All tables carry `tenant_id` (tenant)
 as a plain column the product migration constrains;
 entity is text validated against the registry — the
 kernel MUST NOT bake entity name lists into CHECK
-constraints.
+constraints. Client- and server-generated sync ids
+(mutation, entity instance, resolution, capture,
+attachment, device) are UUIDv7, validated for format;
+uniqueness constraints are stated per table and always
+include `tenant_id` where the id is tenant-scoped.
 
 1. **applied_mutations** — idempotency ledger. PK
    `(tenant_id, idempotency_key)`. Columns: payload hash,
@@ -240,8 +295,13 @@ constraints.
    claim lease expiry, stored per-entry result,
    entity/entityId, actor, device, created/updated
    timestamps. The lease columns are mandatory (§7.2).
+   Uniqueness is exactly `(tenant_id, idempotency_key)`;
+   the key is a client-generated UUIDv7, validated for
+   format, and uniqueness is never scoped by user/device
+   in a way that would let one tenant replay another
+   tenant's operation.
 2. **change_log** — the feed. Monotonic `change_id`
-   (bigserial or equivalent), org, entity, entityId,
+   (bigserial or equivalent), tenant_id, entity, entityId,
    version, op, payload (full resulting state or
    tombstone marker), origin (mutation key / online /
    promotion), created timestamp. Unique constraint on
@@ -253,24 +313,30 @@ constraints.
 4. **conflicts** — conflict records as columns, not
    schema-in-JSON: mutation key, entity, entityId,
    baseVersion, serverVersion, client patch, server
-   payload snapshot, status (`open` | `resolved` |
-   `superseded`), resolution (mode, patch, resolver,
-   resolved-at, resolution idempotency key).
+   payload snapshot, internal status (§7.5 mapping),
+   resolution (mode, patch, resolver, resolved-at,
+   UUIDv7 resolution idempotency key).
 5. **captures** — capture lifecycle rows: capture id,
-   org, entity, entityId, patch, status (§9), lease
+   tenant_id, entity, entityId, patch, internal status (§9), lease
    expiry, failure reason code, promoted reference
-   (product document id), actor/device, timestamps,
+   finalised reference (product document id, exposed as
+   contracts `finalisedId`), actor/device, timestamps,
    expiry deadline where the product sets one.
-6. **attachments** — upload rows: attachment id, org,
-   object key, declared size/type, status
-   (`presigned` | `uploaded` | `confirmed` | `failed` |
-   `expired`), parent reference (entity + entityId),
-   actor/device, timestamps.
+6. **attachments** — upload rows: attachment id, tenant_id,
+   object key, declared size/type, internal status
+   (§10A mapping, including internal `uploaded`),
+   parent reference (entity + entityId), actor/device,
+   timestamps.
 7. **audit_chain** — per-tenant hash chain: `(tenant_id,
    seq)` unique, prev hash, entry hash, canonical
    payload, created timestamp (§12).
-8. **devices** — device registry: `(tenant_id, device_id)`,
-   actor binding, first/last seen, revoked-at (§11.4).
+8. **devices** — present when device registration is
+   enabled (§11.4): `(tenant_id, device_id)` unique,
+   user binding where tenant+user identity is configured,
+   first/last seen, last successful sync, sync epoch,
+   revoked-at. When registration is explicitly disabled,
+   no device row is authoritative and revocation MUST
+   NOT be claimed.
 
 Indexes MUST cover: feed pull by `(tenant_id, change_id)`,
 latest version by `(tenant_id, entity, entity_id)`,
@@ -282,17 +348,23 @@ seq)`.
 
 ### 7.1 Batch semantics
 
-- A batch is an ordered list, size-capped by config
-  (default 100). The kernel MUST process entries
-  sequentially in submission order; later entries MAY
-  depend on earlier ones.
-- The batch response is always a success envelope with
-  one result per entry, in order: `applied`,
+- A batch is an ordered list, size-capped by contracts
+  limits. The kernel MUST process entries sequentially
+  in submission order. Entries MAY declare dependencies
+  on earlier entries in the same batch using the
+  contracts dependency field (§7.3); undeclared
+  dependence is not inferred from entity references.
+- Before any entry is processed, the kernel MUST apply
+  the whole-request gates in order: authentication,
+  authorisation, malformed envelope, device capability
+  (§11.4), and stale-client fencing (§7.7). A gate
+  failure applies no entry and burns no idempotency key.
+- Otherwise the batch response is a success envelope
+  with one result per entry, in order: `applied`,
   `duplicate`, `conflict`, or `failed` with a contracts
-  reason code. A single bad entry MUST NOT fail the
-  whole batch at the transport level. Authentication,
-  permission and malformed-envelope failures are
-  transport-level errors, before any entry is processed.
+  reason code, classification and `retryable` (§15). A
+  single bad entry MUST NOT fail the whole batch at the
+  transport level.
 - Each entry is applied in its own transaction: domain
   effect (via applier) or capture insert, change-feed
   append, conflict record, and idempotency completion
@@ -332,29 +404,62 @@ seq)`.
   retryable in-flight, never an error that burns the
   key.
 
-### 7.3 Ordering and dependence
+### 7.3 Ordering and declared batch dependencies
 
 Within a batch, order is submission order. Across
 batches and devices there is no global order guarantee
 beyond feed order (§8); products MUST NOT assume
 cross-device causality. A failed/conflicting entry does
-not roll back earlier entries in the batch; dependents
-of a failed entry are the client's responsibility to
-hold, and the kernel MUST report results precisely
-enough for the client to do so.
+not roll back earlier entries in the batch.
+
+Declared dependencies are server-enforced, not merely a
+client courtesy:
+
+- Each entry's declared dependencies MUST reference
+  mutation ids earlier in the same batch; a dependency
+  on a later, absent, duplicate-id, or self entry is a
+  per-entry permanent validation failure for the
+  dependent entry only.
+- The server tracks each prerequisite outcome while
+  processing the batch. If a prerequisite ends
+  `conflict` or `failed` (permanent or transient), or is
+  itself dependency-blocked, every transitive dependent
+  MUST be refused without invoking its applier/promoter
+  and without any domain, feed, capture or conflict
+  effect.
+- A refused dependent returns `failed` with contracts
+  code `SYNC_DEPENDENCY_BLOCKED`, classification
+  `dependency`, `retryable: true`, and the blocking
+  prerequisite id where contracts provides for it. This
+  is not a permanent rejection: it MUST NOT be stored
+  as the terminal outcome of the dependent's
+  idempotency key, MUST NOT burn the key, and the same
+  key MUST be reusable once the prerequisite is resolved
+  or resubmitted successfully.
+- Entries with no declared dependency on a failed entry
+  are processed on their own merits. Client-side holding
+  of dependents is an optimisation; correctness MUST NOT
+  depend on it.
 
 ### 7.4 Failure classification
 
-Every per-entry failure is classified `permanent`
-(validation, permission, unknown entity, key reuse,
-version conflict is its own result) or `transient`
-(infrastructure, downstream unavailable, in-flight
-lease). Transient failures MUST NOT be stored as the
-key's final result; the same key MUST be retryable and
-succeed later. Permanent failures MAY be stored, and
-the stored result MUST say so. The classification of
-every contracts error code MUST be total (compile-time
+Classification and retryability are contracts semantics
+transmitted verbatim, never re-derived locally. Every
+per-entry `failed` result MUST carry `reasonCode`,
+`classification`, and `retryable`, and the three MUST
+agree with the contracts taxonomy (§15): `permanent`
+implies `retryable: false`; `transient` and
+`dependency` imply `retryable: true`. Transient and
+dependency-blocked failures MUST NOT be stored as the
+key's terminal result; the same key MUST be retryable
+and able to succeed later. Permanent failures MAY be
+stored, and the stored result MUST say so. The mapping
+from every contracts error code to classification and
+default retryability MUST be total (compile-time
 exhaustive), so a new code cannot ship unclassified.
+Product codes extend the taxonomy through contracts
+rules and MUST declare classification and retryability;
+an undeclared product code is a construction error.
 
 ### 7.5 Versioning and conflicts
 
@@ -375,11 +480,28 @@ exhaustive), so a new code cannot ship unclassified.
   current server version, and a conflict record (§6.4)
   is stored in the same transaction. The domain state
   MUST NOT change.
-- `append-only` entities never conflict; `create` with
-  an existing entityId is a conflict unless the registry
-  declares client-idempotent create, in which case an
-  identical payload returns `duplicate`-equivalent
-  success and a different payload conflicts.
+- The descriptor `serverConcurrencyPolicy` value (contracts
+  vocabulary only) decides whether and how
+  `baseVersion` is checked; the server MUST implement
+  each contracts value exactly and MUST NOT substitute
+  client `clientReconciliationPolicy` for it. `create` with an
+  existing entityId follows the contracts rule for that
+  policy value: conflict, or duplicate-equivalent success
+  only where contracts explicitly defines idempotent
+  create for identical payloads.
+- **Delete of an absent instance is `applied`, never an
+  error and never a conflict.** If the instance never
+  existed in this tenant, the result is `applied` with
+  `serverVersion` 0 and no feed entry or tombstone is
+  created (nothing was ever visible to propagate). If a
+  tombstone already exists, the result is `applied` with
+  the tombstone's version and no second feed entry. The
+  stored idempotency result replays as `duplicate` with
+  the same `serverVersion`. A delete of a present
+  instance applies only under the concurrency policy
+  above, appends exactly one tombstone at the next
+  version, and replaying it follows the tombstone rule,
+  never a second tombstone.
 - Resolution (`keepMine` / `keepTheirs` / `merge` with
   patch) is itself an idempotent mutation against the
   current server version, recorded on the conflict row.
@@ -390,6 +512,19 @@ exhaustive), so a new code cannot ship unclassified.
   re-conflict rather than overwrite.
 - Multi-device same-actor editing is a normal case, not
   an edge case: all rules above apply unchanged.
+- Conflict lifecycle mapping (internal → wire, wire
+  vocabulary from contracts): `open` → `open`
+  (retryable only by resolution, never by resubmitting
+  the same mutation); `resolved` → `resolved`
+  (terminal); `superseded` → `superseded` (terminal;
+  the instance moved again or a newer conflict replaced
+  it, and resolution against it MUST return the
+  contracts already-resolved/superseded outcome, never
+  overwrite). Crash during conflict creation or
+  resolution rolls back with its transaction (§7.1);
+  replay of the mutation or resolution idempotency key
+  returns the stored outcome. No conflict state may be
+  exposed under a server-local synonym.
 
 ### 7.6 Schema version
 
@@ -403,6 +538,47 @@ be ignored; unknown entities fail per §5.1. The
 accepted window and the minimum supported client
 version are config, reported by the health/status
 surface (§14).
+
+### 7.7 Stale-client fencing and recovery
+
+Retention (§8.4) and the maximum supported offline
+window bound how long a client may disappear and still
+push old intent. The server MUST fence stale intake;
+it MUST NOT rely on clients volunteering to bootstrap.
+
+- The server tracks, per identity key (§3, extended by
+  device where registration is enabled), the last
+  successful sync time and a sync epoch. Bootstrap and
+  successful recovery advance the epoch; the contracts
+  fence proof (epoch/checkpoint evidence) accompanies
+  intake exactly as contracts defines.
+- If the identity's last successful sync is older than
+  the supported offline window, or the presented epoch
+  is superseded, mutation intake MUST be refused as a
+  whole-request contracts stale-client error
+  (`SYNC_STALE_CLIENT`, retryable only after recovery)
+  before any entry is processed. No entry applies, no
+  idempotency key is burned, and no capture is created.
+  Pull that would cross purged retention returns
+  checkpoint-expired (§8.4); bootstrap remains available
+  and is the recovery path.
+- Replay after idempotency-retention expiry MUST NEVER
+  apply twice. Because retention is at least the offline
+  window (§8.4), such a replay necessarily arrives from
+  a fenced stale identity or with a superseded epoch and
+  is refused by this section before intake; purging a
+  stored result MUST NOT reopen application.
+- Fate of old pending intent: entries queued before the
+  fence MUST NOT be replayed verbatim after bootstrap.
+  Recovery replaces synced state first; surviving local
+  intent is then revalidated against current server
+  state and, if still intended, submitted as new intent
+  with new UUIDv7 idempotency keys (and new
+  `baseVersion` values). Intent that no longer applies
+  is surfaced to the user/product as expired or
+  conflicted, never silently dropped and never silently
+  applied. Captures already accepted server-side follow
+  §9 expiry/voiding, not this paragraph.
 
 ## 8. Down-sync: feed, pull, bootstrap
 
@@ -460,7 +636,7 @@ option.
   change.
 - Bootstrap MUST be a snapshot, not a replay of feed
   history; its cost MUST NOT grow with feed length.
-- Reference entities (§5.1) are included in bootstrap
+- Entities with descriptor `reference: true` (§5.1) are included in bootstrap
   and pull like any other entity.
 
 ### 8.4 Checkpoint expiry and retention
@@ -476,12 +652,14 @@ option.
   be based on what was actually purged, not merely on
   age: if nothing was purged, old checkpoints still
   work.
-- Retention MUST exceed the maximum supported offline
-  duration; that duration is a product decision the
-  config must state. Purging idempotency results before
-  a client could still retry reopens double-apply;
-  applied-mutation retention MUST exceed the client's
-  maximum retry horizon.
+- Retention MUST be at least the maximum supported
+  offline window; that window is explicit config.
+  Idempotency-result and tombstone retention MUST each
+  be at least the window, and stale fencing (§7.7) MUST
+  refuse intake beyond it, so purging a stored result
+  can never reopen double-apply. A product MUST NOT
+  configure retention shorter than its declared window;
+  construction MUST reject that combination.
 - **DECISION NEEDED — retention periods** per table and
   maximum supported offline duration. Options are
   product policy (e.g. 90 days results / 180 days feed)
@@ -496,14 +674,28 @@ Applies only when capture-mode entities exist.
 (a) kernel owns the full lifecycle below for all
 products; (b) kernel owns lifecycle + lease, product
 owns all semantics via promoter; (c) capture is not
-kernel at all and products implement it over delegate
-entities. This spec assumes (b); if (c) is chosen, §9
-moves out of the kernel and captures table with it.
+kernel at all and products implement it over
+`direct`-mode entities. This spec assumes (b); if (c)
+is chosen, §9 moves out of the kernel and captures
+table with it.
 
-- States: `captured` → `promoting` (leased) →
-  `promoted` | `failed` (retryable) | `expired` |
-  `rejected` (permanent, product-decided). Every
-  transition is recorded with actor and timestamp.
+- Internal → wire lifecycle mapping (wire vocabulary
+  and DTO from contracts, including `finalisedId`):
+
+  | Internal | Wire | Retryable? | Terminal? |
+  | --- | --- | --- | --- |
+  | `captured` | `CAPTURED` | promotion may be attempted | no |
+  | `promoting` (leased) | `PROMOTING` | in-flight result is retryable; execution is not duplicated | no |
+  | `promoted` | `PROMOTED`, `finalisedId` set | replay returns same `finalisedId` | yes |
+  | `failed` | `FAILED` with `failureCode` + `retryable` | exactly as transmitted | only if `retryable: false` |
+  | `expired` | `EXPIRED` | no | yes |
+  | `rejected` (product-decided permanent refusal) | `VOIDED` | no | yes |
+
+  No other wire status may be emitted; in particular
+  internal `rejected` MUST NOT leak as a wire synonym
+  for `VOIDED`, and `finalisedId` MUST be null before
+  `PROMOTED` and stable thereafter. Every transition is
+  recorded with actor and timestamp.
 - A capture MUST NOT take domain effect, appear in the
   feed as domain state, or be visible to other devices
   as applied work, before promotion succeeds. It MAY be
@@ -524,7 +716,8 @@ moves out of the kernel and captures table with it.
   step; a failed precheck leaves the capture untouched
   with a named reason.
 - Promotion failure is data, not a transport error: the
-  response carries status and reason code. Expiry
+  response carries wire status, `finalisedId`, reason
+  code, classification and `retryable` per contracts. Expiry
   deadlines (where configured) are evaluated against
   server time, never client timestamps; clock skew on
   devices MUST NOT extend or shorten a deadline.
@@ -569,13 +762,42 @@ against a live streaming instance with a tenant-only
 visibility proof (§16). Until then it MUST be behind
 config defaulting to off.
 
+## 10A. Attachment lifecycle mapping
+
+Internal → wire mapping (wire vocabulary from contracts):
+
+| Internal | Wire | Retryable? | Terminal? |
+| --- | --- | --- | --- |
+| `presigned` | `PRESIGNED` | upload/confirm may proceed until expiry | no |
+| `uploaded` (bytes present, not yet confirmed) | `UPLOADED` | confirm may be retried; MUST NOT re-upload | no |
+| `confirmed` | `CONFIRMED` | confirm replay returns same attachment | yes |
+| `failed` | `FAILED` with reason code + `retryable` | exactly as transmitted | only if `retryable: false` |
+| `expired` | `EXPIRED` | no; a new presign is new intent | yes |
+
+Internal `uploaded` is emitted as wire `UPLOADED`
+exactly (contracts attachment states `PRESIGNED`,
+`UPLOADED`, `CONFIRMED`, `EXPIRED`, `FAILED`; no other
+wire status may be emitted), and upload alone MUST NOT link the attachment
+to its parent: only confirm transitions to `confirmed`,
+after size/type signature binding, object verification,
+and parent existence/permission checks. Crash between
+upload and confirm leaves internal `uploaded` (or
+`presigned` if upload state is unknown) recoverable by
+confirm retry until expiry; crash during confirm rolls
+back or replays idempotently to the same confirmed
+attachment, never to a second link. Presign/confirm
+ids are UUIDv7; attachment uniqueness is
+`(tenant_id, attachment_id)`.
+
 ## 11. Tenancy, isolation, security
 
 ### 11.1 Tenant scoping
 
-Every query, insert, update and delete in the kernel
-MUST be tenant-scoped. Tenant identity comes from the
-authenticated context, never from request body fields.
+Tenant is always the isolation boundary (§3), including
+synthetic single-user tenants. Every query, insert,
+update and delete in the kernel MUST be tenant-scoped.
+Tenant identity comes from the authenticated context,
+never from request body fields.
 Cross-tenant identifiers in a request (entityId,
 capture id, attachment id, conflict id, checkpoint)
 MUST behave as not-found, never as forbidden-with-
@@ -594,7 +816,7 @@ the choice recorded with the tenancy decision.
 ### 11.2 Permissions
 
 Checked per operation (§5.4) before state change.
-Delegated domain permissions are checked by
+Product domain permissions are checked by
 applier/promoter at apply/promote time, not only at
 capture time: a permission revoked between capture and
 promotion MUST block promotion.
@@ -610,18 +832,48 @@ deletion policy MUST cover them, and audit hashing MUST
 NOT make deletion impossible to honour — hash inputs
 are canonical payloads, so the deletion story
 (redaction vs chain break vs crypto-shredding) is a
-**DECISION NEEDED** item with privacy ownership.
+**DECISION NEEDED** item.
 
-### 11.4 Devices
+### 11.4 Identity scope and device capability — explicit, never implicit
 
-First use of a `deviceId` registers it bound to
-(tenant, actor). A device presenting under a different
-actor or tenant MUST be rejected or explicitly
-re-bound through a product flow, never silently
-adopted. Revocation MUST exist: a revoked device fails
-push, pull and token mint immediately. Device identity
-is not authentication; it never substitutes for actor
-credentials.
+Construction MUST require explicit configuration; there
+are no implicit defaults for either axis:
+
+- `identityScope`: `tenant` (identity key
+  `(tenantId)`) or `tenant-user` (identity key
+  `(tenantId, userId)`). The chosen key is used
+  consistently for checkpoint, stale-fence and status
+  state. Idempotency uniqueness remains exactly
+  `(tenant_id, idempotency_key)` in both modes (§6).
+- `deviceRegistration`: `disabled`, `optional`, or
+  `mandatory`.
+  - `disabled`: `deviceId` is advisory correlation only.
+    The server MUST NOT claim device trust, registration
+    or revocation, and MUST NOT reject solely for an
+    unknown device.
+  - `optional`: a presented `deviceId` is registered on
+    first use bound to the identity key; a bound device
+    presenting under a different identity key MUST be
+    rejected or explicitly re-bound through a product
+    flow, never silently adopted. Requests without a
+    device id remain allowed and are fenced by identity
+    key alone.
+  - `mandatory`: push, pull, bootstrap and token mint
+    MUST present a registered, non-revoked UUIDv7
+    `deviceId` bound to the identity key. Missing or
+    unregistered devices fail whole-request before any
+    entry is processed; a revoked device fails
+    whole-request with contracts code
+    `SYNC_DEVICE_REVOKED`, classification `auth`,
+    `retryable: false` until explicitly re-registered
+    through a product flow. No entry applies and no key
+    is burned by such a refusal.
+- Revocation, where registration is enabled, takes
+  effect immediately for push, pull, bootstrap and token
+  mint, and is recorded with actor and timestamp.
+  Device identity is not authentication; it never
+  substitutes for actor credentials, and tenant
+  isolation applies regardless of device mode.
 
 ### 11.5 Abuse bounds
 
@@ -680,8 +932,14 @@ token, run reconciliation (admin-gated). Requirements:
   validated at the boundary; invalid bodies are
   transport errors with contracts codes.
 - Status codes follow the contracts error map
-  exhaustively; per-entry failures inside a batch are
-  data (§7.1), promotion failure is data (§9).
+  exhaustively. Authentication failure is whole-request
+  401 and authorisation failure whole-request 403,
+  before any entry is processed; neither is ever a
+  per-entry result. Per-entry failures inside an
+  otherwise authorised batch are data (§7.1), promotion
+  failure is data (§9), and a version conflict is its
+  own per-entry `conflict` status (§7.5), never folded
+  into `failed`.
 - Tenant and actor come from the host app's auth
   context via injected extractors; the factory MUST NOT
   parse credentials itself.
@@ -714,13 +972,23 @@ token, run reconciliation (admin-gated). Requirements:
 ## 15. Errors
 
 All failures use contracts error codes; the kernel MUST
-NOT invent stringly-typed errors. Each code has: HTTP
-status class, failure classification (§7.4), and a
-message key; message catalogues are product-owned.
-Per-entry results carry code + classification so clients
-can decide retry vs surface-to-user without parsing
-prose. New kernel behaviour that can fail MUST add its
-code to contracts first.
+NOT invent stringly-typed errors or local synonyms.
+Each code has exactly the contracts HTTP status,
+classification, default `retryable`, and message key;
+message catalogues are product-owned. The server
+transmits classification and `retryable` per contracts
+semantics (§7.4) on every per-entry failure and on
+whole-request errors where contracts defines them, so
+clients decide retry vs surface-to-user without parsing
+prose. Authentication (401) and authorisation (403) are
+whole-request; `SYNC_DEVICE_REVOKED` is whole-request
+403, permanent, `retryable: false` until
+re-registration; dependency-blocked is per-entry,
+classification `dependency-blocked`, `retryable: true`, key not
+burned (§7.3); version conflict is per-entry status
+`conflict` with its contracts code, not `failed`. New
+kernel behaviour that can fail MUST add its code to
+contracts first.
 
 ## 16. Conformance and proof criteria
 
@@ -771,6 +1039,28 @@ real infrastructure, not fakes alone:
 10. **Boundary**: import-boundary test proves no client,
     product or domain imports; export-surface snapshot
     pins the public API.
+11. **Canonical descriptor + dependencies**: the shared
+    registry example fixture is accepted identically by
+    contracts, client and server; declared-dependency
+    batches refuse transitive dependents of a failed
+    prerequisite with `SYNC_DEPENDENCY_BLOCKED`, burn no
+    key, and succeed on resubmission after the
+    prerequisite resolves.
+12. **Scope/device/stale fencing**: tenant-only and
+    tenant+user identity keys never merge; each device
+    mode (`disabled`/`optional`/`mandatory`) behaves as
+    configured, revoked devices fail with
+    `SYNC_DEVICE_REVOKED` applying nothing; stale
+    identities are fenced before intake, replay after
+    retention expiry never applies twice, and old
+    pending intent follows §7.7 recovery.
+13. **Lifecycle + delete-absent**: capture, attachment
+    and conflict internal states expose only contracts
+    wire vocabulary (`VOIDED`, `finalisedId`, no wire
+    `uploaded`/`rejected`); delete of a never-existing
+    and of an already-tombstoned instance returns
+    `applied` with §7.5 version/feed/replay semantics
+    and creates no spurious tombstone.
 
 Until 1–6 pass, the package MUST be described as a
 documented design with unit tests, not as production
@@ -789,9 +1079,11 @@ sync.
   capture.
 - **DECISION NEEDED** personal-data deletion vs audit
   chain and stored payloads (§11.3).
-- **DECISION NEEDED** conflict policy defaults per
-  entity class (§5.1) and whether merge resolution is
-  kernel-supported or product-only.
+- **DECISION NEEDED** conflict defaults within the
+  contracts `serverConcurrencyPolicy` values (§5.1) and
+  whether merge resolution is kernel-supported or
+  product-only. Policy field names and values themselves
+  are contracts-owned and are not open here.
 
 ## 18. Genericity requirements
 
@@ -799,8 +1091,10 @@ sync.
 desktop, mobile, server-to-server, single-user
 personal, guest/pre-account, and multi-user shared-data
 apps; append-only and mutable entities; small and large
-payloads within contracts limits. Tenant is a scope
-identifier that may degenerate to a single scope;
+payloads within contracts limits. Tenant is always the
+isolation boundary and may be a synthetic single-user
+tenant (§3); user and device scope are explicit
+configuration (§11.4), never implicit;
 capture/promotion is an optional adapter policy, never
 presumed by intake, feed, or conflict handling.
 

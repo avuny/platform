@@ -1,14 +1,24 @@
 # @avuny/sync-contracts — Implementation plan
 
-This plan MAY know the source: `avuny/books`
+This plan MAY know the source: `avuny/books` at pinned
+commit `a5915c8fb0df00975483138aba51c1e7e4ea9025`,
 `packages/contracts/src/sync/` (constants.ts 169 lines,
 schemas.ts 627, errors.ts 39, locales/, tests) plus the
 server error map in
 `apps/server/src/api/modules/sync/sync.errors.ts`.
-Evidence: sync-analysis slices 02/03 and reviewer
-challenge 04 (2026-12-25). The SPEC.md beside this file
+All file:line evidence below is against that pinned
+commit; re-pin explicitly when evidence is refreshed,
+never silently. Evidence: sync-analysis slices 02/03,
+reviewer challenge 04, and the accepted Codex review
+cure on PR #180 (2026-12-25), which made this package
+the actual authority: one canonical definition, one wire
+vocabulary, one conformance baseline. Client/server
+extend, never redefine. The SPEC.md beside this file
 is pure and must stay that way; this plan is where
-provenance lives.
+provenance lives. Decision owners: Khaled + coordinator
+013 for SPEC D1-D6 unless a phase says otherwise.
+
+Progress counts at cure: 55 checkboxes, 4 checked, 51 open (see PROGRESS.md).
 
 Classification per part: COPY (take as-is), ENHANCE
 (take and generalise), FIX (take only with the named
@@ -22,14 +32,14 @@ source equivalent).
 | Part | Source | Notes |
 | --- | --- | --- |
 | Mutation envelope fields | schemas.ts:48-59 | id/entity/entityId/op/patch/baseVersion/schemaVersion/deviceId/clientTimestamp; entity type changes under ENHANCE |
-| Batch shape, per-entry results, always-200 | schemas.ts:61-100 | add `retryable` (ADD) |
+| Batch shape, per-entry results, always-200 | schemas.ts:61-100 | add `retryable`, `classification`, `blocked` status (ADD) |
 | Pull query/response, change shape | schemas.ts:244-276 | checkpoint opaque, limit 500 |
 | Bootstrap query/response + counts | schemas.ts:357-393 | semantics change under FIX (snapshot) |
 | Conflict DTO + resolve request/response | schemas.ts:395-439 | keepMine/keepTheirs/merge, resolutionId idempotency |
 | Presign/confirm/attachment DTO shapes | schemas.ts:454-530 | binding changes under FIX |
 | Capture DTO + promote/recover responses | schemas.ts:297-343, 541-551 | field renames to generic (finalisedId) |
 | Status/health/token response shapes | schemas.ts:278-295, 578-625 | tenant echo is SPEC D2 |
-| Mutation/change/capture/attachment status enums | constants.ts:46-55, 63-72, 130-136 | |
+| Status enum seeds | constants.ts:46-55, 63-72, 130-136 | canonical lifecycle tables in SPEC 10.1/11.3/12.1 govern; source enums are input only |
 | Limits: batch 100, page 500, presign/lease 900s, retention 90d | constants.ts:75-90, 114-127 | become SPEC section 14 defaults |
 | Error-code-as-const-object pattern + exhaustive HTTP map typecheck | errors.ts, sync.errors.ts:12-135 | codes split under ENHANCE/DELETE |
 
@@ -37,7 +47,7 @@ source equivalent).
 
 | Part | Source | Enhancement |
 | --- | --- | --- |
-| Entity type | constants.ts:18-41 closed enum | registry-validated string + descriptor types (SPEC 5); no entity names in package |
+| Entity type | constants.ts:18-41 closed enum | canonical registry descriptor (SPEC 5.2): processingMode, readOnly, serverConcurrencyPolicy, clientReconciliationPolicy as separate fields, patchSchemaRef; same descriptor accepted unchanged by client and server; no entity names in package |
 | Error taxonomy | errors.ts 30 codes | generic subset only; add SYNC_CAPTURE_EXPIRED (renamed), SYNC_STREAM_NOT_CONFIGURED (renamed), SYNC_RATE_LIMITED, SYNC_INTERNAL; each code gains message key + default retryability (SPEC 13) |
 | Audit event names | constants.ts:151-169 tied to activity-log type | generic string union owned here; product maps to its log |
 | Stream names | constants.ts:143-149 fixed list | `streams: string[]` from product config |
@@ -61,6 +71,13 @@ source equivalent).
 | No patch/batch size limits | schemas.ts envelope | SPEC 14 limits + error shapes |
 | reasonCode free string, reason localised in contract | schemas.ts:77-95 | code from taxonomy or product namespace; message keys only, no catalogues (SPEC 13.1) |
 | clientTimestamp could drive expiry | constants.ts:79 72h rule | server-time-only rule (SPEC 8.5) |
+| No declared batch dependencies; dependents could apply after prerequisite failure | schemas.ts:48-64 (no dependency field) | `dependsOn` + server enforcement + `blocked` result, key never burned (SPEC 6.5, 7.5) |
+| Scope/tenancy implicit; orgId echoed in DTOs, user/device optionality undefined | schemas.ts:299, 509, 567 | canonical scope model: tenant always (synthetic single-user), user/device optional with representations + switching rules (SPEC 3.1) |
+| Replay after retention could re-apply; no stale-client fencing | constants.ts:75 retention only | fencing refusal + pending-mutation fates, never auto-rekey/drop (SPEC 8.7) |
+| Lifecycle vocabularies drift (voided/rejected, missing uploaded/superseded) | constants.ts:63-72, 130-136 | one wire vocabulary + transition tables (SPEC 10.1, 11.3, 12.1); VOIDED only, UPLOADED and superseded defined |
+| Error retryability implied per side; no transmitted classification | errors.ts, sync.errors.ts | classification transmitted + derivation rules; auth whole-request, conflict own status (SPEC 13.5) |
+| Delete-absent semantics unspecified beyond applied | slice 02 pull/bootstrap | version/feed/tombstone/replay semantics (SPEC 9.7) |
+| Id formats loose UUID | schemas.ts:48-59 | UUIDv7 standardised for mutation/entity/dependency/resolution ids, permitted formats explicit (SPEC 6.6) |
 
 ### DELETE (do not migrate)
 
@@ -78,8 +95,16 @@ source equivalent).
 
 ### ADD (no source equivalent)
 
-- Entity registry descriptor types + validation helper
-  signature (SPEC 5.2).
+- Canonical entity registry descriptor types + validation
+  helper + shared registry example fixture (SPEC 5.2),
+  consumed unchanged by client and server conformance.
+- `dependsOn` declaration + `blocked` result +
+  SYNC_DEPENDENCY_BLOCKED.
+- Canonical scope types + identity-key helper (SPEC 3.1).
+- Stale-client fencing error SYNC_STALE_CLIENT +
+  recovery contract (SPEC 8.7).
+- `classification` on every transmitted error +
+  SYNC_DEVICE_REVOKED (SPEC 13.5, 17.4).
 - `retryable` + `retryAfterMs` on results and errors.
 - `minSupportedSchemaVersion` in status; version-window
   types and negotiation rules.
@@ -100,24 +125,27 @@ Ordering only; coordinator sets dates against the live
 board. Contracts scaffold by consumer need, with the
 client package, after staging proof (D-0009 sequence).
 
-- Phase 0 — Decisions: SPEC D1–D5 ruled or explicitly
-  deferred with owner. Gate: no code PR opens while D1
-  (down-sync model) or D3 (version window) is unruled,
-  because both change shapes.
+- Phase 0 — Decisions: SPEC D1–D6 ruled or explicitly
+  deferred with owner (Khaled + 013). Gate: no code PR
+  opens while D1 (down-sync model) or D3 (version
+  window) is unruled, because both change shapes.
 - Phase 1 — Skeleton: manifest, build, export surface
   (empty + version constant), import-boundary test,
   export snapshot. Gate: CI green, boundary test fails
   on a planted forbidden import (prove the guard).
-- Phase 2 — Core shapes: envelope, batch, results,
-  registry types, limits, error taxonomy + keys.
-  Characterisation tests ported from books contracts
-  tests (25 cases) adapted to registry model.
-  Gate: SPEC 15 tests 1–6, 15–18 green.
-- Phase 3 — Feed shapes: pull, bootstrap, conflict,
-  status. Gate: tests 9–12 (shape level; behaviour
-  proven in server package).
-- Phase 4 — Attachment + capture + health + token
-  shapes. Gate: tests 13–14 shape level.
+- Phase 2 — Core shapes: envelope (incl. dependsOn,
+  UUIDv7), batch, results (incl. blocked +
+  classification), canonical registry descriptor, scope
+  types, limits, error taxonomy + keys. Characterisation
+  tests ported from books contracts tests (25 cases)
+  adapted to registry model.
+  Gate: SPEC 15 tests 1–6, 15–21, 24–25 green.
+- Phase 3 — Feed shapes: pull, bootstrap, conflict
+  lifecycle, status, stale-client fencing shapes.
+  Gate: tests 9–12, 22 (shape level; behaviour proven
+  in server package).
+- Phase 4 — Attachment + capture lifecycle, health +
+  token shapes. Gate: tests 13–14, 23 shape level.
 - Phase 5 — First consumer wiring: client package
   parses every response through these schemas; no
   hand-duplicated shapes remain in the consumer.
@@ -204,6 +232,16 @@ run per consumer shape. "Flawless" is never claimed;
 the claim is exactly the evidence: named suites, named
 faults, green runs linked from PROGRESS.md. Any failure
 is a release blocker, not a known-issue footnote.
+
+Cross-package conformance examples (authority proof):
+the shared registry example, a dependent-batch example
+(prerequisite fails -> blocked -> later drain applies
+with same id), a scope-switch example, a stale-fencing
+example, and lifecycle transition examples from SPEC
+execute UNCHANGED against client and server harnesses
+with identical outcomes (SPEC 15 test 26). Any outcome
+divergence is a defect in the diverging package, never
+a local reinterpretation.
 
 Second-consumer genericity proof: a minimal reference
 app with a deliberately different shape (single-user,

@@ -3,6 +3,8 @@
 Checkbox tracker mirroring `IMPLEMENTATION-PLAN.md`.
 SPEC requirement ids in brackets where applicable.
 
+Counts at last refresh: 93 checkboxes, 3 checked, 90 open. Recount in any PR that adds or flips items.
+
 ## Status legend
 
 - `[ ]` not started
@@ -34,8 +36,9 @@ here and in IMPLEMENTATION-PLAN.md in the same PR.
   semantics [SPEC §15]
 - [ ] Decision: streaming engine adoption / down-sync
   primary model [SPEC §12]
-- [ ] Decision: conflict default policy per entity
-  class; independent-mutation overtaking [SPEC §7, §9]
+- [ ] Decision: independent-mutation overtaking where
+  no dependency declared [SPEC §9] (reconciliation and
+  concurrency policies are canonical descriptor fields)
 - [ ] Decision: encryption at rest mandatory or
   per-product [SPEC §17]
 - [ ] Decision: dead-letter / failed-row retention and
@@ -79,13 +82,17 @@ here and in IMPLEMENTATION-PLAN.md in the same PR.
 
 - [ ] Instance factory + lifecycle + config validation;
   singleton removed [SC-INST-*]
-- [ ] Entity registry inversion; zero per-entity
-  branches in engine [SPEC §7]
+- [ ] Canonical descriptor consumption: client adds
+  callbacks only (table, apply, wipe), no client-local
+  policy vocabulary, zero per-entity branches [SPEC §7]
+- [ ] Shared registry example consumed unchanged in
+  tests; descriptor drift fails CI [SPEC §7]
 - [ ] Generic tables in schema subpath; entity tables
   only via registry [SC-TBL-*]
 - [ ] Narrow public API; test resets moved to testing
   subpath [SC-DEP-4]
-- [ ] Conflict policy per registry; conflicted record
+- [ ] Canonical client-reconciliation values implemented
+  as contracts defines; conflicted record
   marking; pull never overwrites conflicted record
   [SPEC §13]
 - [ ] Capture lifecycle hooks with declared
@@ -145,6 +152,22 @@ here and in IMPLEMENTATION-PLAN.md in the same PR.
 - [ ] Schema-diff test vs product schema [SC-MIG-4]
 - [ ] Guest/claim identity mechanics per decision
   [SPEC §15]
+- [ ] Declared dependencies + dependency-blocked
+  same-key retry + failed-head across batches
+  [SC-OUT-5, SC-DRN-2/3]
+- [ ] Stale-fencing recovery state; preserved intent,
+  no silent drop/auto-rekey [SPEC §9.3]
+- [ ] Device registration/revocation handling;
+  SYNC_DEVICE_REVOKED stop/preserve/surface [SC-ID-5]
+- [ ] Deterministic error-mapping matrix; local
+  failures never fabricated as server results
+  [SPEC §10, SC-ERR-0]
+- [ ] Lifecycle mapping capture/attachment/conflict to
+  canonical wire states + crash table [SPEC §13.1]
+- [ ] Delete-absent applied-success handling
+  [SC-DRN-2a]
+- [ ] UUIDv7 ids; (tenant, key) idempotency uniqueness
+  [SPEC §6, §8]
 - [ ] Identity switch + scoped wipe tests (tenant,
   user, both) [SC-ID-2/4]
 - [ ] Clock-skew tests (±30 days) [SPEC §20]
@@ -183,6 +206,11 @@ here and in IMPLEMENTATION-PLAN.md in the same PR.
 - [ ] Clock-skew tests green
 - [ ] On-device/on-host e2e wiring proof recorded
 - [ ] Soak run with invariant assertions green
+- [ ] Cross-package conformance tests green: shared
+  fixtures + registry example across all three packages
+- [ ] Dependency, stale-fencing, revocation,
+  error-mapping, lifecycle-mapping, delete-absent
+  suites green
 - [ ] Cross-package e2e verification phase green with
   fault injection and invariant assertions
 - [ ] Second-consumer genericity proof: different-shape

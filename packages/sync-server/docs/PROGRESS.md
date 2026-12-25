@@ -4,6 +4,8 @@ Checkbox mirror of `IMPLEMENTATION-PLAN.md`. The plan
 says what and why; this file says what is done, with
 evidence. Spec: `SPEC.md`.
 
+Counts at last refresh: 69 checkboxes, 3 checked, 66 open. Recount in any PR that adds or flips items.
+
 ## Status legend
 
 - `[ ]` not started
@@ -35,7 +37,8 @@ then this file records order, not deadlines.
 - [x] Draft `docs/PROGRESS.md` — this file
   (drafted 2026-12-25)
 - [ ] SPEC + plan reviewed and accepted (owner + date
-  recorded here)
+  recorded here); source evidence pinned to books
+  commit a5915c8fb0df00975483138aba51c1e7e4ea9025
 - [ ] DECISION NEEDED items owned and dated:
   - [ ] Down-sync model (Gate G1)
   - [ ] Tenancy enforcement depth (Gate G2)
@@ -51,8 +54,14 @@ then this file records order, not deadlines.
   import-boundary test, export-surface snapshot)
 - [ ] Adapter port + construction validation (ENH-2,
   ADD-3)
-- [ ] Entity registry inversion (ENH-1); no entity
-  names compiled into kernel
+- [ ] Canonical descriptor consumption (ENH-1):
+  contracts fields/values verbatim (processing mode
+  direct/capture, reference flag, concurrencyPolicy
+  separate from client reconciliationPolicy); server
+  adds applier/promoter callbacks only; no entity names
+  or descriptor dialect compiled into kernel
+- [ ] Shared registry example fixture accepted
+  identically by contracts/client/server (ENH-11)
 - [ ] Generic tables via `./drizzle` (COPY tables;
   DEL-4 CHECK/FK shape excluded)
 - [ ] Repository + rules copied and re-pointed to
@@ -65,8 +74,21 @@ then this file records order, not deadlines.
   same-baseVersion test
 - [ ] FIX-6 schema-version window + upgrade-required
   code
-- [ ] ENH-8 total failure classification
-  (permanent/transient) on per-entry results
+- [ ] ENH-8 error transmission per contracts:
+  reasonCode + classification + retryable agree;
+  auth/authorisation whole-request; conflict own status
+- [ ] ENH-9 declared batch dependencies enforced
+  server-side; SYNC_DEPENDENCY_BLOCKED, key not burned
+- [ ] ENH-10 lifecycle internal→wire mapping tables
+  (capture VOIDED/finalisedId, attachment uploaded
+  internal-only, conflict superseded) + crash recovery
+- [ ] FIX-11 delete-absent applied semantics
+  (never-existed / already-tombstoned / replay)
+- [ ] FIX-12 stale-client fencing + recovery fate of
+  old pending intent; post-retention replay never
+  applies twice
+- [ ] FIX-13 explicit identityScope/deviceRegistration
+  config; SYNC_DEVICE_REVOKED in mandatory mode
 - [ ] Characterisation tests ported (generic subset of
   source service/rules/isolation specs)
 - [ ] Real-database atomicity + isolation suite
@@ -112,7 +134,8 @@ then this file records order, not deadlines.
   (SPEC §16.4)
 - [ ] Bootstrap as true snapshot (ENH-4) +
   bootstrap/pull consistency under concurrent writes
-- [ ] Device registry + revocation (ENH-7)
+- [ ] Device capability per explicit config (ENH-7):
+  disabled/optional/mandatory, revocation where enabled
 - [ ] Observability: metrics, log correlation, health
   detail (ENH-6)
 - [ ] SPEC §16.1–16.6 conformance pass in the first
@@ -164,5 +187,9 @@ then this file records order, not deadlines.
 - [ ] Migration tests (empty + populated) green
 - [ ] Cross-package e2e verification phase green with
   fault injection and invariant assertions
+- [ ] Cross-package conformance suite green: shared
+  registry example, declared dependencies, scope/device
+  matrix, stale fencing, lifecycle wire vocabulary,
+  delete-absent (contracts + client + server together)
 - [ ] Second-consumer genericity proof: different-shape
   reference app, zero kernel changes or named divergences
