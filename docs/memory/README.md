@@ -16,6 +16,7 @@ rulings, or traps from chat scroll.
 | Live coordination | Fleet Sync issue #6 | dated snapshot |
 | Current roster/lanes | `lanes.md` | yes, dated |
 | Lessons/traps | `lessons.md` | yes, dated |
+| Versioning/changelog/proof | `docs/versioning.md` | index line |
 
 Link, never copy. A fact restated here in full will drift; an
 index line with a date and a link cannot silently contradict.
