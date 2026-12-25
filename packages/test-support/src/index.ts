@@ -20,6 +20,7 @@ export {
   type CiTierInput,
   type CiTierName,
 } from "./ci-tier.js"
+export { formatCiTierSummary, parseCiTierEnv } from "./ci-tier-cli.js"
 export {
   playwrightDefaults,
   type PlaywrightDefaults,

@@ -13,6 +13,23 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
+      - name: CI tier (advisory, #84 S2a — gates nothing; verify always runs)
+        env:
+          CI_TIER_EVENT: ${{ github.event_name }}
+          CI_TIER_IS_DRAFT: ${{ github.event.pull_request.draft || false }}
+          CI_TIER_BASE_REF: ${{ github.base_ref }}
+          CI_TIER_REF_NAME: ${{ github.ref_name }}
+          CI_TIER_BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$CI_TIER_EVENT" = "pull_request" ]; then
+            git diff --name-only "origin/$CI_TIER_BASE_REF...HEAD" > /tmp/ci-tier-files.txt || : > /tmp/ci-tier-files.txt
+          elif [ -n "$CI_TIER_BEFORE" ] && [ "$CI_TIER_BEFORE" != "0000000000000000000000000000000000000000" ]; then
+            git diff --name-only "$CI_TIER_BEFORE...HEAD" > /tmp/ci-tier-files.txt || : > /tmp/ci-tier-files.txt
+          else
+            : > /tmp/ci-tier-files.txt
+          fi
+          pnpm --filter @avuny/test-support build
+          node packages/test-support/scripts/ci-tier.mjs /tmp/ci-tier-files.txt >> "$GITHUB_STEP_SUMMARY"
       - name: Codegen drift (OpenAPI snapshot + generated clients, #50)
         run: |
           pnpm codegen

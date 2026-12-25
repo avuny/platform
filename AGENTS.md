@@ -15,7 +15,8 @@ path you will touch. Nearest wins; exceptions are written explicitly.
 - Auth: `docs/plans/auth-build-plan.md` + `docs/decisions/auth-divergence-log.md`
 - Books migration: `docs/books-migration-map.md`, `docs/decisions/D-0007-saas-kernels-seeds.md`
 - Frontend migration/entitlements: `docs/patterns/frontend-migration.md`, `docs/plans/entitlements-kernel-prep.md`
-- Testing: `packages/test-support/AGENTS.md`, `docs/decisions/D-0008-test-support-home.md` (#84)
+- Testing: `packages/test-support/AGENTS.md` + `README.md` (tier
+  contract, advisory CI-tier step), `docs/decisions/D-0008-test-support-home.md` (#84)
 - Versioning/changelog/proof: `docs/versioning.md` (proof first,
   bump after; root `CHANGELOG.md` is a link index only)
 - Repo memory: `docs/memory/` (roster/lanes, decisions index,
