@@ -170,6 +170,24 @@ withDatabase("drizzle store races against Postgres", () => {
     expect(rows[0].hash).toBe("rehash");
   });
 
+  it("records last_active_at on refresh, in the column migration 0001 adds", async () => {
+    // The service wraps touchLastActive in .catch(() => undefined), so a
+    // no-op adapter is invisible everywhere else: this is the only place
+    // that can tell a real write from a swallowed failure.
+    const store = createDrizzleAuthStore(db as never);
+    const identityId = await seedIdentity(client);
+    const now = new Date("2026-12-25T00:00:00Z");
+
+    await store.touchLastActive(identityId, now);
+
+    const { rows } = await client.query(
+      "select last_active_at from identities where id = $1",
+      [identityId],
+    );
+    expect(rows[0].last_active_at).not.toBeNull();
+    expect(new Date(rows[0].last_active_at).toISOString()).toBe(now.toISOString());
+  });
+
   it("creates one account when two sign-ups race for the same identifier", async () => {
     const signUp = createDrizzleSignUpStore(db as never);
     const otp = createDrizzleOtpStore(db as never);

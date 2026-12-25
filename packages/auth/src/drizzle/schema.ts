@@ -26,6 +26,11 @@ export const identities = pgTable("identities", {
   status: identityStatusEnum("status").notNull().default("active"),
   securityVersion: integer("security_version").notNull().default(1),
   lastSignInAt: timestamptz("last_sign_in_at"),
+  // Books updateUserLastActive on refresh. The approved draft omitted
+  // this column while AuthStore.touchLastActive, the service's refresh
+  // path, the memory store and books all assumed it; added in 0001
+  // (#10, ruling requested on #6 at 11:12 and not received).
+  lastActiveAt: timestamptz("last_active_at"),
   deletedAt: timestamptz("deleted_at"),
   createdAt: createdAt(),
 });

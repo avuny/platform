@@ -287,14 +287,16 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
         where id = ${identityId}`);
     },
 
-    // The approved draft has no last_active_at column, so there is
-    // nothing to write. The service wraps this call in
-    // .catch(() => undefined), so a silent no-op here is invisible to
-    // every test: the port, the memory store and books all assume the
-    // column. Ruling requested on #10 (8061941208) / #6 (8061960678);
-    // the additive migration replaces this body.
-    async touchLastActive() {
-      return;
+    // Books updateUserLastActive on refresh. The column is additive
+    // (migration 0001): the approved draft omitted it while this port,
+    // the service's refresh path, the memory store and books all
+    // assumed it. The service wraps this call in .catch(() =>
+    // undefined), which is exactly why it must be a real write and not
+    // a silent no-op.
+    async touchLastActive(identityId, now) {
+      await db.execute(sql`
+        update identities set last_active_at = ${now.toISOString()}
+        where id = ${identityId}`);
     },
 
     // Conditional on security_version (plan 4.3): a rehash of the old
