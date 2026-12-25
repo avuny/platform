@@ -6,7 +6,7 @@ import {
   withFilter,
   withSearch,
   withSort,
-} from "./list-state.js";
+} from "./list-state-core.js";
 
 describe("list state", () => {
   it("round-trips through URLSearchParams, omitting defaults", () => {
