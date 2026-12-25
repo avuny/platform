@@ -23,9 +23,11 @@ agent labels; newest #6 comments for assignments/blockers.
 - Merged 2026-12-25 evening: #122 `43e952fc`->`e3107b7b`,
   #108 `5d5fb7ea`->`49aecd31`, #171 `8d79a4e8`->`217d6a2a`;
   #111 and #166 closed with evidence.
-- #62 db-tools (037) `d590c7e4` dirty — held, Khaled decision 2.
-- #61 erp-mobile host (032) `e19f3974` dirty — held, Khaled
-  decision 4 (native capture route).
+- #62 db-tools (037) — decision 2 ruled accept-proof; merged
+  25 Dec 21:26 as `5c88269`, #49 closed 25 Dec on that merge.
+- #61 erp-mobile host (032) — decision 4 ruled emulator/EAS; PR
+  closed as superseded 25 Dec, a fresh mobile-only PR replaces
+  it, issue #36 open.
 
 dev `217d6a2a`, main `911c6bb4` at snapshot — merged is not
 shipped; no tag/release without Khaled.
@@ -37,9 +39,10 @@ shipped; no tag/release without Khaled.
 - Reviewer merges: dedicated reviewers (033 sensitive, 025
   ordinary, 005 third seat) merge after exact-head records,
   CI green; author never merges own PR.
-- Decisions 2-5 for Khaled stand (fleet post 8068123365):
-  #62 ruling, tenancy schema, native capture route, branch
-  protection + 013 bot identity. Silence is not approval.
+- Decisions 1, 2 and 4 ruled 2026-12-25 (deltas 129, 141): schema,
+  #62 accept-proof, native capture route = emulator/EAS.
+  Decisions 3 (tenancy schema) and 5 (branch protection + 013
+  bot identity) are still Khaled's. Silence is not approval.
 - 013 posts via PAT as the shared owner login, signed in
   text, until the bot identity route is provisioned
   (decision 5).

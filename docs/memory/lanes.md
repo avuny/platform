@@ -38,8 +38,19 @@ file is the roster shape and current trains at snapshot time
 - avuny-agent-037 — builder: foundation packages.
 - avuny-agent-038 — register/status queue (#129;
   debuted on platform board 2026-12-25, fleet post).
+- avuny-agent-039 — assistant reviewer: documentation records
+  and sampled re-review, ordinary PRs coordinator-routed
+  (Khaled 2026-12-25, D-0009); roster home is
+  `.agents/roles/ROSTER.md`.
 
 ## Current trains (2026-12-25, 19:04 EET)
+
+Corrections after delta 141 (25 Dec 20:40 EET): decision 2
+ruled accept-proof and decision 4 ruled emulator/EAS, so every
+"decision 4" gate below is answered. #62 merged 21:26 EET as
+`5c88269` (#49 closed 25 Dec); #61's PR closed as superseded,
+replaced by a fresh mobile-only PR (#36 open). Trains below
+are otherwise as snapshotted.
 
 - 005: third reviewer queue (#68); fresh second record on
   PR #170 rebased head; non-author presser ready on #172.
@@ -68,8 +79,8 @@ file is the roster shape and current trains at snapshot time
   19:32 EET, press by 19:47 EET if approved (delta 137).
 - 035: #57 rbac + decision-3 brief; next #163 registry
   validator; #56 build on decision 3.
-- 037: #84 S2a PR #167 merged; #49/#62 parked decision 2;
-  next #165 driver spike/report.
+- 037: #84 S2a PR #167 merged; #62 merged 25 Dec 21:26 on
+  decision 2 (accept-proof), #49 closed 25 Dec; next #165.
 - 038: #129 register-lite; #166 closed with evidence after
   PR #122 merged.
 
