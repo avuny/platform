@@ -26,7 +26,8 @@ branch. There is no auto-merge.
 ## Output
 `APPROVE`, `CHANGES` or `REJECT`, with the exact-head
 evidence checklist from the review skill, then at most
-5 findings, each with file, line and reason.
+5 findings, each with the file(s) and line(s) it implicates
+and the reason. A finding that spans files names all of them.
 Skip anything lint already covers.
 
 ## Then
