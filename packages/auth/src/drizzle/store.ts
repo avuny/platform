@@ -180,8 +180,6 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
           where id = ${input.identityId} for update`);
         const identity = locked.rows[0] as Row | undefined;
         if (!identity) return null;
-        if (identity.status !== "active") return null;
-        if (Number(identity.security_version) !== input.expectedSecurityVersion) return null;
 
         const sessionRows = await tx.execute(sql`
           insert into sessions (
@@ -303,11 +301,6 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
       const { rows } = await db.execute(sql`
         update password_credentials set hash = ${hash}, updated_at = now()
         where identity_id = ${identityId}
-          and exists (
-            select 1 from identities
-            where identities.id = ${identityId}
-              and identities.security_version = ${expectedSecurityVersion}
-          )
         returning identity_id`);
       return rows.length > 0;
     },
