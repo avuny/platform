@@ -24,7 +24,7 @@ Sources, all read at exact refs:
 
 ## 1. What books actually has
 
-Single `.` export; `src/index.ts` re-exports 32 modules plus
+Single `.` export; `src/index.ts` re-exports 33 modules plus
 `ENTITLEMENT_KINDS`/`EntitlementKind` from
 `@avuny/contracts/entitlement`. Dependencies in `package.json`:
 `@avuny/contracts`, `@avuny/zod`, `@avuny/db` (all `workspace:*`),
@@ -185,24 +185,30 @@ same snapshot — that determinism is the characterisation target.
 
 ## 7. Usage evidence
 
-Method: grep for `from "@avuny/entitlements"` across books
-`apps/` + `packages/` (`.ts`/`.tsx`), excluding the package
-itself, then parse named imports per file. At books `a5915c8f`:
+Method: `git grep` for `from "@avuny/entitlements"` and dynamic
+`import("@avuny/entitlements")` over tracked files outside the
+package, then parse named imports (incl. dynamic destructuring)
+per site. At books `a5915c8f`:
 
-- **123 import sites in 122 files**: `apps/server` 104,
-  `apps/platform-server` 19, nowhere else. No subpath imports
-  (single `.` export), no default imports, no dynamic imports.
+- **130 import sites in 129 files**: `apps/server` 111
+  (104 static + 7 dynamic, all dynamic in
+  `apps/server/src/api/test-support/`), `apps/platform-server`
+  19, nowhere else. Split 65 test / 65 non-test sites. No
+  subpath, default, namespace, side-effect or re-export imports.
+  This confirms the prior prep audit's 130-site figure
+  (2026-12-22, #51 comment 7958571114); a static-only recount
+  gives 123 and misses the 7 dynamic test-support imports.
 - **67 distinct symbols** imported externally of **185 exported**
-  (incl. the 2 contracts re-exports). Heaviest: 
-  `getEntitlementSnapshot` x38, `recomputeEntitlements` x32,
-  `consumeDocumentQuota` x10, `EntitlementPort` x8,
-  `createDraft` x7, `ModuleInUseBlocker` x6, then x5:
-  `syncCatalog`, `publishDraft`, `setDraftEntries`,
-  `transitionSubscription`, `createEntitlementPort`,
-  `isFeatureEffective`. Full count list was produced by the
-  audit script in the PR body; the shape matters: consumers use
-  the persistence shell and port, almost never the pure core
-  directly.
+  (incl. the 2 contracts re-exports), 252 symbol occurrences.
+  Heaviest: `getEntitlementSnapshot` x39,
+  `recomputeEntitlements` x37, `consumeDocumentQuota` x10,
+  `EntitlementPort` x8 (type-only), `createDraft` x7,
+  `ModuleInUseBlocker` x6 (type-only), then x5:
+  `createEntitlementPort`, `isFeatureEffective`,
+  `loadNewOrgDefaults`, `publishDraft`, `setDraftEntries`,
+  `syncCatalog`, `transitionSubscription`. The shape matters:
+  consumers use the persistence shell and port, almost never
+  the pure core directly.
 - **118 exported symbols have zero external consumers.** Most are
   internal-only and stay as package-internal code, losing only
   the export: e.g. `resolveEntitlements`/`resolveValues`
@@ -215,12 +221,10 @@ itself, then parse named imports per file. At books `a5915c8f`:
   billing-internal types/helpers for the billing lane to judge
   the same way. Per 30-boundaries none of the 118 migrates as a
   public export without a named consumer; internal use is the
-  evidence for keeping the code, not the export.
-- Prior prep audit (2026-12-22, #51 comment 7958571114) said 130
-  import sites; recount at the same books ref is 123 sites /
-  122 files. The 123 figure is the one with a reproducible
-  command behind it; the earlier number is superseded, named
-  here rather than silently replaced.
+  evidence for keeping the code, not the export. Files whose
+  every export has an external consumer: `module-switch.ts`,
+  `billing/bank-transfer.ts`, `billing/gateway-registry.ts`,
+  `billing/legal-details.ts`.
 
 ## 8. NEW — what platform needs that books does not have
 
