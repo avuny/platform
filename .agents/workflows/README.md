@@ -4,5 +4,5 @@ Operating procedures for agents (human-readable). CI enforcement
 lives in `.github/workflows/`; do not duplicate it here.
 
 - `lane.md` — issue to merged evidence.
-- Roles in the pipeline: `.agents/roles/` (coordinator, planner,
-  builder, reviewer, cleaner).
+- Roles: `.agents/roles/ROSTER.md` — find yourself, read your
+  role file + latest #6 delta + lane issue before each job.
