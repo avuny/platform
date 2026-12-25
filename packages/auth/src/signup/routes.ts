@@ -120,7 +120,7 @@ export function createSignUpRoutes(
   app.openapi(signUpRoute, async (c) => {
     // Plan 4.6: this route sets an auth cookie, so it checks its Origin
     // exactly as sign-in does.
-    if (originRefused(c, options.allowedOrigins)) {
+    if (originRefused(c, options)) {
       return c.json(
         errorBody(AuthErrorCode.INVALID_CREDENTIALS, c.req.header("accept-language") ?? null),
         403,

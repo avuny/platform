@@ -257,8 +257,7 @@ export function createAuthRoutes(
     }),
   );
 
-  const originRefused = (c: Context) =>
-    requestOriginRefused(c, options.allowedOrigins);
+  const originRefused = (c: Context) => requestOriginRefused(c, options);
   const platformFor = (c: Context) =>
     resolveClientPlatform({
       claimed: getClientPlatform((n) => c.req.header(n)),

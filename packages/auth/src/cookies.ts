@@ -9,20 +9,41 @@ export const REFRESH_COOKIE = "refresh_token";
 export const REFRESH_COOKIE_PATH = "/auth";
 
 export interface RefreshCookieOptions {
-  /** Books config.NODE_ENV: Secure is set in production or under SameSite=None. */
+  /**
+   * Books config.NODE_ENV. The cookie is Secure unless this is explicitly
+   * "development" or "test": a deployment that forgets to set NODE_ENV, or
+   * sets "staging", was previously served a non-Secure auth cookie over
+   * HTTPS. SameSite=None forces Secure as well, as it must.
+   */
   nodeEnv?: string;
   /** Books config.COOKIE_SAMESITE / COOKIE_DOMAIN. */
   cookieSameSite?: "lax" | "strict" | "none";
   cookieDomain?: string;
   /**
    * Plan 4.6: a write that sets or deletes an auth cookie checks its
-   * Origin. An unset list means no check, which a production deployment
-   * must not leave unset.
+   * Origin. Closed by default - see originRefused.
    */
   allowedOrigins?: string[];
+  /**
+   * The explicit way to turn the Origin check off: for local development
+   * and for tests that are not exercising it. There is no other way to
+   * make an unset allowlist mean "any origin", because that is the shape
+   * of the mistake this guards against.
+   */
+  allowAnyOrigin?: boolean;
 }
 
-/** Books setRefreshTokenCookie: HttpOnly, Secure in production or under SameSite=None. */
+/**
+ * Books setRefreshTokenCookie: HttpOnly, and Secure unless this is
+ * explicitly a development or test environment (or SameSite=None, which
+ * requires it). The default is the safe one: an unset NODE_ENV is not a
+ * licence to send the cookie without Secure.
+ */
+export function isSecureCookieEnvironment(options: RefreshCookieOptions = {}): boolean {
+  const env = options.nodeEnv;
+  return env !== "development" && env !== "test";
+}
+
 export function setRefreshTokenCookie(
   c: Context,
   refreshToken: string,
@@ -32,7 +53,7 @@ export function setRefreshTokenCookie(
   setCookie(c, REFRESH_COOKIE, refreshToken, {
     path: REFRESH_COOKIE_PATH,
     httpOnly: true,
-    secure: options.nodeEnv === "production" || sameSite === "none",
+    secure: isSecureCookieEnvironment(options) || sameSite === "none",
     sameSite:
       sameSite === "none" ? "None" : sameSite === "strict" ? "Strict" : "Lax",
     domain: options.cookieDomain || undefined,
@@ -50,8 +71,22 @@ export function deleteRefreshTokenCookie(
   });
 }
 
-/** True when the request carries an Origin outside the allowlist. */
-export function originRefused(c: Context, allowedOrigins?: string[]): boolean {
+/**
+ * True when the request must be refused because of its Origin.
+ *
+ * Fail-closed: an Origin-bearing request with no allowlist configured is
+ * refused, because "nobody configured the list" is how a production
+ * deployment ends up accepting every origin. A request with no Origin
+ * header at all is not a browser request and is not refused here.
+ * `allowAnyOrigin` is the explicit opt-out for development and tests.
+ */
+export function originRefused(
+  c: Context,
+  options: RefreshCookieOptions = {},
+): boolean {
   const origin = c.req.header("origin");
-  return Boolean(allowedOrigins?.length) && Boolean(origin) && !allowedOrigins!.includes(origin!);
+  if (!origin) return false;
+  const allowed = options.allowedOrigins ?? [];
+  if (allowed.length === 0) return options.allowAnyOrigin !== true;
+  return !allowed.includes(origin);
 }

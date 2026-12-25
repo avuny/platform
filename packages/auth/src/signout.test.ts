@@ -36,7 +36,7 @@ function refreshCookieOf(res: Response): string {
   return setCookie.split(";")[0] as string;
 }
 
-async function signIn(app: ReturnType<typeof setup>["app"]) {
+async function signIn(app: Awaited<ReturnType<typeof setup>>["app"]) {
   const res = await app.request("/auth/sign-in", {
     method: "POST",
     headers: { "content-type": "application/json" },
