@@ -75,6 +75,12 @@ export const en = {
     identityId: "Identity ID",
     sessionId: "Session ID",
   },
+  admin: {
+    title: "Admin",
+    accessDenied: "You do not have access to this area.",
+    listEmpty: "Nothing to show yet.",
+    search: "Search",
+  },
 } as const;
 
 export type Resources = typeof en;
@@ -152,5 +158,11 @@ export const ar: { [K in keyof Resources]: Record<keyof Resources[K], string> } 
     loadingIdentity: "جارٍ تحميل جلستك…",
     identityId: "معرّف الهوية",
     sessionId: "معرّف الجلسة",
+  },
+  admin: {
+    title: "الإدارة",
+    accessDenied: "ليس لديك صلاحية الوصول إلى هذه المنطقة.",
+    listEmpty: "لا يوجد ما يُعرض بعد.",
+    search: "بحث",
   },
 };
