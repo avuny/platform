@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Merge-blocking guidance check: size budgets, broken relative links,
 // duplicated rule headings. Budgets: root AGENTS.md <=60 lines,
-// product/surface <=100, package <=80, .agents/rules/* <=120, docs/memory/* <=120.
+// product/surface <=100, package <=80, .agents/rules/* <=120,
+// .agents/roles/* <=120, docs/memory/* <=120.
 import { readdirSync, readFileSync, existsSync, statSync } from "node:fs";
 import { join, dirname, resolve, relative } from "node:path";
 import { renderDecisionsIndex } from "./decisions-index.mjs";
@@ -25,6 +26,7 @@ for (const f of files) {
   else if (/^packages\/[^/]+\/AGENTS\.md$/.test(rel)) budget = 80;
   else if (/^products\/[^/]+\/packages\/[^/]+\/AGENTS\.md$/.test(rel)) budget = 80;
   else if (/^\.agents\/rules\/[^/]+\.md$/.test(rel)) budget = 120;
+  else if (/^\.agents\/roles\/[^/]+\.md$/.test(rel)) budget = 120;
   else if (/^docs\/memory\/[^/]+\.md$/.test(rel)) budget = 120;
   if (budget && lines > budget) errors.push(`${rel}: ${lines} lines > budget ${budget}`);
   for (const m of text.matchAll(/\]\(([^)#]+)(?:#[^)]*)?\)/g)) {

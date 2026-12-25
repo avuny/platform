@@ -11,6 +11,8 @@ path you will touch. Nearest wins; exceptions are written explicitly.
 - Product-specific packages: `products/*/packages/*/AGENTS.md`
 - Rules (one home each): `.agents/rules/`
 - Procedures: `.agents/skills/` · Operating flow: `.agents/workflows/`
+- Roles: `.agents/roles/ROSTER.md` — find yourself, read your
+  role file + latest #6 delta + lane issue before each job
 - Decisions: `docs/decisions/INDEX.md` (one file per decision, generated index)
 - Auth: `docs/plans/auth-build-plan.md` + `docs/decisions/auth-divergence-log.md`
 - Books migration and operating lessons: `docs/books-migration-map.md`,
