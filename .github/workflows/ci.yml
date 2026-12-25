@@ -58,6 +58,11 @@ jobs:
         run: |
           pnpm build
           node scripts/check-exports.mjs
+      - name: db-tools dist/bin proof (#49, decision 2 accept-proof cure)
+        run: |
+          pnpm --filter @avuny/db-tools build
+          test -f packages/db-tools/dist/index.js
+          test -f packages/db-tools/dist/check-migration-ledger.js
       - name: Lint / typecheck / test (affected)
         run: |
           # Affected failure must fail (#160): the old `turbo ... || pnpm lint

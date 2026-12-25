@@ -1,0 +1,50 @@
+{
+  "bin": {
+    "check-migration-ledger": "./dist/check-migration-ledger.js"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "^0.10.4",
+    "drizzle-orm": "^0.38.0"
+  },
+  "description": "Universal db tooling: Neon client factory (generic over product schema), connection retry, db timing, migration-ledger guard. No schema.",
+  "devDependencies": {
+    "@avuny/tsconfig": "workspace:*",
+    "@types/node": "^24",
+    "@vitest/coverage-v8": "3.2.4",
+    "@vitest/ui": "^3.2.3",
+    "eslint": "^9.28.0",
+    "typescript": "~5.8.3",
+    "vitest": "3.2.3"
+  },
+  "exports": {
+    ".": {
+      "default": "./dist/index.js",
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    },
+    "./migration-ledger": {
+      "default": "./dist/migration-ledger.js",
+      "import": "./dist/migration-ledger.js",
+      "types": "./dist/migration-ledger.d.ts"
+    }
+  },
+  "main": "dist/index.js",
+  "name": "@avuny/db-tools",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "clean:all": "pnpm clean:modules && pnpm clean:build",
+    "clean:build": "rm -rf dist tsconfig.build.tsbuildinfo .turbo",
+    "clean:modules": "rm -rf node_modules",
+    "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "test:ui": "vitest --ui",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit"
+  },
+  "type": "module",
+  "types": "dist/index.d.ts",
+  "version": "0.0.0"
+}
