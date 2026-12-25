@@ -1,0 +1,76 @@
+import { SignInBlock } from "@avuny/mobile-ui/blocks/sign-in";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { View } from "react-native";
+import { signIn } from "./auth-api";
+import { signInSchema } from "./sign-in-schema";
+
+// Thin host screen: the @avuny/mobile-ui sign-in block renders,
+// this feature owns values, validation and submission, and copy is
+// built here from host i18n (blocks carry no i18n/API/navigation).
+// Features never navigate; the route decides via callbacks.
+// Validation stays first-issue form-level: the block's contract has
+// a form-level errorMessage only, no field-error props (named in
+// #36, not worse than the plain-RN stub it replaces).
+export const SignInScreen = ({
+  onSignedIn,
+}: {
+  onSignedIn: () => void;
+}) => {
+  const { t } = useTranslation();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [errorKey, setErrorKey] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  const submit = async () => {
+    const parsed = signInSchema.safeParse({ email, password });
+    if (!parsed.success) {
+      setErrorKey(parsed.error.issues[0]?.message ?? "auth.invalidCredentials");
+      return;
+    }
+    setSubmitting(true);
+    const result = await signIn(parsed.data);
+    setSubmitting(false);
+    if (result.ok) onSignedIn();
+    else setErrorKey(result.code);
+  };
+
+  // Named interim (#36): no sign-up / forgot-password routes exist
+  // in this host yet, so the block's callbacks surface the honest
+  // not-configured message instead of fake navigation or dead
+  // buttons, until those auth routes land.
+  const notConfigured = () => setErrorKey("auth.notConfigured");
+
+  return (
+    <View className="flex-1 items-center justify-center bg-background px-6">
+      <SignInBlock
+        copy={{
+          title: t("auth.signInTitle"),
+          description: t("auth.signInBody"),
+          identifier: {
+            label: t("auth.email"),
+            placeholder: t("auth.emailPlaceholder"),
+          },
+          password: {
+            label: t("auth.password"),
+            placeholder: t("auth.passwordPlaceholder"),
+          },
+          submitLabel: t("auth.submit"),
+          submittingLabel: t("auth.submitting"),
+          signUpPrompt: t("auth.signUpPrompt"),
+          signUpLabel: t("auth.signUp"),
+          forgotPasswordLabel: t("auth.forgotPassword"),
+        }}
+        values={{ identifier: email, password }}
+        onIdentifierChange={setEmail}
+        onPasswordChange={setPassword}
+        onSubmit={() => void submit()}
+        onSignUp={notConfigured}
+        onForgotPassword={notConfigured}
+        isPending={submitting}
+        errorMessage={errorKey ? t(errorKey) : null}
+      />
+    </View>
+  );
+};
