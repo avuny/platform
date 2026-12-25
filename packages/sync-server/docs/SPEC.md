@@ -427,9 +427,9 @@ client courtesy:
   MUST be refused without invoking its applier/promoter
   and without any domain, feed, capture or conflict
   effect.
-- A refused dependent returns `failed` with contracts
+- A refused dependent returns `blocked` with contracts
   code `SYNC_DEPENDENCY_BLOCKED`, classification
-  `dependency`, `retryable: true`, and the blocking
+  `dependency-blocked`, `retryable: true`, and the blocking
   prerequisite id where contracts provides for it. This
   is not a permanent rejection: it MUST NOT be stored
   as the terminal outcome of the dependent's
@@ -445,11 +445,11 @@ client courtesy:
 
 Classification and retryability are contracts semantics
 transmitted verbatim, never re-derived locally. Every
-per-entry `failed` result MUST carry `reasonCode`,
+per-entry `failed`/`blocked` result MUST carry `reasonCode`,
 `classification`, and `retryable`, and the three MUST
 agree with the contracts taxonomy (§15): `permanent`
 implies `retryable: false`; `transient` and
-`dependency` imply `retryable: true`. Transient and
+`dependency-blocked` imply `retryable: true`. Transient and
 dependency-blocked failures MUST NOT be stored as the
 key's terminal result; the same key MUST be retryable
 and able to succeed later. Permanent failures MAY be

@@ -435,16 +435,17 @@ how that is guaranteed rather than hoped for:
   reconciliation of its pending queue. Refusal happens
   BEFORE any entry is applied or any key is recorded.
 - Fate of old pending mutations: they are never silently
-  dropped and never auto-rekeyed. After bootstrap, each
-  pending mutation is either (a) resubmitted with its
-  ORIGINAL `id` once the server confirms the key is
-  still retained or the operation is provably unapplied,
-  (b) surfaced to the user/product as stale intent for
-  explicit re-issue as a NEW intent with a new `id`, or
-  (c) explicitly discarded by user/product policy with
-  a visible record. Automatic resubmission of
-  out-of-window mutations under any key is
-  non-conforming.
+  dropped, never auto-rekeyed, and never replayed
+  verbatim under their original `id` after the fence —
+  one fate on every side (server SPEC 7.7, client
+  SC-FENCE-3). After bootstrap, each pending mutation is
+  either (a) surfaced to the user/product as stale
+  intent for explicit re-issue as a NEW intent with a
+  new `id` (new UUIDv7 key, new `baseVersion`), linked
+  to the preserved original for audit, or (b) explicitly
+  discarded by user/product policy with a visible
+  record. Automatic resubmission of out-of-window
+  mutations under any key is non-conforming.
 - The supported offline window and the fencing rule
   MUST be discoverable from the status response (12.3)
   so a client can warn before it is fenced.
@@ -640,7 +641,12 @@ a live lease MUST refuse recovery.
 
 12.3 Status response:
 `{ deviceId, lastCheckpoint, lastSyncAt, pendingCount,
-schemaVersion, serverTime, minSupportedSchemaVersion }`.
+schemaVersion, serverTime, minSupportedSchemaVersion,
+supportedOfflineWindowMs, fencingRule }`, where
+`supportedOfflineWindowMs` is the section 8.7 offline
+window and `fencingRule` names the intake-refusal and
+recovery rule in force, so the 8.7 discoverability
+requirement is met by this shape itself.
 Health response:
 `{ serverTime, capturesByStatus, stalePromotingCount,
 pendingCount, failedCount, unconfirmedAttachmentCount,
@@ -708,8 +714,11 @@ whole-request HTTP errors.
 13.3 Whole-request errors (auth 401, authorisation 403,
 malformed envelope 400, batch too large 413, checkpoint
 410) use the same code shape:
-`{ code, messageKey, retryable, retryAfterMs? }`.
-Per-entry errors use `reasonCode` + `retryable` (7.2).
+`{ code, messageKey, classification, retryable,
+retryAfterMs? }` (classification per 13.5, present on
+every transmitted error including this shape).
+Per-entry errors use `reasonCode` + `classification` +
+`retryable` (7.2).
 A client MUST be able to distinguish auth failure from
 offline/transient failure from the response alone.
 

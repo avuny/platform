@@ -26,7 +26,7 @@ never updated from board prose alone.
 - [ ] D4 deletion semantics ruled
 - [ ] D5 capture in core vs extension ruled
 - [ ] D6 device registration policy ruled (wire semantics fixed either way)
-- [x] Codex review cure applied: contracts as canonical authority (one definition, one vocabulary, one conformance baseline)
+- [ ] Codex review cure applied: contracts as canonical authority (one definition, one vocabulary, one conformance baseline)
 - [ ] SPEC reviewed and accepted by owner + coordinator
 
 ## Phase 1 — Skeleton
