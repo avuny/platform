@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { Client } from "pg";
+import { Client, Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import {
   createDrizzleAuthStore, createDrizzleOtpStore, createDrizzleSignUpStore,
@@ -24,16 +24,24 @@ const withDatabase = url ? describe : describe.skip;
 
 withDatabase("drizzle store races against Postgres", () => {
   let client: Client;
+  let pool: Pool;
   let db: ReturnType<typeof drizzle>;
 
   beforeAll(async () => {
+    // A Pool, not a single Client: every transaction needs its own
+    // connection, or the "concurrent" calls queue on one connection and
+    // the race never happens - which is how the first version of this
+    // file passed three races that were not races at all (run
+    // 51761457203).
+    pool = new Pool({ connectionString: url });
+    db = drizzle(pool);
     client = new Client({ connectionString: url });
     await client.connect();
-    db = drizzle(client);
   });
 
   afterAll(async () => {
     await client.end();
+    await pool.end();
   });
 
   beforeEach(async () => {
