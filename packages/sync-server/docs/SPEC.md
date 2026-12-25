@@ -361,8 +361,9 @@ seq)`.
   failure applies no entry and burns no idempotency key.
 - Otherwise the batch response is a success envelope
   with one result per entry, in order: `applied`,
-  `duplicate`, `conflict`, or `failed` with a contracts
-  reason code, classification and `retryable` (§15). A
+  `duplicate`, `conflict`, `blocked`, or `failed`
+  with a contracts reason code, classification and
+  `retryable` (§15). A
   single bad entry MUST NOT fail the whole batch at the
   transport level.
 - Each entry is applied in its own transaction: domain
