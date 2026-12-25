@@ -65,9 +65,18 @@ export function deleteRefreshTokenCookie(
   c: Context,
   options: RefreshCookieOptions = {},
 ) {
+  const sameSite = options.cookieSameSite ?? "lax";
+  // The same attributes the setter uses. A deletion cookie is matched by
+  // name, path and domain, so this is not what makes deletion work - but
+  // a browser that compares the rest of the attribute set (and a reader
+  // of the response headers) should not see two shapes for one cookie.
   deleteCookie(c, REFRESH_COOKIE, {
     path: REFRESH_COOKIE_PATH,
     domain: options.cookieDomain || undefined,
+    httpOnly: true,
+    secure: isSecureCookieEnvironment(options) || sameSite === "none",
+    sameSite:
+      sameSite === "none" ? "None" : sameSite === "strict" ? "Strict" : "Lax",
   });
 }
 

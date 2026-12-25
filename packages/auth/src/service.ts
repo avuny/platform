@@ -298,18 +298,27 @@ export function createAuthService(deps: AuthDeps) {
   }): Promise<AuthResult<true>> {
     const at = now();
     const presented = await store.findRefreshToken(hashRefreshToken(input.refreshToken));
-    if (!presented) return ok(true);
+    // Only a *current* token is a credential. A used or retired token is
+    // the artefact reuse detection exists for: if it could end the
+    // session, anyone who ever held one (a shared laptop, a logged proxy,
+    // a rotated-out cookie) could revoke the live session at any later
+    // time, and the audit row would call it a sign-out instead of reuse.
+    // An expired session is not signed out either - there is nothing left
+    // to end, and writing a sign_out success for it would be a lie.
+    // Every one of these is the same idempotent 200 as an unknown cookie,
+    // so the answer reveals nothing.
+    if (!presented || presented.usedAt || presented.retiredAt) return ok(true);
     const session = await store.getSession(presented.sessionId);
-    if (session && !session.revokedAt) {
-      await store.revokeSession(session.id, "sign_out", at);
-      await store.writeAudit({
-        eventType: AuthAuditEvent.SIGN_OUT, outcome: "success",
-        subjectIdentityId: session.identityId, sessionId: session.id,
-        ipAddress: input.ip, userAgent: input.userAgent,
-        requestId: input.requestId ?? null,
-        metadata: { credential: "refresh_token" },
-      });
-    }
+    if (!session || session.revokedAt) return ok(true);
+    if (at > session.idleExpiresAt || at > session.absoluteExpiresAt) return ok(true);
+    await store.revokeSession(session.id, "sign_out", at);
+    await store.writeAudit({
+      eventType: AuthAuditEvent.SIGN_OUT, outcome: "success",
+      subjectIdentityId: session.identityId, sessionId: session.id,
+      ipAddress: input.ip, userAgent: input.userAgent,
+      requestId: input.requestId ?? null,
+      metadata: { credential: "refresh_token" },
+    });
     return ok(true);
   }
 

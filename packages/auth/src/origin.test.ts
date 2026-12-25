@@ -64,6 +64,17 @@ describe("Origin check is fail-closed (6A)", () => {
     expect(refused.status).toBe(403);
   });
 
+  it("lets a configured allowlist win over allowAnyOrigin", async () => {
+    // Both set is a configuration mistake, and it resolves in the closed
+    // direction: an explicit list is a decision, allowAnyOrigin is the
+    // absence of one.
+    const app = await signInApp({
+      allowAnyOrigin: true, allowedOrigins: ["https://erp.example.com"],
+    });
+    expect((await app.request("/auth/sign-in", post("https://erp.example.com"))).status).toBe(200);
+    expect((await app.request("/auth/sign-in", post("https://evil.example.com"))).status).toBe(403);
+  });
+
   it("does not refuse a request with no Origin header", async () => {
     // A server-to-server or mobile client sends no Origin. The check is
     // about browser requests; refusing these would break every non-web
