@@ -14,7 +14,7 @@ keep it; where books has a named gap, fix it here, not by invention.
 | # | Decision | When / context | Why | Recorded |
 |---|---|---|---|---|
 | 1 | Design system board before screens: one board, every component/state, exact labelled values (buttons, spacing, gaps, font sizes) | 2026-12-21 playbook; screens-first judged backwards | Agents reproduce values, not screenshots | Playbook step 4; not yet in repo rules — this doc |
-| 2 | Tokens as code; raw hex/px/fontSize outside theme files fails lint/CI | Playbook Q&A round 1–2 | Screenshot targets, specs are measurements | `.agents/rules/40-theme.md`, lint-config |
+| 2 | Tokens as code; raw hex and raw `fontSize` outside theme files fail lint, raw `px` is review-enforced only | Playbook Q&A round 1–2 | Screenshot targets, specs are measurements | `.agents/rules/40-theme.md`, lint-config |
 | 3 | Adult professional shipped-product look: flat slate, dense real data, blue primary, green only for completed states, radii 6–10px, hairline borders, uppercase micro-labels, full app chrome; no gradients/glow/cute concept/oversized radii/excess whitespace | 2026-12-21 00:32, workout v1 rejected vs his 3 reference screenshots | v1 read basic/childish | Workout design package; gap in repo — this doc |
 | 4 | Dark AND light both first-class, equally polished; light never an inversion/afterthought; AA contrast both, script-computed | 2026-12-21 00:34 | He checked it was explicit in the prompt | `40-theme.md` (partial); this doc |
 | 5 | Modern clean UI, functional animation only; motion never delays the core action; respect reduced-motion | 2026-12-20/21 workout spec + v2 | Gym-floor speed | Gap — this doc |
