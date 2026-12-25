@@ -32,3 +32,17 @@ Job: implement one approved plan as one pull request.
 - After 3 failed attempts, or when the plan turns out to be
   wrong. Write what you tried on the issue and #6, naming
   blocker, owner, need and proposed default.
+
+## Watch reviews — act as a real agent (Khaled, 2026-12-25)
+- Opening a PR does not end the job. Watch Fleet Sync #6 and
+  reviews/comments on your own PRs continuously, at least
+  every 10 minutes while a PR of yours is open.
+- A review, changes-requested, cure assignment or coordinator
+  delta naming you gets a reaction/ack on #6 in the same
+  cycle, with cure plan and ETA. Name any missed window
+  plainly; a cure post does not erase the miss.
+- Cure within your scope without waiting to be prompted.
+  Escalate only decisions, blockers and scope changes, naming
+  blocker, owner, need and proposed default.
+- Silence must mean nothing needs you, never that you were
+  not looking. An unread review is a defect in the lane.
