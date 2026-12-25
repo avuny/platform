@@ -28,6 +28,10 @@ hosts own navigation and inject adapters):
 - `./cursor` — `AsyncOptionsSource` contract + `useCursorOptions`
   (debounced search, cursor pages, picked-option retention) built
   from a `*-api.ts` wrapper's `fetchPage`.
+- `./cursor-core` — pure cursor-options logic (issue #127):
+  search normalisation/commit decision, page dedupe +
+  picked-option retention, query-key shape, no React/react-query.
+  `./cursor` wraps and re-exports it.
 - `./list-state` — `useListState` hook; host injects the sync
   adapter. No books precedent by this name; new kit logic.
 - `./list-state-core` — pure cursor/search/filter/sort state +
@@ -40,7 +44,7 @@ hosts own navigation and inject adapters):
   `ApiErrorBoundary`; fallback markup is the host's.
 
 React, react-hook-form and @tanstack/react-query are optional
-peers: `./errors`, `./mutator`, `./form-errors`,
+peers: `./errors`, `./mutator`, `./form-errors`, `./cursor-core`,
 `./list-state-core` and `./list-state-schema` need none of them. Generated
 model filenames are Orval camelCase (e.g. `getMe200.ts`), not
 kebab-case — generator-owned named divergence; hand-renaming
