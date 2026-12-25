@@ -123,6 +123,53 @@ withDatabase("drizzle store races against Postgres", () => {
     expect(rows[0].token_hash).toBe(winners[0]!.tokenHash);
   });
 
+  it("refuses a session for a suspended identity, and for a stale security version", async () => {
+    // Not a concurrency case: these are the two re-checks createSession
+    // owes inside its row lock (ports.ts). Each is a separate database
+    // state, so a store that dropped the check would still pass a test
+    // that only raced two callers.
+    const store = createDrizzleAuthStore(db as never);
+    const now = new Date("2026-12-25T00:00:00Z");
+    const identityId = await seedIdentity(client);
+    const input = {
+      identityId,
+      expectedSecurityVersion: 1,
+      platform: "web" as const,
+      idleExpiresAt: new Date(now.getTime() + 60_000),
+      absoluteExpiresAt: new Date(now.getTime() + 120_000),
+      ip: null,
+      userAgent: "test",
+      refreshTokenHash: "hash-suspended",
+    };
+
+    await store.setIdentityStatus(identityId, "suspended", now);
+    expect(await store.createSession(input)).toBeNull();
+
+    await store.setIdentityStatus(identityId, "active", now);
+    await client.query("update identities set security_version = 2 where id = $1", [identityId]);
+    expect(await store.createSession(input)).toBeNull();
+
+    // And the happy path still works at the version it expects.
+    expect(await store.createSession({ ...input, expectedSecurityVersion: 2 })).not.toBeNull();
+  });
+
+  it("refuses a password write when the security version moved", async () => {
+    // The rehash-on-sign-in path (ports.ts updatePasswordHash): a rehash
+    // of the old password must not land after a reset bumped the version.
+    const store = createDrizzleAuthStore(db as never);
+    const identityId = await seedIdentity(client);
+    await client.query(
+      "insert into password_credentials (identity_id, hash, algorithm, params) values ($1, 'old', 'pbkdf2-sha256', '{}'::jsonb)",
+      [identityId],
+    );
+
+    expect(await store.updatePasswordHash(identityId, "rehash", 1)).toBe(true);
+    await client.query("update identities set security_version = 2 where id = $1", [identityId]);
+    expect(await store.updatePasswordHash(identityId, "stale-rehash", 1)).toBe(false);
+    const { rows } = await client.query("select hash from password_credentials where identity_id = $1", [identityId]);
+    expect(rows[0].hash).toBe("rehash");
+  });
+
   it("creates one account when two sign-ups race for the same identifier", async () => {
     const signUp = createDrizzleSignUpStore(db as never);
     const otp = createDrizzleOtpStore(db as never);
