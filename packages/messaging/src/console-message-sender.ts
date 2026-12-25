@@ -8,12 +8,16 @@ import type {
 import { silentMessageLogger } from "./port.js"
 
 /**
- * Dev-only sender: logs the message (including the OTP code) instead
- * of delivering it. Ported from books `ConsoleMessageSender`; the
- * logger is injected instead of imported (core has no dependencies).
- * Never wire this in production — `resolveMessageSender` refuses
- * console mode there too (named divergence: books allowed it if
- * explicitly set; a code-logging sender in production is a leak).
+ * Dev-only sender: logs the message instead of delivering it.
+ * Ported from books `ConsoleMessageSender`; the logger is injected
+ * instead of imported (core has no dependencies). Named divergence
+ * (issue #162): the OTP code, recipient and invitation link never
+ * enter the log message string — redaction cannot touch message
+ * strings — they ride structured fields only, under keys the
+ * logger redacts (`code`). Never wire this outside development/
+ * test — `resolveMessageSender` and the product env schema refuse
+ * console mode there (books allowed it if explicitly set; a
+ * code-logging sender in production is a leak).
  */
 export class ConsoleMessageSender implements MessageSender {
   constructor(private readonly logger: MessageLogger = silentMessageLogger) {}
@@ -26,21 +30,21 @@ export class ConsoleMessageSender implements MessageSender {
         code: input.code,
         purpose: input.purpose,
       },
-      `[DEV OTP SENDER] Code for ${input.to} (${input.purpose}): ${input.code}`
+      "[DEV OTP SENDER] OTP code issued (see structured fields)"
     )
   }
 
   async sendSecurityNotice(input: SendSecurityNoticeInput): Promise<void> {
     this.logger.info(
       { to: input.to, type: input.type, event: input.event },
-      `[DEV SECURITY NOTICE] Security notice for ${input.to}: ${input.event}`
+      "[DEV SECURITY NOTICE] Security notice issued (see structured fields)"
     )
   }
 
   async sendInvitation(input: SendInvitationInput): Promise<void> {
     this.logger.info(
       { to: input.to, type: input.type, orgName: input.orgName, link: input.link },
-      `[DEV INVITATION] Invitation for ${input.to} to join "${input.orgName}": ${input.link}`
+      "[DEV INVITATION] Invitation issued (see structured fields)"
     )
   }
 }
