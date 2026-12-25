@@ -2,6 +2,7 @@ import { createRoute, OpenAPIHono, type Hook } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { z } from "@avuny/zod";
 import { getCookie } from "hono/cookie";
+import { bodyLimit } from "hono/body-limit";
 import {
   apiValidationErrorSchema,
   authErrorSchema,
@@ -22,6 +23,7 @@ import {
   setRefreshTokenCookie,
   type RefreshCookieOptions,
 } from "./cookies.js";
+import { authPolicy } from "./rules.js";
 import type { AuthService, SessionTokens } from "./service.js";
 import type { SessionPlatform } from "./types.js";
 
@@ -237,9 +239,25 @@ export function createAuthRoutes(
   const clientIp = (c: Context) =>
     getClientIp((n) => c.req.header(n), options.nodeEnv) ?? null;
   const app = new OpenAPIHono({ defaultHook: authValidationHook });
+  // Input limit (6B): an auth body is a few short fields, so anything
+  // larger is refused before it is parsed. No new error code is invented
+  // for this - the code set is books-verbatim - so the status carries the
+  // meaning and the body keeps the shipped VALIDATION_ERROR code.
+  app.use(
+    bodyLimit({
+      maxSize: authPolicy.requestBodyMaxBytes,
+      onError: (c) =>
+        c.json(
+          errorBody(
+            AuthErrorCode.VALIDATION_ERROR,
+            c.req.header("accept-language") ?? null,
+          ),
+          413,
+        ),
+    }),
+  );
 
-  const originRefused = (c: Context) =>
-    requestOriginRefused(c, options.allowedOrigins);
+  const originRefused = (c: Context) => requestOriginRefused(c, options);
   const platformFor = (c: Context) =>
     resolveClientPlatform({
       claimed: getClientPlatform((n) => c.req.header(n)),
@@ -350,15 +368,33 @@ export function createAuthRoutes(
       service,
       c.req.header("authorization"),
     );
-    if (!auth.ok) return respondError(c, auth);
-    const result = await service.signOut({
-      sessionId: auth.data.sessionId,
+    // 6A: an access token expires in 15 minutes, and a client that can no
+    // longer sign out keeps a live session and a live refresh token while
+    // its cookie is deleted. The refresh cookie is the credential of last
+    // resort: it identifies the same session, it is the thing the browser
+    // still holds, and the Origin check above already ran. No credential
+    // at all is still a 401.
+    const cookieToken = getCookie(c, REFRESH_COOKIE);
+    if (!auth.ok && !cookieToken) return respondError(c, auth);
+    if (auth.ok) {
+      const result = await service.signOut({
+        sessionId: auth.data.sessionId,
+        ip: clientIp(c),
+        userAgent: c.req.header("user-agent") ?? null,
+        requestId: c.req.header("x-request-id") ?? null,
+      });
+      deleteRefreshTokenCookie(c, options);
+      if (!result.ok) return respondError(c, result);
+      return c.json(true, 200);
+    }
+    const byCookie = await service.signOutWithRefreshToken({
+      refreshToken: cookieToken as string,
       ip: clientIp(c),
       userAgent: c.req.header("user-agent") ?? null,
       requestId: c.req.header("x-request-id") ?? null,
     });
     deleteRefreshTokenCookie(c, options);
-    if (!result.ok) return respondError(c, result);
+    if (!byCookie.ok) return respondError(c, byCookie);
     return c.json(true, 200);
   });
 

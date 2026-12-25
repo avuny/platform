@@ -1,5 +1,6 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import {
   apiValidationErrorSchema,
   authErrorSchema,
@@ -17,6 +18,7 @@ import {
 import type { OtpDelivery } from "./ports.js";
 import type { OtpService } from "./service.js";
 import { authValidationHook, getClientIp } from "../hono.js";
+import { authPolicy } from "../rules.js";
 
 // OTP routes (plan 4.4, ruling §2.3: send after the response). The
 // shape a client sees is the contract's, not this file's: 202 with the
@@ -110,6 +112,17 @@ export function createOtpRoutes(service: OtpService, options: OtpRoutesOptions) 
     return c.json(errorBody(result.error, c.req.header("accept-language") ?? null), status as never);
   };
   const app = new OpenAPIHono({ defaultHook: authValidationHook });
+  // Input limit (6B), same rule and same status as the sign-in routes.
+  app.use(
+    bodyLimit({
+      maxSize: authPolicy.requestBodyMaxBytes,
+      onError: (c) =>
+        c.json(
+          errorBody(AuthErrorCode.VALIDATION_ERROR, c.req.header("accept-language") ?? null),
+          413,
+        ),
+    }),
+  );
 
   app.openapi(sendOtpRoute, async (c) => {
     const { identifier } = c.req.valid("json");

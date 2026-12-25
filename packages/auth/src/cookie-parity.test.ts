@@ -30,6 +30,9 @@ const identifier = "parity@example.com";
 type CookieOptions = Parameters<typeof createAuthRoutes>[1];
 
 async function setup(options: CookieOptions = {}) {
+  // These cases send an Origin header. The Origin check is closed by
+  // default now, so a case that is not exercising it opts out explicitly;
+  // the cases that do exercise it pass their own allowlist.
   const authMem = createMemoryAuthStore();
   const passwordHash = await hashPassword(password);
   authMem.seedIdentity({
@@ -41,13 +44,14 @@ async function setup(options: CookieOptions = {}) {
   const clock = { at: new Date("2026-12-24T10:00:00Z") };
   const now = () => clock.at;
   const authService = createAuthService({ store: authMem.store, keys, now });
-  const signInApp = createAuthRoutes(authService, options);
+  const routeOptions = { allowAnyOrigin: true, ...options };
+  const signInApp = createAuthRoutes(authService, routeOptions);
 
   const otpMem = createMemoryOtpStore();
   const signupMem = createMemorySignUpStore({ challenges: otpMem.challenges });
   const otp = createOtpService({ store: otpMem.store, keys, now });
   const signUpService = createSignUpService({ store: signupMem.store, keys, now });
-  const signUpApp = createSignUpRoutes(signUpService, options);
+  const signUpApp = createSignUpRoutes(signUpService, routeOptions);
 
   /** The cookie line a route actually emitted, as name + attribute map. */
   function cookieOf(res: Response): { name: string; value: string; attrs: Map<string, string | true> } {
@@ -127,7 +131,7 @@ describe("sign-in and sign-up set the same refresh cookie (plan 4.6)", () => {
     expect(signIn.attrs.get("domain")).toBe("erp.example.com");
   });
 
-  it("is not Secure outside production, on either route", async () => {
+  it("is not Secure in an explicit development environment, on either route", async () => {
     // The failure this guards: one route hardcoding Secure true (or false)
     // while the other follows the option.
     const { signInCookie, signUpCookie } = await setup({ nodeEnv: "development" });
@@ -135,5 +139,17 @@ describe("sign-in and sign-up set the same refresh cookie (plan 4.6)", () => {
     const signUp = await signUpCookie();
     expect(Object.fromEntries(signUp.attrs)).toEqual(Object.fromEntries(signIn.attrs));
     expect(signIn.attrs.has("secure")).toBe(false);
+  });
+
+  it("is Secure in staging and with no NODE_ENV at all, on either route", async () => {
+    // 6A fail-closed: an unset or non-development NODE_ENV used to send
+    // the auth cookie without Secure over HTTPS.
+    for (const nodeEnv of ["staging", undefined]) {
+      const { signInCookie, signUpCookie } = await setup({ nodeEnv });
+      const signIn = await signInCookie();
+      const signUp = await signUpCookie();
+      expect(Object.fromEntries(signUp.attrs)).toEqual(Object.fromEntries(signIn.attrs));
+      expect(signIn.attrs.get("secure")).toBe(true);
+    }
   });
 });
