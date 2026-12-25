@@ -2,7 +2,7 @@
  * Entitlement domain constants (saas-architecture SPEC 2.1, 3.1-3.3, 6.2).
  * Shared vocabulary for entitlements, snapshots and module states.
  * Migrated from books contracts/entitlement/constants.ts (kernel subset:
- * billing intervals and plan/add-on field limits stay with plan/billing seed).
+ * billing intervals and price field limits stay with the billing lane).
  */
 
 /** Kinds of entitlement, SPEC 2.1. The key prefix is the kind: `module.*`, `feature.*`, `limit.*`. */
@@ -60,3 +60,9 @@ export const SUBSCRIPTION_LIVE_STATUSES = [
 
 /** `limit.*` value meaning "no quota" (SPEC 2.1). */
 export const LIMIT_UNLIMITED = -1
+
+export const PLAN_CODE_PATTERN = /^[a-z][a-z0-9_]*$/
+export const PLAN_CODE_MAX_LENGTH = 50
+export const PLAN_NAME_MAX_LENGTH = 100
+export const ADDON_CODE_MAX_LENGTH = 50
+export const OVERRIDE_REASON_MAX_LENGTH = 500

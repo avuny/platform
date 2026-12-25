@@ -1,6 +1,6 @@
 # @avuny/entitlements
 
-Universal entitlements kernel — pure core slice (#125), migrated
+Universal entitlements kernel — pure core + contracts vocabulary slices (#125, #149), migrated
 books-first from `avuny/books` `packages/entitlements` at `a5915c8f`
 per `docs/plans/entitlements-kernel-prep.md` (#51) and D-0007.
 Books keeps running on its own copy untouched.
@@ -21,6 +21,13 @@ Books keeps running on its own copy untouched.
 - Vocabulary: entitlement kinds, module/feature/access states,
   subscription statuses, `LIMIT_UNLIMITED`, refusal error codes,
   snapshot/value schemas and types.
+- Contracts vocabulary (#149): entitlement key schemas generic over
+  the injected registry (`createEntitlementKeySchema`), finite-only
+  limit vocabulary over injected keys, plan/add-on/override/switch
+  schemas and catalog definition shapes. Billing price schemas stay
+  with the billing lane. The erp register seed (module registry,
+  feature/limit catalog, document quotas, finite-only keys) lives in
+  `products/erp/packages/contracts`.
 
 The product module registry (`keys` + `dependsOn`/`switchable`/
 `defaultOn`) is injected — the kernel imports no product catalog.

@@ -1,5 +1,13 @@
 # @avuny/erp-contracts
 
-ERP domain shapes (invoice, account, journal) shared between erp surfaces. Product-specific: only erp surfaces and erp packages may import it; workout must never import it. A shape needed by a second product is promoted to root `packages/contracts` first (see `.agents/rules/30-boundaries.md`).
+ERP domain shapes and product register seed shared between erp
+surfaces. Product-specific: only erp surfaces and erp packages may
+import it; workout must never import it. A shape needed by a second
+product is promoted to root `packages/contracts` first (see
+`.agents/rules/30-boundaries.md`).
 
-Empty placeholder; no code yet.
+Entitlements register seed (#149, migrated from books `a5915c8f`):
+`erpModuleRegistry`, feature/limit catalog, opt-in features,
+document-quota types and `ERP_FINITE_ONLY_LIMIT_KEYS`, injected into
+the `@avuny/entitlements` kernel. System plans/prices and module
+display labels are later seed slices; no schema here.

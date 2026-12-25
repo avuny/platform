@@ -1,0 +1,4 @@
+{
+  "extends": "@avuny/tsconfig/base.json",
+  "compilerOptions": { "types": ["node", "vitest/globals"] }
+}
