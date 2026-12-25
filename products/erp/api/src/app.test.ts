@@ -6,7 +6,10 @@ import { createErpApiApp } from "./app.js";
 
 // Integration: real Hono app + real auth service (in-memory store
 // until the schema gate lets the drizzle store + Postgres land).
-async function setup(routeOptions: Omit<AuthRoutesOptions, "translateError"> = {}) {
+async function setup(
+  routeOptions: Omit<AuthRoutesOptions, "translateError"> = {},
+  docsEnabled = true,
+) {
   const mem = createMemoryAuthStore();
   mem.seedIdentity({
     identifier: {
@@ -21,7 +24,7 @@ async function setup(routeOptions: Omit<AuthRoutesOptions, "translateError"> = {
       identifierHmacKey: "test-hmac", keyVersion: 1,
       accessTokenKey: "test-signing", accessTokenKid: "k1",
     },
-  }, routeOptions);
+  }, routeOptions, undefined, { docsEnabled });
   return { app, mem };
 }
 const json = (body: unknown) => ({
@@ -115,6 +118,13 @@ describe("erp/api auth integration", () => {
     );
     const docs = await app.request("/docs");
     expect(docs.status).toBe(200);
+  });
+
+  it("docs are gated off by default (#162 7B fail-closed)", async () => {
+    const { app } = await setup({}, false);
+    expect((await app.request("/openapi.json")).status).toBe(404);
+    expect((await app.request("/docs")).status).toBe(404);
+    expect((await app.request("/health")).status).toBe(200);
   });
 
   it("mobile platform (header, books pattern) receives refresh token in body", async () => {

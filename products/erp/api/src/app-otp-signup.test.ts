@@ -50,6 +50,9 @@ function setup() {
       scheduleAfterResponse: (task) => { pending.push(task); },
       now,
     },
+    // Snapshot-shape test below reads /openapi.json; docs are
+    // gated off by default (#162 7B), opt in explicitly here.
+    { docsEnabled: true },
   );
   const flushDelivery = async () => {
     for (const task of pending.splice(0)) await task();
