@@ -60,6 +60,12 @@ jobs:
           pnpm db:migrate:ci
           node tests/postgres/assert-table.mjs identities
 
+      # 1b. The auth race suite against the same migrated database. It
+      #     skips without DATABASE_URL, which is why it is green in the
+      #     verify job and only proves anything here.
+      - name: Auth store races against the migrated database
+        run: pnpm --filter @avuny/auth test
+
       # 2. The test project against that database. Its emptiness check stands
       #    down once a runner has recorded a migration, which is now the case.
       - name: Postgres tests against the migrated database
