@@ -10,3 +10,4 @@ Generated — do not hand-edit.
 - [D-0006 — Shared packages own their table definitions](D-0006-shared-package-schema.md)
 - [D-0007 — SaaS kernels: reusable logic, per-product seeds](D-0007-saas-kernels-seeds.md)
 - [D-0008 — One test-support home, not per-product copies](D-0008-test-support-home.md)
+- [D-0009 — Production sequencing, settings first, 039 reviewer seat](D-0009-production-sequencing-and-reviewer-seat.md)

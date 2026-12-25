@@ -36,6 +36,12 @@ cannot be found does not count.
   drafted + #132 amendments in the #166 bundle; O1 stays out
   of migration 1 pending Khaled's explicit line. Fleet post
   8068123365 on #6.
+- 2026-12-25: production sequencing accepted (Khaled,
+  20:28 EET) — settings first, staging parallel to #83,
+  generators after proof; 039 assistant reviewer
+  (documentation records + sampled re-review, ordinary
+  only coordinator-routed). Dated targets/revisit table:
+  `docs/decisions/D-0009-production-sequencing-and-reviewer-seat.md`.
 
 ## Auth rulings D-AUTH-05..08 (2026-12-22)
 
