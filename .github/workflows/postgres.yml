@@ -52,7 +52,11 @@ jobs:
       #    config reads ./dist/schema.js.
       - name: Migrate the real schema into an empty database
         run: |
-          pnpm --filter @avuny/erp-db build
+          # turbo builds the dependency graph: @avuny/erp-db imports the
+          # built @avuny/auth/drizzle, and `pnpm --filter ... build` alone
+          # fails on a clean checkout with TS2307 for exactly that reason
+          # (run 51760158964, step 8).
+          pnpm exec turbo run build --filter=@avuny/erp-db
           pnpm db:migrate:ci
           node tests/postgres/assert-table.mjs identities
 
