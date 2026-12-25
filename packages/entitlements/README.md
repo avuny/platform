@@ -1,6 +1,6 @@
 # @avuny/entitlements
 
-Universal entitlements kernel — pure core + contracts vocabulary slices (#125, #149), migrated
+Universal entitlements kernel — pure core + contracts vocabulary + pure validation slices (#125, #149, #155), migrated
 books-first from `avuny/books` `packages/entitlements` at `a5915c8f`
 per `docs/plans/entitlements-kernel-prep.md` (#51) and D-0007.
 Books keeps running on its own copy untouched.
@@ -28,6 +28,12 @@ Books keeps running on its own copy untouched.
   with the billing lane. The erp register seed (module registry,
   feature/limit catalog, document quotas, finite-only keys) lives in
   `products/erp/packages/contracts`.
+- Pure validation (#155): `validatePlanVersion` — draft check before
+  publish (unknown keys, bad values, dependency closure, purchasable
+  active-price count; finite-only limit keys injected, never
+  unlimited) — and `monthPeriod`, the `YYYY-MM` usage-counter period
+  key in the organization's timezone. Draft/publish storage and the
+  usage counters themselves are persistence, later gated slices.
 
 The product module registry (`keys` + `dependsOn`/`switchable`/
 `defaultOn`) is injected — the kernel imports no product catalog.
