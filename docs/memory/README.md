@@ -12,10 +12,11 @@ rulings, or traps from chat scroll.
 | --- | --- | --- |
 | Standing rules | `.agents/rules/` | pointer only |
 | Architecture decisions | `docs/decisions/` | index line |
-| Auth divergences/rulings | divergence log (PR #17) | index line |
+| Auth divergences/rulings | `docs/decisions/auth-divergence-log.md` | index line |
 | Live coordination | Fleet Sync issue #6 | dated snapshot |
 | Current roster/lanes | `lanes.md` | yes, dated |
 | Lessons/traps | `lessons.md` | yes, dated |
+| Versioning/changelog/proof | `docs/versioning.md` | index line |
 
 Link, never copy. A fact restated here in full will drift; an
 index line with a date and a link cannot silently contradict.

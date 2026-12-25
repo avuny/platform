@@ -1,8 +1,14 @@
 # products/erp/packages/contracts
 
-ERP domain contracts (invoice, account, journal) shared by erp surfaces only.
+ERP domain contracts and product register seed shared by erp
+surfaces only. Entitlements register (#149): module registry,
+feature/limit catalog, document-quota types and finite-only limit
+keys in `src/entitlements-register.ts`, consumed through the
+`@avuny/entitlements` kernel vocabulary; catalog/system-plan seed
+values are product data (D-0007), never kernel data.
 
 Product-specific package. Inherits root `AGENTS.md`, the product
 `AGENTS.md`, and `.agents/rules/` (boundaries:
 `.agents/rules/30-boundaries.md`). Never import another product's
 packages; promotion to root `packages/` is earned at second need.
+Read first: `docs/decisions/D-0002-zod-locale-ownership.md`, `docs/decisions/D-0007-saas-kernels-seeds.md`.

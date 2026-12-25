@@ -1,10 +1,7 @@
-// Headless form wiring (issue #50 kit train). Books shape
-// (packages/ui use-api-form): RHF + resolver + submit; server errors
-// land on mapped fields, otherwise root.server; resetOnCode clears
-// fields (e.g. INVALID_CREDENTIALS -> password). Named divergence:
-// books mapped code -> localized text supplied by the caller; here
-// errors carry messageKey only (D-0004) and the host i18n layer
-// resolves text. Rendering belongs to web-ui/mobile-ui.
+// Headless form wiring (issue #50 kit train). The pure
+// error-mapping half lives in ./form-errors (no React imports);
+// this module adds the react-hook-form hook on top and re-exports
+// the mapping so existing `./form` imports keep working.
 import {
   get,
   useForm,
@@ -13,59 +10,9 @@ import {
   type FieldValues,
   type Resolver,
 } from "react-hook-form";
-import { parseApiError, type ApiFieldError } from "./errors.js";
+import { mapApiErrorToForm } from "./form-errors.js";
 
-export interface FormErrorMapping {
-  /** Field path -> server error for that field. */
-  fieldErrors: Record<string, ApiFieldError>;
-  /** Set when no field mapping applies; host resolves messageKey. */
-  rootError?: ApiFieldError;
-  /** Fields to reset to their defaults before errors are applied. */
-  resetFields: string[];
-}
-
-export interface MapApiErrorOptions {
-  /** API error code -> field that should show that error. */
-  fieldErrorsByCode?: Record<string, string>;
-  /** API error code -> fields to clear. */
-  resetOnCode?: Record<string, string[]>;
-  /** When given, server field errors for unknown fields go to root. */
-  knownFields?: readonly string[];
-}
-
-/** Pure mapping of any thrown/wire error onto form error slots. */
-export function mapApiErrorToForm(
-  error: unknown,
-  options: MapApiErrorOptions = {},
-): FormErrorMapping {
-  const apiError = parseApiError(error);
-  const resetFields = options.resetOnCode?.[apiError.code] ?? [];
-  const fieldErrors: Record<string, ApiFieldError> = {};
-  let rootError: ApiFieldError | undefined;
-  const known = options.knownFields
-    ? new Set(options.knownFields)
-    : undefined;
-  for (const [field, fieldError] of Object.entries(
-    apiError.fieldErrors ?? {},
-  )) {
-    if (known && !known.has(field)) {
-      rootError ??= { code: apiError.code, messageKey: apiError.messageKey };
-    } else {
-      fieldErrors[field] = fieldError;
-    }
-  }
-  const mappedField = options.fieldErrorsByCode?.[apiError.code];
-  if (mappedField && !fieldErrors[mappedField]) {
-    fieldErrors[mappedField] = {
-      code: apiError.code,
-      messageKey: apiError.messageKey,
-    };
-  }
-  if (Object.keys(fieldErrors).length === 0) {
-    rootError ??= { code: apiError.code, messageKey: apiError.messageKey };
-  }
-  return { fieldErrors, rootError, resetFields: [...resetFields] };
-}
+export * from "./form-errors.js";
 
 export interface UseApiFormOptions<T extends FieldValues, R> {
   /** e.g. zodResolver(SomeBodySchema) from contracts. */

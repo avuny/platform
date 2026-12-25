@@ -11,9 +11,18 @@ path you will touch. Nearest wins; exceptions are written explicitly.
 - Product-specific packages: `products/*/packages/*/AGENTS.md`
 - Rules (one home each): `.agents/rules/`
 - Procedures: `.agents/skills/` · Operating flow: `.agents/workflows/`
-- Decisions: `docs/decisions/` (one file per decision, generated index)
+- Roles: `.agents/roles/ROSTER.md` — find yourself, read your
+  role file + latest #6 delta + lane issue before each job
+- Decisions: `docs/decisions/INDEX.md` (one file per decision, generated index)
+- Auth: `docs/plans/auth-build-plan.md` + `docs/decisions/auth-divergence-log.md`
+- Books migration and operating lessons: `docs/books-migration-map.md`,
+  `docs/books-operating-lessons.md`, `docs/decisions/D-0007-saas-kernels-seeds.md`
+- Frontend migration/entitlements: `docs/patterns/frontend-migration.md`, `docs/plans/entitlements-kernel-prep.md`
+- Testing: `packages/test-support/AGENTS.md` + `README.md` (tier
+  contract, advisory CI-tier step), `docs/decisions/D-0008-test-support-home.md` (#84)
 - Versioning/changelog/proof: `docs/versioning.md` (proof first,
-  bump after; root `CHANGELOG.md` is a link index only)
+  bump after; root `CHANGELOG.md` link index is created in
+  the first bump PR, entries live beside bumped packages)
 - Repo memory: `docs/memory/` (roster/lanes, decisions index,
   lessons, dated board snapshot; pointers, never copies)
 - Enforcement: `.github/workflows/`, `packages/lint-config/`

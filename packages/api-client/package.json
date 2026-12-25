@@ -27,20 +27,45 @@
       "import": "./dist/form.js",
       "default": "./dist/form.js"
     },
+    "./form-errors": {
+      "types": "./dist/form-errors.d.ts",
+      "import": "./dist/form-errors.js",
+      "default": "./dist/form-errors.js"
+    },
     "./cursor": {
       "types": "./dist/cursor.d.ts",
       "import": "./dist/cursor.js",
       "default": "./dist/cursor.js"
+    },
+    "./cursor-core": {
+      "types": "./dist/cursor-core.d.ts",
+      "import": "./dist/cursor-core.js",
+      "default": "./dist/cursor-core.js"
     },
     "./list-state": {
       "types": "./dist/list-state.d.ts",
       "import": "./dist/list-state.js",
       "default": "./dist/list-state.js"
     },
+    "./list-state-core": {
+      "types": "./dist/list-state-core.d.ts",
+      "import": "./dist/list-state-core.js",
+      "default": "./dist/list-state-core.js"
+    },
+    "./list-state-schema": {
+      "types": "./dist/list-state-schema.d.ts",
+      "import": "./dist/list-state-schema.js",
+      "default": "./dist/list-state-schema.js"
+    },
     "./boundary": {
       "types": "./dist/boundary.d.ts",
       "import": "./dist/boundary.js",
       "default": "./dist/boundary.js"
+    },
+    "./boundary-core": {
+      "types": "./dist/boundary-core.d.ts",
+      "import": "./dist/boundary-core.js",
+      "default": "./dist/boundary-core.js"
     }
   },
   "scripts": {
@@ -79,5 +104,8 @@
     "react-hook-form": {
       "optional": true
     }
+  },
+  "dependencies": {
+    "@avuny/zod": "workspace:*"
   }
 }

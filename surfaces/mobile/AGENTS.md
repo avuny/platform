@@ -29,3 +29,4 @@ via `I18nManager.forceRTL` + reload; root carries `SafeAreaProvider`
 and the portal host for dialogs/selects/sheets. Body-token auth,
 secure storage, platform header. Arabic checked on a real device,
 RTL logical utilities only, directional icons flipped.
+Read before building: headless-features skill (`.agents/skills/headless-features/SKILL.md`), patterns `docs/patterns/ui-layers.md`/`shared-hooks.md`/`async-combobox.md`/`frontend-migration.md`.

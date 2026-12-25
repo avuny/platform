@@ -50,6 +50,23 @@ Named divergences from registry source:
   values; host `global.css` owns values (40-theme), Storybook board
   first. No NativeWind variants anywhere (inventory test enforces).
 
-Still owed on #35: Storybook both + captures en/ar x dark/light + AA,
-boundary lint presets (PR #34 cure, 013), 033/025 exact-head review.
-Author never merges own PR.
+Export divergences (issue #168, enforced by
+`src/components/export-parity.test.ts`): mirrored primitives export
+the same names as web-ui except these, named with their verdict vs
+books. Web-only, ABANDON until a mobile consumer proves need (no
+books app consumer of any of them; they exist only in books ui
+definitions): `AlertAction`, `AlertDialogMedia`, `AvatarBadge`,
+`AvatarGroup`, `AvatarGroupCount`, `CardAction`,
+`PopoverDescription`, `PopoverHeader`, `PopoverTitle`,
+`tabsListVariants`, `TooltipProvider`. Mobile-only, TAKE as
+RNR-pattern keeps: `badgeTextVariants` and `buttonTextVariants`
+(text-context variant helpers; `buttonTextVariants` is consumed by
+alert-dialog in-package), `BadgeProps` and `ButtonProps` (prop types
+exported for host typing; web keeps its equivalents unexported) and
+`Option` (the RN select primitive's option type, re-exported for
+host typing).
+
+#35 follow-through, for the record: web Storybook parity stories +
+EN/AR dark/light captures landed under #114; boundary lint presets
+under #66; the native board remains #65, parked on the #36 host /
+decision 4. Author never merges own PR.

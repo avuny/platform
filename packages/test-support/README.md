@@ -1,0 +1,122 @@
+# @avuny/test-support
+
+Shared test rig shapes for the platform testing standard (#84),
+ported books-first from books `a5915c8f`. Test-only: production code
+never imports this package. Products and packages depend on it from
+their test setup; it imports no product code.
+
+Slice 1 landed the skeleton: the shapes that need no decision and
+no database. Slice 2a wires the CI-tier rule into CI as an
+advisory reporter (below) and records the remaining slice
+criteria. The integration rig (S2 proper) stays gated on the
+runtime-driver ruling (#165; decision 1 ruled 2026-12-25);
+gating the expensive tiers is S4. Nothing here claims a rig
+exists yet. First consumer: `products/erp/web` spreads
+`playwrightDefaults` into its Playwright config.
+
+## Tier contract
+
+- **Unit** — `*.test.ts`, vitest, fakes/no DB. The unit env points
+  at a database host that resolves nowhere (`unitTestEnv`), so a
+  unit spec that quietly queries fails instead of passing.
+- **Integration** — `*.int.test.ts`, real app + real Postgres via a
+  `test:int` script, never in the default `test` graph. Entry goes
+  through `requireTestDatabaseUrl`, which refuses anything that is
+  not obviously a dedicated test database.
+- **E2E** — `*.e2e.ts` (never `*.spec.ts`, so vitest cannot pick
+  them up), Playwright, own user per test, OTP read from the capture
+  sink. Product harnesses spread `playwrightDefaults` into their
+  own config; the harness itself stays with the product (#115
+  erp/web first) so there is no duplicate harness.
+- **Captures** — real app + real test DB, EN/AR × light/dark,
+  exact-head artifact, human-inspected, no pixel-diff (S5).
+
+Capture, never send: no tier has a real message sender. The
+`createCaptureSink` shape records what the app tried to deliver.
+
+## Safe-database guard
+
+`assertSafeTestDatabase` / `assertLocalTestDatabase` /
+`assertServerReportedTestDatabase` port books' guard: test/e2e name
+segment required, local host required (remote only behind explicit
+`TEST_DB_ALLOW_REMOTE=1`, and never for fixture writers), and the
+server-reported `current_database()` re-checked before any schema
+drop. Every future reset/seed helper must pass this guard first.
+
+## CI tiers (rule landed; advisory wiring S2a, gating S4)
+
+`decideCiTier` is books' `scripts/ci-tier.mjs` rule adapted to
+platform paths, as a tested pure function:
+
+- Ready PR on dev/main, push to main, dispatch, nightly: **full**
+  matrix on the exact head that merges.
+- Draft PR / dev push: **affected** tier only; docs/light paths
+  (web/mobile surfaces, ui/i18n/config packages) skip the expensive
+  tiers while iterating.
+- Docs-only PR: docs tier.
+- Unclassified, shared-package, workflow or root-config paths fail
+  safe to the full expensive tier. No diff to classify also fails
+  safe.
+- Unit lint/typecheck/test (`verify`) run in **every** tier. This
+  rule tiers only the expensive integration/e2e jobs once they
+  exist (S4); it must never weaken `verify`. Draft-vs-ready
+  evidence is named in PR bodies.
+
+S2a adoption: `.github/workflows/ci.yml` runs
+`scripts/ci-tier.mjs` (thin shell over `parseCiTierEnv` /
+`formatCiTierSummary` in `src/ci-tier-cli.ts`, unit-tested) on
+every PR and dev/main push, classifying the real diff and
+writing the decision to the job summary. It gates nothing and
+adds no job; it proves the rule end-to-end on real diffs before
+S4 lets it gate expensive jobs. An unreadable diff classifies as
+empty and fails safe to the full expensive tier in the report.
+
+## Books base: TAKE / FIX / ABANDON
+
+- **TAKE** — safe-DB guard (name segment + local host + strict
+  no-escape-hatch form); capture-sender message kinds and
+  `lastOtp`/`lastInvitation` assertions; unit-points-at-nothing env;
+  ci-tier two-shape rule with fail-safe classification; Playwright
+  defaults (fullyParallel own-user, forbidOnly/retries/workers
+  CI-gated, named action/navigation timeouts, 90s/15s budgets).
+- **FIX** — one shared `packages/test-support` home instead of
+  books' per-app test-support copies, which drift (D-0008);
+  capture sink as a factory, not a class (platform clean-code rule);
+  ci-tier as a typed pure function with tests instead of a workflow
+  script matching strings.
+- **ABANDON** — Neon HTTP proxy + wsproxy shapes and their
+  `*.localtest.me` hosts, and lowered SCRAM iterations: both exist
+  only for books' sessionless production driver, which platform has
+  not chosen. dotenv file loading (`.env.test` layering) until a
+  product server env contract exists to load; the precedence rule
+  (shell/CI > test file > committed defaults, never a real `.env`)
+  is recorded in `test-env.ts`. Outbox-file capture append until a
+  second out-of-process consumer proves the shared shape.
+- **NEW** — `assertServerReportedTestDatabase` as a driver-free
+  check (books re-checks inside its reset helper; platform has no
+  driver yet, so the check is separated for the S2 rig to call).
+
+## Remaining slices (S2–S5 criteria, incl. #134 fold)
+
+- S2 proper (gated: driver ruling #165): integration rig in CI —
+  `test:int` convention, Postgres service, erp/api auth paths
+  (sign-in/OTP/session) against a real DB through the
+  safe-database guard; contract tests for the auth store ports
+  and the race suites distributed to the tier that proves them
+  (#134 fold, re-verified against dev when S2 starts).
+- S3: Playwright e2e signup-OTP journey on the capture sink
+  (erp/web harness exists; journey spec is the slice).
+- S4: `decideCiTier` gates the expensive integration/e2e jobs;
+  advisory reporter from S2a becomes the gate, `verify` untiered.
+- S5: captures workflow — EN/AR × light/dark, exact-head
+  artifact, human-inspected, no pixel-diff; native captures stay
+  decision 4 (Maestro rejected, #134 fold).
+- Books must-not-copy list stands in TAKE/FIX/ABANDON above;
+  every later slice re-checks it before porting.
+
+## Not proven by S2a
+
+No integration rig, no e2e journey run, and the tier decision
+gates no job yet. Proof for this slice: this package's unit
+tests (rule + CLI adapter) and the advisory step's job summary
+on the PR's exact head.

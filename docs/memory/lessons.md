@@ -5,6 +5,15 @@ Each entry: date, what happened, the rule it produced and where
 that rule lives. Delete an entry only when its rule is enforced
 by lint/CI/gate and the story no longer teaches anything.
 
+## 2026-12-24 — books' operating scars, transferred
+
+Building books (first commit 2026-10-15) produced rules this repo has
+not had to earn yet: citable approvals, what a head move voids, proofs that can
+fail, and three silent failures that looked like quiet success. Full
+transfer, each rule with the failure behind it:
+`../books-operating-lessons.md`. Rules that already have a home here
+are pointers there, not copies.
+
 ## 2026-12-22 — five merges in one minute, trust needs evidence
 
 Reviewer 033 returned after ~4h silence and merged five PRs

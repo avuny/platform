@@ -3,16 +3,39 @@ on:
   pull_request:
   push:
     branches: [dev, main]
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: { fetch-depth: 0 }
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
+      - name: CI tier (advisory, #84 S2a — gates nothing; verify always runs)
+        env:
+          CI_TIER_EVENT: ${{ github.event_name }}
+          CI_TIER_IS_DRAFT: ${{ github.event.pull_request.draft || false }}
+          CI_TIER_BASE_REF: ${{ github.base_ref }}
+          CI_TIER_REF_NAME: ${{ github.ref_name }}
+          CI_TIER_BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$CI_TIER_EVENT" = "pull_request" ]; then
+            git diff --name-only "origin/$CI_TIER_BASE_REF...HEAD" > /tmp/ci-tier-files.txt || : > /tmp/ci-tier-files.txt
+          elif [ -n "$CI_TIER_BEFORE" ] && [ "$CI_TIER_BEFORE" != "0000000000000000000000000000000000000000" ]; then
+            git diff --name-only "$CI_TIER_BEFORE...HEAD" > /tmp/ci-tier-files.txt || : > /tmp/ci-tier-files.txt
+          else
+            : > /tmp/ci-tier-files.txt
+          fi
+          pnpm --filter @avuny/test-support build
+          node packages/test-support/scripts/ci-tier.mjs /tmp/ci-tier-files.txt >> "$GITHUB_STEP_SUMMARY"
       - name: Codegen drift (OpenAPI snapshot + generated clients, #50)
         run: |
           pnpm codegen
@@ -29,9 +52,31 @@ jobs:
           fi
       - name: Guidance check (merge-blocking)
         run: pnpm guidance-check
+      - name: Placeholder-script guard (#160)
+        run: node scripts/check-placeholders.mjs
+      - name: Build + exports truth (#160)
+        run: |
+          pnpm build
+          node scripts/check-exports.mjs
+      - name: db-tools dist/bin proof (#49, decision 2 accept-proof cure)
+        run: |
+          pnpm --filter @avuny/db-tools build
+          test -f packages/db-tools/dist/index.js
+          test -f packages/db-tools/dist/check-migration-ledger.js
       - name: Lint / typecheck / test (affected)
         run: |
-          pnpm exec turbo run lint typecheck test --filter='...[origin/dev]' || pnpm lint && pnpm typecheck && pnpm test
+          # Affected failure must fail (#160): the old `turbo ... || pnpm lint
+          # && ...` chain masked an affected failure whenever lint passed.
+          # Full run only when affected selection itself errors.
+          if pnpm exec turbo run lint typecheck test --filter='...[origin/dev]' --dry=json > /tmp/affected.json 2>/tmp/affected.err; then
+            pnpm exec turbo run lint typecheck test --filter='...[origin/dev]'
+          else
+            echo "::warning::affected selection errored, running full lint/typecheck/test"
+            cat /tmp/affected.err
+            pnpm lint
+            pnpm typecheck
+            pnpm test
+          fi
       - name: ui-tokens parity + AA proof (books-shaped fixture theme)
         run: |
           pnpm --filter @avuny/ui-tokens build

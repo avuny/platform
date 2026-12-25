@@ -28,3 +28,15 @@ export {
   type ResolveMessageSenderOptions,
 } from "./resolve-message-sender.js"
 export { otpPurposeLabel } from "./otp-purpose-label.js"
+export {
+  EMAIL_DELIVERY_EVENT_TYPES,
+  DeliveryEventErrorCode,
+  deliveryEventErrorMessageKey,
+  InMemoryDeliveryEventStore,
+  type DeliveryEvent,
+  type DeliveryEventStore,
+  type EmailDeliveryEventType,
+  type InMemoryDeliveryEventStoreOptions,
+  type RecordDeliveryEventInput,
+  type RecordDeliveryEventResult,
+} from "./delivery-events.js"

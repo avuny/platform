@@ -1,0 +1,373 @@
+import { createHash } from "node:crypto";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { Client, Pool } from "pg";
+import { drizzle } from "drizzle-orm/node-postgres";
+import {
+  createDrizzleAuthStore, createDrizzleOtpStore, createDrizzleSignUpStore, uuidv7,
+} from "./store.js";
+
+// Race proof for the drizzle adapters (plan 4.1-4.3). Runs only when
+// DATABASE_URL points at a migrated database: the CI Postgres job
+// migrates the real schema and then runs this file. Without a database
+// the suite skips, the way scripts/test-postgres.mjs does, so a
+// checkout with no Postgres stays green.
+//
+// Each case is written so that removing the guard makes it fail:
+// - the throttle cap lives in the WHERE of the conflict branch, so
+//   without it every concurrent caller is admitted;
+// - markVerified's WHERE makes exactly one concurrent verify win;
+// - rotation's WHERE makes exactly one concurrent rotation of the same
+//   token return a row;
+// - the sign-up transaction relies on the unique index rather than a
+//   pre-check, so without it both callers create an identity.
+const url = process.env.DATABASE_URL;
+const withDatabase = url ? describe : describe.skip;
+
+withDatabase("drizzle store races against Postgres", () => {
+  let client: Client;
+  let pool: Pool;
+  let db: ReturnType<typeof drizzle>;
+
+  beforeAll(async () => {
+    // A Pool, not a single Client: every transaction needs its own
+    // connection, or the "concurrent" calls queue on one connection and
+    // the race never happens - which is how the first version of this
+    // file passed three races that were not races at all (run
+    // 51761457203).
+    pool = new Pool({ connectionString: url });
+    db = drizzle(pool);
+    client = new Client({ connectionString: url });
+    await client.connect();
+  });
+
+  afterAll(async () => {
+    await client.end();
+    await pool.end();
+  });
+
+  beforeEach(async () => {
+    // The tables are the migrated schema; truncating is the cheapest way
+    // to give every case an empty database without re-migrating.
+    await client.query(`truncate table
+      auth_audit_events, auth_throttle, auth_otp_challenges, auth_refresh_tokens,
+      auth_sessions, auth_password_credentials, auth_identity_identifiers, auth_identities
+      restart identity cascade`);
+  });
+
+  it("admits exactly cap concurrent throttle reservations, never one more", async () => {
+    const store = createDrizzleAuthStore(db as never);
+    const windowStart = new Date("2026-12-25T00:00:00Z");
+    const attempts = 8;
+    const cap = 5;
+
+    const results = await Promise.all(
+      Array.from({ length: attempts }, () => store.reserveThrottle("ip", "key-1", windowStart, cap)),
+    );
+
+    expect(results.filter(Boolean)).toHaveLength(cap);
+    const { rows } = await client.query("select count from auth_throttle where key_hmac = 'key-1'");
+    expect(rows).toHaveLength(1);
+    expect(rows[0].count).toBe(cap);
+  });
+
+  it("lets exactly one of two concurrent verifies move a challenge", async () => {
+    const otp = createDrizzleOtpStore(db as never);
+    const now = new Date("2026-12-25T00:00:00Z");
+    const challenge = await otp.createChallenge({
+      id: "11111111-1111-4111-8111-111111111111",
+      purpose: "SIGN_UP",
+      identifierHmac: "hmac-1",
+      codeHmac: "code-1",
+      keyVersion: 1,
+      identityId: null,
+      sessionId: null,
+      maxAttempts: 5,
+      expiresAt: new Date(now.getTime() + 600_000),
+      now,
+    });
+    expect(challenge.id).toBe("11111111-1111-4111-8111-111111111111");
+
+    const [a, b] = await Promise.all([
+      otp.markVerified(challenge.id, now),
+      otp.markVerified(challenge.id, now),
+    ]);
+
+    expect([a, b].filter(Boolean)).toHaveLength(1);
+  });
+
+  it("rotates a refresh token exactly once under concurrency", async () => {
+    const store = createDrizzleAuthStore(db as never);
+    const now = new Date("2026-12-25T00:00:00Z");
+
+    const created = await store.createSession({
+      identityId: await seedIdentity(client),
+      expectedSecurityVersion: 1,
+      platform: "web",
+      idleExpiresAt: new Date(now.getTime() + 60_000),
+      absoluteExpiresAt: new Date(now.getTime() + 120_000),
+      ip: null,
+      userAgent: "test",
+      refreshTokenHash: "hash-presented",
+    });
+    expect(created).not.toBeNull();
+    const presented = created!.refreshToken;
+
+    const [a, b] = await Promise.all([
+      store.rotateRefreshToken({ presentedId: presented.id, newTokenHash: "hash-a", now, expect: "current" }),
+      store.rotateRefreshToken({ presentedId: presented.id, newTokenHash: "hash-b", now, expect: "current" }),
+    ]);
+
+    const winners = [a, b].filter((r) => r !== null);
+    expect(winners).toHaveLength(1);
+    const { rows } = await client.query("select token_hash from auth_refresh_tokens where parent_id = $1", [presented.id]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].token_hash).toBe(winners[0]!.tokenHash);
+  });
+
+  it("refuses a session for a suspended identity, and for a stale security version", async () => {
+    // Not a concurrency case: these are the two re-checks createSession
+    // owes inside its row lock (ports.ts). Each is a separate database
+    // state, so a store that dropped the check would still pass a test
+    // that only raced two callers.
+    const store = createDrizzleAuthStore(db as never);
+    const now = new Date("2026-12-25T00:00:00Z");
+    const identityId = await seedIdentity(client);
+    const input = {
+      identityId,
+      expectedSecurityVersion: 1,
+      platform: "web" as const,
+      idleExpiresAt: new Date(now.getTime() + 60_000),
+      absoluteExpiresAt: new Date(now.getTime() + 120_000),
+      ip: null,
+      userAgent: "test",
+      refreshTokenHash: "hash-suspended",
+    };
+
+    await store.setIdentityStatus(identityId, "suspended", now);
+    expect(await store.createSession(input)).toBeNull();
+
+    await store.setIdentityStatus(identityId, "active", now);
+    await client.query("update auth_identities set security_version = 2 where id = $1", [identityId]);
+    expect(await store.createSession(input)).toBeNull();
+
+    // And the happy path still works at the version it expects.
+    expect(await store.createSession({ ...input, expectedSecurityVersion: 2 })).not.toBeNull();
+  });
+
+  it("refuses a password write when the security version moved", async () => {
+    // The rehash-on-sign-in path (ports.ts updatePasswordHash): a rehash
+    // of the old password must not land after a reset bumped the version.
+    const store = createDrizzleAuthStore(db as never);
+    const identityId = await seedIdentity(client);
+    await client.query(
+      "insert into auth_password_credentials (identity_id, hash) values ($1, 'old')",
+      [identityId],
+    );
+
+    expect(await store.updatePasswordHash(identityId, "rehash", 1)).toBe(true);
+    await client.query("update auth_identities set security_version = 2 where id = $1", [identityId]);
+    expect(await store.updatePasswordHash(identityId, "stale-rehash", 1)).toBe(false);
+    const { rows } = await client.query("select hash from auth_password_credentials where identity_id = $1", [identityId]);
+    expect(rows[0].hash).toBe("rehash");
+  });
+
+  it("records last_active_at on refresh, in the column migration 0001 adds", async () => {
+    // The service wraps touchLastActive in .catch(() => undefined), so a
+    // no-op adapter is invisible everywhere else: this is the only place
+    // that can tell a real write from a swallowed failure.
+    const store = createDrizzleAuthStore(db as never);
+    const identityId = await seedIdentity(client);
+    const now = new Date("2026-12-25T00:00:00Z");
+
+    await store.touchLastActive(identityId, now);
+
+    const { rows } = await client.query(
+      "select last_active_at from auth_identities where id = $1",
+      [identityId],
+    );
+    expect(rows[0].last_active_at).not.toBeNull();
+    expect(new Date(rows[0].last_active_at).toISOString()).toBe(now.toISOString());
+  });
+
+  it("creates one account when two sign-ups race for the same identifier", async () => {
+    const signUp = createDrizzleSignUpStore(db as never);
+    const otp = createDrizzleOtpStore(db as never);
+    const now = new Date("2026-12-25T00:00:00Z");
+    const identifierHmac = "hmac-signup";
+
+    // Two verified, unconsumed challenges for the same identifier: the
+    // partial unique index only covers pending rows, so a verified row
+    // does not hold the slot.
+    for (const id of ["22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333"]) {
+      await otp.createChallenge({
+        id, purpose: "SIGN_UP", identifierHmac, codeHmac: `code-${id}`,
+        keyVersion: 1, identityId: null, sessionId: null, maxAttempts: 5,
+        expiresAt: new Date(now.getTime() + 900_000), now,
+      });
+      await otp.markVerified(id, now);
+    }
+
+    const base = {
+      account: {
+        identifierType: "email" as const,
+        identifierNormalised: "race@example.com",
+        passwordHash: "hash",
+        platform: "web" as const,
+        idleExpiresAt: new Date(now.getTime() + 60_000),
+        absoluteExpiresAt: new Date(now.getTime() + 120_000),
+        refreshTokenHash: "refresh",
+        ip: null,
+        userAgent: "test",
+      },
+      audit: { keyVersion: 1, requestId: null, metadata: {} },
+      now,
+    };
+
+    const [a, b] = await Promise.all([
+      signUp.redeemSignUp({ ...base, proof: { challengeId: "22222222-2222-4222-8222-222222222222", purpose: "SIGN_UP", identifierHmac } }),
+      signUp.redeemSignUp({ ...base, proof: { challengeId: "33333333-3333-4333-8333-333333333333", purpose: "SIGN_UP", identifierHmac } }),
+    ]);
+
+    const kinds = [a.kind, b.kind].sort();
+    expect(kinds).toEqual(["created", "duplicate"]);
+
+    const identities = await client.query("select count(*)::int as n from auth_identities");
+    expect(identities.rows[0].n).toBe(1);
+    const identifiers = await client.query("select count(*)::int as n from auth_identity_identifiers");
+    expect(identifiers.rows[0].n).toBe(1);
+
+    // Both proofs are spent: the duplicate attempt still commits its
+    // consume (ruled behaviour, a surviving proof would be a guessing
+    // surface for an identifier that exists).
+    const consumed = await client.query(
+      "select count(*)::int as n from auth_otp_challenges where consumed_at is not null",
+    );
+    expect(consumed.rows[0].n).toBe(2);
+
+    // Ordered in the test, not by SQL: audit_outcome is an enum, and
+    // Postgres sorts enums by declaration order ("success", "failure"),
+    // not lexically - which is what caught the first version of this
+    // assertion (run 51761827182).
+    const audits = await client.query(
+      "select outcome, metadata from auth_audit_events where event_type = 'auth.sign_up'",
+    );
+    expect(audits.rows).toHaveLength(2);
+    expect(audits.rows.map((r) => r.outcome as string).sort()).toEqual(["failure", "success"]);
+    const failure = audits.rows.find((r) => r.outcome === "failure");
+    expect(failure.metadata.reason).toBe("duplicate");
+  });
+  it("does not resolve a tombstoned identifier, and resolves the live one that replaced it", async () => {
+    // H1 makes the uniques partial, so a tombstoned value can be claimed
+    // again. That makes the lookup's own filter load-bearing: without it
+    // sign-in for the new account can resolve to the erased one.
+    const store = createDrizzleAuthStore(db as never);
+    const value = "tombstoned@example.com";
+    const erased = await seedIdentity(client);
+    await client.query(
+      `insert into auth_identity_identifiers
+         (id, identity_id, type, value_normalised, is_primary, verified_at, tombstoned_until)
+       values ($1, $2, 'email', $3, false, now(), now())`,
+      [uuidv7(), erased, value],
+    );
+
+    // Only a tombstoned row: the lookup must find nothing.
+    expect(await store.findIdentifier("email", value)).toBeNull();
+
+    const live = await seedIdentity(client);
+    await client.query("update auth_identities set last_active_at = now() where id = $1", [live]);
+    await client.query(
+      `insert into auth_identity_identifiers
+         (id, identity_id, type, value_normalised, is_primary, verified_at)
+       values ($1, $2, 'email', $3, true, now())`,
+      [uuidv7(), live, value],
+    );
+
+    const found = await store.findIdentifier("email", value);
+    expect(found?.identity.id).toBe(live);
+    // The same query carries last_active_at: a lookup that forgot it left
+    // Identity.lastActiveAt null on every sign-in path.
+    expect(found?.identity.lastActiveAt).toBeInstanceOf(Date);
+  });
+
+  it("serialises concurrent audit appends into one linear chain", async () => {
+    // Two properties, both checked here because either one alone passes
+    // for a broken chain:
+    // - linearity: concurrent appends must not take the same predecessor.
+    //   Remove the advisory lock and the prev_hash values collide.
+    // - coverage: every column is bound, id and occurred_at included, so
+    //   this test recomputes each row's hash from the row as stored.
+    //   Drop a field from the canonical string and the recomputation
+    //   stops matching.
+    const store = createDrizzleAuthStore(db as never);
+    const writers = 8;
+    await Promise.all(
+      Array.from({ length: writers }, (_, i) =>
+        store.writeAudit({
+          eventType: "auth.sign_in",
+          outcome: "failure",
+          requestId: `req-${i}`,
+          metadata: { attempt: i },
+        }),
+      ),
+    );
+
+    const { rows } = await client.query(
+      `select id, occurred_at, event_type, outcome, subject_identity_id, session_id,
+              identifier_hmac, key_version, ip_address::text as ip_address, user_agent,
+              request_id, metadata, prev_hash, row_hash
+         from auth_audit_events order by occurred_at asc, id asc`,
+    );
+    expect(rows).toHaveLength(writers);
+    expect(rows[0].prev_hash).toBe("");
+    for (let i = 1; i < rows.length; i += 1) {
+      expect(rows[i].prev_hash).toBe(rows[i - 1].row_hash);
+    }
+    const predecessors = rows.slice(1).map((r) => r.prev_hash as string);
+    expect(new Set(predecessors).size).toBe(predecessors.length);
+
+    for (const row of rows) {
+      const canonical = canonicalJson({
+        id: row.id,
+        occurredAt: (row.occurred_at as Date).toISOString(),
+        eventType: row.event_type,
+        outcome: row.outcome,
+        subjectIdentityId: row.subject_identity_id,
+        sessionId: row.session_id,
+        identifierHmac: row.identifier_hmac,
+        keyVersion: row.key_version,
+        ipAddress: row.ip_address,
+        userAgent: row.user_agent,
+        requestId: row.request_id,
+        metadata: row.metadata,
+      });
+      const recomputed = createHash("sha256")
+        .update(`${row.prev_hash as string}${canonical}`, "utf8")
+        .digest("hex");
+      expect(recomputed).toBe(row.row_hash);
+    }
+  });
+});
+
+// The test recomputes the chain with its own copy of the canonical form
+// rather than importing the adapter's, so a field silently dropped from
+// the adapter's canonical string shows up as a mismatch instead of
+// agreeing with itself.
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, v]) => v !== undefined)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(",")}}`;
+}
+
+async function seedIdentity(client: Client): Promise<string> {
+  // PKs are app-generated (L2), so the test supplies the id the way the
+  // adapter does.
+  const id = uuidv7();
+  await client.query(
+    "insert into auth_identities (id, status, security_version) values ($1, 'active', 1)",
+    [id],
+  );
+  return id;
+}

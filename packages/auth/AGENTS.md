@@ -1,8 +1,7 @@
 # packages/auth
 
 Identity, identifiers, passwords, OTP, sessions, social sign-in,
-account deletion, identity audit. Plan: `docs/plans/auth-build-plan.md`
-(PR #8 until merged). Single-owner package; products depend on it, it
+account deletion, identity audit. Plan: `docs/plans/auth-build-plan.md`. Single-owner package; products depend on it, it
 never imports from products. Core never imports Drizzle or Hono;
 `./drizzle` is the only store implementation, `./hono` only routes.
 Ports are internal. `./contracts` is client-safe (zod/types/codes/stable message keys only, never translations,
