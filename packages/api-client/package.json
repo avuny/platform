@@ -37,6 +37,11 @@
       "import": "./dist/cursor.js",
       "default": "./dist/cursor.js"
     },
+    "./cursor-core": {
+      "types": "./dist/cursor-core.d.ts",
+      "import": "./dist/cursor-core.js",
+      "default": "./dist/cursor-core.js"
+    },
     "./list-state": {
       "types": "./dist/list-state.d.ts",
       "import": "./dist/list-state.js",

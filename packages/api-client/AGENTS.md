@@ -17,8 +17,9 @@ cursor / list-state / boundary hooks as they land.
 - Only a surface's `*-api.ts` wrappers import its generated client;
   screens consume normalized values.
 - Pure entries (`./form-errors`, `./list-state-core`,
-  `./list-state-schema`, issue #116) import no React/RHF/router;
-  hooks (`./form`, `./list-state`) wrap them and re-export. Zod
+  `./list-state-schema`, issue #116; `./cursor-core`, issue #127)
+  import no React/RHF/router; hooks (`./form`, `./list-state`,
+  `./cursor`) wrap them and re-export. Zod
   only via `@avuny/zod`; URL list-state parsing never throws —
   invalid params fall back to defaults.
 
