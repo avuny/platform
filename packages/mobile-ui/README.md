@@ -16,3 +16,9 @@ callbacks out — mirroring books web `SignInForm`; `blocks/otp`,
 issue #83, mirroring books web `OtpField`); primitives stay
 private behind the `apps` boundary preset. Screens layer follows
 when a host consumes it, not speculatively.
+
+Storybook parity (issue #114): every mirrored primitive is storied
+in `packages/web-ui/src/stories/`; manifest states no other story
+photographs live in `mobile-parity.stories.tsx` there, with the
+manifest's exact EN/AR copy. Web captures only — no native claim;
+the native board is issue #65.
