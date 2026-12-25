@@ -94,3 +94,6 @@ reports to Khaled in chat:
 - Closures today/trailing 24h (zero named), merges,
   stale PRs >24h with owner/ETA, open decision queue,
   per-agent ETAs or missing ETAs named.
+
+## Watch reviews
+- Watch reviews and act without prompting: [50-lanes](../rules/50-lanes.md) "Watch reviews" section (every agent, every role).

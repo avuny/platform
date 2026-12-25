@@ -29,3 +29,6 @@ or plan into a second file.
 - Restate a binding rule in documentation where it can
   drift. Point to its one home instead.
 - Add a `CLAUDE.md` anywhere.
+
+## Watch reviews
+- Watch reviews and act without prompting: [50-lanes](../rules/50-lanes.md) "Watch reviews" section (every agent, every role).
