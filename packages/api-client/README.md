@@ -40,12 +40,16 @@ hosts own navigation and inject adapters):
   (`createListStateSchema` / `parseListStateParams`, issue #116):
   feature declares sort/filter allowlists once; invalid or stale
   params fall back to defaults, never throw. Zod via `@avuny/zod`.
-- `./boundary` — `classifyBoundaryError` + render-prop
-  `ApiErrorBoundary`; fallback markup is the host's.
+- `./boundary` — render-prop `ApiErrorBoundary`; fallback markup
+  is the host's. Re-exports `./boundary-core`.
+- `./boundary-core` — pure `classifyBoundaryError` + reset-keys
+  comparison (issue #152), no React, for server/tests/non-render
+  hosts.
 
 React, react-hook-form and @tanstack/react-query are optional
 peers: `./errors`, `./mutator`, `./form-errors`, `./cursor-core`,
-`./list-state-core` and `./list-state-schema` need none of them. Generated
+`./list-state-core`, `./list-state-schema` and `./boundary-core`
+need none of them. Generated
 model filenames are Orval camelCase (e.g. `getMe200.ts`), not
 kebab-case — generator-owned named divergence; hand-renaming
 would violate never-hand-edit generated code.

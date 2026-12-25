@@ -61,6 +61,11 @@
       "types": "./dist/boundary.d.ts",
       "import": "./dist/boundary.js",
       "default": "./dist/boundary.js"
+    },
+    "./boundary-core": {
+      "types": "./dist/boundary-core.d.ts",
+      "import": "./dist/boundary-core.js",
+      "default": "./dist/boundary-core.js"
     }
   },
   "scripts": {
