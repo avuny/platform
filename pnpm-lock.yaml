@@ -19,6 +19,10 @@ importers:
         version: 5.9.3
 
   packages/api-client:
+    dependencies:
+      '@avuny/zod':
+        specifier: workspace:*
+        version: link:../zod
     devDependencies:
       '@avuny/tsconfig':
         specifier: workspace:*

@@ -16,6 +16,11 @@ cursor / list-state / boundary hooks as they land.
   and React Native hosts.
 - Only a surface's `*-api.ts` wrappers import its generated client;
   screens consume normalized values.
+- Pure entries (`./form-errors`, `./list-state-core`,
+  `./list-state-schema`, issue #116) import no React/RHF/router;
+  hooks (`./form`, `./list-state`) wrap them and re-export. Zod
+  only via `@avuny/zod`; URL list-state parsing never throws —
+  invalid params fall back to defaults.
 
 Inherits root `AGENTS.md` and `.agents/rules/`.
 

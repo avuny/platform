@@ -20,19 +20,28 @@ hosts own navigation and inject adapters):
 
 - `./form` — `useApiForm` (RHF + resolver + submit; server
   `fieldErrors`/code-mapped fields, else `root.server` messageKey,
-  `resetOnCode`) and pure `mapApiErrorToForm`. Divergence from
-  books: messageKey only, never localized text (D-0004).
+  `resetOnCode`). Divergence from books: messageKey only, never
+  localized text (D-0004).
+- `./form-errors` — pure `mapApiErrorToForm` (issue #116): the same
+  mapping with no React/RHF imports, for server, tests and non-RHF
+  hosts. `./form` re-exports it.
 - `./cursor` — `AsyncOptionsSource` contract + `useCursorOptions`
   (debounced search, cursor pages, picked-option retention) built
   from a `*-api.ts` wrapper's `fetchPage`.
-- `./list-state` — cursor/search/filter/sort state with
-  URLSearchParams (de)serialisation; host injects the sync adapter.
-  No books precedent by this name; new kit logic.
+- `./list-state` — `useListState` hook; host injects the sync
+  adapter. No books precedent by this name; new kit logic.
+- `./list-state-core` — pure cursor/search/filter/sort state +
+  URLSearchParams (de)serialisation, no React (issue #116).
+- `./list-state-schema` — zod-validated URL parsing
+  (`createListStateSchema` / `parseListStateParams`, issue #116):
+  feature declares sort/filter allowlists once; invalid or stale
+  params fall back to defaults, never throw. Zod via `@avuny/zod`.
 - `./boundary` — `classifyBoundaryError` + render-prop
   `ApiErrorBoundary`; fallback markup is the host's.
 
 React, react-hook-form and @tanstack/react-query are optional
-peers: `./errors` and `./mutator` need none of them. Generated
+peers: `./errors`, `./mutator`, `./form-errors`,
+`./list-state-core` and `./list-state-schema` need none of them. Generated
 model filenames are Orval camelCase (e.g. `getMe200.ts`), not
 kebab-case — generator-owned named divergence; hand-renaming
 would violate never-hand-edit generated code.

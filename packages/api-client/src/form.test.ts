@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "./errors.js";
-import { mapApiErrorToForm } from "./form.js";
+import { mapApiErrorToForm } from "./form-errors.js";
 
 describe("mapApiErrorToForm", () => {
   it("maps server fieldErrors to fields, no root", () => {
