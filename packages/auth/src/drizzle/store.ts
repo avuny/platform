@@ -162,8 +162,6 @@ async function writeAudit(db: Db, event: AuditEventInput): Promise<void> {
     ).toISOString();
     const id = uuidv7();
     const canonical = canonicalJson({
-      id,
-      occurredAt,
       eventType: event.eventType,
       outcome: event.outcome,
       subjectIdentityId: event.subjectIdentityId ?? null,
