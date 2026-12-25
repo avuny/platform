@@ -357,6 +357,30 @@ importers:
 
   packages/sync: {}
 
+  packages/test-support:
+    devDependencies:
+      '@avuny/tsconfig':
+        specifier: workspace:*
+        version: link:../tsconfig
+      '@types/node':
+        specifier: ^24
+        version: 24.19.5
+      '@vitest/coverage-v8':
+        specifier: 3.2.4
+        version: 3.2.4(supports-color@8.1.1)(vitest@3.2.3)
+      '@vitest/ui':
+        specifier: ^3.2.3
+        version: 3.2.7(vitest@3.2.3)
+      eslint:
+        specifier: ^9.28.0
+        version: 9.39.5(jiti@2.7.0)(supports-color@8.1.1)
+      typescript:
+        specifier: ~5.8.3
+        version: 5.8.3
+      vitest:
+        specifier: 3.2.3
+        version: 3.2.3(@types/node@24.19.5)(@vitest/ui@3.2.7)(jiti@2.7.0)(jsdom@30.1.3)(lightningcss@1.33.0)(supports-color@8.1.1)(terser@5.51.4)(yaml@2.9.1)
+
   packages/tsconfig: {}
 
   packages/ui-tokens:
