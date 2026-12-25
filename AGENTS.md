@@ -11,7 +11,11 @@ path you will touch. Nearest wins; exceptions are written explicitly.
 - Product-specific packages: `products/*/packages/*/AGENTS.md`
 - Rules (one home each): `.agents/rules/`
 - Procedures: `.agents/skills/` · Operating flow: `.agents/workflows/`
-- Decisions: `docs/decisions/` (one file per decision, generated index)
+- Decisions: `docs/decisions/INDEX.md` (one file per decision, generated index)
+- Auth: `docs/plans/auth-build-plan.md` + `docs/decisions/auth-divergence-log.md`
+- Books migration: `docs/books-migration-map.md`, `docs/decisions/D-0007-saas-kernels-seeds.md`
+- Frontend migration/entitlements: `docs/patterns/frontend-migration.md`, `docs/plans/entitlements-kernel-prep.md`
+- Testing: `packages/test-support/AGENTS.md`, `docs/decisions/D-0008-test-support-home.md` (#84)
 - Versioning/changelog/proof: `docs/versioning.md` (proof first,
   bump after; root `CHANGELOG.md` is a link index only)
 - Repo memory: `docs/memory/` (roster/lanes, decisions index,

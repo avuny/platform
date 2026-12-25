@@ -12,7 +12,7 @@ rulings, or traps from chat scroll.
 | --- | --- | --- |
 | Standing rules | `.agents/rules/` | pointer only |
 | Architecture decisions | `docs/decisions/` | index line |
-| Auth divergences/rulings | divergence log (PR #17) | index line |
+| Auth divergences/rulings | `docs/decisions/auth-divergence-log.md` | index line |
 | Live coordination | Fleet Sync issue #6 | dated snapshot |
 | Current roster/lanes | `lanes.md` | yes, dated |
 | Lessons/traps | `lessons.md` | yes, dated |
