@@ -18,3 +18,12 @@ export const signInSchema = z.object({
 });
 
 export type SignInValues = z.infer<typeof signInSchema>;
+
+// Interpolation values for error keys whose copy carries a
+// placeholder; without these the placeholder renders literally.
+export const errorMessageValues = (
+  errorKey: string,
+): { min: number } | undefined =>
+  errorKey === "auth.passwordTooShort"
+    ? { min: passwordMinLength }
+    : undefined;

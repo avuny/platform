@@ -14,6 +14,11 @@ export const directionForLocale = (locale: Locale): Direction =>
 export const resolveStoredLocale = (value: unknown): Locale =>
   isLocale(value) ? value : defaultLocale;
 
+// The sign-in language switcher toggles through this helper so the
+// entry path to Arabic is unit-tested, not just wired in JSX.
+export const nextLocale = (locale: Locale): Locale =>
+  locale === "ar" ? "en" : "ar";
+
 // Digit policy is an open Khaled item (frontend-standards §7).
 // Proposed default until ruled: Latin digits for money/ids,
 // matching erp/web. Change it here once, when ruled.

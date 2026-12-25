@@ -8,11 +8,13 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import * as SecureStore from "expo-secure-store";
 import { I18nManager, useColorScheme } from "react-native";
 import { Uniwind } from "uniwind";
 import { i18next, initI18n } from "../i18n/index";
 import {
   directionForLocale,
+  languageStorageKey,
   resolveStoredLocale,
 } from "./language";
 import {
@@ -23,9 +25,9 @@ import type { Locale } from "@avuny/i18n";
 
 // Provider order (issue #36): query -> i18n -> theme -> adapters ->
 // router. Cross-cutting client state is providers only, no global
-// store. Persisted locale/theme restore lands with the settings
-// slice; defaults resolve through the same pure helpers the tests
-// cover.
+// store. Locale persists in SecureStore (same store as tokens, no
+// AsyncStorage) so a switch to Arabic survives the reload that
+// I18nManager.forceRTL needs; theme restore lands with settings.
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 30_000, retry: 1 } },
 });
@@ -54,9 +56,31 @@ export const useLanguage = (): LanguageState => useContext(LanguageContext);
 export const useTheme = (): ThemeState => useContext(ThemeContext);
 
 const LanguageProvider = ({ children }: { children: ReactNode }) => {
-  const [locale, setLocale] = useState<Locale>(() =>
+  const [locale, setLocaleState] = useState<Locale>(() =>
     resolveStoredLocale(undefined),
   );
+
+  // Restore the persisted locale on boot: after a switch + reload
+  // this is what brings Arabic (and the forceRTL flag set below)
+  // back, so EN/AR captures run on the shipped head unmodified.
+  useEffect(() => {
+    let cancelled = false;
+    void SecureStore.getItemAsync(languageStorageKey)
+      .then((stored) => {
+        if (!cancelled && stored) setLocaleState(resolveStoredLocale(stored));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const setLocale = useCallback((next: Locale) => {
+    setLocaleState(next);
+    void SecureStore.setItemAsync(languageStorageKey, next).catch(
+      () => undefined,
+    );
+  }, []);
 
   useEffect(() => {
     initI18n(locale);

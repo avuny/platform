@@ -1,9 +1,11 @@
 import { SignInBlock } from "@avuny/mobile-ui/blocks/sign-in";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { signIn } from "./auth-api";
-import { signInSchema } from "./sign-in-schema";
+import { nextLocale } from "../../lib/language";
+import { useLanguage } from "../../lib/providers";
+import { errorMessageValues, signInSchema } from "./sign-in-schema";
 
 // Thin host screen: the @avuny/mobile-ui sign-in block renders,
 // this feature owns values, validation and submission, and copy is
@@ -18,6 +20,7 @@ export const SignInScreen = ({
   onSignedIn: () => void;
 }) => {
   const { t } = useTranslation();
+  const { locale, setLocale } = useLanguage();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [errorKey, setErrorKey] = useState<string | null>(null);
@@ -44,6 +47,21 @@ export const SignInScreen = ({
 
   return (
     <View className="flex-1 items-center justify-center bg-background px-6">
+      {/* Language entry (issue #36): Arabic must be reachable on the
+          shipped head, pre-auth, for EN/AR captures. The switch is
+          live for copy; native RTL layout applies after reload
+          (I18nManager.forceRTL), and the persisted locale restores
+          Arabic on that boot. Label names the target language. */}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t("shell.language")}
+        onPress={() => setLocale(nextLocale(locale))}
+        className="mb-4 self-end rounded-md px-3 py-2"
+      >
+        <Text className="text-primary">
+          {locale === "ar" ? "English" : "العربية"}
+        </Text>
+      </Pressable>
       <SignInBlock
         copy={{
           title: t("auth.signInTitle"),
@@ -69,7 +87,7 @@ export const SignInScreen = ({
         onSignUp={notConfigured}
         onForgotPassword={notConfigured}
         isPending={submitting}
-        errorMessage={errorKey ? t(errorKey) : null}
+        errorMessage={errorKey ? t(errorKey, errorMessageValues(errorKey)) : null}
       />
     </View>
   );

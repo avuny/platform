@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { directionForLocale, resolveStoredLocale } from "./language";
+import { directionForLocale, nextLocale, resolveStoredLocale } from "./language";
 import { isThemeMode, nextThemeMode, resolveTheme } from "./theme";
 
 describe("language resolution", () => {
   it("maps ar to rtl and en to ltr", () => {
     expect(directionForLocale("ar")).toBe("rtl");
     expect(directionForLocale("en")).toBe("ltr");
+  });
+  it("toggles en <-> ar so Arabic is reachable from sign-in", () => {
+    expect(nextLocale("en")).toBe("ar");
+    expect(nextLocale("ar")).toBe("en");
   });
   it("falls back to the default locale for unknown stored values", () => {
     expect(resolveStoredLocale("ar")).toBe("ar");
