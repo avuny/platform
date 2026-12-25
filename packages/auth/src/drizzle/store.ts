@@ -320,7 +320,7 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
     // only if it is still in the state the caller expected, and the
     // replacement is inserted in the same transaction. Null means the
     // caller lost the race, which the service reads as reuse.
-    async rotateRefreshToken({ presentedId, newTokenHash, now, expect }) {
+    async rotateRefreshToken({ presentedId, newTokenHash, now, expect, idleExpiresAt }) {
       return db.transaction(async (tx) => {
         const updated = expect === "current"
           ? await tx.execute(sql`
@@ -333,6 +333,15 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
               returning *`);
         const presented = updated.rows[0] as Row | undefined;
         if (!presented) return null;
+        // 6A sliding expiry, in the rotation's own transaction: the
+        // window moves only for the caller that won the rotation, and
+        // `least` keeps it inside the absolute expiry even if a caller
+        // ever passes an unclamped value (the schema check would refuse
+        // the write instead, which would lose the rotation).
+        await tx.execute(sql`
+          update auth_sessions
+          set idle_expires_at = least(${idleExpiresAt.toISOString()}::timestamptz, absolute_expires_at)
+          where id = ${String(presented.session_id)}`);
         const inserted = await tx.execute(sql`
           insert into auth_refresh_tokens (id, session_id, parent_id, token_hash)
           values (${uuidv7()}, ${String(presented.session_id)}, ${presentedId}, ${newTokenHash})

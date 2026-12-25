@@ -74,6 +74,15 @@ export interface AuthStore {
     newTokenHash: string;
     now: Date;
     expect: "current" | "used";
+    /**
+     * The session's new idle expiry (6A sliding expiry). The service
+     * computes it, already clamped to the session's absolute expiry, and
+     * the adapter writes it in the same transaction as the rotation: a
+     * rotation that leaves idle_expires_at where it was turns a sliding
+     * window into a fixed one, and a user who refreshes every five
+     * minutes is still logged out 30 days after sign-in.
+     */
+    idleExpiresAt: Date;
   }): Promise<RefreshTokenRecord | null>;
   /**
    * Conditional retire: true only for the call that retired it, so a

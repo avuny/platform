@@ -113,8 +113,14 @@ withDatabase("drizzle store races against Postgres", () => {
     const presented = created!.refreshToken;
 
     const [a, b] = await Promise.all([
-      store.rotateRefreshToken({ presentedId: presented.id, newTokenHash: "hash-a", now, expect: "current" }),
-      store.rotateRefreshToken({ presentedId: presented.id, newTokenHash: "hash-b", now, expect: "current" }),
+      store.rotateRefreshToken({
+        presentedId: presented.id, newTokenHash: "hash-a", now, expect: "current",
+        idleExpiresAt: new Date(now.getTime() + 60_000),
+      }),
+      store.rotateRefreshToken({
+        presentedId: presented.id, newTokenHash: "hash-b", now, expect: "current",
+        idleExpiresAt: new Date(now.getTime() + 60_000),
+      }),
     ]);
 
     const winners = [a, b].filter((r) => r !== null);
@@ -256,6 +262,46 @@ withDatabase("drizzle store races against Postgres", () => {
     const failure = audits.rows.find((r) => r.outcome === "failure");
     expect(failure.metadata.reason).toBe("duplicate");
   });
+  it("moves the session's idle expiry on rotation, clamped to the absolute expiry", async () => {
+    // 6A sliding expiry. The rotation transaction has to move
+    // idle_expires_at: an adapter that rotates the token and leaves the
+    // session alone turns the idle TTL into a fixed one. The second part
+    // is the clamp - the service clamps, and the adapter clamps again
+    // with least(), because the schema check would otherwise refuse the
+    // write and lose the rotation.
+    const store = createDrizzleAuthStore(db as never);
+    const now = new Date("2026-12-25T00:00:00Z");
+    const created = await store.createSession({
+      identityId: await seedIdentity(client),
+      expectedSecurityVersion: 1,
+      platform: "web",
+      idleExpiresAt: new Date(now.getTime() + 60_000),
+      absoluteExpiresAt: new Date(now.getTime() + 120_000),
+      ip: null,
+      userAgent: "test",
+      refreshTokenHash: "hash-first",
+    });
+    expect(created).not.toBeNull();
+
+    const slid = await store.rotateRefreshToken({
+      presentedId: created!.refreshToken.id, newTokenHash: "hash-second", now,
+      expect: "current", idleExpiresAt: new Date(now.getTime() + 90_000),
+    });
+    expect(slid).not.toBeNull();
+    let session = await store.getSession(created!.session.id);
+    expect(session?.idleExpiresAt.toISOString()).toBe(
+      new Date(now.getTime() + 90_000).toISOString(),
+    );
+
+    const clamped = await store.rotateRefreshToken({
+      presentedId: slid!.id, newTokenHash: "hash-third", now,
+      expect: "current", idleExpiresAt: new Date(now.getTime() + 600_000),
+    });
+    expect(clamped).not.toBeNull();
+    session = await store.getSession(created!.session.id);
+    expect(session?.idleExpiresAt.getTime()).toBe(session?.absoluteExpiresAt.getTime());
+  });
+
   it("does not resolve a tombstoned identifier, and resolves the live one that replaced it", async () => {
     // H1 makes the uniques partial, so a tombstoned value can be claimed
     // again. That makes the lookup's own filter load-bearing: without it

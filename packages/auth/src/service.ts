@@ -226,7 +226,7 @@ export function createAuthService(deps: AuthDeps) {
       const next = generateRefreshToken();
       const rotated = await store.rotateRefreshToken({
         presentedId: presented.id, newTokenHash: hashRefreshToken(next), now: at,
-        expect: "used",
+        expect: "used", idleExpiresAt: nextIdleExpiry(session, at),
       });
       // A concurrent rotation of this token won: reuse, and the session
       // goes with it (plan 4.3 rotation table).
@@ -236,11 +236,20 @@ export function createAuthService(deps: AuthDeps) {
     const next = generateRefreshToken();
     const rotated = await store.rotateRefreshToken({
       presentedId: presented.id, newTokenHash: hashRefreshToken(next), now: at,
-      expect: "current",
+      expect: "current", idleExpiresAt: nextIdleExpiry(session, at),
     });
     if (!rotated) return reuse();
     await store.touchLastActive(session.identityId, at).catch(() => undefined);
     return ok(await issueTokens(session.identityId, session.id, next));
+  }
+
+  // 6A: the idle window slides on refresh and never outlives the
+  // absolute one. Clamped here, once, so both adapters write the same
+  // value and the schema's idle <= absolute check can only ever catch a
+  // bug rather than a missing clamp.
+  function nextIdleExpiry(session: { absoluteExpiresAt: Date }, at: Date): Date {
+    const sliding = at.getTime() + authPolicy.sessionIdleTtlSeconds * 1000;
+    return new Date(Math.min(sliding, session.absoluteExpiresAt.getTime()));
   }
 
   async function findReplacement(parentId: string) {
