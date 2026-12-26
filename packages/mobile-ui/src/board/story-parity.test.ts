@@ -28,9 +28,13 @@ const webRoot = join(mobileRoot, "..", "web-ui");
 // raw source let a commented-out `from "../components/<name>"`
 // line satisfy parity while the component was no longer shown.
 // Strip block and full-line comments, then match real import
-// statements only.
+// statements only. P2 cure (033 record on merged PR #200): a
+// fake import inside a template literal also satisfied parity,
+// so template literals are stripped first (story templates are
+// simple interpolations, no nested backticks — ui-tokens).
 function importsFromSource(src: string): Set<string> {
   const code = src
+    .replace(/`(?:\\.|[^`\\])*`/g, "")
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/^\s*\/\/.*$/gm, "");
   const imported = new Set<string>();
@@ -93,6 +97,9 @@ describe("mobile-ui board manifest vs web-ui story parity", () => {
       "  Tabs,",
       '} from "../components/tabs"',
       'const label = "from \\"../components/label\\""',
+      "const snippet = `",
+      'import { Button } from "../components/button"',
+      "`;",
     ].join("\n");
     expect([...importsFromSource(probe)].sort()).toEqual(["card", "tabs"]);
   });

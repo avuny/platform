@@ -87,13 +87,30 @@ describe("mobile-ui native capture matrix", () => {
     // whole U+0600–U+06FF block also matches Arabic punctuation
     // (e.g. U+061F), so English copy with an Arabic question
     // mark appended passed. Require an Arabic-script *letter*.
-    const hasArabicLetter = (value: string) =>
-      [...value].some(
-        (ch) => /\p{L}/u.test(ch) && /\p{Script=Arabic}/u.test(ch),
-      );
+    // P2 cure (033 record on merged PR #201): one Arabic letter
+    // appended to English copy also passed. Require at least two
+    // Arabic-script letters (tatweel U+0640 never counts) and
+    // more Arabic than Latin letters, so the photographed copy
+    // is Arabic, not English with a garnish. Every current AR
+    // value clears this; the named identical exceptions above
+    // are the only non-Arabic values allowed.
+    const hasArabicLetter = (value: string) => {
+      const letters = [...value].filter((ch) => /\p{L}/u.test(ch));
+      const arabic = letters.filter(
+        (ch) => ch !== "\u0640" && /\p{Script=Arabic}/u.test(ch),
+      ).length;
+      const latin = letters.filter((ch) =>
+        /\p{Script=Latin}/u.test(ch),
+      ).length;
+      return arabic >= 2 && arabic > latin;
+    };
     expect(hasArabicLetter("English؟")).toBe(false);
     expect(hasArabicLetter("١٢٣")).toBe(false);
     expect(hasArabicLetter("العربية")).toBe(true);
+    expect(hasArabicLetter("English ـ")).toBe(false);
+    expect(hasArabicLetter("English ب")).toBe(false);
+    expect(hasArabicLetter("بــ")).toBe(false);
+    expect(hasArabicLetter("Save حفظ")).toBe(false);
     for (const entry of boardManifest) {
       for (const [key, value] of Object.entries(entry.copy.ar)) {
         if (identicalAllowed.has(`${entry.id}.${key}`)) {
