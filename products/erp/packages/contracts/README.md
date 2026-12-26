@@ -11,3 +11,10 @@ Entitlements register seed (#149, migrated from books `a5915c8f`):
 document-quota types and `ERP_FINITE_ONLY_LIMIT_KEYS`, injected into
 the `@avuny/entitlements` kernel. System plans/prices and module
 display labels are later seed slices; no schema here.
+
+Erp-core contract prep (#53): `src/party.ts`, `src/unit.ts`,
+`src/item-category.ts` and `src/item.ts` carry constants, types,
+i18n-key error codes and pure invariants measured from books
+contracts, with characterisation tests beside each. Prep only:
+no schema runtime, schema, migration, api or host claim; the full
+slice stays gated on #36 landing + the admin ruling.
