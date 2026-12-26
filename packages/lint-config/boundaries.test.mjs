@@ -318,6 +318,9 @@ test("root config: relative escape + dynamic cross-product banned", async () => 
     ["products/erp/web/src/probe.ts", 'export const load = () => import("../../../workout/web/src/probe.js");\n'],
     ["packages/utils/src/probe.ts", importOf("../../../products/erp/web/src/probe.js")],
     ["scripts/probe.mjs", importOf("../packages/utils/src/probe.js")],
+    // External review 8091997037: unresolved dynamic sources fail.
+    ["products/erp/web/src/probe.ts", "export const load = (target) => import(target);\n"],
+    ["products/erp/web/src/probe.ts", "export const load = (name) => import(`./${name}.js`);\n"],
   ]) {
     const messages = await lint(rel, source);
     assert.ok(
@@ -390,6 +393,27 @@ test("px option B: raw px style object red, Tailwind arbitrary green", async () 
     0,
     `Tailwind arbitrary px must pass, got ${JSON.stringify(green)}`,
   );
+  // External review 8091997037: non-CSS data is not a style object
+  // (green), template style values are (red).
+  const data = await lint(
+    "packages/utils/src/probe.ts",
+    'export const config = { viewport: "16px" };\n',
+  );
+  assert.equal(
+    data.filter((m) => m.message.includes("Raw px")).length,
+    0,
+    `non-CSS px data must pass, got ${JSON.stringify(data)}`,
+  );
+  for (const source of [
+    "export const style = { width: `16px` };\n",
+    "export const style = (n) => ({ width: `${n}px` });\n",
+  ]) {
+    const messages = await lint("packages/utils/src/probe.ts", source);
+    assert.ok(
+      messages.some((m) => m.ruleId === "no-restricted-syntax" && m.message.includes("Raw px")),
+      `template px style ${source.trim()} must fail, got ${JSON.stringify(messages)}`,
+    );
+  }
 });
 
 // PR #206 external reviews (8091220639, 6513988612): preset
@@ -463,4 +487,18 @@ test("dynamic import(): query/router/cross-UI/api/template/non-literal banned", 
     ),
     `host template cross-product import must fail, got ${JSON.stringify(crossTemplate)}`,
   );
+  // External review 8091997037: a variable/interpolated host source
+  // cannot be boundary-checked and must fail, literal lazy stays.
+  for (const source of [
+    "export const load = (target) => import(target);\n",
+    "export const load = (name) => import(`./${name}.js`);\n",
+  ]) {
+    const messages = probe(host, "src/routes/probe.ts", source);
+    assert.ok(
+      messages.some(
+        (m) => m.ruleId === "no-restricted-syntax" && m.severity === 2,
+      ),
+      `host ${source.trim()} must fail, got ${JSON.stringify(messages)}`,
+    );
+  }
 });

@@ -83,7 +83,7 @@ const kitClient = {
 // outright (no ui/feature code uses dynamic import today, #164
 // audit), while host apps keep dynamic import for lazy
 // composition and only lose the cross-product/template escapes.
-const dynamicPatterns = (fragments, { banNonLiteral = false } = {}) => {
+const dynamicPatterns = (fragments, { banNonLiteral = false, banVariable = false } = {}) => {
   const source = fragments.join("|");
   const patterns = [
     {
@@ -100,6 +100,21 @@ const dynamicPatterns = (fragments, { banNonLiteral = false } = {}) => {
       selector: "ImportExpression:not([source.type='Literal'])",
       message: "Dynamic import() with a non-literal source is banned in ui/features; use a static import in the allowed layer.",
     });
+  // Hosts keep literal/template lazy imports, but a variable or
+  // interpolated source cannot be checked against the cross-product
+  // ban, so it is banned outright (PR #206 external review
+  // 8091997037: import(target) crossed the boundary unchecked).
+  if (banVariable)
+    patterns.push(
+      {
+        selector: "ImportExpression:not([source.type='Literal']):not([source.type='TemplateLiteral'])",
+        message: "Dynamic import() with a variable source cannot be boundary-checked; use a literal specifier.",
+      },
+      {
+        selector: "ImportExpression > TemplateLiteral > :not(TemplateElement)",
+        message: "Dynamic import() with an interpolated source cannot be boundary-checked; use a literal specifier.",
+      },
+    );
   return patterns;
 };
 const dynamicBase = [
@@ -138,6 +153,10 @@ const palette =
 // that sets no-restricted-syntax replaces the root entry for its
 // file group, so each such entry must carry these or hex/
 // fontSize/px silently un-ban there (PR #206 external review).
+// Known CSS length properties for px option B: a px value on any
+// other key is data/config, not a style object (8091997037).
+const cssPxProperty =
+  "width|height|minWidth|maxWidth|minHeight|maxHeight|margin|marginTop|marginBottom|marginLeft|marginRight|marginInline|marginInlineStart|marginInlineEnd|marginBlock|marginBlockStart|marginBlockEnd|padding|paddingTop|paddingBottom|paddingLeft|paddingRight|paddingInline|paddingInlineStart|paddingInlineEnd|paddingBlock|paddingBlockStart|paddingBlockEnd|top|bottom|left|right|inset|insetInline|insetInlineStart|insetInlineEnd|insetBlock|insetBlockStart|insetBlockEnd|gap|rowGap|columnGap|fontSize|lineHeight|letterSpacing|wordSpacing|textIndent|borderRadius|borderTopLeftRadius|borderTopRightRadius|borderBottomLeftRadius|borderBottomRightRadius|borderWidth|borderTopWidth|borderBottomWidth|borderLeftWidth|borderRightWidth|outlineWidth|outlineOffset|flexBasis|backgroundSize|perspective|strokeWidth";
 export const rawValuePatterns = [
   {
     selector: "Literal[value=/^#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/]",
@@ -149,10 +168,16 @@ export const rawValuePatterns = [
   },
   {
     // Px option B (#164, delta 138): raw px banned in CSS style
-    // objects only (a property value that is exactly a px length).
-    // Tailwind arbitrary values (w-[16px]) are class strings, not
-    // style-object properties, and stay untouched.
-    selector: "Property > Literal[value=/^-?[0-9]+(\\.[0-9]+)?px$/]",
+    // objects only — a known CSS property whose value is exactly a
+    // px length. Non-CSS data ({ viewport: "16px" }) and Tailwind
+    // arbitrary values (w-[16px], class strings) stay untouched.
+    selector: `Property[key.name=/^(${cssPxProperty})$/] > Literal[value=/^-?[0-9]+(\\.[0-9]+)?px$/]`,
+    message: "Raw px in a style object: use a spacing/type role or a Tailwind utility.",
+  },
+  {
+    // Template values are the same style value ({ width: `16px` }
+    // or `${n}px`); the quasi carrying the px unit is banned.
+    selector: `Property[key.name=/^(${cssPxProperty})$/] > TemplateLiteral > TemplateElement[value.raw=/([0-9]px|^px$)/]`,
     message: "Raw px in a style object: use a spacing/type role or a Tailwind utility.",
   },
 ];
@@ -196,10 +221,13 @@ const crossPatterns = (otherProducts) => [
   })),
 ];
 const crossDynamic = (otherProducts) =>
-  dynamicPatterns([
-    "\\x2fproducts\\x2f",
-    ...otherProducts.map((other) => `@avuny\\x2f${other}-`),
-  ]);
+  dynamicPatterns(
+    [
+      "\\x2fproducts\\x2f",
+      ...otherProducts.map((other) => `@avuny\\x2f${other}-`),
+    ],
+    { banVariable: true },
+  );
 
 // Product host apps: composition roots. May import router, query,
 // features and (to configure it) the api client; never primitives.

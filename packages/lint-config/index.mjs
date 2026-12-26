@@ -82,11 +82,20 @@ const noRelativeEscape = {
           node.source.expressions.length === 0
         )
           check(node, node.source.quasis[0].value.cooked);
+        // A variable/interpolated source cannot be resolved against
+        // the boundary, so it is banned rather than ignored
+        // (PR #206 external review 8091997037).
+        else
+          context.report({ node, message: "Dynamic import() with a variable or interpolated source cannot be boundary-checked; use a literal specifier." });
       },
     };
   },
 };
 export const boundariesPlugin = { rules: { "no-relative-escape": noRelativeEscape } };
+// Known CSS length properties for px option B (mirrors
+// boundaries.mjs rawValuePatterns; keep the two in step).
+const cssPxProperty =
+  "width|height|minWidth|maxWidth|minHeight|maxHeight|margin|marginTop|marginBottom|marginLeft|marginRight|marginInline|marginInlineStart|marginInlineEnd|marginBlock|marginBlockStart|marginBlockEnd|padding|paddingTop|paddingBottom|paddingLeft|paddingRight|paddingInline|paddingInlineStart|paddingInlineEnd|paddingBlock|paddingBlockStart|paddingBlockEnd|top|bottom|left|right|inset|insetInline|insetInlineStart|insetInlineEnd|insetBlock|insetBlockStart|insetBlockEnd|gap|rowGap|columnGap|fontSize|lineHeight|letterSpacing|wordSpacing|textIndent|borderRadius|borderTopLeftRadius|borderTopRightRadius|borderBottomLeftRadius|borderBottomRightRadius|borderWidth|borderTopWidth|borderBottomWidth|borderLeftWidth|borderRightWidth|outlineWidth|outlineOffset|flexBasis|backgroundSize|perspective|strokeWidth";
 // basePath anchors the files patterns below to the repo root, so the
 // bans enforce identically from root `eslint .` and from a package's
 // own `eslint .` (which re-exports the root config).
@@ -107,9 +116,11 @@ export default [
       "no-restricted-syntax": ["error",
         { selector: "Literal[value=/^#[0-9a-fA-F]{3,8}$/]", message: "Raw hex colour: use a theme role from packages/web-ui or packages/mobile-ui." },
         { selector: "Property[key.name='fontSize'] > Literal", message: "Raw fontSize: use the type scale role." },
-        // Px option B (#164): exact px length as a style-object
-        // property value only; Tailwind arbitrary values untouched.
-        { selector: "Property > Literal[value=/^-?[0-9]+(\\.[0-9]+)?px$/]", message: "Raw px in a style object: use a spacing/type role or a Tailwind utility." },
+        // Px option B (#164): exact px length on a known CSS
+        // property only (literal or template); non-CSS data and
+        // Tailwind arbitrary values untouched (8091997037).
+        { selector: `Property[key.name=/^(${cssPxProperty})$/] > Literal[value=/^-?[0-9]+(\\.[0-9]+)?px$/]`, message: "Raw px in a style object: use a spacing/type role or a Tailwind utility." },
+        { selector: `Property[key.name=/^(${cssPxProperty})$/] > TemplateLiteral > TemplateElement[value.raw=/([0-9]px|^px$)/]`, message: "Raw px in a style object: use a spacing/type role or a Tailwind utility." },
       ],
     },
   },
