@@ -48,7 +48,8 @@ Roster home is `.agents/roles/ROSTER.md`.
 corrected 11:20 EET from the live API and delta 168; #179
 and #202 rows corrected 13:07 EET to name the Codex condition,
 and again 13:50 EET after Khaled dropped that gate at 13:47;
-train rows corrected 16:20 EET against the live API, #219)
+train rows corrected 16:20 EET against the live API and the
+039 row again 16:31 EET after 025's exact-head review, #219)
 
 Only trains verified at snapshot; every other lane's live
 assignment is on Fleet Sync #6, which wins over this file.
@@ -82,9 +83,13 @@ assignment is on Fleet Sync #6, which wins over this file.
   #83 stays open on persisted tier + native captures;
   PR #179 at `6f67e9e3` press held on captures (Codex
   advisory since the 13:47 ruling).
-- 039: #192 **closed** 07:00Z, #199 **closed** 12:58Z on
-  merged `8d2425a`; live lane **#210** with PR #212, then the
-  #211 audit; assistant-reviewer records as routed.
+- 039: #192 **closed** 07:00Z; #199 **closed** 12:58Z on
+  merged `8d2425a`; #210 **closed** 14:18Z on merged PR #212
+  (`f38e1ee9`); #211 **closed** 12:11Z as not planned. Live
+  lane **#197** alone, its remaining criterion the CodeRabbit
+  post-merge trigger proof, blocked on Khaled because
+  CodeRabbit skips bot-authored PRs. Assistant-reviewer
+  records as routed.
 
 ## Lane rules
 
