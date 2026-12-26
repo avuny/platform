@@ -40,7 +40,7 @@
   "scripts": {
     "build": "vite build",
     "codegen": "orval --config orval.config.ts",
-    "dev": "vite",
+    "dev": "pnpm --filter @avuny/erp-web^... build && vite",
     "e2e": "pnpm --filter @avuny/erp-web... build && playwright test",
     "e2e:report": "playwright show-report",
     "e2e:ui": "playwright test --ui",

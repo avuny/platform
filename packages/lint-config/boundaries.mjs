@@ -76,12 +76,44 @@ const kitClient = {
 };
 // Dynamic import() bypasses no-restricted-imports, so the banned
 // families are also banned as ImportExpression sources in the
-// features/ui presets. Host apps keep dynamic import for lazy
-// composition; no ui/feature code uses it today (#164 audit).
-const dynamicBypass = {
-  selector: "ImportExpression[source.value=/(api-client|\\x2fapi\\x2f|\\x2fproducts\\x2f|@avuny\\x2f(erp|workout)-|react-native|react-dom|expo|components\\x2f)/]",
-  message: "Dynamic import() must not bypass boundary bans; use a static import in the allowed layer.",
+// features/ui presets, matching each preset's static bans
+// (query/router/opposite-UI included, PR #206 external review).
+// A template-literal source has no source.value, so it gets its
+// own selector; ui/feature presets also ban non-literal sources
+// outright (no ui/feature code uses dynamic import today, #164
+// audit), while host apps keep dynamic import for lazy
+// composition and only lose the cross-product/template escapes.
+const dynamicPatterns = (fragments, { banNonLiteral = false } = {}) => {
+  const source = fragments.join("|");
+  const patterns = [
+    {
+      selector: `ImportExpression[source.value=/(${source})/]`,
+      message: "Dynamic import() must not bypass boundary bans; use a static import in the allowed layer.",
+    },
+    {
+      selector: `ImportExpression > TemplateLiteral > TemplateElement[value.raw=/(${source})/]`,
+      message: "Dynamic import() must not bypass boundary bans; use a static import in the allowed layer.",
+    },
+  ];
+  if (banNonLiteral)
+    patterns.push({
+      selector: "ImportExpression:not([source.type='Literal'])",
+      message: "Dynamic import() with a non-literal source is banned in ui/features; use a static import in the allowed layer.",
+    });
+  return patterns;
 };
+const dynamicBase = [
+  "api-client",
+  "(^|\\x2f)api(\\x2f|$|\\.)",
+  "\\x2fproducts\\x2f",
+  "@avuny\\x2f(erp|workout)-",
+  "components\\x2f",
+];
+const routerDynamic = [
+  "@tanstack\\x2freact-router",
+  "expo-router",
+  "@react-navigation",
+];
 const router = {
   group: ["@tanstack/react-router", "@tanstack/react-router/*",
     "expo-router", "expo-router/*", "@react-navigation/*"],
@@ -102,26 +134,14 @@ const featureRuntime = {
 // ui role definitions (two-layer theme), nowhere else.
 const palette =
   "slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose";
-export const stylingPatterns = [
-  {
-    selector: `Literal[value=/(^|\\s|:)(bg|text|border|ring|outline|fill|stroke|from|via|to|shadow|decoration|divide|caret)-((${palette})-\\d{2,3}|white|black|\\[#)/]`,
-    message: "Use a semantic token (bg-card, text-foreground, ...).",
-  },
-  {
-    selector: "TemplateElement[value.raw=/(^|\\s|:)(bg|text|border|ring|outline|fill|stroke|from|via|to|shadow|decoration|divide|caret)-((slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\\d{2,3}|white|black|\\[#)/]",
-    message: "Use a semantic token (bg-card, text-foreground, ...).",
-  },
+// Raw-value bans (root config, index.mjs): every preset entry
+// that sets no-restricted-syntax replaces the root entry for its
+// file group, so each such entry must carry these or hex/
+// fontSize/px silently un-ban there (PR #206 external review).
+export const rawValuePatterns = [
   {
     selector: "Literal[value=/^#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/]",
     message: "Raw colours live only in per-app global.css theme values.",
-  },
-  {
-    selector: "Literal[value=/(^|\\s|:)-?(pl|pr|ml|mr)-(\\d|\\[|px|auto)|(^|\\s|:)text-(left|right)(\\s|$)/]",
-    message: "Use logical utilities (ps-, pe-, ms-, me-, text-start) for RTL.",
-  },
-  {
-    selector: "TemplateElement[value.raw=/(^|\\s|:)-?(pl|pr|ml|mr)-(\\d|\\[|px|auto)|(^|\\s|:)text-(left|right)(\\s|$)/]",
-    message: "Use logical utilities (ps-, pe-, ms-, me-, text-start) for RTL.",
   },
   {
     selector: "Property[key.name='fontSize'] > Literal",
@@ -135,6 +155,25 @@ export const stylingPatterns = [
     selector: "Property > Literal[value=/^-?[0-9]+(\\.[0-9]+)?px$/]",
     message: "Raw px in a style object: use a spacing/type role or a Tailwind utility.",
   },
+];
+export const stylingPatterns = [
+  {
+    selector: `Literal[value=/(^|\\s|:)(bg|text|border|ring|outline|fill|stroke|from|via|to|shadow|decoration|divide|caret)-((${palette})-\\d{2,3}|white|black|\\[#)/]`,
+    message: "Use a semantic token (bg-card, text-foreground, ...).",
+  },
+  {
+    selector: "TemplateElement[value.raw=/(^|\\s|:)(bg|text|border|ring|outline|fill|stroke|from|via|to|shadow|decoration|divide|caret)-((slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\\d{2,3}|white|black|\\[#)/]",
+    message: "Use a semantic token (bg-card, text-foreground, ...).",
+  },
+  {
+    selector: "Literal[value=/(^|\\s|:)-?(pl|pr|ml|mr)-(\\d|\\[|px|auto)|(^|\\s|:)text-(left|right)(\\s|$)/]",
+    message: "Use logical utilities (ps-, pe-, ms-, me-, text-start) for RTL.",
+  },
+  {
+    selector: "TemplateElement[value.raw=/(^|\\s|:)-?(pl|pr|ml|mr)-(\\d|\\[|px|auto)|(^|\\s|:)text-(left|right)(\\s|$)/]",
+    message: "Use logical utilities (ps-, pe-, ms-, me-, text-start) for RTL.",
+  },
+  ...rawValuePatterns,
   {
     selector: "JSXAttribute[name.name='style'] ObjectExpression",
     message: "No inline style objects. Use className (runtime values: named eslint-disable with reason).",
@@ -156,12 +195,11 @@ const crossPatterns = (otherProducts) => [
     message: "Another product's packages are banned; promote shared code to root packages/ first.",
   })),
 ];
-const crossDynamic = (otherProducts) => ({
-  selector: otherProducts.length
-    ? `ImportExpression[source.value=/(\\x2fproducts\\x2f|@avuny\\x2f(${otherProducts.join("|")})-)/]`
-    : "ImportExpression[source.value=/\\x2fproducts\\x2f/]",
-  message: "Dynamic import() must not bypass the cross-product ban; promote shared code to root packages/ first.",
-});
+const crossDynamic = (otherProducts) =>
+  dynamicPatterns([
+    "\\x2fproducts\\x2f",
+    ...otherProducts.map((other) => `@avuny\\x2f${other}-`),
+  ]);
 
 // Product host apps: composition roots. May import router, query,
 // features and (to configure it) the api client; never primitives.
@@ -172,11 +210,11 @@ export const appsFor = ({ otherProducts = [] } = {}) => [
     primitives, deepPath, ...crossPatterns(otherProducts)),
   {
     files: ["src/**/*.tsx", "app/**/*.tsx"],
-    rules: { "no-restricted-syntax": [LEVEL, ...stylingPatterns, crossDynamic(otherProducts)] },
+    rules: { "no-restricted-syntax": [LEVEL, ...stylingPatterns, ...crossDynamic(otherProducts)] },
   },
   {
     files: ["src/**/*.ts", "app/**/*.ts"],
-    rules: { "no-restricted-syntax": [LEVEL, crossDynamic(otherProducts)] },
+    rules: { "no-restricted-syntax": [LEVEL, ...rawValuePatterns, ...crossDynamic(otherProducts)] },
   },
 ];
 export const apps = appsFor();
@@ -195,6 +233,26 @@ export const apps = appsFor();
 // the rule for shared *-features packages.
 export const featuresFor = ({ prefix = "src", otherProducts = [], headless = true, platformBan = null } = {}) => {
   const layer = headless ? [platform] : [router, ...(platformBan ? [platformBan] : [])];
+  // Dynamic fragments mirror the static layer: headless features
+  // lose every platform family; in-host features lose router plus
+  // whichever platform family platformBan names.
+  const banGroup = platformBan?.group ?? [];
+  const dynamic = dynamicPatterns(
+    [
+      ...dynamicBase,
+      ...routerDynamic,
+      ...(headless
+        ? ["react-dom", "react-native", "expo", "lucide-react",
+           "@avuny\\x2f(web-ui|mobile-ui)"]
+        : [
+            ...(banGroup.includes("react-native")
+              ? ["react-native", "expo", "@avuny\\x2fmobile-ui"] : []),
+            ...(banGroup.includes("react-dom")
+              ? ["react-dom", "@avuny\\x2fweb-ui"] : []),
+          ]),
+    ],
+    { banNonLiteral: true },
+  );
   return [
   restrict([`${prefix}/**/*.{ts,tsx}`],
     ...layer, apiClient, generatedRelative, primitives, deepPath,
@@ -203,11 +261,11 @@ export const featuresFor = ({ prefix = "src", otherProducts = [], headless = tru
     ...layer, primitives, deepPath, ...crossPatterns(otherProducts)),
   {
     files: [`${prefix}/**/*.ts`],
-    rules: { "no-restricted-syntax": [LEVEL, dynamicBypass] },
+    rules: { "no-restricted-syntax": [LEVEL, ...rawValuePatterns, ...dynamic] },
   },
   {
     files: [`${prefix}/**/*.tsx`],
-    rules: { "no-restricted-syntax": [LEVEL, ...stylingPatterns, dynamicBypass] },
+    rules: { "no-restricted-syntax": [LEVEL, ...stylingPatterns, ...dynamic] },
   },
   {
     files: [`${prefix}/**/*.{ts,tsx}`],
@@ -226,7 +284,13 @@ export const features = featuresFor();
 // platform ban is folded into every group's final restrict entry
 // alongside all uiBase patterns — a trailing platform-only entry
 // would silently drop the presentational bans (033 review, PR #34).
-const uiPreset = (platformBan) => [
+const uiPreset = (platformBan, dynamicFragments) => {
+  const dynamic = dynamicPatterns(
+    [...dynamicBase, ...routerDynamic, "@tanstack\\x2freact-query",
+     ...dynamicFragments],
+    { banNonLiteral: true },
+  );
+  return [
   restrict(["src/**/*.{ts,tsx}"],
     apiClient, kitClient, router, serverState, featureRuntime, deepPath,
     ...product, platformBan),
@@ -235,24 +299,32 @@ const uiPreset = (platformBan) => [
     platformBan),
   {
     files: ["src/**/*.{ts,tsx}"],
-    rules: { "no-restricted-syntax": [LEVEL, dynamicBypass] },
+    rules: { "no-restricted-syntax": [LEVEL, ...rawValuePatterns, ...dynamic] },
   },
   // Styling entry is last for blocks/screens/pages tsx, so it must
-  // carry dynamicBypass too or flat-config replacement drops it.
+  // carry the dynamic patterns too or flat-config replacement
+  // drops them.
   {
     files: ["src/**/{blocks,screens,pages}/**/*.tsx"],
     rules: {
-      "no-restricted-syntax": [LEVEL, ...stylingPatterns, dynamicBypass],
+      "no-restricted-syntax": [LEVEL, ...stylingPatterns, ...dynamic],
     },
   },
-];
-export const webUi = uiPreset({
-  group: ["react-native", "react-native-*", "lucide-react-native", "expo", "expo-*",
-    "@avuny/mobile-ui", "@avuny/mobile-ui/*"],
-  message: "web-ui: no native imports. Mirror the component in mobile-ui.",
-});
-export const mobileUi = uiPreset({
-  group: ["react-dom", "react-dom/*", "lucide-react",
-    "@avuny/web-ui", "@avuny/web-ui/*"],
-  message: "mobile-ui: no web imports. Mirror the component in web-ui.",
-});
+  ];
+};
+export const webUi = uiPreset(
+  {
+    group: ["react-native", "react-native-*", "lucide-react-native", "expo", "expo-*",
+      "@avuny/mobile-ui", "@avuny/mobile-ui/*"],
+    message: "web-ui: no native imports. Mirror the component in mobile-ui.",
+  },
+  ["react-native", "lucide-react-native", "expo", "@avuny\\x2fmobile-ui"],
+);
+export const mobileUi = uiPreset(
+  {
+    group: ["react-dom", "react-dom/*", "lucide-react",
+      "@avuny/web-ui", "@avuny/web-ui/*"],
+    message: "mobile-ui: no web imports. Mirror the component in web-ui.",
+  },
+  ["react-dom", "lucide-react($|\\x2f)", "@avuny\\x2fweb-ui"],
+);

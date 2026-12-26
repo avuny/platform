@@ -73,8 +73,16 @@ const noRelativeEscape = {
       ImportDeclaration: (node) => check(node, node.source.value),
       ExportAllDeclaration: (node) => check(node, node.source?.value),
       ExportNamedDeclaration: (node) => check(node, node.source?.value),
-      ImportExpression: (node) =>
-        node.source.type === "Literal" && check(node, node.source.value),
+      // Template-literal sources (import(`../../x`)) carry the
+      // specifier in quasis, not source.value (PR #206 review).
+      ImportExpression: (node) => {
+        if (node.source.type === "Literal") check(node, node.source.value);
+        else if (
+          node.source.type === "TemplateLiteral" &&
+          node.source.expressions.length === 0
+        )
+          check(node, node.source.quasis[0].value.cooked);
+      },
     };
   },
 };
