@@ -5,7 +5,7 @@ import {
 } from "@avuny/erp-db";
 import { hashPassword } from "@avuny/auth";
 import { createMemoryDelivery } from "@avuny/auth/testing";
-import type { OtpDelivery } from "@avuny/auth";
+import type { OtpDelivery, OtpStore } from "@avuny/auth";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createErpApiApp } from "./app.js";
 
@@ -71,6 +71,7 @@ withDatabase("erp/api auth flows against the migrated schema", () => {
   const buildApp = (
     deliveryOverride?: OtpDelivery,
     schedule?: (task: () => Promise<void>) => void,
+    otpStoreOverride?: OtpStore,
   ) => {
     const delivery = createMemoryDelivery();
     sent = delivery.sent;
@@ -82,7 +83,7 @@ withDatabase("erp/api auth flows against the migrated schema", () => {
       },
       { allowAnyOrigin: true },
       {
-        otpStore: createDrizzleOtpStore(db as never),
+        otpStore: otpStoreOverride ?? createDrizzleOtpStore(db as never),
         signUpStore: createDrizzleSignUpStore(db as never),
         delivery: deliveryOverride ?? delivery.delivery,
         ...(schedule ? { scheduleAfterResponse: schedule } : {}),
@@ -375,18 +376,58 @@ withDatabase("erp/api auth flows against the migrated schema", () => {
     // #207's cure made the cooldown atomic inside the store transaction. Its
     // body named the pre-cure 500 as inferred from the store-level 23505
     // rather than captured at the route, so this case captures the route's
-    // answer: two sends that arrive together must resolve the way a
-    // sequential second click does - one 202, one 429 - and only the
-    // winner's code may reach the delivery port.
+    // answer: two sends that reach the cooldown decision together must
+    // resolve the way a sequential second click does - one 202, one 429 - and
+    // only the winner's code may reach the delivery port.
+    //
+    // Starting two requests in one tick does not by itself prove they overlap
+    // (external review 8094186449): if the first commits before the second
+    // runs its cooldown SELECT, the second sees the new row and answers
+    // `too_soon` even with the advisory lock removed, and every assertion
+    // below still passes. So the overlap is forced, not hoped for: the store
+    // is wrapped in a barrier that holds each caller at the door of
+    // `createChallenge` - the call that opens the cooldown transaction - until
+    // both are there, then releases them together. `arrivals` is asserted, so
+    // a run that fails to overlap fails the test instead of quietly measuring
+    // the sequential path.
+    //
+    // The mutation that keeps this honest: delete the
+    // `pg_advisory_xact_lock` statement in packages/auth/src/drizzle/store.ts
+    // and this case must fail. Probe run MUTATION_RUN did exactly that.
+    const inner = createDrizzleOtpStore(db as never);
+    const arrivals = { count: 0 };
+    let openBarrier = () => {};
+    const bothInside = new Promise<void>((resolve) => {
+      openBarrier = resolve;
+    });
+    const gatedStore: OtpStore = {
+      ...inner,
+      async createChallenge(input) {
+        arrivals.count += 1;
+        if (arrivals.count === 2) openBarrier();
+        // Bounded: if the second request never reaches the store the case
+        // fails on its own assertions rather than hanging the suite.
+        await Promise.race([
+          bothInside,
+          new Promise<void>((resolve) => setTimeout(resolve, 2_000)),
+        ]);
+        return inner.createChallenge(input);
+      },
+    };
+
     const pending: Array<Promise<void>> = [];
     const collectingApp = buildApp(undefined, (task) => {
       pending.push(task());
-    });
+    }, gatedStore);
     const request = json({ identifier: "send-race@example.com", purpose: "SIGN_UP" });
     const [first, second] = await Promise.all([
       collectingApp.request("/auth/send-otp", request),
       collectingApp.request("/auth/send-otp", request),
     ]);
+
+    // Both requests were inside the store's cooldown path before either
+    // proceeded into its transaction. Without this the rest proves nothing.
+    expect(arrivals.count).toBe(2);
 
     expect([first.status, second.status].sort()).toEqual([202, 429]);
     const loser = first.status === 429 ? first : second;
