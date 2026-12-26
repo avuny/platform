@@ -5,7 +5,10 @@
   -> another product's surface. Shared need: extract to `packages/`.
 - Surfaces of one product communicate through that product's own
   contracts package (`products/<product>/packages/contracts`).
-- Enforced by `packages/lint-config` and CODEOWNERS, not convention.
+- Enforced by `packages/lint-config`, not convention.
+  CODEOWNERS-required review is deferred to 2027-02-01 by
+  `docs/decisions/D-0009-production-sequencing-and-reviewer-seat.md`
+  and is not a gate.
 
 ## Universal vs product-specific packages
 

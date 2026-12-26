@@ -42,6 +42,17 @@ cannot be found does not count.
   (documentation records + sampled re-review, ordinary
   only coordinator-routed). Dated targets/revisit table:
   `docs/decisions/D-0009-production-sequencing-and-reviewer-seat.md`.
+- 2026-12-25: decision 2 ruled (Khaled, 20:40 EET, delta 141) —
+  #62/PR #49 ruled accept-proof, no re-prove. PR #62 merged
+  21:26 EET as `5c88269`; #49 closed 22:55 EET on that merge.
+- 2026-12-25: decision 4 ruled (Khaled, 20:40 EET, delta 141) —
+  native capture route is emulator/EAS. #61 is superseded, not
+  rebased: PR closed 25 Dec, fresh mobile-only PR (owner 032)
+  inside 24h, #36 stays open. Digit/font/brand/PWA sub-items
+  stay Khaled's, ruled with that PR's evidence.
+- Decisions 3 (tenancy schema) and 5 (branch protection + 013
+  bot identity) are still Khaled's and unruled. Silence is not
+  approval.
 
 ## Auth rulings D-AUTH-05..08 (2026-12-22)
 
