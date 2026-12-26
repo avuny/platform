@@ -2,8 +2,10 @@
  * Native board manifest (issue #65, prep leg acked in Fleet Sync #6
  * delta 52): data only — no React Native rendering, no Storybook
  * dependency, no host import. The native board in the erp/mobile
- * host (#36 / PR #61) consumes this manifest when that host lands
- * and a device route exists (Khaled decision 4); until then this
+ * host (#36 / PR #179, superseding closed-unmerged PR #61)
+ * consumes this manifest when that host lands and the ruled
+ * emulator/EAS capture route is provisioned (Khaled decision 4,
+ * Fleet Sync #6 delta 141; Expo-web banned); until then this
  * file claims no native rendering and no captures.
  *
  * Copy is fixture data with both locales spelled out per entry:
