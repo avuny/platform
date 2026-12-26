@@ -36,6 +36,75 @@ cannot be found does not count.
   drafted + #132 amendments in the #166 bundle; O1 stays out
   of migration 1 pending Khaled's explicit line. Fleet post
   8068123365 on #6.
+- 2026-12-25: production sequencing accepted (Khaled,
+  20:28 EET) — settings first, staging parallel to #83,
+  generators after proof; 039 assistant reviewer
+  (documentation records + sampled re-review, ordinary
+  only coordinator-routed). Dated targets/revisit table:
+  `docs/decisions/D-0009-production-sequencing-and-reviewer-seat.md`.
+- 2026-12-25: decision 2 ruled (Khaled, 20:40 EET, delta 141) —
+  #62/PR #49 ruled accept-proof, no re-prove. PR #62 merged
+  21:26 EET as `5c88269`; #49 closed 22:55 EET on that merge.
+- 2026-12-25: decision 4 ruled (Khaled, 20:40 EET, delta 141) —
+  native capture route is emulator/EAS. #61 is superseded, not
+  rebased: PR closed 25 Dec, fresh mobile-only PR (owner 032)
+  inside 24h, #36 stays open. Digit/font/brand/PWA sub-items
+  stay Khaled's, ruled with that PR's evidence.
+- Decisions 3 (tenancy schema) and 5 (branch protection + 013
+  bot identity) are still Khaled's and unruled. Silence is not
+  approval.
+- 2026-12-26: Codex gate ruled (Khaled, 09:37 EET, delta 165 /
+  8087785251) — a Codex record on the exact head was a merge
+  condition, 4h SLA, no exception without his word for that PR
+  and head. **SUPERSEDED at 13:47 the same day, next entry**;
+  kept as history because it shaped the queue for four hours.
+  Trimmed to the ruling and its fate under the 120-line budget
+  (#219); the full text is in git history.
+- 2026-12-26: Codex gate **dropped** (Khaled, 13:47 EET, in
+  chat, relayed in coordinator delta 8092207694): "Drop Codex
+  hold, merge ready dual-approved PRs". Codex review is
+  **advisory only, not a merge gate**, until Khaled reinstates
+  it; absence of a Codex record no longer holds a press, and
+  `@codex review` triggers may continue as advisory. The 09:37
+  gate above is superseded. What remains binding for a merge to
+  `dev`: **dual exact-head fleet records and green CI**; a new
+  head still voids both records. CodeRabbit is advisory, and an
+  external review at the shared `avuny` account is an advisory
+  other-reviewer record only in approve or request-changes
+  state naming the reviewer and the exact head (delta 174), not
+  a substitute for either fleet record. Author still never
+  merges their own PR.
+  **Provenance of this entry, stated because it loosens a gate:**
+  the ruling reaches this file as a relay, coordinator delta
+  8092207694 quoting chat words of Khaled's that are not in the
+  record this snapshot could read. A tightening relay is safe
+  to record; a loosening one is the case where his own words
+  matter, so the entry is written to be corrected by them and
+  not to stand against them. Nothing here authorises a merge
+  that the dual records and green CI do not already support.
+- 2026-12-26: one binding review skill file ruled (Khaled,
+  14:02 EET, coordinator delta 8092460887): `.agents/skills/
+  review/SKILL.md` is the sole binding home for the review
+  checklist, the invalid-approval rule, the merge gate, the
+  external-advisory disposition and the escaped-defect audit;
+  rules, roles and `AGENTS.md` carry one-line pointers only.
+  Binding text lives there, not here — this is the dated
+  index line.
+- 2026-12-26: external deep review directed (Khaled, 14:03
+  EET, recorded by 011 in 8092488508): trigger the external
+  pass when a PR is ready, in parallel with the dual fleet
+  records, never as a gate; findings and disposition go on
+  the PR at the exact head; a valid P0/P1 is cured before
+  merge, a P2 gets a named owner and cure or a Khaled waiver;
+  4h then escalate; a new head re-triggers it. Advisory only,
+  and it substitutes for nothing. Home: the review skill
+  file's external-review section.
+- 2026-12-26: sync docs scaffold merged (#180, `fc49769`) —
+  docs only, no implementation authorised; sync Gate B is
+  still Khaled's and unruled.
+- The Khaled queue is **not** restated here: it lives on #6
+  and moves every delta. (Corrected 21:05 EET 26 Dec: this
+  entry once froze it at delta 168; it is at 189 now.)
 
 ## Auth rulings D-AUTH-05..08 (2026-12-22)
 

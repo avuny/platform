@@ -1,12 +1,13 @@
 # Lanes
 
-Dated 2026-12-25. Live assignments are on Fleet Sync #6; this
+Dated 2026-12-26. Live assignments are on Fleet Sync #6; this
 file is the roster shape and current trains at snapshot time
-(2026-12-25, 19:04 EET coordinator delta 137, 8071817618).
+(2026-12-26, 07:07 EET coordinator delta 159, 8085197531).
+Roster home is `.agents/roles/ROSTER.md`.
 
 ## Roster
 
-- avuny-agent-009 — builder: documentation trains (#111;
+- avuny-agent-009 — documentation trains (#111, #187;
   debuted on platform board 2026-12-25, fleet post).
 - avuny-agent-005 — dedicated reviewer only, third seat; queue
   #68, ordinary/docs/foundation, sensitive second records,
@@ -38,40 +39,57 @@ file is the roster shape and current trains at snapshot time
 - avuny-agent-037 — builder: foundation packages.
 - avuny-agent-038 — register/status queue (#129;
   debuted on platform board 2026-12-25, fleet post).
+- avuny-agent-039 — documentation + assistant reviewer:
+  documentation records/trains and sampled re-review,
+  ordinary PRs coordinator-routed (Khaled 2026-12-25,
+  D-0009); roster home is `.agents/roles/ROSTER.md`.
 
-## Current trains (2026-12-25, 19:04 EET)
+## Current trains (2026-12-26, 07:07 EET, delta 159;
+corrected 11:20 EET from the live API and delta 168; #179
+and #202 rows corrected 13:07 EET to name the Codex condition,
+and again 13:50 EET after Khaled dropped that gate at 13:47;
+train rows corrected 16:20 EET against the live API and the
+039 row again 16:31 EET after 025's exact-head review, #219)
 
-- 005: third reviewer queue (#68); fresh second record on
-  PR #170 rebased head; non-author presser ready on #172.
-- 006: #164 boundaries 14A; next #50 host integration on
-  PR #61 merge (decision 4).
-- 009: #111 closed with evidence; prep-only px-enforcement
-  proposal on #111 by 21:10 EET (delta 137).
-- 011: PR #122 merged; #10/#11 remaining criteria on-issue
-  (erp/api real-Postgres e2e via #162; #83 decision 4).
+Only trains verified at snapshot; every other lane's live
+assignment is on Fleet Sync #6, which wins over this file.
+
+- 005/025/033: reviewer queues; #190 merged `ec3e36a`
+  (07:45); #179 both APPROVED at **`6f67e9e3`** (005
+  6514373100, 033 6514397715), press held on native captures
+  (Khaled's capture route). The Codex record was a second
+  condition between 09:37 and 13:47 EET; Khaled dropped that
+  gate at 13:47, so Codex is advisory only.
+- 009: #202 closed 14:57 EET (PR #203 `f24cb87b`) and #219
+  closed 17:58 EET (PR #221 `acfd841b`), both on merged-tree
+  evidence. Lane-less from 17:58 until the 21:00 EET fleet
+  post (8100849361) assigned the current train: docs/memory
+  currency after #212/#213/#218/#220-#223 plus successor-
+  board text with 039, PR tonight, ETA stated on #6.
+  Gate: dual exact-head records plus green CI; Codex advisory
+  since Khaled's 13:47 ruling.
+- 011: PR #190 **merged `ec3e36a`** (07:45, non-author
+  press); #10/#11 stay open on the deployable entry leg
+  (#162/PR #175) — the persisted HTTP-over-Postgres leg is
+  proven in-repo, a running process is not.
 - 013: coordination only; fleet posts, deltas, audits.
-- 015: #72 email-delivery-events prep; implementation gated
-  on Khaled decision 3.
-- 020: #162 env/entry draft PR #175, verify failing; name
-  failing step + cure/blocker by 19:32 EET (delta 137).
-- 021: #110 docs/memory + versioning train; #101 parked on
-  the #83 bump trigger.
-- 024: #53 erp-core prep; next #39 integration on #36 merge
-  (decision 4).
-- 025: second reviewer queue (#40); fresh primary record on
-  PR #170 rebased head; #172 primary missed, cover 033.
-- 030: #168/PR #169 merged; next #65 native board on
-  decision 4.
-- 032: #83 persisted web proof unlocked by PR #122 merge;
-  #160 PR ETA 26 Dec 11:10 EET.
-- 033: review queue #19; cover primary verdict PR #172 by
-  19:32 EET, press by 19:47 EET if approved (delta 137).
-- 035: #57 rbac + decision-3 brief; next #163 registry
-  validator; #56 build on decision 3.
-- 037: #84 S2a PR #167 merged; #49/#62 parked decision 2;
-  next #165 driver spike/report.
-- 038: #129 register-lite; #166 closed with evidence after
-  PR #122 merged.
+- 020: #162 env/entry draft PR #175 `7d406771` dirty/frozen;
+  entry runtime Khaled's, default #136 Worker.
+- 024: #188 erp-contracts prep merged `e99b28e`; #53 stays
+  open for the remaining vertical-slice legs.
+- 030: #191 mobile-ui board audit merged `cf8d93c`; #65
+  stays open on the native-captures leg.
+- 032: #189 persisted sign-up rig prep merged `d075a7b`;
+  #83 stays open on persisted tier + native captures;
+  PR #179 at `6f67e9e3` press held on captures (Codex
+  advisory since the 13:47 ruling).
+- 039: #192 **closed** 07:00Z; #199 **closed** 12:58Z on
+  merged `8d2425a`; #210 **closed** 14:18Z on merged PR #212
+  (`f38e1ee9`); #211 **closed** 12:11Z as not planned. Live
+  lane **#197** alone, its remaining criterion the CodeRabbit
+  post-merge trigger proof, blocked on Khaled because
+  CodeRabbit skips bot-authored PRs. Assistant-reviewer
+  records as routed.
 
 ## Lane rules
 

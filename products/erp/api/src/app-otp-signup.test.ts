@@ -38,7 +38,9 @@ function setup() {
       },
       now,
     },
-    {},
+    // The suite sends Origin headers; the Origin check is closed by
+    // default, so the harness configures the allowlist a deployment would.
+    { allowedOrigins: ["https://erp.example"] },
     {
       otpStore: otpMem.store,
       signUpStore: signUpMem.store,

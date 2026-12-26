@@ -50,6 +50,30 @@ describe("send-otp route (plan 4.4, ruling §2.3)", () => {
     expect(JSON.stringify(body)).not.toContain(sink.sent[0]!.code);
   });
 
+  it("answers a concurrent second send with the cooldown, not a second code", async () => {
+    // The cooldown is decided inside the store's transaction (plan 4.4), so
+    // two sends that arrive together resolve the same way a sequential
+    // second click does: one 202, one OTP_RESEND_TOO_SOON. Before the lock
+    // both passed a read-then-create check, both answered 202, both
+    // delivered, and the winner's code was dead on arrival because the
+    // loser's insert had replaced its challenge.
+    const { sink, app, flush } = await setup();
+    const request = post({ identifier: "race@example.com" });
+    const [first, second] = await Promise.all([
+      app.request("/auth/send-otp", request),
+      app.request("/auth/send-otp", request),
+    ]);
+
+    expect([first.status, second.status].sort()).toEqual([202, 429]);
+    const loser = first.status === 429 ? first : second;
+    expect(((await loser.json()) as { error: string }).error).toBe("OTP_RESEND_TOO_SOON");
+
+    // One code leaves, and it belongs to the winner: a second delivery would
+    // hand out a code whose challenge no longer exists.
+    await flush();
+    expect(sink.sent).toHaveLength(1);
+  });
+
   it("answers identically for a known and an unknown identifier", async () => {
     const { app } = await setup();
     const known = await app.request("/auth/send-otp", post({ identifier: "user@example.com" }));

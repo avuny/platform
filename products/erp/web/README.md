@@ -11,6 +11,11 @@ pnpm --filter @avuny/erp-web test
 pnpm --filter @avuny/erp-web e2e
 ```
 
+Workspace packages export `dist` only (#164), so `dev` builds
+this app's workspace dependencies first; after editing a package
+such as `@avuny/web-ui`, rebuild it (`pnpm --filter @avuny/web-ui
+build`) or restart `dev` to pick the change up.
+
 `e2e` is the Playwright smoke + axe harness for the existing
 routes (issue #115): EN/AR x dark/light, captures in `captures/`,
 `/api/**` intercepted in the browser — in-memory labelled, no

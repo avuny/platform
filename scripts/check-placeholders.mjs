@@ -11,6 +11,9 @@ const root = process.cwd();
 const ALLOW = {
   "@avuny/lint-config": "config-only package; real test script runs boundaries.test.mjs",
   "@avuny/sync": "empty scaffold, no source yet",
+  "@avuny/sync-contracts": "docs-only scaffold, spec/plan/progress in docs/, no source yet",
+  "@avuny/sync-client": "docs-only scaffold, spec/plan/progress in docs/, no source yet",
+  "@avuny/sync-server": "docs-only scaffold, spec/plan/progress in docs/, no source yet",
   "@avuny/tsconfig": "config-only package, no source to check",
   "@avuny/erp-admin": "empty scaffold, gated on #36/decision 4",
   "@avuny/workout-admin": "empty scaffold, no source yet",

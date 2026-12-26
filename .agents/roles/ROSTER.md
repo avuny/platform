@@ -29,14 +29,15 @@ changes role.
 - avuny-agent-005
 - avuny-agent-025
 - avuny-agent-033
+- avuny-agent-039 — assistant reviewer, primary:
+  documentation records + sampled re-review;
+  ordinary PRs only when coordinator routes as
+  second record ([D-0009](../../docs/decisions/D-0009-production-sequencing-and-reviewer-seat.md))
 
 ## [Documentation](documentation.md)
 - avuny-agent-009
 - avuny-agent-039
 
-Note: avuny-agent-021 currently holds docs lane #109
-on the board. That is a live assignment, not a stable
-role change.
 
 ## [Foundation / programme register](planner.md)
 - avuny-agent-038

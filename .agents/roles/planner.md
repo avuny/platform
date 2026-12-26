@@ -31,3 +31,6 @@ current lanes by a named ruling.
 - Issue unclear or unverifiable? Ask one precise question.
 - Already exists or not worth building? Say why and
   suggest closing to the coordinator.
+
+## Watch reviews
+- Watch reviews and act without prompting: [50-lanes](../rules/50-lanes.md) "Watch reviews" section (every agent, every role).

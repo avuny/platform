@@ -9,7 +9,7 @@ import {
   hashRefreshToken,
   hmacHex,
   signAccessToken,
-  verifyAccessToken,
+  verifyAccessTokenWithKeys,
 } from "./crypto/tokens.js";
 import { AuthErrorCode, fail, ok, type AuthResult } from "./errors.js";
 import type { AuthDeps } from "./ports.js";
@@ -226,7 +226,7 @@ export function createAuthService(deps: AuthDeps) {
       const next = generateRefreshToken();
       const rotated = await store.rotateRefreshToken({
         presentedId: presented.id, newTokenHash: hashRefreshToken(next), now: at,
-        expect: "used",
+        expect: "used", idleExpiresAt: nextIdleExpiry(session, at),
       });
       // A concurrent rotation of this token won: reuse, and the session
       // goes with it (plan 4.3 rotation table).
@@ -236,11 +236,20 @@ export function createAuthService(deps: AuthDeps) {
     const next = generateRefreshToken();
     const rotated = await store.rotateRefreshToken({
       presentedId: presented.id, newTokenHash: hashRefreshToken(next), now: at,
-      expect: "current",
+      expect: "current", idleExpiresAt: nextIdleExpiry(session, at),
     });
     if (!rotated) return reuse();
     await store.touchLastActive(session.identityId, at).catch(() => undefined);
     return ok(await issueTokens(session.identityId, session.id, next));
+  }
+
+  // 6A: the idle window slides on refresh and never outlives the
+  // absolute one. Clamped here, once, so both adapters write the same
+  // value and the schema's idle <= absolute check can only ever catch a
+  // bug rather than a missing clamp.
+  function nextIdleExpiry(session: { absoluteExpiresAt: Date }, at: Date): Date {
+    const sliding = at.getTime() + authPolicy.sessionIdleTtlSeconds * 1000;
+    return new Date(Math.min(sliding, session.absoluteExpiresAt.getTime()));
   }
 
   async function findReplacement(parentId: string) {
@@ -270,6 +279,49 @@ export function createAuthService(deps: AuthDeps) {
     return ok(true);
   }
 
+  /**
+   * 6A: sign-out with the refresh token as the credential.
+   *
+   * The bearer path needs an unexpired access token, so fifteen minutes
+   * after sign-in a client cannot sign out at all: the cookie is deleted
+   * in the browser while the session and its refresh token stay live for
+   * the whole idle TTL. This path finds the session from the refresh
+   * token instead. It is idempotent and reveals nothing: an unknown or
+   * already-revoked token is a success, because the caller's intent is
+   * "end this session" and there is no session left to end.
+   */
+  async function signOutWithRefreshToken(input: {
+    refreshToken: string;
+    ip: string | null;
+    userAgent: string | null;
+    requestId?: string | null;
+  }): Promise<AuthResult<true>> {
+    const at = now();
+    const presented = await store.findRefreshToken(hashRefreshToken(input.refreshToken));
+    // Only a *current* token is a credential. A used or retired token is
+    // the artefact reuse detection exists for: if it could end the
+    // session, anyone who ever held one (a shared laptop, a logged proxy,
+    // a rotated-out cookie) could revoke the live session at any later
+    // time, and the audit row would call it a sign-out instead of reuse.
+    // An expired session is not signed out either - there is nothing left
+    // to end, and writing a sign_out success for it would be a lie.
+    // Every one of these is the same idempotent 200 as an unknown cookie,
+    // so the answer reveals nothing.
+    if (!presented || presented.usedAt || presented.retiredAt) return ok(true);
+    const session = await store.getSession(presented.sessionId);
+    if (!session || session.revokedAt) return ok(true);
+    if (at > session.idleExpiresAt || at > session.absoluteExpiresAt) return ok(true);
+    await store.revokeSession(session.id, "sign_out", at);
+    await store.writeAudit({
+      eventType: AuthAuditEvent.SIGN_OUT, outcome: "success",
+      subjectIdentityId: session.identityId, sessionId: session.id,
+      ipAddress: input.ip, userAgent: input.userAgent,
+      requestId: input.requestId ?? null,
+      metadata: { credential: "refresh_token" },
+    });
+    return ok(true);
+  }
+
   /** Session row checked on every request: revocation is immediate. */
   async function requireAuth(accessToken: string): Promise<
     AuthResult<{ identityId: string; sessionId: string }>
@@ -277,7 +329,7 @@ export function createAuthService(deps: AuthDeps) {
     // Books requireAuth: every failure is UNAUTHENTICATED 401 —
     // invalid token, inactive/revoked session, non-active user are
     // indistinguishable to the caller.
-    const claims = verifyAccessToken(keys.accessTokenKey, accessToken);
+    const claims = verifyAccessTokenWithKeys(keys, accessToken);
     if (!claims) return fail(AuthErrorCode.UNAUTHENTICATED);
     const session = await store.getSession(claims.sid);
     if (!session || session.identityId !== claims.sub || session.revokedAt) {
@@ -303,6 +355,6 @@ export function createAuthService(deps: AuthDeps) {
     return ok(true);
   }
 
-  return { signIn, refresh, signOut, requireAuth, suspendIdentity };
+  return { signIn, refresh, signOut, signOutWithRefreshToken, requireAuth, suspendIdentity };
 }
 export type AuthService = ReturnType<typeof createAuthService>;

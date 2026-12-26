@@ -26,3 +26,6 @@ like every other lane. See [ROSTER.md](ROSTER.md).
 
 Unsure something is used, or it has tests? Leave it and
 list it for the coordinator.
+
+## Watch reviews
+- Watch reviews and act without prompting: [50-lanes](../rules/50-lanes.md) "Watch reviews" section (every agent, every role).

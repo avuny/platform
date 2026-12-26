@@ -81,22 +81,15 @@ export function createOtpService(deps: {
       return fail(AuthErrorCode.OTP_RATE_LIMITED);
     }
 
-    const last = await store.lastChallengeAt(idKey, input.purpose);
-    if (last && at.getTime() - last.getTime() < otpPolicy.resendCooldownSeconds * 1000) {
-      // B4: a resend click inside the cooldown is not a send, so it must
-      // not burn either reservation: repeated clicks would otherwise
-      // exhaust the hourly caps with one actual code.
-      await store.releaseSend("identifier", idKey, ws);
-      await store.releaseSend("ip", ip, ws);
-      return fail(AuthErrorCode.OTP_RESEND_TOO_SOON);
-    }
-
     const code = generateOtpCode();
     // The id is generated here, not by the store, so the code hash can be
     // bound to it before the row exists (books hashOtpCode contract).
     const challengeId = crypto.randomUUID();
     const expiresAt = new Date(at.getTime() + otpPolicy.codeTtlSeconds * 1000);
-    const challenge = await store.createChallenge({
+    // The cooldown is decided inside the store's transaction, under the
+    // identifier lock: a check here would be read-then-create, and two
+    // concurrent sends would both pass it (plan 4.4 requires it atomic).
+    const created = await store.createChallenge({
       id: challengeId,
       purpose: input.purpose,
       identifierHmac: idKey,
@@ -107,7 +100,17 @@ export function createOtpService(deps: {
       maxAttempts: otpPolicy.maxAttempts,
       expiresAt,
       now: at,
+      cooldownSeconds: otpPolicy.resendCooldownSeconds,
     });
+    if (created.kind === "too_soon") {
+      // B4: a resend click inside the cooldown is not a send, so it must
+      // not burn either reservation: repeated clicks would otherwise
+      // exhaust the hourly caps with one actual code.
+      await store.releaseSend("identifier", idKey, ws);
+      await store.releaseSend("ip", ip, ws);
+      return fail(AuthErrorCode.OTP_RESEND_TOO_SOON);
+    }
+    const challenge = created.challenge;
 
     // B5: no success audit here. `otp.sent` is written by confirmSent,
     // after delivery actually happened; a send that fails voids the

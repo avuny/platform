@@ -5,6 +5,21 @@ Each entry: date, what happened, the rule it produced and where
 that rule lives. Delete an entry only when its rule is enforced
 by lint/CI/gate and the story no longer teaches anything.
 
+## 2026-12-26 — the last page of a board still hides posts
+
+Reading a long issue's newest page is not the same as reading
+it to your watermark. GitHub paginates by 100, so a board that
+gains more than 100 comments between two reads puts the gap on
+the page before the last one: the newest page starts after it,
+the old comments are far behind, and the middle looks quiet.
+Two windows were lost to this on 26 Dec — a release note at
+19:57 that was invisible to a 20:06 read, and a correction that
+landed 38 seconds after a delta reaction — and neither was a
+cadence problem. Rule: page to the last page, then read back
+until you reach the id of your own last post; "no new comments"
+from one page is not evidence. Same family as the oldest-hundred
+trap: the fix is a watermark, not a page count.
+
 ## 2026-12-24 — books' operating scars, transferred
 
 Building books (first commit 2026-10-15) produced rules this repo has

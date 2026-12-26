@@ -50,9 +50,9 @@ step alert, loading), AA proven by carried primary-hover +
 destructive contrast tests plus `board-contrast.test.ts` (15 text
 pairs, both schemes, >=4.5:1). Board tooling (storybook, vite,
 tailwindcss, tw-animate-css, shadcn css, fontsource) is dev-only;
-runtime deps unchanged. Captures en/ar x dark/light still owed:
-no headless browser on the author VM (Chrome policy-blocked), so
-they land from the PR preview/reviewer run at the exact head.
+runtime deps unchanged. Captures en/ar x dark/light landed at head
+`39c4fb52` (Playwright Chromium on the author VM, 8 PNGs, Arabic
+inspected) before PR #60 merged.
 
 #36 integration audit (comment 7962058609) cures owned here:
 `dark:` variant widened to accept `.dark` and `[data-theme="dark"]`
@@ -63,6 +63,13 @@ tw-animate-css + shadcn/tailwind.css confirmed required host deps
 `^1.57.0` is books' exact range, host `^0.462.0` aligns up at #36
 integration. Guarded by `src/styles/theme-contract.test.ts`.
 
-Still owed on #35: mobile Storybook board (host app #36), boundary
-lint presets (PR #34 cure, 013), exact-head captures, 033/025
-exact-head review. Author never merges own PR.
+Landed since: #35 closed completed — PR #60 approved by 033 at exact
+head `53b3b312`, merged `8acddfea`; boundary lint presets wired via
+#66 / PR #77 (approved 025 at `a041e026`, merged `221c2b77`); mobile
+mirror split to #69 (closed, PR #75 merged `f28b5525`) and the native
+board leg to #65, which stays open gated on the #36 mobile host
+(PR #179) plus native EN/AR x dark/light captures — that remainder is
+#65's, not this record's. Record cured under #182; author never
+merges own PR.
+
+Inventory (guarded by src/migration-record.test.ts): 143 src files, 22 test files, 8 story files.

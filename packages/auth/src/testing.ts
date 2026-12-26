@@ -106,7 +106,7 @@ export function createMemoryAuthStore(deps: {
         .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
       return t ? { ...t } : null;
     },
-    async rotateRefreshToken({ presentedId, newTokenHash, now, expect: expectation }) {
+    async rotateRefreshToken({ presentedId, newTokenHash, now, expect: expectation, idleExpiresAt }) {
       const presented = refreshTokens.get(presentedId);
       // Conditional on the presented row being in the expected state, in
       // one synchronous step: a second rotation of one token loses and
@@ -116,6 +116,10 @@ export function createMemoryAuthStore(deps: {
       if (expectation === "current" && isUsed) return null;
       if (expectation === "used" && !isUsed) return null;
       if (!isUsed) presented.usedAt = now;
+      // 6A sliding expiry: the rotation moves the session's idle window,
+      // which the service has already clamped to the absolute expiry.
+      const session = sessions.get(presented.sessionId);
+      if (session) session.idleExpiresAt = idleExpiresAt;
       const next: RefreshTokenRecord = {
         id: randomUUID(), sessionId: presented.sessionId, parentId: presentedId,
         tokenHash: newTokenHash, usedAt: null, retiredAt: null, createdAt: now,

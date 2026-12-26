@@ -22,3 +22,10 @@ in `packages/web-ui/src/stories/`; manifest states no other story
 photographs live in `mobile-parity.stories.tsx` there, with the
 manifest's exact EN/AR copy. Web captures only — no native claim;
 the native board is issue #65.
+
+Native capture matrix (issue #65 prep): `src/board/capture-matrix.ts`
+derives every manifest entry × state × EN/AR × dark/light capture
+cell (stable filename, direction, exact labelled copy) plus the
+ruled emulator/EAS route contract (Expo-web banned, decision 4).
+Data only — captures themselves wait for the erp/mobile host merge;
+no native claim until then.
