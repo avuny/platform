@@ -44,15 +44,12 @@ path you will touch. Nearest wins; exceptions are written explicitly.
   [shared-hooks](docs/patterns/shared-hooks.md),
   [async-combobox](docs/patterns/async-combobox.md),
   [frontend-standards](docs/frontend-standards.md).
-- One lane, finish-first, never merge your own PR; a gate
-  blocks one step, never the lane (never idle):
-  `.agents/rules/50-lanes.md`
+- One lane, finish-first; a gate blocks one step, never the
+  lane: `.agents/rules/50-lanes.md`
 - Version bump = version + changelog entry + proof links, or no
   merge; proof first, bump after, no tag/main/release without
   Khaled: `docs/versioning.md`
-- Reviewing: exact-head verdicts, no rubber-stamp:
-  `.agents/skills/review/SKILL.md`; CodeRabbit
-  (`.coderabbit.yaml`) first-pass only, never a record/gate.
+- Review: `.agents/skills/review/SKILL.md` — sole binding home.
 - Fleet Sync board: check issue #6 before starting/resuming work;
   post per cadence/shape in `.agents/rules/50-lanes.md`.
 - Watch reviews, act as a real agent, never wait to be prompted (every agent): `.agents/rules/50-lanes.md`.
