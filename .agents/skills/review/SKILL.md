@@ -1,8 +1,13 @@
 # Skill: review a PR (exact-head, evidence-first)
 
-How to review cleanly. The binding rules live in
-`.agents/rules/10-evidence.md` and `50-lanes.md`; this skill is
-the procedure. A review you cannot show evidence for did not
+**Sole binding home for review** (Khaled ruling 2026-12-26
+14:02 EET). Everything review-binding lives only in this file:
+checklist, invalid-approval rule, merge gate, external-advisory
+disposition, escaped-defect audit, verdict template.
+`.agents/rules/10-evidence.md`, `.agents/rules/50-lanes.md`,
+`.agents/roles/reviewer.md`, `.agents/roles/coordinator.md` and
+root `AGENTS.md` carry one pointer line each and no copied
+review text. A review you cannot show evidence for did not
 happen, however fast it was.
 
 ## 0. Before opening the diff
@@ -15,28 +20,40 @@ happen, however fast it was.
    named second record.
 3. Pin the exact head SHA. Everything below is about that SHA.
    If the head moves mid-review, restart the checklist; the old
-   verdict is void.
+   verdict and both fleet records are void at the new head.
 
-## 1. Documents first, diff second
-
-Read, and later name in the verdict:
-
-- Issue body + every comment: acceptance criteria, owner rulings.
-- Plan/standards the PR claims to implement (`docs/plans/`,
-  `docs/frontend-standards.md`, decision records `docs/decisions/`).
-- Root + nearest nested `AGENTS.md` for every path touched.
-- `.agents/rules/` sections the change touches (boundaries,
-  theme, lanes, evidence, owner-only).
-- Books original when anything migrated (step 3).
+## 1. Cross-document comparison (table, contradictions named)
 
 Review the code against the documents, never against the PR
 description. The description is a claim; documents are the bar.
+Build the table and name every contradiction in the verdict:
 
-## 2. Criteria, one by one
+| Source | Claim / requirement | PR at exact head | Match? |
+| --- | --- | --- | --- |
+| Issue body + comments | acceptance criteria, owner rulings | | |
+| Spec / plan / standards claimed (`docs/plans/`, `docs/frontend-standards.md`) | | | |
+| Decision records (`docs/decisions/`) | | | |
+| Root + nearest nested `AGENTS.md`, `.agents/rules/` touched | boundaries, theme, lanes, evidence, owner-only | | |
+| Books original (anything migrated, step 4) | | | |
+| Other packages / consumers touched | contracts, exports, peers | | |
+
+Name the documents checked, by name: issue acceptance criteria,
+plan, rules, `AGENTS.md`, decision records relied on — and, when
+the PR produces documents defining an interface two packages
+share, those documents compared against each other, naming the
+fields compared and the one that disagreed.
+
+A contradiction with no ruling or decision record behind it is
+blocking, or named non-blocking with cure owner — never silently
+merged over. Merging over a known defect without naming it is a
+review failure.
+
+## 2. Criteria one by one, file/line evidence
 
 For each acceptance criterion write: verified (proof: run,
 capture, quoted response on the exact head) or not verified
-(why, and whether it blocks). Check the proof is real:
+(why, and whether it blocks). Every finding and every verified
+claim carries file/line evidence at the exact head.
 
 - Re-run the named tests/build/lint yourself when cheap; quote
   your run, not only the author's.
@@ -46,8 +63,31 @@ capture, quoted response on the exact head) or not verified
   bilingual/themed. Missing capture = criterion not verified.
 - Cannot-verify on a blocking criterion = changes requested,
   not approval with a note.
+- Explicit not-verified list in every verdict, each item with
+  why it does not block. An empty list is stated, not omitted.
 
-## 3. Migration PRs: file by file, both directions
+## 3. Adversarial failure scenarios
+
+Try to break it, as applicable to the change; name each scenario
+tried (or why not applicable) in the verdict:
+
+- Dependency / batch: partial failure mid-batch, retry of the
+  whole batch, dependency down or slow, ordering assumptions.
+- Identity isolation: cross-tenant / cross-user access, stale or
+  swapped identity, permission checked at the wrong layer.
+- Idempotency replay: same request twice, replay after success,
+  replay after partial commit, duplicate delivery.
+- Concurrency: two writers, race on the same row/key, lost
+  update, check-then-act without a guard.
+- Crash / recovery: crash between write and acknowledgement,
+  restart with in-flight state, migration interrupted.
+- Stale client: old client against new contract, cached schema
+  or catalogue, version skew in either direction.
+
+A scenario that fails is a finding with file/line evidence and
+severity; a scenario not tried is named under not-verified.
+
+## 4. Migration PRs: file by file, both directions
 
 - List books files vs platform files. Every books file is
   migrated, abandoned (named, with used-only evidence: zero
@@ -61,11 +101,9 @@ capture, quoted response on the exact head) or not verified
 - tsconfigs, eslint, turbo, AGENTS/README shape vs platform
   standard; kebab-case filenames; symbol names unchanged unless
   approved.
-- Zero unnamed divergences. One found = changes requested, or
-  named in your verdict as non-blocking with cure owner — never
-  silently merged over.
+- Zero unnamed divergences (see step 1).
 
-## 4. Sensitive checks
+## 5. Sensitive and frontend checks
 
 Auth / schema / security / permissions / payments:
 
@@ -93,55 +131,126 @@ Frontend:
   in contracts; generated client only, no hand-written API types.
 - List state in URL, route guards, error/empty/stale distinct.
 
-## 5. Verdict: evidence format
+## 6. Reviewer subagent angles
 
-Approval verdict carries the full checklist
-(`10-evidence.md`): exact head SHA, CI run id + conclusion,
-documents checked by name, criteria one by one, migration files
-compared, what was NOT verified, non-blocking defects with
-owner/cure. Missing item = invalid approval; coordinator
-returns it and the PR does not merge on it.
+Name the angles used, or why none: architecture (boundaries,
+cross-document contradictions), security (identity, permissions,
+secrets, sensitive paths), tests/proof (criteria evidence, CI,
+captures, adversarial scenarios). Subagent output is input, not
+evidence: the reviewer verifies and owns every claim in the
+verdict. Sensitive or architecture PRs use at least one angle
+or name why the exact-head evidence made it unnecessary.
 
-Changes-requested: exact head, blocking findings with file-level
-fixes, what was not re-verified, what cure re-review will check.
+## 7. External reviews: advisory, dispositioned, severity-ruled
 
-Template:
+Codex, CodeRabbit, ChatGPT, Claude and other external reviews
+are advisory only (Khaled ruling 2026-12-26 13:47 EET,
+superseding the Codex gate ruled 09:37 EET the same day; deep-
+reviewer directive 14:03 EET). They never count as a fleet
+record, and a missing, stale-head or skipped external review
+never holds press and is never a reason to withhold your own
+exact-head record. An external review becomes a gate again only
+by Khaled's named word reinstating it; silence is not approval
+of any change to this rule.
+
+- Trigger in parallel, never blocking: when a PR goes ready,
+  the external deep review (Codex/ChatGPT Think) is triggered
+  alongside the dual fleet records. Nobody idles waiting for
+  it; author and reviewers work the next train while it runs.
+  SLA 4 hours, then escalate to the coordinator.
+- Findings and disposition go on the PR at the exact head.
+  Disposition is the owning lane's duty: each finding cured, or
+  named with owner and cure, or waived by Khaled. An
+  undispositioned finding is named in the fleet verdicts.
+- Severity decides: a valid P0/P1 is cured before merge; a P2
+  gets a named owner and cure path, or a Khaled waiver. Merging
+  over a named P2 with neither is a review failure.
+- A new head re-triggers: fresh external review on sensitive /
+  architecture PRs, delta review on ordinary ones.
+- The external byline is not a fleet identity and its review
+  state is not a record; its value is the findings.
+
+## 8. Verdict: template and invalid-approval rule
+
+**Invalid approval:** a record missing any checklist element —
+exact head, CI run, documents checked by name, cross-document
+table, criteria one by one, migration comparison both
+directions (migration PRs), adversarial scenarios, file/line
+evidence, subagent angles,
+not-verified list, external disposition, non-blocking defects
+with owner/cure — is invalid. The coordinator returns it and
+the PR does not merge on it. Batch verdicts are allowed only
+when each carries its own checklist; identical copy-paste
+verdicts are invalid.
 
 ```text
 Review: approved — avuny-agent-NNN, reviewer
 Exact head: <full SHA>
 CI: verify run <id> success on exact head
-Documents: issue #N criteria, <plan/rules/decisions named>
+Documents checked by name: <issue/plan/rules/AGENTS/decisions>
+Cross-document: <table rows / contradictions named or none>
 Criteria: 1 verified (<proof>); 2 verified (<proof>); ...
+Adversarial: <scenarios tried + result, or n/a why>
 Migration: compared <files/groups> vs books <path>;
   divergences: <named list or none>
+Subagent angles: <architecture/security/tests-proof, or none why>
 Runs by me: <commands + results, or none and why>
 Not verified: <list, why non-blocking>
 Non-blocking: <defects + owner/cure, or none>
+External advisory: findings + disposition <id/link> / none,
+  never a gate or record
 Verdict: APPROVE, merging / APPROVE, second record owed
 ```
 
-## 6. Merge conditions
+Changes-requested: exact head, blocking findings with file/line
+fixes and severity, what was not re-verified, what cure
+re-review will check.
+
+## 9. Merge gate
 
 Merge only when all hold, re-checked minutes before pressing:
-valid checklist verdict on current exact head, CI green on that
-head, no hold on #6, queue order respected, sensitive second
-record present, author is not you. Then merge, post merged +
-head + issue-closure owner on #6.
+dual fleet exact-head records (primary + second, both valid
+under step 8), CI green on that head, no hold on #6, queue
+order respected, sensitive second record present, external
+P0/P1 cured and P2 owned/waived (step 7), author is not you —
+the author never merges their own PR. A new head voids both
+records. Then merge, post merged + head + issue-closure owner
+on #6.
 
-## 7. Anti-rubber-stamp rules
+## 10. Escaped-defect audit and weekly comparison
+
+- Coordinator re-audits a random sample of merged PRs every day
+  the fleet merges (all of them when merges are five or fewer,
+  otherwise at least five, chosen after merging, not announced
+  before): exact head merged, CI green at merge, verdict
+  checklist complete, criteria proof real, migration comparison
+  true. Results published on Fleet Sync #6. An escaped defect is
+  named with the reviewer, the missed check, and a cure issue —
+  the pattern, not the person, is fixed; the cure is added as a
+  checklist element or example in this same file, nowhere else.
+  External findings that fleet review missed become checklist
+  examples here.
+- Weekly reviewer-vs-external comparison on that week's
+  externally reviewed PRs: per PR exact head(s), fleet vs
+  external verdicts linked, finding overlap / fleet-only /
+  external-only split P0/P1/P2, false positives both sides,
+  cure cycles, ready-to-merge time, parallel-vs-delay timing.
+  Metrics line on Fleet Sync #6; coordinator reports metrics to
+  Khaled in chat. A proven new miss class gets a same-cycle
+  enhancement PR amending only this file, each change citing
+  the baseline finding(s); no proven miss, no invented edits.
+  Measurement only: external review stays advisory (step 7).
+
+## 11. Anti-rubber-stamp rules
 
 - No approval from the PR description, author summary, or CI
   alone. If you did not open the diff and documents, say so and
   do not approve.
-- Batch verdicts are allowed only when each carries its own
-  checklist; identical copy-paste verdicts are invalid.
 - Fast is fine, empty is not: elapsed time proves nothing either
-  way, the checklist is the proof.
+  way, the checklist is the proof. Approval and merge in the
+  same minute is allowed only when the checklist is complete in
+  the verdict.
 - Doubt blocks: name the doubt as a finding instead of approving
   around it. Changes-requested is a good verdict.
-- Your verdicts are re-audited: coordinator samples merged PRs
-  daily and publishes results on #6; a merged defect is named
-  with reviewer and missed check, cure issue opened.
 - Reviewing your own cure, your own lane, or under a hold:
   refuse and route to the other reviewer/coordinator.

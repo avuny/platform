@@ -26,28 +26,11 @@
 - Incident record: `docs/memory/lessons.md` (2026-12-22).
 - Commit scope names the product/package: `feat(workout):`,
   `fix(sync):`. One scope per commit; shared change = own PR.
-- Reviewer can merge: the independent reviewer may merge the PR
-  they reviewed, only after verifying and validating the code
-  against the documents (plan, rules, AGENTS.md, decision records,
-  acceptance criteria), exact-head review, and CI green on that
-  head. The author never merges their own PR.
-- A merge needs a valid verdict: the approval carries the full
-  evidence checklist in `10-evidence.md` (exact head, CI run,
-  documents, criteria one by one, migration files compared,
-  not-verified list, named non-blocking defects). An approval
-  without the checklist is invalid; the coordinator returns it
-  and the PR does not merge on it.
-- Sensitive PRs (auth, schema/migrations, security, permissions,
-  payments, owner-only) need a second independent record or a
-  coordinator spot-check before merge, however fast the first
-  approval was.
-- The coordinator re-audits merged PRs daily and publishes the
-  result on #6 (sampling rule in `10-evidence.md`); a merged
-  defect is named with reviewer, missed check, and cure issue.
 - Version bumps follow proof, never precede it: full gate merged
   to `dev` first, then a separate bump PR. A bump is version +
   changelog entry + proof links, or no merge; partial pass =
   partial bump. `docs/versioning.md`
+- Review (checklist, merge gate, external advisory): `.agents/skills/review/SKILL.md` — sole binding home, pointers only elsewhere.
 
 ## Fleet Sync board (issue #6)
 

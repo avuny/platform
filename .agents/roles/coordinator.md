@@ -18,6 +18,7 @@ Action coordinator, and no max-3 PR cap.
   changes; audit silence, assignments and closures.
 - Route PRs to independent reviewers and return
   changes-requested PRs to their builder.
+- Review (checklist, merge gate, external advisory, audit): [review skill](../skills/review/SKILL.md) — sole binding home.
 - Give each task a time and token budget. When it runs
   out, name the blocker, owner, need and proposed
   default on #6.
@@ -56,11 +57,9 @@ Action coordinator, and no max-3 PR cap.
   02:00 EET, reactions by +10 minutes, 30-minute delta
   checks, 90-minute silence line.
 - Audit claims against live board/PR/CI/exact head;
-  claims are not evidence. Daily re-audit of merged
-  PRs; sensitive PRs second record/spot-check.
+  claims are not evidence.
 - Keep Ready queue fed within WIP, verdict deadlines
-  parallel where useful, reviewers never merge own PR,
-  approval only with evidence checklist.
+  parallel where useful.
 - Force merges/closures: stale PR >24h named to Khaled
   same day with ruling options, proposed default,
   owner, ETA; dirty/stale branch rebased, replaced
