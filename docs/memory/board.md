@@ -7,7 +7,9 @@ dev-tip rows corrected 11:20 EET from the live API after its
 condition added) and again 13:50 EET (Codex dropped by
 Khaled's 13:47 ruling); #179 head and records, the queue
 heading and the dev line corrected 16:20 EET against the
-live API and `dev` `f38e1ee9` (#219).
+live API and `dev` `f38e1ee9` (#219); the dev line and the
+merged-today list corrected again 21:05 EET against `dev`
+`73dbf3e6`, after 18 further merges landed.
 **Live state is Fleet Sync issue #6 and the PR list; this file
 is a dated cache, never authority.** If they disagree, trust
 the board and fix this file.
@@ -57,10 +59,17 @@ current.
   #185 watch-reviews rule `a033aab`, #183 decisions/roles
   currency `f66ef0c`; #187 closed with evidence.
 
-dev `5733c5a` at this correction (was `cf8d93c` at the
-07:30 snapshot; the tip has moved many times since and was
-`f38e1ee9` at this audit — read the live tip, not this line)
-— merged is not shipped; no tag/release without Khaled.
+dev `73dbf3e6` at this correction (was `5733c5a` when the
+merged-today list below was written, and `f38e1ee9` at the
+16:20 audit — read the live tip, not this line) — merged is
+not shipped; no tag/release without Khaled.
+
+**Merged since the rows above:** eighteen more PRs landed
+after #191/#190 — #193-#195, #198, #200, #201, #203-#207,
+#212, #213, #218, #220-#223 — 27 in all for 26 Dec. Not
+restated row by row: a list of merges is stale by the next
+press, so read `git log --oneline` and the live board
+instead. What survives from them is below.
 
 ## Standing facts
 
