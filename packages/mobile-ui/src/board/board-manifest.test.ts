@@ -451,6 +451,50 @@ describe("mobile-ui board manifest coverage", () => {
     }
   });
 
+  it("pins exact board order, source path and theme order per entry", () => {
+    // Board-guard audit at dev 5a325da4 (issue #65 ungated leg
+    // after PR #225 pressed): ids/kinds/states/copy were pinned
+    // as sorted sets or per-entry lookups, but manifest order
+    // was not — swapping two entries reordered the board screens
+    // and the derived capture matrix while every test stayed
+    // green. Source path was existence-only and theme order was
+    // sorted before comparing, so the exact interface the host
+    // consumes (which file, dark-then-light) was unguarded.
+    // Reordering entries, repointing a source, or flipping the
+    // theme order turns this red.
+    expect(boardManifest.map((e) => e.id)).toEqual([
+      "alert",
+      "alert-dialog",
+      "avatar",
+      "badge",
+      "button",
+      "card",
+      "checkbox",
+      "dialog",
+      "dropdown-menu",
+      "input",
+      "label",
+      "popover",
+      "select",
+      "separator",
+      "skeleton",
+      "switch",
+      "tabs",
+      "textarea",
+      "tooltip",
+      "icon",
+      "native-only-animated-view",
+      "text",
+      "sign-in",
+      "otp",
+    ]);
+    for (const e of boardManifest) {
+      const folder = e.kind === "block" ? "blocks" : "components";
+      expect(e.source, e.id).toBe(`src/${folder}/${e.id}.tsx`);
+      expect([...e.themes], e.id).toEqual(["dark", "light"]);
+    }
+  });
+
   it("keeps OTP slots ltr in AR and everything else rtl in AR", () => {
     for (const e of boardManifest) {
       expect(e.direction.en, e.id).toBe("ltr");
