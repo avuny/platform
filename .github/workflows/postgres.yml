@@ -72,6 +72,13 @@ jobs:
       - name: Auth store races against the migrated database
         run: pnpm --filter @avuny/auth test
 
+      # 1c. The persisted auth flow suite in erp/api: the real Hono app, the
+      #     real services, the drizzle stores, over HTTP. It skips without
+      #     DATABASE_URL, so the verify job proves it skips and this job
+      #     proves what it does.
+      - name: Persisted auth flows through the erp/api app
+        run: pnpm --filter @avuny/erp-api test
+
       # 2. The test project against that database. Its emptiness check stands
       #    down once a runner has recorded a migration, which is now the case.
       - name: Postgres tests against the migrated database
