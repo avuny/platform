@@ -34,4 +34,14 @@ describe("persisted e2e env", () => {
       /non-local API origin/,
     );
   });
+
+  it("refuses a non-local web base URL and accepts local ones", async () => {
+    const env = await loadEnv();
+    expect(() => env.assertLocalWeb("http://localhost:4173")).not.toThrow();
+    expect(() => env.assertLocalWeb("http://127.0.0.1:4173")).not.toThrow();
+    expect(() => env.assertLocalWeb("http://[::1]:4173")).not.toThrow();
+    expect(() => env.assertLocalWeb("https://erp.example.com")).toThrow(
+      /non-local web base URL/,
+    );
+  });
 });

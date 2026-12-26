@@ -18,11 +18,25 @@ export const outboxFile =
   process.env.MESSAGE_OUTBOX_FILE ?? join(webRoot, ".e2e", "outbox.jsonl");
 export const persistedEnabled = Boolean(process.env.TEST_DATABASE_URL);
 
-export function assertLocalApi(origin: string): void {
-  const { hostname } = new URL(origin);
-  if (hostname !== "localhost" && hostname !== "127.0.0.1") {
-    throw new Error(
-      `persisted e2e refuses a non-local API origin: ${origin}`,
-    );
+function assertLocal(url: string, label: string): void {
+  const { hostname } = new URL(url);
+  if (
+    hostname !== "localhost" &&
+    hostname !== "127.0.0.1" &&
+    hostname !== "[::1]"
+  ) {
+    throw new Error(`persisted e2e refuses a non-local ${label}: ${url}`);
   }
+}
+
+export function assertLocalApi(origin: string): void {
+  assertLocal(origin, "API origin");
+}
+
+// The browser base URL is guarded too: ERP_WEB_E2E_URL overrides
+// baseURL and disables the configured webServer, so guarding only
+// the API origin would let the persisted sign-up spec create real
+// accounts on a remote site (issue #83, external review 8091448079).
+export function assertLocalWeb(url: string): void {
+  assertLocal(url, "web base URL");
 }
