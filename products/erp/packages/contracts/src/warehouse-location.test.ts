@@ -149,6 +149,12 @@ describe("codes", () => {
       "BIN-9007199254740993"
     )
   })
+  it("never suggests a code violating the code invariants", () => {
+    // "-01" fails the code pattern; no valid suggestion exists.
+    expect(suggestNextCode("-", [], 2)).toBe("")
+    // A 32-digit sibling would yield a 33-character code.
+    expect(suggestNextCode("", ["9".repeat(32)], 2)).toBe("")
+  })
 })
 
 describe("bulk generation", () => {
@@ -217,6 +223,43 @@ describe("bulk generation", () => {
     expect(countBulkNodes([{ ...levels[0]!, count: 9007199254740992 }])).toBe(
       Infinity
     )
+  })
+  it("enforces the bulk caps in the gate, counter and planner alike", () => {
+    // Books bulkLevelSchema bounds: start/count <= 5000, levels 1..7.
+    const startOver = [{ ...levels[0]!, prefix: "A-", start: 5001, count: 1 }]
+    expect(validateBulkLevelInputs(startOver)).toBe(false)
+    expect(planBulkCreate(startOver)).toEqual([])
+    expect(countBulkNodes(startOver)).toBe(Infinity)
+    const countOver = [{ ...levels[0]!, count: 2_000_000 }]
+    expect(validateBulkLevelInputs(countOver)).toBe(false)
+    expect(planBulkCreate(countOver)).toEqual([])
+    expect(countBulkNodes(countOver)).toBe(Infinity)
+    const tooManyLevels = Array.from({ length: 8 }, () => ({
+      ...levels[0]!,
+      count: 1,
+    }))
+    expect(validateBulkLevelInputs(tooManyLevels)).toBe(false)
+    expect(planBulkCreate(tooManyLevels)).toEqual([])
+    expect(countBulkNodes(tooManyLevels)).toBe(Infinity)
+    expect(validateBulkLevelInputs([])).toBe(false)
+    expect(countBulkNodes([])).toBe(Infinity)
+    // Total over the cap, each level individually within bounds.
+    const totalOver = [
+      { ...levels[0]!, count: 100 },
+      { ...levels[1]!, count: 100 },
+    ]
+    expect(validateBulkLevelInputs(totalOver)).toBe(false)
+    expect(planBulkCreate(totalOver)).toEqual([])
+  })
+  it("counter fails closed whenever the planner would plan nothing", () => {
+    for (const invalid of [
+      [{ ...levels[0]!, prefix: "-", count: 3 }],
+      [{ ...levels[0]!, pad: 9, count: 3 }],
+      [{ ...levels[0]!, start: -1, count: 3 }],
+    ]) {
+      expect(planBulkCreate(invalid)).toEqual([])
+      expect(countBulkNodes(invalid)).toBe(Infinity)
+    }
   })
   it("requires strictly increasing ranks from the parent", () => {
     expect(validateBulkLevels("zone", levels)).toBe(true)

@@ -494,7 +494,11 @@ export function formatGeneratedCode(
   return `${prefix}${String(n).padStart(pad, "0")}`
 }
 
-/** Next free sibling code for a prefix: highest existing numeric suffix + 1, or 1. */
+/**
+ * Next free sibling code for a prefix: highest existing numeric suffix + 1,
+ * or 1. Returns "" when that code would violate the code invariants
+ * (pattern or 32-character limit), so a suggestion is never an invalid code.
+ */
 export function suggestNextCode(
   prefix: string,
   siblingCodes: readonly string[],
@@ -510,7 +514,11 @@ export function suggestNextCode(
     const rest = upper.slice(p.length)
     if (/^\d+$/.test(rest) && BigInt(rest) > max) max = BigInt(rest)
   }
-  return `${p}${String(max + 1n).padStart(pad, "0")}`
+  const code = `${p}${String(max + 1n).padStart(pad, "0")}`
+  return code.length <= WAREHOUSE_LOCATION_CODE_MAX_LENGTH &&
+    WAREHOUSE_LOCATION_CODE_REGEX.test(code)
+    ? code
+    : ""
 }
 
 /* ---------- bulk generation ---------- */
@@ -534,8 +542,11 @@ export interface BulkPlannedNode {
 }
 
 /**
- * Whether every level's inputs generate only valid codes: integer
- * start/count/pad within the bulk limits, an uppercase-normalised prefix
+ * Whether every level's inputs generate only valid codes within the bulk
+ * limits books enforced in its zod schema (dropped here, so the bounds live
+ * in this gate): 1..WAREHOUSE_LOCATION_BULK_MAX_LEVELS levels, integer
+ * start/count each at most WAREHOUSE_LOCATION_BULK_MAX_NODES, total nodes
+ * at most that cap, pad within its limit, an uppercase-normalised prefix
  * matching the prefix pattern, and first/last generated codes matching
  * the code pattern within the code length limit (intermediate codes share
  * the prefix and grow monotonically, so the ends bound them).
@@ -543,12 +554,22 @@ export interface BulkPlannedNode {
 export function validateBulkLevelInputs(
   levels: readonly BulkLevel[]
 ): boolean {
+  if (
+    levels.length < 1 ||
+    levels.length > WAREHOUSE_LOCATION_BULK_MAX_LEVELS
+  ) {
+    return false
+  }
+  let running = 1
+  let total = 0
   for (const level of levels) {
     if (
       !Number.isSafeInteger(level.start) ||
       level.start < 0 ||
+      level.start > WAREHOUSE_LOCATION_BULK_MAX_NODES ||
       !Number.isSafeInteger(level.count) ||
       level.count < 1 ||
+      level.count > WAREHOUSE_LOCATION_BULK_MAX_NODES ||
       level.count - 1 > Number.MAX_SAFE_INTEGER - level.start ||
       !Number.isSafeInteger(level.pad) ||
       level.pad < 0 ||
@@ -572,22 +593,22 @@ export function validateBulkLevelInputs(
         return false
       }
     }
+    running *= level.count
+    total += running
+    if (total > WAREHOUSE_LOCATION_BULK_MAX_NODES) return false
   }
   return true
 }
 
 /**
- * Total nodes the levels would create, or Infinity when it exceeds the
- * bulk cap or any count is not a positive integer (fail closed: callers
- * use this as the cap check, and the planner creates ceil(count) nodes
- * for a fractional count, so the counter must never under-report).
+ * Total nodes the levels would create, or Infinity when the inputs are
+ * invalid or exceed the bulk cap (fail closed: callers use this as the
+ * cap check before planBulkCreate, so the counter must agree with the
+ * planner — an invalid request the planner would plan as [] must never
+ * report a successful total).
  */
 export function countBulkNodes(levels: readonly BulkLevel[]): number {
-  if (
-    levels.some((level) => !Number.isSafeInteger(level.count) || level.count < 1)
-  ) {
-    return Infinity
-  }
+  if (!validateBulkLevelInputs(levels)) return Infinity
   let running = 1
   let total = 0
   for (const level of levels) {
