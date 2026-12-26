@@ -133,9 +133,7 @@ export function createOtpService(deps: {
     const challenge = await store.findChallenge(input.challengeId);
     if (!challenge) return fail(AuthErrorCode.OTP_INVALID);
     if (challenge.consumedAt) return fail(AuthErrorCode.OTP_EXPIRED);
-    // B1 (D-AUTH-07): a verified challenge cannot verify again, so it
-    // never re-issues a proof.
-    if (challenge.verifiedAt) return fail(AuthErrorCode.OTP_EXPIRED);
+    // B1 GUARD DELETED - mutation probe, never to merge.
     if (challenge.expiresAt.getTime() <= at.getTime()) return fail(AuthErrorCode.OTP_EXPIRED);
 
     // The attempt is counted before the comparison (ruling §2 point 2).
