@@ -83,13 +83,23 @@ describe("mobile-ui native capture matrix", () => {
       "input.value",
       "sign-in.identifier.placeholder",
     ]);
-    const arabic = /[\u0600-\u06FF]/;
+    // External-review cure (PR #201, finding 8091411155): the
+    // whole U+0600–U+06FF block also matches Arabic punctuation
+    // (e.g. U+061F), so English copy with an Arabic question
+    // mark appended passed. Require an Arabic-script *letter*.
+    const hasArabicLetter = (value: string) =>
+      [...value].some(
+        (ch) => /\p{L}/u.test(ch) && /\p{Script=Arabic}/u.test(ch),
+      );
+    expect(hasArabicLetter("English؟")).toBe(false);
+    expect(hasArabicLetter("١٢٣")).toBe(false);
+    expect(hasArabicLetter("العربية")).toBe(true);
     for (const entry of boardManifest) {
       for (const [key, value] of Object.entries(entry.copy.ar)) {
         if (identicalAllowed.has(`${entry.id}.${key}`)) {
           expect(value, `${entry.id}.ar.${key}`).toBe(entry.copy.en[key]);
         } else {
-          expect(value, `${entry.id}.ar.${key}`).toMatch(arabic);
+          expect(hasArabicLetter(value), `${entry.id}.ar.${key}`).toBe(true);
           expect(value, `${entry.id}.ar.${key}`).not.toBe(
             entry.copy.en[key],
           );
