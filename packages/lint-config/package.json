@@ -10,9 +10,9 @@
     "test": "node --test boundaries.test.mjs"
   },
   "dependencies": {
-    "typescript-eslint": "^8.54.0"
+    "typescript-eslint": "catalog:"
   },
   "devDependencies": {
-    "eslint": "^9.0.0"
+    "eslint": "catalog:"
   }
 }

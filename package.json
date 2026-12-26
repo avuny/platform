@@ -18,8 +18,9 @@
     "test:postgres": "node scripts/test-postgres.mjs"
   },
   "devDependencies": {
+    "@avuny/lint-config": "workspace:*",
+    "eslint": "catalog:",
     "turbo": "^2.0.0",
-    "eslint": "^9.0.0",
-    "typescript": "^5.0.0"
+    "typescript": "catalog:"
   }
 }

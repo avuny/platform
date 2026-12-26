@@ -30,17 +30,17 @@
     "@avuny/erp-db": "workspace:*",
     "@avuny/zod": "workspace:*",
     "@hono/swagger-ui": "^0.5.3",
-    "@hono/zod-openapi": "^1.6.4",
-    "hono": "^4.10.7"
+    "@hono/zod-openapi": "catalog:",
+    "hono": "catalog:"
   },
   "devDependencies": {
     "@avuny/tsconfig": "workspace:*",
-    "@types/node": "^22.0.0",
-    "eslint": "^9.28.0",
-    "typescript": "~5.8.3",
-    "vitest": "3.2.3",
-    "drizzle-orm": "0.38.4",
-    "pg": "^8.13.1",
-    "@types/pg": "^8.11.10"
+    "@types/node": "catalog:",
+    "@types/pg": "catalog:",
+    "drizzle-orm": "catalog:",
+    "eslint": "catalog:",
+    "pg": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   }
 }
