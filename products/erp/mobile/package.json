@@ -1,0 +1,48 @@
+{
+  "name": "@avuny/erp-mobile",
+  "version": "0.0.0",
+  "private": true,
+  "description": "erp mobile surface: Expo Router host shell, EN/AR RTL, theme roles, email-only auth shell (issue #36)",
+  "main": "expo-router/entry",
+  "scripts": {
+    "build": "expo export --platform ios --platform android",
+    "dev": "expo start",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "codegen": "orval --config orval.config.ts"
+  },
+  "dependencies": {
+    "@avuny/api-client": "workspace:*",
+    "@avuny/i18n": "workspace:*",
+    "@avuny/mobile-ui": "workspace:*",
+    "@avuny/zod": "workspace:*",
+    "@tanstack/react-query": "^5.67.0",
+    "expo": "~54.0.31",
+    "expo-constants": "~18.0.11",
+    "expo-linking": "~8.0.11",
+    "expo-router": "~6.0.21",
+    "expo-secure-store": "~15.0.8",
+    "expo-status-bar": "~3.0.9",
+    "i18next": "^25.0.0",
+    "i18next-icu": "^2.3.0",
+    "intl-pluralrules": "^2.0.1",
+    "react": "19.1.0",
+    "react-i18next": "^15.0.0",
+    "react-native": "0.81.5",
+    "react-native-safe-area-context": "~5.6.2",
+    "react-native-screens": "~4.16.0",
+    "tailwindcss": "^4.0.0",
+    "uniwind": "^1.5.0"
+  },
+  "devDependencies": {
+    "@avuny/tsconfig": "workspace:*",
+    "@babel/core": "^7.26.0",
+    "@types/react": "^19.0.0",
+    "babel-preset-expo": "~54.0.7",
+    "eslint": "^9.28.0",
+    "orval": "8.55.0",
+    "typescript": "~5.8.3",
+    "vitest": "3.2.3"
+  }
+}
