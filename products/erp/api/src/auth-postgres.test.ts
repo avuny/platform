@@ -393,9 +393,15 @@ withDatabase("erp/api auth flows against the migrated schema", () => {
     //
     // The mutation that keeps this honest: delete the
     // `pg_advisory_xact_lock` statement in packages/auth/src/drizzle/store.ts
-    // and this case must fail. Probe run MUTATION_RUN did exactly that.
+    // and this case must fail. Probe run 51955532889 (probe PR #214, closed
+    // unmerged) did exactly that: step 10 failed [202, 500] against
+    // [202, 429] with 23505 in the detail.
     const inner = createDrizzleOtpStore(db as never);
     const arrivals = { count: 0 };
+    // How each caller left the barrier. "both" means the second arrival
+    // opened it while this caller was still waiting; "timeout" means this
+    // caller gave up first, so it was never held against a concurrent peer.
+    const releases: Array<"both" | "timeout"> = [];
     let openBarrier = () => {};
     const bothInside = new Promise<void>((resolve) => {
       openBarrier = resolve;
@@ -405,12 +411,19 @@ withDatabase("erp/api auth flows against the migrated schema", () => {
       async createChallenge(input) {
         arrivals.count += 1;
         if (arrivals.count === 2) openBarrier();
-        // Bounded: if the second request never reaches the store the case
-        // fails on its own assertions rather than hanging the suite.
-        await Promise.race([
-          bothInside,
-          new Promise<void>((resolve) => setTimeout(resolve, 2_000)),
+        // Bounded, so a second request that never reaches the store fails the
+        // case instead of hanging the suite - but the timeout is recorded as a
+        // release mode and asserted below, because a timed-out first caller
+        // was not overlapping anything.
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const released = await Promise.race([
+          bothInside.then(() => "both" as const),
+          new Promise<"timeout">((resolve) => {
+            timer = setTimeout(() => resolve("timeout"), 2_000);
+          }),
         ]);
+        if (timer) clearTimeout(timer);
+        releases.push(released);
         return inner.createChallenge(input);
       },
     };
@@ -426,8 +439,13 @@ withDatabase("erp/api auth flows against the migrated schema", () => {
     ]);
 
     // Both requests were inside the store's cooldown path before either
-    // proceeded into its transaction. Without this the rest proves nothing.
+    // proceeded into its transaction, and both were released by the second
+    // arrival rather than by their own timeout. Without this the rest proves
+    // nothing: a first caller that timed out had already committed before the
+    // second arrived, and the second would then answer too_soon sequentially
+    // even with the advisory lock removed.
     expect(arrivals.count).toBe(2);
+    expect(releases).toEqual(["both", "both"]);
 
     expect([first.status, second.status].sort()).toEqual([202, 429]);
     const loser = first.status === 429 ? first : second;
