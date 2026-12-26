@@ -18,16 +18,19 @@ import {
   resolveStoredLocale,
 } from "./language";
 import {
+  resolveStoredThemeMode,
   resolveTheme,
+  themeStorageKey,
   type ThemeMode,
 } from "./theme";
 import type { Locale } from "@avuny/i18n";
 
 // Provider order (issue #36): query -> i18n -> theme -> adapters ->
 // router. Cross-cutting client state is providers only, no global
-// store. Locale persists in SecureStore (same store as tokens, no
-// AsyncStorage) so a switch to Arabic survives the reload that
-// I18nManager.forceRTL needs; theme restore lands with settings.
+// store. Locale and theme mode persist in SecureStore (same store
+// as tokens, no AsyncStorage) so a switch to Arabic survives the
+// reload that I18nManager.forceRTL needs and a chosen light/dark
+// mode survives restart (issue #36).
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 30_000, retry: 1 } },
 });
@@ -104,7 +107,26 @@ const LanguageProvider = ({ children }: { children: ReactNode }) => {
 const ThemeProvider = ({ children }: { children: ReactNode }) => {
   const [mode, setModeState] = useState<ThemeMode>("system");
   const system = useColorScheme();
-  const setMode = useCallback((next: ThemeMode) => setModeState(next), []);
+
+  // Restore the persisted mode on boot, mirroring locale restore.
+  useEffect(() => {
+    let cancelled = false;
+    void SecureStore.getItemAsync(themeStorageKey)
+      .then((stored) => {
+        if (!cancelled && stored) setModeState(resolveStoredThemeMode(stored));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const setMode = useCallback((next: ThemeMode) => {
+    setModeState(next);
+    void SecureStore.setItemAsync(themeStorageKey, next).catch(
+      () => undefined,
+    );
+  }, []);
 
   useEffect(() => {
     Uniwind.setTheme(resolveTheme(mode, system === "dark"));

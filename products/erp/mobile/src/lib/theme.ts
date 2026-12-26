@@ -16,3 +16,6 @@ export const resolveTheme = (
 
 export const nextThemeMode = (mode: ThemeMode): ThemeMode =>
   mode === "system" ? "light" : mode === "light" ? "dark" : "system";
+
+export const resolveStoredThemeMode = (stored: unknown): ThemeMode =>
+  isThemeMode(stored) ? stored : "system";

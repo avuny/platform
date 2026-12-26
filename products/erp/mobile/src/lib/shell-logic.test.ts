@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { directionForLocale, nextLocale, resolveStoredLocale } from "./language";
-import { isThemeMode, nextThemeMode, resolveTheme } from "./theme";
+import {
+  isThemeMode,
+  nextThemeMode,
+  resolveStoredThemeMode,
+  resolveTheme,
+} from "./theme";
 
 describe("language resolution", () => {
   it("maps ar to rtl and en to ltr", () => {
@@ -32,5 +37,11 @@ describe("theme resolution", () => {
   it("rejects unknown stored modes", () => {
     expect(isThemeMode("dark")).toBe(true);
     expect(isThemeMode("sepia")).toBe(false);
+  });
+  it("restores a stored mode, falls back to system otherwise", () => {
+    expect(resolveStoredThemeMode("dark")).toBe("dark");
+    expect(resolveStoredThemeMode("light")).toBe("light");
+    expect(resolveStoredThemeMode("sepia")).toBe("system");
+    expect(resolveStoredThemeMode(undefined)).toBe("system");
   });
 });

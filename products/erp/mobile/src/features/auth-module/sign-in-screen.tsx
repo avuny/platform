@@ -4,7 +4,8 @@ import { useTranslation } from "react-i18next";
 import { Pressable, Text, View } from "react-native";
 import { signIn } from "./auth-api";
 import { nextLocale } from "../../lib/language";
-import { useLanguage } from "../../lib/providers";
+import { useLanguage, useTheme } from "../../lib/providers";
+import { nextThemeMode } from "../../lib/theme";
 import { errorMessageValues, signInSchema } from "./sign-in-schema";
 
 // Thin host screen: the @avuny/mobile-ui sign-in block renders,
@@ -21,6 +22,13 @@ export const SignInScreen = ({
 }) => {
   const { t } = useTranslation();
   const { locale, setLocale } = useLanguage();
+  const { mode, setMode } = useTheme();
+  const modeLabel =
+    mode === "light"
+      ? t("shell.themeLight")
+      : mode === "dark"
+        ? t("shell.themeDark")
+        : t("shell.themeSystem");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [errorKey, setErrorKey] = useState<string | null>(null);
@@ -52,16 +60,34 @@ export const SignInScreen = ({
           live for copy; native RTL layout applies after reload
           (I18nManager.forceRTL), and the persisted locale restores
           Arabic on that boot. Label names the target language. */}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={t("shell.language")}
-        onPress={() => setLocale(nextLocale(locale))}
-        className="mb-4 self-end rounded-md px-3 py-2"
-      >
-        <Text className="text-primary">
-          {locale === "ar" ? "English" : "العربية"}
-        </Text>
-      </Pressable>
+      <View className="mb-4 flex-row items-center gap-2 self-end">
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t("shell.language")}
+          onPress={() => setLocale(nextLocale(locale))}
+          className="min-h-11 justify-center rounded-md px-3 py-2"
+        >
+          <Text className="text-primary">
+            {locale === "ar" ? "English" : "العربية"}
+          </Text>
+        </Pressable>
+        {/* Theme entry (issue #36): light/dark must be selectable
+            independently of the OS on the shipped head, pre-auth,
+            for dark/light captures — same reachability rule as
+            language. Cycles system -> light -> dark; the mode
+            persists in SecureStore and restores on boot. Label
+            names the current mode. */}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${t("shell.theme")}: ${modeLabel}`}
+          onPress={() => setMode(nextThemeMode(mode))}
+          className="min-h-11 justify-center rounded-md px-3 py-2"
+        >
+          <Text className="text-primary">
+            {t("shell.theme")}: {modeLabel}
+          </Text>
+        </Pressable>
+      </View>
       <SignInBlock
         copy={{
           title: t("auth.signInTitle"),
