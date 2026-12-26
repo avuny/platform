@@ -36,11 +36,18 @@ export interface OtpStore {
   ): Promise<boolean>;
   /** Give a reservation back when the request never reached a comparison. */
   releaseSend(scope: "identifier" | "ip", keyHmac: string, windowStart: Date): Promise<void>;
-  /** Most recent challenge for cooldown, live or not. */
-  lastChallengeAt(identifierHmac: string, purpose: OtpPurpose): Promise<Date | null>;
   /**
-   * One transaction: close the pending challenge for this identifier and
-   * purpose (the partial unique index enforces one), then insert.
+   * One transaction: take the per-identifier-and-purpose lock, re-check the
+   * resend cooldown under it, then close the pending challenge and insert.
+   *
+   * The lock is what makes the cooldown atomic (plan 4.4). Two sends that
+   * arrive together are serialised, the loser sees the winner's row and
+   * answers `too_soon` - the same answer a sequential second click gets -
+   * and no insert can race into the partial unique index. There is no
+   * retry: a write is never re-attempted (plan 4.1), and books lets the
+   * concurrent race fail by design rather than re-running the insert.
+   *
+   * `cooldownSeconds: 0` disables the check, for seeding a fixture.
    */
   createChallenge(input: {
     /** Caller-generated so the code hash can be bound to it up front. */
@@ -54,7 +61,8 @@ export interface OtpStore {
     maxAttempts: number;
     expiresAt: Date;
     now: Date;
-  }): Promise<OtpChallengeRecord>;
+    cooldownSeconds: number;
+  }): Promise<CreateChallengeOutcome>;
   findChallenge(id: string): Promise<OtpChallengeRecord | null>;
   /** Atomic increment; returns the new attempt count. */
   incrementAttempts(id: string, now: Date): Promise<number>;
@@ -86,6 +94,15 @@ export interface OtpStore {
   }): Promise<boolean>;
   writeAudit(event: AuditEventInput): Promise<void>;
 }
+
+/**
+ * What the store decided about a send: either the challenge it created, or
+ * that the resend cooldown still holds, in which case the caller gives its
+ * reservations back and answers OTP_RESEND_TOO_SOON.
+ */
+export type CreateChallengeOutcome =
+  | { kind: "created"; challenge: OtpChallengeRecord }
+  | { kind: "too_soon"; lastChallengeAt: Date };
 
 export interface OtpDeliveryInput {
   to: string;

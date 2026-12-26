@@ -439,50 +439,48 @@ export function createDrizzleOtpStore(db: Db): OtpStore {
           and window_start = ${windowStart.toISOString()}`);
     },
 
-    async lastChallengeAt(identifierHmac, purpose) {
-      const { rows } = await db.execute(sql`
-        select created_at from auth_otp_challenges
-        where identifier_hmac = ${identifierHmac} and purpose = ${purpose}
-        order by created_at desc limit 1`);
-      return rows[0] ? date((rows[0] as Row).created_at) : null;
-    },
-
-    // One transaction: close the pending row for this identifier and
-    // purpose, then insert. The partial unique index makes a concurrent
-    // send fail instead of creating two pending challenges.
+    // One transaction: take the identifier-and-purpose lock, re-check the
+    // cooldown under it, close the pending row, insert. The lock is what
+    // makes the cooldown atomic (plan 4.4): two sends that arrive together
+    // are serialised, the loser sees the winner's row and answers
+    // `too_soon` exactly as a sequential second click does, and no insert
+    // can race into the partial unique index. No retry - a write is never
+    // re-attempted (plan 4.1), and books lets the concurrent race fail by
+    // design rather than re-running the insert.
     async createChallenge(input) {
-      // Two sends that pass the cooldown check together both reach this
-      // insert, and the partial unique index (one pending challenge per
-      // identifier and purpose) fails the second with 23505 - proven by the
-      // race case in race.test.ts, run 51937230017. Close-then-insert is
-      // still the right move; retrying it is what makes the loser close the
-      // winner's row and insert its own, so a second send supersedes the
-      // first instead of surfacing a unique violation the route has no
-      // answer for. Bounded: a conflict that survives three attempts is a
-      // real error and must still fail loudly.
-      for (let attempt = 1; ; attempt += 1) {
-        try {
-          return await db.transaction(async (tx) => {
-            await tx.execute(sql`
-              update auth_otp_challenges set consumed_at = ${input.now.toISOString()}
-              where identifier_hmac = ${input.identifierHmac} and purpose = ${input.purpose}
-                and verified_at is null and consumed_at is null`);
-            const { rows } = await tx.execute(sql`
-              insert into auth_otp_challenges (
-                id, purpose, identifier_hmac, code_hmac, key_version, identity_id,
-                session_id, max_attempts, expires_at, created_at
-              ) values (
-                ${input.id}, ${input.purpose}, ${input.identifierHmac}, ${input.codeHmac},
-                ${input.keyVersion}, ${input.identityId}, ${input.sessionId},
-                ${input.maxAttempts}, ${input.expiresAt.toISOString()},
-                ${input.now.toISOString()}
-              ) returning *`);
-            return toChallenge(rows[0] as Row);
-          });
-        } catch (error) {
-          if (attempt >= 3 || !isPendingChallengeConflict(error)) throw error;
+      return db.transaction(async (tx) => {
+        // Advisory transaction lock, keyed on the identifier and purpose:
+        // released by the commit or rollback, so no lock can leak.
+        await tx.execute(sql`
+          select pg_advisory_xact_lock(hashtextextended(${"otp:" + input.identifierHmac + ":" + input.purpose}, 0))`);
+        if (input.cooldownSeconds > 0) {
+          const last = await tx.execute(sql`
+            select created_at from auth_otp_challenges
+            where identifier_hmac = ${input.identifierHmac} and purpose = ${input.purpose}
+            order by created_at desc limit 1`);
+          if (last.rows.length > 0) {
+            const lastAt = date((last.rows[0] as Row).created_at);
+            if (lastAt && input.now.getTime() - lastAt.getTime() < input.cooldownSeconds * 1000) {
+              return { kind: "too_soon", lastChallengeAt: lastAt } as const;
+            }
+          }
         }
-      }
+        await tx.execute(sql`
+          update auth_otp_challenges set consumed_at = ${input.now.toISOString()}
+          where identifier_hmac = ${input.identifierHmac} and purpose = ${input.purpose}
+            and verified_at is null and consumed_at is null`);
+        const { rows } = await tx.execute(sql`
+          insert into auth_otp_challenges (
+            id, purpose, identifier_hmac, code_hmac, key_version, identity_id,
+            session_id, max_attempts, expires_at, created_at
+          ) values (
+            ${input.id}, ${input.purpose}, ${input.identifierHmac}, ${input.codeHmac},
+            ${input.keyVersion}, ${input.identityId}, ${input.sessionId},
+            ${input.maxAttempts}, ${input.expiresAt.toISOString()},
+            ${input.now.toISOString()}
+          ) returning *`);
+        return { kind: "created", challenge: toChallenge(rows[0] as Row) } as const;
+      });
     },
 
     async findChallenge(id) {
@@ -618,18 +616,3 @@ export function createDrizzleSignUpStore(db: Db): SignUpStore {
 
 class DuplicateIdentifier extends Error {}
 
-/**
- * The pending-challenge index's conflict, read off the error pg raised (or
- * off a wrapper that carries it as `cause`). Only that constraint is
- * retried: anything else, including another unique violation, is rethrown.
- */
-function isPendingChallengeConflict(error: unknown): boolean {
-  type PgError = { code?: string; constraint?: string; cause?: PgError };
-  const e = error as PgError | null;
-  const code = e?.code ?? e?.cause?.code;
-  const constraint = e?.constraint ?? e?.cause?.constraint;
-  return (
-    code === "23505" &&
-    (constraint === undefined || constraint === "auth_otp_challenges_one_pending_uidx")
-  );
-}
