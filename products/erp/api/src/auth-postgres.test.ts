@@ -156,7 +156,10 @@ withDatabase("erp/api auth flows against the migrated schema", () => {
   });
 
   it("redeems a proof over HTTP, writes the auth.sign_up audit row, and the session works", async () => {
-    const send = await app.request("/auth/send-otp", json({ identifier, purpose: "SIGN_UP" }));
+    // A fresh value: the seeded identifier is already taken, and sign-up
+    // for a taken identifier is the duplicate path (401), not a bug.
+    const fresh = "signup-persisted@example.com";
+    const send = await app.request("/auth/send-otp", json({ identifier: fresh, purpose: "SIGN_UP" }));
     expect(send.status).toBe(202);
     const challenge = (await send.json()) as { challengeId: string };
     const code = sent.at(-1)?.code as string;
@@ -169,7 +172,7 @@ withDatabase("erp/api auth flows against the migrated schema", () => {
     const { verificationToken } = (await verify.json()) as { verificationToken: string };
 
     const signUp = await app.request("/auth/sign-up", json({
-      verificationToken, identifier, password: "another-horse-9",
+      verificationToken, identifier: fresh, password: "another-horse-9",
     }));
     expect(signUp.status).toBe(201);
     const signedUp = (await signUp.json()) as { accessToken: string; sessionId: string };
@@ -200,7 +203,8 @@ withDatabase("erp/api auth flows against the migrated schema", () => {
   });
 
   it("refuses a reused proof, and leaves one identity for the identifier", async () => {
-    const send = await app.request("/auth/send-otp", json({ identifier, purpose: "SIGN_UP" }));
+    const fresh = "reused-proof@example.com";
+    const send = await app.request("/auth/send-otp", json({ identifier: fresh, purpose: "SIGN_UP" }));
     const challenge = (await send.json()) as { challengeId: string };
     const code = sent.at(-1)?.code as string;
     const verify = await app.request("/auth/verify-otp", json({
@@ -209,7 +213,7 @@ withDatabase("erp/api auth flows against the migrated schema", () => {
     const { verificationToken } = (await verify.json()) as { verificationToken: string };
 
     const first = await app.request("/auth/sign-up", json({
-      verificationToken, identifier, password: "another-horse-9",
+      verificationToken, identifier: fresh, password: "another-horse-9",
     }));
     expect(first.status).toBe(201);
 
@@ -217,7 +221,7 @@ withDatabase("erp/api auth flows against the migrated schema", () => {
     // cannot create a second account even though the identifier now
     // exists twice in intent.
     const second = await app.request("/auth/sign-up", json({
-      verificationToken, identifier, password: "another-horse-9",
+      verificationToken, identifier: fresh, password: "another-horse-9",
     }));
     expect(second.status).toBeGreaterThanOrEqual(400);
 
@@ -225,8 +229,8 @@ withDatabase("erp/api auth flows against the migrated schema", () => {
       `select count(*)::int as n from auth_identities i
          join auth_identity_identifiers d on d.identity_id = i.id
         where d.value_normalised = $1 and d.tombstoned_until is null`,
-      [identifier],
+      [fresh],
     );
-    expect(identities.rows[0].n).toBe(2); // the seed plus the new account, never a third
+    expect(identities.rows[0].n).toBe(1); // one account for the value, never a second
   });
 });
