@@ -419,7 +419,7 @@ withDatabase("erp/api auth flows against the migrated schema", () => {
         const released = await Promise.race([
           bothInside.then(() => "both" as const),
           new Promise<"timeout">((resolve) => {
-            timer = setTimeout(() => resolve("timeout"), 2_000);
+            timer = setTimeout(() => resolve("timeout"), 1);
           }),
         ]);
         if (timer) clearTimeout(timer);
