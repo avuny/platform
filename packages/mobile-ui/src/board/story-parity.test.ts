@@ -24,14 +24,30 @@ import { boardManifest } from "./board-manifest";
 const mobileRoot = join(__dirname, "..", "..");
 const webRoot = join(mobileRoot, "..", "web-ui");
 
+// External-review cure (PR #200, finding 8091412025): scanning
+// raw source let a commented-out `from "../components/<name>"`
+// line satisfy parity while the component was no longer shown.
+// Strip block and full-line comments, then match real import
+// statements only.
+function importsFromSource(src: string): Set<string> {
+  const code = src
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/^\s*\/\/.*$/gm, "");
+  const imported = new Set<string>();
+  for (const m of code.matchAll(
+    /^\s*import\s+(?:type\s+)?[\s\S]*?\bfrom\s+"\.\.\/components\/([^"]+)"/gm,
+  )) {
+    imported.add(m[1]);
+  }
+  return imported;
+}
+
 function storyImports(): Set<string> {
   const imported = new Set<string>();
   for (const file of readdirSync(join(webRoot, "src", "stories"))) {
     if (!file.endsWith(".stories.tsx")) continue;
     const src = readFileSync(join(webRoot, "src", "stories", file), "utf8");
-    for (const m of src.matchAll(/from "\.\.\/components\/([^"]+)"/g)) {
-      imported.add(m[1]);
-    }
+    for (const name of importsFromSource(src)) imported.add(name);
   }
   return imported;
 }
@@ -66,6 +82,21 @@ const webOnlyNotMirrored = [
 ];
 
 describe("mobile-ui board manifest vs web-ui story parity", () => {
+  it("counts real imports only, never commented-out ones", () => {
+    const probe = [
+      '// import { Button } from "../components/button"',
+      "/*",
+      'import { Badge } from "../components/badge"',
+      "*/",
+      'import { Card } from "../components/card"',
+      "import {",
+      "  Tabs,",
+      '} from "../components/tabs"',
+      'const label = "from \\"../components/label\\""',
+    ].join("\n");
+    expect([...importsFromSource(probe)].sort()).toEqual(["card", "tabs"]);
+  });
+
   it("photographs every mirrored primitive on the web board", () => {
     const imported = storyImports();
     for (const entry of boardManifest) {
@@ -97,9 +128,14 @@ describe("mobile-ui board manifest vs web-ui story parity", () => {
     expect(webComponents).toEqual(
       [...mirrored, ...webOnlyNotMirrored].sort(),
     );
+    // Exact named-list match, not substring presence (033
+    // non-blocking note on PR #200): a name appearing anywhere
+    // else in MIGRATION.md must not satisfy this leg.
     const migration = readFileSync(join(mobileRoot, "MIGRATION.md"), "utf8");
-    for (const name of webOnlyNotMirrored) {
-      expect(migration, name).toContain(name);
-    }
+    const named = migration.match(/silently dropped: `([^`]+)`/s);
+    expect(named, "MIGRATION.md not-mirrored list").not.toBeNull();
+    expect(named![1].split(/\s+/).filter(Boolean).sort()).toEqual(
+      [...webOnlyNotMirrored].sort(),
+    );
   });
 });
