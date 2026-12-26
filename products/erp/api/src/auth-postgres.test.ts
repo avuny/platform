@@ -433,8 +433,10 @@ withDatabase("erp/api auth flows against the migrated schema", () => {
       pending.push(task());
     }, gatedStore);
     const request = json({ identifier: "send-race@example.com", purpose: "SIGN_UP" });
+    const firstSend = collectingApp.request("/auth/send-otp", request);
+    await new Promise((resolve) => setTimeout(resolve, 2_100));
     const [first, second] = await Promise.all([
-      collectingApp.request("/auth/send-otp", request),
+      firstSend,
       collectingApp.request("/auth/send-otp", request),
     ]);
 
