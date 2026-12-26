@@ -44,21 +44,23 @@ Roster home is `.agents/roles/ROSTER.md`.
   ordinary PRs coordinator-routed (Khaled 2026-12-25,
   D-0009); roster home is `.agents/roles/ROSTER.md`.
 
-## Current trains (2026-12-26, 07:07 EET, delta 159)
+## Current trains (2026-12-26, 07:07 EET, delta 159;
+corrected 11:20 EET from the live API and delta 168)
 
 Only trains verified at snapshot; every other lane's live
 assignment is on Fleet Sync #6, which wins over this file.
 
-- 005/025/033: reviewer queues; #190 both APPROVED, press
-  on 011's body cure; #179 both APPROVED, press held on
-  native captures (Khaled's capture route).
-- 009: #187 closed with evidence; documentation currency
-  train reassigned to 039 after the missed 07:02 EET cure
-  (delta 159) — on return 009 takes the next train, not
-  #192.
-- 011: PR #190 `197ad80f` approved/green; one PR-body
-  lockfile line owed by 07:35 EET (delta 159), then press;
-  #10/#11 remains named on merge.
+- 005/025/033: reviewer queues; #190 merged `ec3e36a`
+  (07:45); #179 both APPROVED, press held on native captures
+  (Khaled's capture route).
+- 009: #187 closed with evidence; documentation-currency
+  train **#202** assigned at the 11:00 fleet post (delta 168)
+  — findings on #6 before 16:00 EET, PR by 16:10, reviewers
+  025 + 005, Codex on the exact ready head.
+- 011: PR #190 **merged `ec3e36a`** (07:45, non-author
+  press); #10/#11 stay open on the deployable entry leg
+  (#162/PR #175) — the persisted HTTP-over-Postgres leg is
+  proven in-repo, a running process is not.
 - 013: coordination only; fleet posts, deltas, audits.
 - 020: #162 env/entry draft PR #175 `7d406771` dirty/frozen;
   entry runtime Khaled's, default #136 Worker.

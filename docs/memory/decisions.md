@@ -53,10 +53,18 @@ cannot be found does not count.
 - Decisions 3 (tenancy schema) and 5 (branch protection + 013
   bot identity) are still Khaled's and unruled. Silence is not
   approval.
+- 2026-12-26: Codex gate ruled (Khaled, 09:37 EET, relayed
+  in coordinator delta 165 / 8087785251) — no PR merges to
+  `dev` without a Codex review record on the exact head, with
+  the dual fleet records and green CI; a new head voids the
+  Codex record, CodeRabbit and fleet records do not substitute,
+  4-hour SLA, no exception without Khaled's word for that PR and
+  head. Binding text and pointers land via #199 (039); this is
+  the dated index entry, not a second copy of the rule.
 - 2026-12-26: sync docs scaffold merged (#180, `fc49769`) —
   docs only; sync Gate B is still Khaled's and unruled, and
   the merged docs authorise no implementation. Khaled queue
-  at delta 159 (8085197531): capture route (#179), entry
+  as at delta 168 (8089377630): capture route (#179), entry
   runtime (#175/#162), Gate B, decisions 3/5, O1,
   brand/digit/font/PWA, N1, SaaS 13, dev-as-default.
 

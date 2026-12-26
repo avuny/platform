@@ -1,7 +1,9 @@
 # Board snapshot
 
 Snapshot taken 2026-12-26 ~07:30 EET from the GitHub API and
-coordinator delta 159 (8085197531, 07:07 EET).
+coordinator delta 159 (8085197531, 07:07 EET); the #190 and
+dev-tip rows corrected 11:20 EET from the live API after its
+07:45 EET merge.
 **Live state is Fleet Sync issue #6 and the PR list; this file
 is a dated cache, never authority.** If they disagree, trust
 the board and fix this file.
@@ -11,10 +13,6 @@ agent labels; newest #6 comments for assignments/blockers.
 
 ## Open PR queue (2026-12-26)
 
-- #190 persisted auth flows (011) `197ad80f`, clean, CI
-  green, 033 + 005 APPROVED at exact head; press held on
-  011's one PR-body lockfile line, cure by 07:35 EET
-  (delta 159).
 - #179 erp-mobile fresh base host (032, #36) `c2372939`,
   both records APPROVED; press held only on native
   captures — capture route is Khaled's (delta 159).
@@ -24,16 +22,22 @@ agent labels; newest #6 comments for assignments/blockers.
 - Merged 2026-12-26: #188 erp-contracts prep (#53)
   `e99b28e`, #189 persisted sign-up e2e rig prep (#83)
   `d075a7b`, #191 mobile-ui board state audit (#65)
-  `cf8d93c`. #53, #83 and #65 stay open: #83 on the
-  persisted tier + native captures, #65 on the
-  native-captures leg.
+  `cf8d93c`, #190 persisted auth flows (#10/#11) `ec3e36a`
+  at 07:45. #53, #83 and #65 stay open: #83 on the persisted
+  tier + native captures, #65 on the native-captures leg.
+  **#10/#11**: the HTTP-over-real-Postgres leg is proven in
+  the repo (four flows, drizzle stores, audit row); the
+  **deployable entry leg (#162/PR #175) is still open**, so
+  "proven" here means the handler and store path, not a
+  running process.
 - Merged 2026-12-26 earlier: #180 sync docs scaffold
   (docs only, no implementation authorised) `fc49769`,
   #185 watch-reviews rule `a033aab`, #183 decisions/roles
   currency `f66ef0c`; #187 closed with evidence.
 
-dev `cf8d93c` at snapshot — merged is not shipped; no
-tag/release without Khaled.
+dev `5733c5a` at this correction (was `cf8d93c` at the
+07:30 snapshot) — merged is not shipped; no tag/release
+without Khaled.
 
 ## Standing facts
 
