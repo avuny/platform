@@ -297,6 +297,15 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
       return rows[0] ? toSession(rows[0] as Row) : null;
     },
 
+    // S3: the identity's sessions, newest first. The cap is the caller's
+    // (service-side) so the store stays a plain adapter.
+    async listSessions(identityId, limit) {
+      const { rows } = await db.execute(sql`
+        select * from auth_sessions where identity_id = ${identityId}
+        order by created_at desc limit ${limit}`);
+      return rows.map((r) => toSession(r as Row));
+    },
+
     async findRefreshToken(tokenHash) {
       const { rows } = await db.execute(sql`
         select * from auth_refresh_tokens where token_hash = ${tokenHash} limit 1`);

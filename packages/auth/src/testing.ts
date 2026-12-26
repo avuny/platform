@@ -92,6 +92,13 @@ export function createMemoryAuthStore(deps: {
       const s = sessions.get(id);
       return s ? { ...s } : null;
     },
+    async listSessions(identityId, limit) {
+      return [...sessions.values()]
+        .filter((s) => s.identityId === identityId)
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+        .slice(0, limit)
+        .map((s) => ({ ...s }));
+    },
     async findRefreshToken(tokenHash) {
       const t = [...refreshTokens.values()].find((r) => r.tokenHash === tokenHash);
       return t ? { ...t } : null;

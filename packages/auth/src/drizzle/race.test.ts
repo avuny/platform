@@ -239,6 +239,37 @@ withDatabase("drizzle store races against Postgres", () => {
     expect(new Date(rows[0].last_active_at).toISOString()).toBe(now.toISOString());
   });
 
+  it("lists an identity's sessions newest first and never another identity's", async () => {
+    // S3: the list is keyed on identity in the SQL itself, so a caller
+    // cannot see another account's devices even if a service ever passed
+    // the wrong id. Ordering is newest first and is the store's.
+    const store = createDrizzleAuthStore(db as never);
+    const mine = await seedIdentity(client);
+    const theirs = await seedIdentity(client);
+    const insert = (id: string, identityId: string, createdAt: string) =>
+      client.query(
+        `insert into auth_sessions (
+           id, identity_id, platform, authenticated_at,
+           idle_expires_at, absolute_expires_at, created_at
+         ) values ($1, $2, 'web', $3, $4, $5, $3)`,
+        [
+          id, identityId, createdAt,
+          new Date(Date.parse(createdAt) + 3_600_000).toISOString(),
+          new Date(Date.parse(createdAt) + 86_400_000).toISOString(),
+        ],
+      );
+    await insert("11111111-1111-4111-8111-111111111111", mine, "2026-12-25T00:00:00Z");
+    await insert("22222222-2222-4222-8222-222222222222", mine, "2026-12-25T01:00:00Z");
+    await insert("33333333-3333-4333-8333-333333333333", theirs, "2026-12-25T02:00:00Z");
+
+    const rows = await store.listSessions(mine, 10);
+    expect(rows.map((row) => row.id)).toEqual([
+      "22222222-2222-4222-8222-222222222222",
+      "11111111-1111-4111-8111-111111111111",
+    ]);
+    expect(rows.every((row) => row.identityId === mine)).toBe(true);
+  });
+
   it("creates one account when two sign-ups race for the same identifier", async () => {
     const signUp = createDrizzleSignUpStore(db as never);
     const otp = createDrizzleOtpStore(db as never);

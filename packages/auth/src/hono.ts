@@ -130,6 +130,69 @@ const signOutRoute = createRoute({
   },
 });
 
+// S3 account management. The session list is a display surface: it
+// carries no refresh token and no hash, only what a client needs to
+// recognise a device and decide to end it.
+const sessionSummarySchema = z.object({
+  id: z.string(),
+  platform: z.string(),
+  createdAt: z.string(),
+  idleExpiresAt: z.string(),
+  absoluteExpiresAt: z.string(),
+  revokedAt: z.string().nullable(),
+  current: z.boolean(),
+});
+
+const listSessionsRoute = createRoute({
+  method: "get",
+  path: "/auth/sessions",
+  operationId: "listSessions",
+  tags: ["auth"],
+  summary: "List the caller's sessions, newest first",
+  responses: {
+    200: {
+      description: "The caller's sessions",
+      content: { "application/json": { schema: z.array(sessionSummarySchema) } },
+    },
+    401: errorResponse("Authentication required"),
+  },
+});
+
+const revokeSessionRoute = createRoute({
+  method: "delete",
+  path: "/auth/sessions/{sessionId}",
+  operationId: "revokeSession",
+  tags: ["auth"],
+  summary: "Revoke one of the caller's sessions",
+  request: { params: z.object({ sessionId: z.string() }) },
+  responses: {
+    200: {
+      description: "Revoked (or already revoked)",
+      content: { "application/json": { schema: z.boolean() } },
+    },
+    401: errorResponse("Authentication required, or session not the caller's"),
+    403: errorResponse("Origin not allowed"),
+  },
+});
+
+const signOutAllRoute = createRoute({
+  method: "post",
+  path: "/auth/sessions/sign-out-all",
+  operationId: "signOutAll",
+  tags: ["auth"],
+  summary: "Revoke every session of the caller, including this one",
+  responses: {
+    200: {
+      description: "How many sessions were ended",
+      content: {
+        "application/json": { schema: z.object({ revoked: z.number().int() }) },
+      },
+    },
+    401: errorResponse("Authentication required"),
+    403: errorResponse("Origin not allowed"),
+  },
+});
+
 // Translations are injected by the product api intl layer (books
 // pattern); auth owns codes + stable message keys only. Without a
 // translator, msg falls back to the message key itself.
@@ -396,6 +459,65 @@ export function createAuthRoutes(
     deleteRefreshTokenCookie(c, options);
     if (!byCookie.ok) return respondError(c, byCookie);
     return c.json(true, 200);
+  });
+
+  app.openapi(listSessionsRoute, async (c) => {
+    const bearer = (c.req.header("authorization") ?? "").replace(/^Bearer /, "").trim();
+    const result = await service.listSessions(bearer);
+    if (!result.ok) return respondError(c, result);
+    return c.json(result.data.map((session) => ({
+      id: session.id,
+      platform: session.platform,
+      createdAt: session.createdAt.toISOString(),
+      idleExpiresAt: session.idleExpiresAt.toISOString(),
+      absoluteExpiresAt: session.absoluteExpiresAt.toISOString(),
+      revokedAt: session.revokedAt ? session.revokedAt.toISOString() : null,
+      current: session.current,
+    })), 200);
+  });
+
+  app.openapi(revokeSessionRoute, async (c) => {
+    // A write that can end a session checks its Origin, like the writes
+    // that set or delete the refresh cookie.
+    if (originRefused(c)) {
+      return c.json(
+        errorBody(
+          AuthErrorCode.INVALID_CREDENTIALS,
+          c.req.header("accept-language") ?? null,
+        ),
+        403,
+      );
+    }
+    const result = await service.revokeSession({
+      accessToken: (c.req.header("authorization") ?? "").replace(/^Bearer /, "").trim(),
+      sessionId: c.req.valid("param").sessionId,
+      ip: clientIp(c),
+      userAgent: c.req.header("user-agent") ?? null,
+      requestId: c.req.header("x-request-id") ?? null,
+    });
+    if (!result.ok) return respondError(c, result);
+    return c.json(true, 200);
+  });
+
+  app.openapi(signOutAllRoute, async (c) => {
+    if (originRefused(c)) {
+      return c.json(
+        errorBody(
+          AuthErrorCode.INVALID_CREDENTIALS,
+          c.req.header("accept-language") ?? null,
+        ),
+        403,
+      );
+    }
+    const result = await service.signOutAllSessions({
+      accessToken: (c.req.header("authorization") ?? "").replace(/^Bearer /, "").trim(),
+      ip: clientIp(c),
+      userAgent: c.req.header("user-agent") ?? null,
+      requestId: c.req.header("x-request-id") ?? null,
+    });
+    if (!result.ok) return respondError(c, result);
+    deleteRefreshTokenCookie(c, options);
+    return c.json(result.data, 200);
   });
 
   return app;

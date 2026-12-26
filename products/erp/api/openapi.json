@@ -482,6 +482,350 @@
         ]
       }
     },
+    "/auth/sessions": {
+      "get": {
+        "operationId": "listSessions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "properties": {
+                      "absoluteExpiresAt": {
+                        "type": "string"
+                      },
+                      "createdAt": {
+                        "type": "string"
+                      },
+                      "current": {
+                        "type": "boolean"
+                      },
+                      "id": {
+                        "type": "string"
+                      },
+                      "idleExpiresAt": {
+                        "type": "string"
+                      },
+                      "platform": {
+                        "type": "string"
+                      },
+                      "revokedAt": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "platform",
+                      "createdAt",
+                      "idleExpiresAt",
+                      "absoluteExpiresAt",
+                      "revokedAt",
+                      "current"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "The caller's sessions"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "INVALID_CREDENTIALS",
+                        "ACCOUNT_SUSPENDED",
+                        "TOO_MANY_ATTEMPTS",
+                        "REFRESH_TOKEN_INVALID",
+                        "REFRESH_TOKEN_REUSED",
+                        "SESSION_NOT_FOUND",
+                        "INVALID_CURRENT_PASSWORD",
+                        "WEAK_PASSWORD",
+                        "OTP_INVALID",
+                        "OTP_EXPIRED",
+                        "OTP_ATTEMPTS_EXCEEDED",
+                        "OTP_RESEND_TOO_SOON",
+                        "OTP_RATE_LIMITED",
+                        "OTP_DELIVERY_FAILED",
+                        "VERIFICATION_TOKEN_INVALID",
+                        "UNAUTHENTICATED",
+                        "VALIDATION_ERROR"
+                      ],
+                      "type": "string"
+                    },
+                    "messageKey": {
+                      "type": "string"
+                    },
+                    "msg": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "messageKey",
+                    "msg"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Authentication required"
+          }
+        },
+        "summary": "List the caller's sessions, newest first",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/sessions/sign-out-all": {
+      "post": {
+        "operationId": "signOutAll",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "revoked": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "revoked"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "How many sessions were ended"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "INVALID_CREDENTIALS",
+                        "ACCOUNT_SUSPENDED",
+                        "TOO_MANY_ATTEMPTS",
+                        "REFRESH_TOKEN_INVALID",
+                        "REFRESH_TOKEN_REUSED",
+                        "SESSION_NOT_FOUND",
+                        "INVALID_CURRENT_PASSWORD",
+                        "WEAK_PASSWORD",
+                        "OTP_INVALID",
+                        "OTP_EXPIRED",
+                        "OTP_ATTEMPTS_EXCEEDED",
+                        "OTP_RESEND_TOO_SOON",
+                        "OTP_RATE_LIMITED",
+                        "OTP_DELIVERY_FAILED",
+                        "VERIFICATION_TOKEN_INVALID",
+                        "UNAUTHENTICATED",
+                        "VALIDATION_ERROR"
+                      ],
+                      "type": "string"
+                    },
+                    "messageKey": {
+                      "type": "string"
+                    },
+                    "msg": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "messageKey",
+                    "msg"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "INVALID_CREDENTIALS",
+                        "ACCOUNT_SUSPENDED",
+                        "TOO_MANY_ATTEMPTS",
+                        "REFRESH_TOKEN_INVALID",
+                        "REFRESH_TOKEN_REUSED",
+                        "SESSION_NOT_FOUND",
+                        "INVALID_CURRENT_PASSWORD",
+                        "WEAK_PASSWORD",
+                        "OTP_INVALID",
+                        "OTP_EXPIRED",
+                        "OTP_ATTEMPTS_EXCEEDED",
+                        "OTP_RESEND_TOO_SOON",
+                        "OTP_RATE_LIMITED",
+                        "OTP_DELIVERY_FAILED",
+                        "VERIFICATION_TOKEN_INVALID",
+                        "UNAUTHENTICATED",
+                        "VALIDATION_ERROR"
+                      ],
+                      "type": "string"
+                    },
+                    "messageKey": {
+                      "type": "string"
+                    },
+                    "msg": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "messageKey",
+                    "msg"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Origin not allowed"
+          }
+        },
+        "summary": "Revoke every session of the caller, including this one",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/sessions/{sessionId}": {
+      "delete": {
+        "operationId": "revokeSession",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "description": "Revoked (or already revoked)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "INVALID_CREDENTIALS",
+                        "ACCOUNT_SUSPENDED",
+                        "TOO_MANY_ATTEMPTS",
+                        "REFRESH_TOKEN_INVALID",
+                        "REFRESH_TOKEN_REUSED",
+                        "SESSION_NOT_FOUND",
+                        "INVALID_CURRENT_PASSWORD",
+                        "WEAK_PASSWORD",
+                        "OTP_INVALID",
+                        "OTP_EXPIRED",
+                        "OTP_ATTEMPTS_EXCEEDED",
+                        "OTP_RESEND_TOO_SOON",
+                        "OTP_RATE_LIMITED",
+                        "OTP_DELIVERY_FAILED",
+                        "VERIFICATION_TOKEN_INVALID",
+                        "UNAUTHENTICATED",
+                        "VALIDATION_ERROR"
+                      ],
+                      "type": "string"
+                    },
+                    "messageKey": {
+                      "type": "string"
+                    },
+                    "msg": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "messageKey",
+                    "msg"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Authentication required, or session not the caller's"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "INVALID_CREDENTIALS",
+                        "ACCOUNT_SUSPENDED",
+                        "TOO_MANY_ATTEMPTS",
+                        "REFRESH_TOKEN_INVALID",
+                        "REFRESH_TOKEN_REUSED",
+                        "SESSION_NOT_FOUND",
+                        "INVALID_CURRENT_PASSWORD",
+                        "WEAK_PASSWORD",
+                        "OTP_INVALID",
+                        "OTP_EXPIRED",
+                        "OTP_ATTEMPTS_EXCEEDED",
+                        "OTP_RESEND_TOO_SOON",
+                        "OTP_RATE_LIMITED",
+                        "OTP_DELIVERY_FAILED",
+                        "VERIFICATION_TOKEN_INVALID",
+                        "UNAUTHENTICATED",
+                        "VALIDATION_ERROR"
+                      ],
+                      "type": "string"
+                    },
+                    "messageKey": {
+                      "type": "string"
+                    },
+                    "msg": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "messageKey",
+                    "msg"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Origin not allowed"
+          }
+        },
+        "summary": "Revoke one of the caller's sessions",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/auth/sign-in": {
       "post": {
         "operationId": "signIn",

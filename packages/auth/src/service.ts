@@ -19,7 +19,9 @@ import {
   normalizeIdentifier,
   throttleIpKey,
 } from "./rules.js";
-import { AuthAuditEvent, type SessionPlatform } from "./types.js";
+import {
+  AuthAuditEvent, type SessionPlatform, type SessionSummary,
+} from "./types.js";
 
 export interface SignInInput {
   identifier: string;
@@ -355,6 +357,95 @@ export function createAuthService(deps: AuthDeps) {
     return ok(true);
   }
 
-  return { signIn, refresh, signOut, signOutWithRefreshToken, requireAuth, suspendIdentity };
+  /**
+   * S3 account management: the caller's own sessions, newest first, with
+   * the calling session marked so a client can label "this device".
+   * Nothing about another identity is reachable: the list is keyed on
+   * the identity the access token resolved to, never on a parameter.
+   */
+  async function listSessions(
+    accessToken: string,
+    limit = 20,
+  ): Promise<AuthResult<SessionSummary[]>> {
+    const auth = await requireAuth(accessToken);
+    if (!auth.ok) return auth;
+    const rows = await store.listSessions(auth.data.identityId, limit);
+    return ok(rows.map((session) => ({
+      id: session.id,
+      platform: session.platform,
+      createdAt: session.createdAt,
+      idleExpiresAt: session.idleExpiresAt,
+      absoluteExpiresAt: session.absoluteExpiresAt,
+      revokedAt: session.revokedAt,
+      current: session.id === auth.data.sessionId,
+    })));
+  }
+
+  /**
+   * S3: revoke one of the caller's own sessions. A session id belonging
+   * to somebody else answers exactly as an unknown one does - the same
+   * UNAUTHENTICATED a missing token gets - so the endpoint cannot be
+   * used to probe which session ids exist.
+   */
+  async function revokeSession(input: {
+    accessToken: string;
+    sessionId: string;
+    ip: string | null;
+    userAgent: string | null;
+    requestId?: string | null;
+  }): Promise<AuthResult<true>> {
+    const auth = await requireAuth(input.accessToken);
+    if (!auth.ok) return auth;
+    const session = await store.getSession(input.sessionId);
+    if (!session || session.identityId !== auth.data.identityId) {
+      return fail(AuthErrorCode.UNAUTHENTICATED);
+    }
+    if (session.revokedAt) return ok(true);
+    const at = now();
+    await store.revokeSession(session.id, "revoked_by_user", at);
+    // The audit key set for account management is not ruled yet (see the
+    // S3 readiness table on #12), so this writes the shipped sign-out
+    // key rather than inventing one; `scope` says what actually happened.
+    await store.writeAudit({
+      eventType: AuthAuditEvent.SIGN_OUT, outcome: "success",
+      subjectIdentityId: session.identityId, sessionId: session.id,
+      ipAddress: input.ip, userAgent: input.userAgent,
+      requestId: input.requestId ?? null, metadata: { scope: "one" },
+    });
+    return ok(true);
+  }
+
+  /**
+   * S3: sign out everywhere. Every live session of the calling identity
+   * is revoked, the calling one included, and the count is returned so
+   * the client can say how many were ended.
+   */
+  async function signOutAllSessions(input: {
+    accessToken: string;
+    ip: string | null;
+    userAgent: string | null;
+    requestId?: string | null;
+  }): Promise<AuthResult<{ revoked: number }>> {
+    const auth = await requireAuth(input.accessToken);
+    if (!auth.ok) return auth;
+    const at = now();
+    const live = await store.listSessions(auth.data.identityId, 1000);
+    const revoked = await store.revokeAllSessions(auth.data.identityId, "sign_out_all", at);
+    for (const session of live) {
+      if (session.revokedAt) continue;
+      await store.writeAudit({
+        eventType: AuthAuditEvent.SIGN_OUT, outcome: "success",
+        subjectIdentityId: auth.data.identityId, sessionId: session.id,
+        ipAddress: input.ip, userAgent: input.userAgent,
+        requestId: input.requestId ?? null, metadata: { scope: "all" },
+      });
+    }
+    return ok({ revoked });
+  }
+
+  return {
+    signIn, refresh, signOut, signOutWithRefreshToken, requireAuth, suspendIdentity,
+    listSessions, revokeSession, signOutAllSessions,
+  };
 }
 export type AuthService = ReturnType<typeof createAuthService>;

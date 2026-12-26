@@ -52,6 +52,13 @@ export interface AuthStore {
     refreshTokenHash: string;
   }): Promise<{ session: SessionRecord; refreshToken: RefreshTokenRecord } | null>;
   getSession(sessionId: string): Promise<SessionRecord | null>;
+  /**
+   * S3 account management: the sessions an identity has, newest first.
+   * Revoked rows are included - a client shows "signed out" entries -
+   * and `limit` is enforced by the store so a long-lived account cannot
+   * make the endpoint unbounded.
+   */
+  listSessions(identityId: string, limit: number): Promise<SessionRecord[]>;
   findRefreshToken(tokenHash: string): Promise<RefreshTokenRecord | null>;
   getRefreshToken(id: string): Promise<RefreshTokenRecord | null>;
   /** The replacement issued for a token: Q3 lost-response grace needs it. */
