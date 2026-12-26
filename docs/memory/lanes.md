@@ -60,12 +60,12 @@ assignment is on Fleet Sync #6, which wins over this file.
   (Khaled's capture route). The Codex record was a second
   condition between 09:37 and 13:47 EET; Khaled dropped that
   gate at 13:47, so Codex is advisory only.
-- 009: #202 **merged `f24cb87b`** (12:53Z, non-author press
-  by 025) and closed 14:57 EET on merged-tree evidence; live
-  train **#219**, docs/memory currency audit against `dev`
-  `8d2425a9`, assigned in the 16:00 fleet post — findings on
-  #6 at 8094936799, cure PR cut from `f38e1ee9` after the
-  #212/#213 merges.
+- 009: #202 closed 14:57 EET (PR #203 `f24cb87b`) and #219
+  closed 17:58 EET (PR #221 `acfd841b`), both on merged-tree
+  evidence. Lane-less from 17:58 until the 21:00 EET fleet
+  post (8100849361) assigned the current train: docs/memory
+  currency after #212/#213/#218/#220-#223 plus successor-
+  board text with 039, PR tonight, ETA stated on #6.
   Gate: dual exact-head records plus green CI; Codex advisory
   since Khaled's 13:47 ruling.
 - 011: PR #190 **merged `ec3e36a`** (07:45, non-author
