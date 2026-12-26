@@ -9,3 +9,4 @@ dist/
 storybook-static/
 playwright-report/
 test-results/
+products/erp/web/.e2e/
