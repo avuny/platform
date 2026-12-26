@@ -14,7 +14,10 @@ type OutboxEntry = {
 
 export async function waitForOtp(
   identifier: string,
-  purpose = "sign-up",
+  // Auth purpose enum verbatim (packages/auth otp routes default
+  // SIGN_UP; the capture sink records it unchanged) — not the
+  // "/sign-up" route name. Pinned by outbox.test.ts.
+  purpose = "SIGN_UP",
   timeoutMs = 10_000,
 ): Promise<string> {
   const deadline = Date.now() + timeoutMs;
