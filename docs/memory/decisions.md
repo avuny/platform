@@ -61,6 +61,23 @@ cannot be found does not count.
   4-hour SLA, no exception without Khaled's word for that PR and
   head. Binding text and pointers land via #199 (039); this is
   the dated index entry, not a second copy of the rule.
+  **SUPERSEDED the same day at 13:47 EET — see the next entry.**
+  The gate is kept here as history because it was in force for
+  four hours and shaped the queue; it is not the current rule.
+- 2026-12-26: Codex gate **dropped** (Khaled, 13:47 EET, in
+  chat, relayed in coordinator delta 8092207694): "Drop Codex
+  hold, merge ready dual-approved PRs". Codex review is
+  **advisory only, not a merge gate**, until Khaled reinstates
+  it; absence of a Codex record no longer holds a press, and
+  `@codex review` triggers may continue as advisory. The 09:37
+  gate above is superseded. What remains binding for a merge to
+  `dev`: **dual exact-head fleet records and green CI**; a new
+  head still voids both records. CodeRabbit is advisory, and an
+  external review at the shared `avuny` account is an advisory
+  other-reviewer record only in approve or request-changes
+  state naming the reviewer and the exact head (delta 174), not
+  a substitute for either fleet record. Author still never
+  merges their own PR.
 - 2026-12-26: sync docs scaffold merged (#180, `fc49769`) —
   docs only; sync Gate B is still Khaled's and unruled, and
   the merged docs authorise no implementation. Khaled queue

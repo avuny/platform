@@ -46,19 +46,22 @@ Roster home is `.agents/roles/ROSTER.md`.
 
 ## Current trains (2026-12-26, 07:07 EET, delta 159;
 corrected 11:20 EET from the live API and delta 168; #179
-rows corrected 13:07 EET to name the Codex condition)
+and #202 rows corrected 13:07 EET to name the Codex condition,
+and again 13:50 EET after Khaled dropped that gate at 13:47)
 
 Only trains verified at snapshot; every other lane's live
 assignment is on Fleet Sync #6, which wins over this file.
 
 - 005/025/033: reviewer queues; #190 merged `ec3e36a`
   (07:45); #179 both APPROVED at `c2372939`, press held on
-  native captures (Khaled's capture route) **and** a Codex
-  record on the exact head (delta 165/168).
+  native captures (Khaled's capture route). The Codex record
+  was a second condition between 09:37 and 13:47 EET; Khaled
+  dropped that gate at 13:47, so Codex is advisory only.
 - 009: #187 closed with evidence; documentation-currency
   train **#202** assigned at the 11:00 fleet post (delta 168)
   — findings on #6 before 16:00 EET, PR by 16:10, reviewers
-  025 + 005, Codex on the exact ready head.
+  025 + 005; dual exact-head records plus green CI are the
+  gate, Codex advisory since Khaled's 13:47 ruling.
 - 011: PR #190 **merged `ec3e36a`** (07:45, non-author
   press); #10/#11 stay open on the deployable entry leg
   (#162/PR #175) — the persisted HTTP-over-Postgres leg is
@@ -72,8 +75,8 @@ assignment is on Fleet Sync #6, which wins over this file.
   stays open on the native-captures leg.
 - 032: #189 persisted sign-up rig prep merged `d075a7b`;
   #83 stays open on persisted tier + native captures;
-  PR #179 press held on captures and the Codex exact-head
-  record.
+  PR #179 press held on captures (Codex advisory since the
+  13:47 ruling).
 - 039: documentation currency train #192 (reassigned from
   009, delta 159); assistant-reviewer records as routed.
 

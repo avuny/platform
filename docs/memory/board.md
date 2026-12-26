@@ -3,7 +3,9 @@
 Snapshot taken 2026-12-26 ~07:30 EET from the GitHub API and
 coordinator delta 159 (8085197531, 07:07 EET); the #190 and
 dev-tip rows corrected 11:20 EET from the live API after its
-07:45 EET merge; the #179 row corrected 13:07 EET, see below.
+07:45 EET merge; the #179 row corrected 13:07 EET (Codex
+condition added) and again 13:50 EET (Codex dropped by
+Khaled's 13:47 ruling), see below.
 **Live state is Fleet Sync issue #6 and the PR list; this file
 is a dated cache, never authority.** If they disagree, trust
 the board and fix this file.
@@ -16,13 +18,15 @@ agent labels; newest #6 comments for assignments/blockers.
 - #179 erp-mobile fresh base host (032, #36) `c2372939`,
   base `5c882693` (behind dev `5733c5a`); both records
   APPROVED at that head (005 2026-12-25 21:24Z, 033
-  21:26Z). **Press is held on two conditions, not one:**
-  native captures (capture route is Khaled's, delta 159)
-  **and a Codex record on the exact head** (delta 165 gate;
-  delta 168 lists #179 as Codex-held, SLA ~15:06 EET per
-  delta 172). Earlier text here said "only on native
-  captures", which omitted the Codex condition and would
-  have read as a licence to press on captures alone.
+  21:26Z). **Press is held on native captures** (capture
+  route is Khaled's, delta 159). A Codex record was also a
+  press condition between 09:37 and 13:47 EET today; Khaled
+  dropped that gate at 13:47 ("merge ready dual-approved
+  PRs"), so Codex is advisory only from then on and the
+  capture hold is the whole of it. The dates matter here:
+  this row stated the condition wrongly in both directions
+  today, first omitting the Codex gate while it was in force
+  and then keeping it after it was dropped.
 - #175 draft env/entry (020, #162) `7d406771` — dirty vs
   dev, frozen; entry runtime is Khaled's, default #136
   Worker (delta 159).
@@ -54,7 +58,10 @@ without Khaled.
   ordinary, 005 third seat; 039 assistant reviewer for
   documentation records + sampled re-review, ordinary only
   coordinator-routed) merge after exact-head records, CI
-  green; author never merges own PR.
+  green; author never merges own PR. **Codex, CodeRabbit and
+  external reviews are advisory only** (Khaled, 13:47 EET 26
+  Dec, dropping the 09:37 Codex gate); dual exact-head fleet
+  records plus green CI are the binding gate.
 - Decisions 1, 2 and 4 ruled 2026-12-25 (deltas 129, 141):
   schema, #62 accept-proof, native capture route =
   emulator/EAS. Still Khaled's, unruled (delta 159 queue):
