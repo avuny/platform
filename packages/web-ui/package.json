@@ -18,35 +18,77 @@
   },
   "exports": {
     "./theme.css": "./src/styles/theme.css",
-    "./lib/*": "./src/lib/*.ts",
-    "./components/*": "./src/components/*.tsx",
-    "./hooks/*": "./src/hooks/*.ts",
-    "./blocks/form/fields/input-field": "./src/blocks/form/fields/input-field.tsx",
-    "./blocks/form/form-shell": "./src/blocks/form/form-shell.tsx",
-    "./blocks/form/submit-button": "./src/blocks/form/submit-button.tsx",
-    "./blocks/form/fields/otp-field": "./src/blocks/form/fields/otp-field.tsx",
-    "./blocks/multi-step/hooks/use-multi-step": "./src/blocks/multi-step/hooks/use-multi-step.ts",
-    "./blocks/*": "./src/blocks/*",
-    "./blocks/*/*": "./src/blocks/*/*",
-    "./providers/*": "./src/providers/*.tsx"
+    "./lib/*": {
+      "types": "./dist/lib/*.d.ts",
+      "import": "./dist/lib/*.js",
+      "default": "./dist/lib/*.js"
+    },
+    "./components/*": {
+      "types": "./dist/components/*.d.ts",
+      "import": "./dist/components/*.js",
+      "default": "./dist/components/*.js"
+    },
+    "./hooks/*": {
+      "types": "./dist/hooks/*.d.ts",
+      "import": "./dist/hooks/*.js",
+      "default": "./dist/hooks/*.js"
+    },
+    "./blocks/form/fields/input-field": {
+      "types": "./dist/blocks/form/fields/input-field.d.ts",
+      "import": "./dist/blocks/form/fields/input-field.js",
+      "default": "./dist/blocks/form/fields/input-field.js"
+    },
+    "./blocks/form/form-shell": {
+      "types": "./dist/blocks/form/form-shell.d.ts",
+      "import": "./dist/blocks/form/form-shell.js",
+      "default": "./dist/blocks/form/form-shell.js"
+    },
+    "./blocks/form/submit-button": {
+      "types": "./dist/blocks/form/submit-button.d.ts",
+      "import": "./dist/blocks/form/submit-button.js",
+      "default": "./dist/blocks/form/submit-button.js"
+    },
+    "./blocks/form/fields/otp-field": {
+      "types": "./dist/blocks/form/fields/otp-field.d.ts",
+      "import": "./dist/blocks/form/fields/otp-field.js",
+      "default": "./dist/blocks/form/fields/otp-field.js"
+    },
+    "./blocks/multi-step/hooks/use-multi-step": {
+      "types": "./dist/blocks/multi-step/hooks/use-multi-step.d.ts",
+      "import": "./dist/blocks/multi-step/hooks/use-multi-step.js",
+      "default": "./dist/blocks/multi-step/hooks/use-multi-step.js"
+    },
+    "./blocks/*": {
+      "types": "./dist/blocks/*.d.ts",
+      "import": "./dist/blocks/*.js",
+      "default": "./dist/blocks/*.js"
+    },
+    "./blocks/*/*": {
+      "types": "./dist/blocks/*/*.d.ts",
+      "import": "./dist/blocks/*/*.js",
+      "default": "./dist/blocks/*/*.js"
+    },
+    "./providers/*": {
+      "types": "./dist/providers/*.d.ts",
+      "import": "./dist/providers/*.js",
+      "default": "./dist/providers/*.js"
+    }
   },
   "dependencies": {
     "@avuny/i18n": "workspace:*",
     "@base-ui/react": "^1.9.0",
     "@tanstack/react-table": "^8.21.3",
-    "class-variance-authority": "^0.7.1",
+    "class-variance-authority": "catalog:",
     "cmdk": "^1.1.1",
-    "cn": "^0.4.0",
+    "cn": "catalog:",
     "date-fns": "^4.4.0",
     "input-otp": "^1.5.0",
-    "lucide-react": "^1.57.0",
+    "lucide-react": "catalog:",
     "next-themes": "^0.4.6",
-    "react": "^19.3.0",
     "react-cookie": "^8.1.2",
     "react-day-picker": "^10.0.2",
-    "react-dom": "^19.3.0",
-    "react-hook-form": "^7.90.0",
-    "sonner": "^2.0.8"
+    "react-hook-form": "catalog:",
+    "sonner": "catalog:"
   },
   "devDependencies": {
     "@avuny/tsconfig": "workspace:*",
@@ -54,22 +96,32 @@
     "@fontsource-variable/geist": "^5.3.1",
     "@fontsource-variable/noto-sans-arabic": "^5.3.1",
     "@storybook/react-vite": "^11.0.7",
-    "@tailwindcss/vite": "^4.3.5",
+    "@tailwindcss/vite": "catalog:",
     "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.6",
-    "@types/node": "^24",
-    "@types/react": "^19",
-    "@types/react-dom": "^19",
-    "@vitejs/plugin-react": "^4.7.0",
-    "eslint": "^9.28.0",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "eslint": "catalog:",
     "jsdom": "^30.0.1",
+    "react": "catalog:",
+    "react-dom": "catalog:",
     "shadcn": "^4.24.1",
     "storybook": "^11.0.7",
-    "tailwindcss": "^4.3.5",
+    "tailwindcss": "catalog:",
     "tw-animate-css": "^1.5.0",
-    "typescript": "~5.8.3",
-    "vite": "^6.4.6",
-    "vitest": "3.2.3"
-  }
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "sideEffects": [
+    "./src/styles/theme.css",
+    "**/*.css"
+  ]
 }

@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ESLint, Linter } from "eslint";
 import { fileURLToPath } from "node:url";
-import { LEVEL, apps, mobileUi, webUi } from "./boundaries.mjs";
+import { LEVEL, apps, appsFor, features, featuresFor, mobileUi, webUi } from "./boundaries.mjs";
 
 const linter = new Linter();
 const probe = (preset, filename, source) =>
@@ -34,6 +34,7 @@ for (const [name, preset, platformBan, otherUi] of [
     for (const bannedImport of [
       "@tanstack/react-query",
       "@avuny/erp-api-client",
+      "@avuny/api-client/errors",
       "@tanstack/react-router",
       "@avuny/erp-features",
       "@avuny/erp-db",
@@ -167,3 +168,226 @@ for (const [pkg, bannedImport, legalImport] of [
     );
   });
 }
+
+// Issue #164: the features preset was never probed, the
+// "@avuny/*-api-client" pattern never matched the universal kit
+// "@avuny/api-client", the in-host generated client (src/api/**)
+// was reachable relatively from any feature file, and dynamic
+// import() bypassed every import ban. Kit entries stay legal in
+// features/apps (sign-in-form, api-mutator); only the generated
+// client is confined to *-api.ts.
+test("features: generated client confined to *-api.ts, kit allowed", () => {
+  for (const bannedImport of [
+    "@avuny/erp-api-client",
+    "../../api/index.js",
+    "react-native",
+    "@avuny/web-ui/blocks/sign-in",
+  ]) {
+    const messages = probe(features, "src/auth/probe.ts", importOf(bannedImport));
+    assert.ok(
+      banned(messages, bannedImport),
+      `features must ban ${bannedImport} outside *-api.ts, got ${JSON.stringify(messages)}`,
+    );
+  }
+  for (const [filename, allowedImport] of [
+    ["src/auth/probe.ts", "@avuny/api-client/form"],
+    ["src/auth/probe.ts", "@avuny/api-client/errors"],
+    ["src/auth/auth-api.ts", "../../api/index.js"],
+    ["src/auth/auth-api.ts", "@avuny/erp-api-client"],
+  ]) {
+    const messages = probe(features, filename, importOf(allowedImport));
+    assert.equal(
+      messages.filter(
+        (m) => m.ruleId === "@typescript-eslint/no-restricted-imports",
+      ).length,
+      0,
+      `features ${filename} may import ${allowedImport}, got ${JSON.stringify(messages)}`,
+    );
+  }
+});
+
+test("features/ui: dynamic import() cannot bypass boundary bans", () => {
+  for (const [preset, filename] of [
+    [features, "src/auth/probe.ts"],
+    [webUi, "src/blocks/probe.tsx"],
+    [mobileUi, "src/pages/probe.tsx"],
+  ]) {
+    const messages = probe(
+      preset,
+      filename,
+      'export const load = () => import("../../api/index.js");\n',
+    );
+    assert.ok(
+      messages.some(
+        (m) => m.ruleId === "no-restricted-syntax" && m.severity === 2,
+      ),
+      `${filename} dynamic generated-client import must fail, got ${JSON.stringify(messages)}`,
+    );
+  }
+});
+
+test("apps: kit entries allowed for host composition", () => {
+  const messages = probe(apps, "src/lib/probe.ts", importOf("@avuny/api-client/mutator"));
+  assert.equal(
+    messages.filter(
+      (m) => m.ruleId === "@typescript-eslint/no-restricted-imports",
+    ).length,
+    0,
+    `apps may import @avuny/api-client/mutator, got ${JSON.stringify(messages)}`,
+  );
+});
+
+// Issue #164 host wiring: erp/web spreads appsFor + featuresFor
+// (prefix src/features) after the root config. The cross-product
+// ban must survive the preset spread, the generated client stays
+// confined inside in-host features, and kit entries stay legal.
+test("erp/web config: host presets wired, cross-product ban survives", async () => {
+  const eslint = new ESLint({
+    cwd: fileURLToPath(new URL("../../products/erp/web/", import.meta.url)),
+    overrideConfigFile: fileURLToPath(
+      new URL("../../products/erp/web/eslint.config.js", import.meta.url),
+    ),
+  });
+  const lint = async (rel, source) => {
+    const [result] = await eslint.lintText(source, {
+      filePath: fileURLToPath(
+        new URL(`../../products/erp/web/${rel}`, import.meta.url),
+      ),
+    });
+    return result.messages;
+  };
+  for (const [rel, bannedImport] of [
+    ["src/routes/probe.ts", "@avuny/workout-contracts"],
+    ["src/routes/probe.ts", "@avuny/web-ui/components/button"],
+    ["src/features/auth-module/probe.ts", "../../api/index.js"],
+    ["src/features/auth-module/probe.ts", "@avuny/workout-db"],
+    ["src/features/auth-module/probe.ts", "react-native"],
+  ]) {
+    const messages = await lint(rel, importOf(bannedImport));
+    assert.ok(
+      banned(messages, bannedImport),
+      `erp/web ${rel} must ban ${bannedImport}, got ${JSON.stringify(messages)}`,
+    );
+  }
+  for (const [rel, allowedImport] of [
+    ["src/features/auth-module/auth-api.ts", "../../api/index.js"],
+    ["src/features/auth-module/sign-in.test.ts", "../../api/index.js"],
+    ["src/features/auth-module/probe.tsx", "@avuny/api-client/form"],
+    ["src/features/auth-module/probe.tsx", "@avuny/web-ui/blocks/form/form-shell"],
+    ["src/lib/probe.ts", "@avuny/api-client/mutator"],
+  ]) {
+    const messages = await lint(rel, importOf(allowedImport));
+    assert.equal(
+      messages.filter(
+        (m) => m.ruleId === "@typescript-eslint/no-restricted-imports",
+      ).length,
+      0,
+      `erp/web ${rel} may import ${allowedImport}, got ${JSON.stringify(messages)}`,
+    );
+  }
+  const dynamic = await lint(
+    "src/routes/probe.ts",
+    'export const load = () => import("@avuny/workout-db");\n',
+  );
+  assert.ok(
+    dynamic.some(
+      (m) => m.ruleId === "no-restricted-syntax" && m.severity === 2,
+    ),
+    `erp/web dynamic cross-product import must fail, got ${JSON.stringify(dynamic)}`,
+  );
+});
+
+// Issue #164 root config: products are workspace-derived and
+// relative specifiers are resolved, so ../../../workout/... and
+// dynamic import() cannot slip past the specifier patterns.
+test("root config: relative escape + dynamic cross-product banned", async () => {
+  const eslint = new ESLint({
+    cwd: fileURLToPath(new URL("../../", import.meta.url)),
+    overrideConfigFile: fileURLToPath(
+      new URL("../../eslint.config.mjs", import.meta.url),
+    ),
+  });
+  const lint = async (rel, source) => {
+    const [result] = await eslint.lintText(source, {
+      filePath: fileURLToPath(new URL(`../../${rel}`, import.meta.url)),
+    });
+    return result.messages;
+  };
+  for (const [rel, source] of [
+    ["products/erp/web/src/probe.ts", importOf("../../../workout/web/src/probe.js")],
+    ["products/erp/web/src/probe.ts", 'export const load = () => import("../../../workout/web/src/probe.js");\n'],
+    ["packages/utils/src/probe.ts", importOf("../../../products/erp/web/src/probe.js")],
+    ["scripts/probe.mjs", importOf("../packages/utils/src/probe.js")],
+  ]) {
+    const messages = await lint(rel, source);
+    assert.ok(
+      messages.some(
+        (m) => m.ruleId === "boundaries/no-relative-escape" && m.severity === 2,
+      ),
+      `${rel} relative escape must fail, got ${JSON.stringify(messages)}`,
+    );
+  }
+  const legal = await lint(
+    "products/erp/web/src/features/auth-module/probe.ts",
+    importOf("../../lib/session.js"),
+  );
+  assert.equal(
+    legal.filter((m) => m.ruleId === "boundaries/no-relative-escape").length,
+    0,
+    `in-host relative import must pass, got ${JSON.stringify(legal)}`,
+  );
+});
+
+test("appsFor/featuresFor: otherProducts folds cross ban into preset", () => {
+  const host = appsFor({ otherProducts: ["workout"] });
+  assert.ok(banned(probe(host, "src/probe.ts", importOf("@avuny/workout-db")), "@avuny/workout-db"));
+  const inHost = featuresFor({ prefix: "src/features", otherProducts: ["workout"] });
+  assert.ok(
+    banned(
+      probe(inHost, "src/features/auth/probe.ts", importOf("../../api/index.js")),
+      "../../api/index.js",
+    ),
+  );
+});
+
+// Px option B (#164, delta 138): raw px banned in CSS style
+// objects only; Tailwind arbitrary values untouched.
+test("px option B: raw px style object red, Tailwind arbitrary green", async () => {
+  const eslint = new ESLint({
+    cwd: fileURLToPath(new URL("../../", import.meta.url)),
+    overrideConfigFile: fileURLToPath(
+      new URL("../../eslint.config.mjs", import.meta.url),
+    ),
+  });
+  const lint = async (rel, source) => {
+    const [result] = await eslint.lintText(source, {
+      filePath: fileURLToPath(new URL(`../../${rel}`, import.meta.url)),
+    });
+    return result.messages;
+  };
+  const red = await lint(
+    "packages/web-ui/src/blocks/probe.tsx",
+    'export const probe = <div style={{ width: "16px" }} />;\n',
+  );
+  assert.ok(
+    red.some((m) => m.ruleId === "no-restricted-syntax" && m.severity === 2 && m.message.includes("Raw px")),
+    `raw px style object must fail, got ${JSON.stringify(red)}`,
+  );
+  const redTs = await lint(
+    "packages/utils/src/probe.ts",
+    'export const style = { marginTop: "-4px" };\n',
+  );
+  assert.ok(
+    redTs.some((m) => m.ruleId === "no-restricted-syntax" && m.message.includes("Raw px")),
+    `raw px style object in .ts must fail, got ${JSON.stringify(redTs)}`,
+  );
+  const green = await lint(
+    "packages/web-ui/src/blocks/probe.tsx",
+    'export const probe = <div className="w-[16px] h-[1px]" />;\n',
+  );
+  assert.equal(
+    green.filter((m) => m.message.includes("Raw px")).length,
+    0,
+    `Tailwind arbitrary px must pass, got ${JSON.stringify(green)}`,
+  );
+});

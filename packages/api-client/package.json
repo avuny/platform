@@ -80,14 +80,14 @@
   },
   "devDependencies": {
     "@avuny/tsconfig": "workspace:*",
-    "@tanstack/react-query": "^5.67.0",
-    "@types/node": "^22.0.0",
-    "@types/react": "^19.0.0",
-    "eslint": "^9.28.0",
-    "react": "^19.0.0",
-    "react-hook-form": "^7.62.0",
-    "typescript": "~5.8.3",
-    "vitest": "3.2.3"
+    "@tanstack/react-query": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "eslint": "catalog:",
+    "react": "catalog:",
+    "react-hook-form": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   },
   "peerDependencies": {
     "@tanstack/react-query": "^5.67.0",

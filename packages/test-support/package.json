@@ -2,12 +2,12 @@
   "description": "Shared test rig shapes: safe test-database guard, capture sink, test env defaults, CI tier rule, Playwright defaults. Test-only; never imported by production code.",
   "devDependencies": {
     "@avuny/tsconfig": "workspace:*",
-    "@types/node": "^24",
-    "@vitest/coverage-v8": "3.2.4",
-    "@vitest/ui": "^3.2.3",
-    "eslint": "^9.28.0",
-    "typescript": "~5.8.3",
-    "vitest": "3.2.3"
+    "@types/node": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
+    "@vitest/ui": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   },
   "exports": {
     ".": {

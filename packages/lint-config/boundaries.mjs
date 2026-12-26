@@ -51,9 +51,36 @@ const platform = {
     "@avuny/mobile-ui", "@avuny/mobile-ui/*"],
   message: "Features run on web and mobile. Inject platform behaviour through an adapter.",
 };
+// Generated clients: product packages (@avuny/<product>-api-client)
+// and the in-host Orval output (src/api/**, reached relatively as
+// ../../api/index.js). Only *-api.ts files in features may import
+// either; screens/forms consume the normalised *-api.ts surface.
 const apiClient = {
   group: ["@avuny/*-api-client", "@avuny/*-api-client/*"],
-  message: "Only *-api.ts files in features talk to the API client.",
+  message: "Only *-api.ts files in features talk to the generated API client.",
+};
+const generatedRelative = {
+  regex: "(^|/)api(/|$)",
+  message: "Only *-api.ts files in features import the generated client (src/api/**).",
+};
+// The universal headless kit (@avuny/api-client: errors/form/
+// mutator/cursor/list-state/boundary) is not a generated client:
+// features and host apps use its entries directly (sign-in-form,
+// api-mutator). Presentational ui packages may not: they receive
+// props and callbacks, never kit state or wire errors. The old
+// "@avuny/*-api-client" pattern never matched "@avuny/api-client",
+// so this ban was silently absent from the ui presets (#164).
+const kitClient = {
+  group: ["@avuny/api-client", "@avuny/api-client/*"],
+  message: "UI is presentational. Use @avuny/api-client kit entries in features/apps and pass props.",
+};
+// Dynamic import() bypasses no-restricted-imports, so the banned
+// families are also banned as ImportExpression sources in the
+// features/ui presets. Host apps keep dynamic import for lazy
+// composition; no ui/feature code uses it today (#164 audit).
+const dynamicBypass = {
+  selector: "ImportExpression[source.value=/(api-client|\\x2fapi\\x2f|\\x2fproducts\\x2f|@avuny\\x2f(erp|workout)-|react-native|react-dom|expo|components\\x2f)/]",
+  message: "Dynamic import() must not bypass boundary bans; use a static import in the allowed layer.",
 };
 const router = {
   group: ["@tanstack/react-router", "@tanstack/react-router/*",
@@ -101,6 +128,14 @@ export const stylingPatterns = [
     message: "Raw fontSize: use the type scale role.",
   },
   {
+    // Px option B (#164, delta 138): raw px banned in CSS style
+    // objects only (a property value that is exactly a px length).
+    // Tailwind arbitrary values (w-[16px]) are class strings, not
+    // style-object properties, and stay untouched.
+    selector: "Property > Literal[value=/^-?[0-9]+(\\.[0-9]+)?px$/]",
+    message: "Raw px in a style object: use a spacing/type role or a Tailwind utility.",
+  },
+  {
     selector: "JSXAttribute[name.name='style'] ObjectExpression",
     message: "No inline style objects. Use className (runtime values: named eslint-disable with reason).",
   },
@@ -109,30 +144,81 @@ export const stylingPatterns = [
     message: "No StyleSheet.create. Use className (Uniwind).",
   },
 ];
-const styling = (files) => ({
-  files,
-  rules: { "no-restricted-syntax": [LEVEL, ...stylingPatterns] },
+// Cross-product bans folded into a preset: spreading a preset last
+// replaces the root config's no-restricted-imports entry for those
+// files, so a host preset without these patterns would silently
+// drop the root cross-product ban (#164 host wiring).
+const crossPatterns = (otherProducts) => [
+  { group: ["**/products/**"],
+    message: "Cross-product imports are banned; promote shared code to root packages/ first." },
+  ...otherProducts.map((other) => ({
+    group: [`@avuny/${other}-*`],
+    message: "Another product's packages are banned; promote shared code to root packages/ first.",
+  })),
+];
+const crossDynamic = (otherProducts) => ({
+  selector: otherProducts.length
+    ? `ImportExpression[source.value=/(\\x2fproducts\\x2f|@avuny\\x2f(${otherProducts.join("|")})-)/]`
+    : "ImportExpression[source.value=/\\x2fproducts\\x2f/]",
+  message: "Dynamic import() must not bypass the cross-product ban; promote shared code to root packages/ first.",
 });
 
 // Product host apps: composition roots. May import router, query,
 // features and (to configure it) the api client; never primitives.
-export const apps = [
-  restrict(["src/**/*.{ts,tsx}", "app/**/*.{ts,tsx}"], primitives, deepPath),
-  styling(["src/**/*.tsx", "app/**/*.tsx"]),
-];
-
-// Headless features: platform-free; api client only in *-api.ts.
-export const features = [
-  restrict(["src/**/*.{ts,tsx}"], platform, apiClient, deepPath),
-  restrict(["src/**/*-api.ts"], platform, deepPath),
+// otherProducts names every other product so the cross-product ban
+// survives the preset spread (see crossPatterns).
+export const appsFor = ({ otherProducts = [] } = {}) => [
+  restrict(["src/**/*.{ts,tsx}", "app/**/*.{ts,tsx}"],
+    primitives, deepPath, ...crossPatterns(otherProducts)),
   {
-    files: ["src/**/*.{ts,tsx}"],
+    files: ["src/**/*.tsx", "app/**/*.tsx"],
+    rules: { "no-restricted-syntax": [LEVEL, ...stylingPatterns, crossDynamic(otherProducts)] },
+  },
+  {
+    files: ["src/**/*.ts", "app/**/*.ts"],
+    rules: { "no-restricted-syntax": [LEVEL, crossDynamic(otherProducts)] },
+  },
+];
+export const apps = appsFor();
+
+// Headless features: platform-free; generated api client only in
+// *-api.ts (tests may import it to mock that boundary, named in
+// sign-in.test.ts). prefix anchors the preset where features live:
+// "src" for a *-features package, "src/features" for in-host
+// features (products/erp/web today). Styling + dynamic-bypass share
+// the final tsx entry so flat-config replacement drops neither.
+// headless=false is the in-host shape (erp/web src/features today):
+// those modules compose web-ui blocks, so the platform-free ban
+// would flag shipped code, not a boundary break. They still never
+// navigate, never touch the generated client outside *-api.ts, and
+// take the host's other-platform ban. The headless preset stays
+// the rule for shared *-features packages.
+export const featuresFor = ({ prefix = "src", otherProducts = [], headless = true, platformBan = null } = {}) => {
+  const layer = headless ? [platform] : [router, ...(platformBan ? [platformBan] : [])];
+  return [
+  restrict([`${prefix}/**/*.{ts,tsx}`],
+    ...layer, apiClient, generatedRelative, primitives, deepPath,
+    ...crossPatterns(otherProducts)),
+  restrict([`${prefix}/**/*-api.ts`, `${prefix}/**/*.test.{ts,tsx}`],
+    ...layer, primitives, deepPath, ...crossPatterns(otherProducts)),
+  {
+    files: [`${prefix}/**/*.ts`],
+    rules: { "no-restricted-syntax": [LEVEL, dynamicBypass] },
+  },
+  {
+    files: [`${prefix}/**/*.tsx`],
+    rules: { "no-restricted-syntax": [LEVEL, ...stylingPatterns, dynamicBypass] },
+  },
+  {
+    files: [`${prefix}/**/*.{ts,tsx}`],
     rules: {
       "no-restricted-globals": [LEVEL, "window", "document",
         "localStorage", "sessionStorage", "navigator"],
     },
   },
-];
+  ];
+};
+export const features = featuresFor();
 
 // packages/web-ui + packages/mobile-ui: presentational; pages
 // alone may call feature hooks. Each bans the other's platform.
@@ -142,12 +228,23 @@ export const features = [
 // would silently drop the presentational bans (033 review, PR #34).
 const uiPreset = (platformBan) => [
   restrict(["src/**/*.{ts,tsx}"],
-    apiClient, router, serverState, featureRuntime, deepPath,
+    apiClient, kitClient, router, serverState, featureRuntime, deepPath,
     ...product, platformBan),
   restrict(["src/**/pages/**/*.{ts,tsx}"],
-    apiClient, router, serverState, deepPath, ...product,
+    apiClient, kitClient, router, serverState, deepPath, ...product,
     platformBan),
-  styling(["src/**/{blocks,screens,pages}/**/*.tsx"]),
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    rules: { "no-restricted-syntax": [LEVEL, dynamicBypass] },
+  },
+  // Styling entry is last for blocks/screens/pages tsx, so it must
+  // carry dynamicBypass too or flat-config replacement drops it.
+  {
+    files: ["src/**/{blocks,screens,pages}/**/*.tsx"],
+    rules: {
+      "no-restricted-syntax": [LEVEL, ...stylingPatterns, dynamicBypass],
+    },
+  },
 ];
 export const webUi = uiPreset({
   group: ["react-native", "react-native-*", "lucide-react-native", "expo", "expo-*",

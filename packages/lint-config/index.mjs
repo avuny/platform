@@ -7,14 +7,78 @@
 // products/<product>/packages/ (@avuny/<product>-<name>). A product
 // never imports another product's packages, and root packages never
 // import product-specific packages.
+import { existsSync, readdirSync } from "node:fs";
+import { dirname, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import tseslint from "typescript-eslint";
 
-const crossProduct = (other) => ({
+const crossProduct = (others) => ({
   "no-restricted-imports": ["error", { patterns: [
     { group: ["**/products/**"], message: "Cross-product imports are banned; promote shared code to root packages/ first." },
-    { group: [`@avuny/${other}-*`], message: `Another product's packages are banned; promote shared code to root packages/ first.` },
+    ...others.map((other) => ({
+      group: [`@avuny/${other}-*`],
+      message: "Another product's packages are banned; promote shared code to root packages/ first.",
+    })),
   ]}],
 });
+// Products are derived from the workspace layout (products/* with a
+// package.json somewhere beneath is a product home), never a
+// hardcoded list: a third product gets the cross-product ban the
+// day its directory lands, with no config edit (#164).
+const repoRootPath = fileURLToPath(new URL("../../", import.meta.url));
+const productsDir = resolve(repoRootPath, "products");
+export const productNames = existsSync(productsDir)
+  ? readdirSync(productsDir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort()
+  : [];
+
+// Specifier patterns cannot see through relative paths
+// (../../../workout/... contains no "/products/"), and
+// no-restricted-imports never sees dynamic import(). This rule
+// resolves every relative specifier against the importing file and
+// bans: crossing into another product, root packages reaching into
+// products/, and reaching into another package's src/ by path
+// (import the package by name). Config re-exports of the root /
+// lint-config files stay legal: they resolve outside any src/.
+const segments = (path) => relative(repoRootPath, path).split(sep);
+const packageHome = (parts) => {
+  if (parts[0] === "packages" && parts[1]) return parts.slice(0, 2).join("/");
+  if (parts[0] === "products" && parts[2] === "packages" && parts[3])
+    return parts.slice(0, 4).join("/");
+  if (parts[0] === "products" && parts[1] && parts[2])
+    return parts.slice(0, 3).join("/");
+  return null;
+};
+const noRelativeEscape = {
+  meta: { type: "problem", schema: [] },
+  create(context) {
+    const check = (node, specifier) => {
+      if (typeof specifier !== "string" || !specifier.startsWith("."))
+        return;
+      const from = segments(context.filename);
+      const to = segments(resolve(dirname(context.filename), specifier));
+      if (to[0] === "..") return;
+      const fromProduct = from[0] === "products" ? from[1] : null;
+      const toProduct = to[0] === "products" ? to[1] : null;
+      if (toProduct && fromProduct && toProduct !== fromProduct)
+        context.report({ node, message: `Cross-product import into products/${toProduct}/ is banned; promote shared code to root packages/ first.` });
+      else if (toProduct && from[0] === "packages")
+        context.report({ node, message: "Universal packages never import product-specific code; depend on a contract/adapter instead." });
+      else if (to.includes("src") && packageHome(to) !== packageHome(from) && packageHome(to))
+        context.report({ node, message: "Import a package by its name, not by a relative path into its src/." });
+    };
+    return {
+      ImportDeclaration: (node) => check(node, node.source.value),
+      ExportAllDeclaration: (node) => check(node, node.source?.value),
+      ExportNamedDeclaration: (node) => check(node, node.source?.value),
+      ImportExpression: (node) =>
+        node.source.type === "Literal" && check(node, node.source.value),
+    };
+  },
+};
+export const boundariesPlugin = { rules: { "no-relative-escape": noRelativeEscape } };
 // basePath anchors the files patterns below to the repo root, so the
 // bans enforce identically from root `eslint .` and from a package's
 // own `eslint .` (which re-exports the root config).
@@ -29,24 +93,29 @@ export default [
   })),
   {
     basePath: repoRoot,
-    files: ["products/**/*.{ts,tsx,js,jsx,mjs}", "packages/**/*.{ts,tsx,js,jsx,mjs}"],
+    files: ["products/**/*.{ts,tsx,js,jsx,mjs}", "packages/**/*.{ts,tsx,js,jsx,mjs}", "scripts/**/*.{ts,tsx,js,jsx,mjs}", "tests/**/*.{ts,tsx,js,jsx,mjs}", "surfaces/**/*.{ts,tsx,js,jsx,mjs}"],
     ignores: ["**/global.css", "**/*.generated.*", "packages/lint-config/**"],
     rules: {
       "no-restricted-syntax": ["error",
         { selector: "Literal[value=/^#[0-9a-fA-F]{3,8}$/]", message: "Raw hex colour: use a theme role from packages/web-ui or packages/mobile-ui." },
         { selector: "Property[key.name='fontSize'] > Literal", message: "Raw fontSize: use the type scale role." },
+        // Px option B (#164): exact px length as a style-object
+        // property value only; Tailwind arbitrary values untouched.
+        { selector: "Property > Literal[value=/^-?[0-9]+(\\.[0-9]+)?px$/]", message: "Raw px in a style object: use a spacing/type role or a Tailwind utility." },
       ],
     },
   },
+  ...productNames.map((product) => ({
+    basePath: repoRoot,
+    files: [`products/${product}/**/*.{ts,tsx,js,jsx,mjs}`],
+    rules: crossProduct(productNames.filter((name) => name !== product)),
+  })),
   {
     basePath: repoRoot,
-    files: ["products/workout/**/*.{ts,tsx,js,jsx,mjs}"],
-    rules: crossProduct("erp"),
-  },
-  {
-    basePath: repoRoot,
-    files: ["products/erp/**/*.{ts,tsx,js,jsx,mjs}"],
-    rules: crossProduct("workout"),
+    files: ["products/**/*.{ts,tsx,js,jsx,mjs}", "packages/**/*.{ts,tsx,js,jsx,mjs}", "scripts/**/*.{ts,tsx,js,jsx,mjs}", "tests/**/*.{ts,tsx,js,jsx,mjs}", "surfaces/**/*.{ts,tsx,js,jsx,mjs}"],
+    ignores: ["packages/lint-config/**"],
+    plugins: { boundaries: boundariesPlugin },
+    rules: { "boundaries/no-relative-escape": "error" },
   },
   {
     basePath: repoRoot,
@@ -54,7 +123,7 @@ export default [
     ignores: ["packages/lint-config/**"],
     rules: {
       "no-restricted-imports": ["error", { patterns: [
-        { group: ["**/products/**", "@avuny/workout-*", "@avuny/erp-*"], message: "Universal packages never import product-specific code; depend on a contract/adapter instead." },
+        { group: ["**/products/**", ...productNames.map((name) => `@avuny/${name}-*`)], message: "Universal packages never import product-specific code; depend on a contract/adapter instead." },
       ]}],
     },
   },
