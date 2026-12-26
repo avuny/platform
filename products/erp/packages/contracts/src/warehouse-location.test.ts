@@ -17,6 +17,7 @@ import {
   planBulkCreate,
   resolveFlags,
   suggestNextCode,
+  validateBulkLevelInputs,
   validateBulkLevels,
   validateFlags,
 } from "./warehouse-location.js"
@@ -143,6 +144,11 @@ describe("codes", () => {
       "BIN-08"
     )
   })
+  it("increments suffixes beyond Number.MAX_SAFE_INTEGER losslessly", () => {
+    expect(suggestNextCode("BIN-", ["BIN-9007199254740992"], 2)).toBe(
+      "BIN-9007199254740993"
+    )
+  })
 })
 
 describe("bulk generation", () => {
@@ -174,6 +180,27 @@ describe("bulk generation", () => {
     expect(
       plan.filter((n) => n.type === "rack" && n.code === "R-01")
     ).toHaveLength(4)
+  })
+  it("rejects fractional counts in counter and planner alike", () => {
+    const fractional = [{ ...levels[0]!, count: 3.5 }]
+    expect(countBulkNodes(fractional)).toBe(Infinity)
+    expect(planBulkCreate(fractional)).toEqual([])
+    expect(countBulkNodes([{ ...levels[0]!, count: 0.5 }])).toBe(Infinity)
+  })
+  it("never plans a code violating the code invariants", () => {
+    // Prefix pattern accepts "-", but "-01" fails the code pattern.
+    expect(
+      planBulkCreate([{ ...levels[0]!, prefix: "-", count: 1 }])
+    ).toEqual([])
+    // 24-char prefix + 9-digit suffix exceeds the 32-char code limit.
+    expect(
+      validateBulkLevelInputs([
+        { ...levels[0]!, prefix: "A".repeat(24), start: 999999999, count: 1, pad: 1 },
+      ])
+    ).toBe(false)
+    // Lowercase prefixes normalise like suggestNextCode.
+    expect(planBulkCreate([{ ...levels[2]!, prefix: "bin", count: 1 }])[0]?.code).toBe("BIN01")
+    expect(validateBulkLevelInputs(levels)).toBe(true)
   })
   it("requires strictly increasing ranks from the parent", () => {
     expect(validateBulkLevels("zone", levels)).toBe(true)
