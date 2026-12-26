@@ -223,7 +223,12 @@ withDatabase("erp/api auth flows against the migrated schema", () => {
     const second = await app.request("/auth/sign-up", json({
       verificationToken, identifier: fresh, password: "another-horse-9",
     }));
-    expect(second.status).toBeGreaterThanOrEqual(400);
+    // Exact, not "some 4xx": a consumed proof answers VERIFICATION_TOKEN_INVALID
+    // with 400, and a greater-than-400 assertion would pass on a 500 crash -
+    // a false green in the very proof this file exists to provide.
+    expect(second.status).toBe(400);
+    const secondBody = (await second.json()) as { error: string };
+    expect(secondBody.error).toBe("VERIFICATION_TOKEN_INVALID");
 
     const identities = await client.query(
       `select count(*)::int as n from auth_identities i

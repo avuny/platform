@@ -676,7 +676,7 @@ importers:
         specifier: ^22.0.0
         version: 22.20.8
       '@types/pg':
-        specifier: ^8.23.1
+        specifier: ^8.11.10
         version: 8.23.1
       drizzle-orm:
         specifier: 0.38.4
@@ -685,7 +685,7 @@ importers:
         specifier: ^9.28.0
         version: 9.39.5(jiti@2.7.0)(supports-color@8.1.1)
       pg:
-        specifier: ^8.23.1
+        specifier: ^8.13.1
         version: 8.23.1
       typescript:
         specifier: ~5.8.3
