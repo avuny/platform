@@ -1,6 +1,13 @@
 import { defineConfig, devices } from "@playwright/test";
 import { playwrightDefaults } from "@avuny/test-support";
 
+import {
+  apiHealthUrl,
+  apiOrigin,
+  assertLocalApi,
+  assertLocalWeb,
+} from "./e2e/support/env.js";
+
 // erp/web Playwright harness (issue #115), books-first from books
 // apps/web/playwright.config.ts. The proven numbers (timeouts,
 // retries, workers, trace/screenshot) come from the one shared home,
@@ -32,12 +39,20 @@ const persisted = Boolean(
   process.env.TEST_DATABASE_URL && process.env.ERP_API_E2E_COMMAND,
 );
 const port = 4173;
+const baseURL = process.env.ERP_WEB_E2E_URL ?? `http://localhost:${port}`;
+if (persisted) {
+  // The persisted tier creates real accounts; it must never point at
+  // a non-local API or a non-local web base URL (issue #83).
+  // ERP_WEB_E2E_URL overrides baseURL and disables webServer below,
+  // so it is guarded with the same local-only rule.
+  assertLocalApi(apiOrigin);
+  assertLocalWeb(baseURL);
+}
 const childEnv = Object.fromEntries(
   Object.entries(process.env).filter(
     (entry): entry is [string, string] => entry[1] !== undefined,
   ),
 );
-const baseURL = process.env.ERP_WEB_E2E_URL ?? `http://localhost:${port}`;
 const defaults = playwrightDefaults({ ci: Boolean(process.env.CI) });
 
 export default defineConfig({
@@ -64,7 +79,7 @@ export default defineConfig({
           ? [
               {
                 command: process.env.ERP_API_E2E_COMMAND as string,
-                url: process.env.ERP_API_ORIGIN ?? "http://localhost:4100",
+                url: apiHealthUrl,
                 reuseExistingServer: false,
                 timeout: 120_000,
                 env: {
@@ -82,8 +97,7 @@ export default defineConfig({
           env: persisted
             ? {
                 ...childEnv,
-                ERP_API_ORIGIN:
-                  process.env.ERP_API_ORIGIN ?? "http://localhost:4100",
+                ERP_API_ORIGIN: apiOrigin,
               }
             : childEnv,
         },
