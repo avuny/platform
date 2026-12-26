@@ -95,6 +95,48 @@ withDatabase("drizzle store races against Postgres", () => {
     expect([a, b].filter(Boolean)).toHaveLength(1);
   });
 
+  it("answers two concurrent sends for one identifier without a unique violation", async () => {
+    // The partial unique index allows one pending challenge per
+    // (identifier, purpose). Two sends that both pass the cooldown check
+    // reach createChallenge together, and the second insert meets that
+    // index. The contract is close-then-insert: the loser must close the
+    // winner's pending row and insert its own, so a second send supersedes
+    // the first. A 23505 escaping here becomes a 500 at the route, which is
+    // the defect this case exists to catch.
+    const otp = createDrizzleOtpStore(db as never);
+    const now = new Date("2026-12-25T00:00:00Z");
+    const input = (id: string) => ({
+      id,
+      purpose: "SIGN_UP" as const,
+      identifierHmac: "hmac-send-race",
+      codeHmac: `code-${id}`,
+      keyVersion: 1,
+      identityId: null,
+      sessionId: null,
+      maxAttempts: 5,
+      expiresAt: new Date(now.getTime() + 600_000),
+      now,
+    });
+
+    const results = await Promise.allSettled([
+      otp.createChallenge(input("22222222-2222-4222-8222-222222222222")),
+      otp.createChallenge(input("33333333-3333-4333-8333-333333333333")),
+    ]);
+
+    const rejected = results.filter((r) => r.status === "rejected");
+    // Named in the log so a red run says what escaped, not only that one did.
+    if (rejected.length > 0) {
+      console.log("rejected send:", (rejected[0] as PromiseRejectedResult).reason);
+    }
+    expect(rejected).toHaveLength(0);
+
+    const { rows } = await client.query(
+      `select id from auth_otp_challenges
+        where identifier_hmac = 'hmac-send-race' and verified_at is null and consumed_at is null`,
+    );
+    expect(rows).toHaveLength(1);
+  });
+
   it("rotates a refresh token exactly once under concurrency", async () => {
     const store = createDrizzleAuthStore(db as never);
     const now = new Date("2026-12-25T00:00:00Z");
