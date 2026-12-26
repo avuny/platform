@@ -150,6 +150,30 @@ describe("mobile-ui board manifest coverage", () => {
     ]);
   });
 
+  it("shows disabled polarity and no web-only invalid state natively", () => {
+    // State-coverage audit at dev d075a7b5 (issue #65 ungated
+    // slice, fleet post 8084048494): components/checkbox.tsx and
+    // switch.tsx render checked/on + disabled distinctly
+    // (bg-primary/border-primary under opacity-50) — the manifest
+    // showed only one disabled polarity. components/input.tsx
+    // and textarea.tsx put aria-invalid styling inside
+    // Platform.select({ web }) only, so a native "invalid" cell
+    // would photograph a state native does not render (same rule
+    // as the OTP focused case above for focus rings); the web
+    // board keeps invalid. Removing/adding any state turns red.
+    const states = (id: string) =>
+      boardManifest.find((e) => e.id === id)?.states;
+    expect(states("checkbox")).toEqual([
+      "unchecked",
+      "checked",
+      "disabled",
+      "disabled-checked",
+    ]);
+    expect(states("switch")).toEqual(["off", "on", "disabled", "disabled-on"]);
+    expect(states("input")).toEqual(["empty", "filled", "disabled"]);
+    expect(states("textarea")).toEqual(["empty", "filled", "disabled"]);
+  });
+
   it("keeps OTP slots ltr in AR and everything else rtl in AR", () => {
     for (const e of boardManifest) {
       expect(e.direction.en, e.id).toBe("ltr");
