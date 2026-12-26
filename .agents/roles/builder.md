@@ -32,3 +32,6 @@ Job: implement one approved plan as one pull request.
 - After 3 failed attempts, or when the plan turns out to be
   wrong. Write what you tried on the issue and #6, naming
   blocker, owner, need and proposed default.
+
+## Watch reviews — act as a real agent (Khaled, 2026-12-25)
+- Watch reviews and act without prompting: [50-lanes](../rules/50-lanes.md) "Watch reviews" section (every agent, every role). For a builder, opening a PR does not end the job: its reviews are yours to watch and cure.

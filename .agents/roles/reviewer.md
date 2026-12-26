@@ -41,3 +41,6 @@ Skip anything lint already covers.
   coordinator with the blocking findings named.
 - `REJECT`: escalate to the coordinator and Khaled with
   the reason; do not merge.
+
+## Watch reviews
+- Watch reviews and act without prompting: [50-lanes](../rules/50-lanes.md) "Watch reviews" section (every agent, every role).
