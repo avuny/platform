@@ -24,7 +24,19 @@ import { playwrightDefaults } from "@avuny/test-support";
 //   is #84 S4. Exact-head proof for this slice is the quoted local
 //   Playwright/axe run plus captures; CI still runs
 //   lint/typecheck/unit on the head.
+// Persisted tier (#83) is opt-in: TEST_DATABASE_URL (B2 venue) plus
+// ERP_API_E2E_COMMAND naming the API entry command (B3). Without
+// both, config and smoke tier are exactly as before and the
+// persisted spec skips with that named reason.
+const persisted = Boolean(
+  process.env.TEST_DATABASE_URL && process.env.ERP_API_E2E_COMMAND,
+);
 const port = 4173;
+const childEnv = Object.fromEntries(
+  Object.entries(process.env).filter(
+    (entry): entry is [string, string] => entry[1] !== undefined,
+  ),
+);
 const baseURL = process.env.ERP_WEB_E2E_URL ?? `http://localhost:${port}`;
 const defaults = playwrightDefaults({ ci: Boolean(process.env.CI) });
 
@@ -44,12 +56,36 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"] },
     },
   ],
+  ...(persisted ? { globalSetup: "./e2e/global-setup.ts" } : {}),
   webServer: process.env.ERP_WEB_E2E_URL
     ? undefined
-    : {
-        command: `vite build && vite preview --port ${port} --strictPort`,
-        url: baseURL,
-        reuseExistingServer: !process.env.CI,
-        timeout: 120_000,
-      },
+    : [
+        ...(persisted
+          ? [
+              {
+                command: process.env.ERP_API_E2E_COMMAND as string,
+                url: process.env.ERP_API_ORIGIN ?? "http://localhost:4100",
+                reuseExistingServer: false,
+                timeout: 120_000,
+                env: {
+                  ...childEnv,
+                  NODE_ENV: "test",
+                },
+              },
+            ]
+          : []),
+        {
+          command: `vite build && vite preview --port ${port} --strictPort`,
+          url: baseURL,
+          reuseExistingServer: !process.env.CI,
+          timeout: 120_000,
+          env: persisted
+            ? {
+                ...childEnv,
+                ERP_API_ORIGIN:
+                  process.env.ERP_API_ORIGIN ?? "http://localhost:4100",
+              }
+            : childEnv,
+        },
+      ],
 });
