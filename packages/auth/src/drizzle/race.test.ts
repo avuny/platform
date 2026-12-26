@@ -73,7 +73,7 @@ withDatabase("drizzle store races against Postgres", () => {
   it("lets exactly one of two concurrent verifies move a challenge", async () => {
     const otp = createDrizzleOtpStore(db as never);
     const now = new Date("2026-12-25T00:00:00Z");
-    const challenge = await otp.createChallenge({
+    const created = await otp.createChallenge({
       id: "11111111-1111-4111-8111-111111111111",
       purpose: "SIGN_UP",
       identifierHmac: "hmac-1",
@@ -84,7 +84,10 @@ withDatabase("drizzle store races against Postgres", () => {
       maxAttempts: 5,
       expiresAt: new Date(now.getTime() + 600_000),
       now,
+      cooldownSeconds: 0,
     });
+    if (created.kind !== "created") throw new Error("seed challenge was refused");
+    const challenge = created.challenge;
     expect(challenge.id).toBe("11111111-1111-4111-8111-111111111111");
 
     const [a, b] = await Promise.all([
@@ -93,6 +96,47 @@ withDatabase("drizzle store races against Postgres", () => {
     ]);
 
     expect([a, b].filter(Boolean)).toHaveLength(1);
+  });
+
+  it("serialises two concurrent sends for one identifier on the cooldown", async () => {
+    // The cooldown is atomic (plan 4.4). Two sends that arrive together are
+    // serialised on the identifier lock: the winner creates the challenge,
+    // the loser gets the answer a sequential second click gets - too_soon -
+    // and neither a second pending row nor a 23505 out of the partial unique
+    // index can happen. Before the lock the check was read-then-create, so
+    // both sends passed it and the second insert died (run 51937230017).
+    const otp = createDrizzleOtpStore(db as never);
+    const now = new Date("2026-12-25T00:00:00Z");
+    const input = (id: string) => ({
+      id,
+      purpose: "SIGN_UP" as const,
+      identifierHmac: "hmac-send-race",
+      codeHmac: `code-${id}`,
+      keyVersion: 1,
+      identityId: null,
+      sessionId: null,
+      maxAttempts: 5,
+      expiresAt: new Date(now.getTime() + 600_000),
+      now,
+      cooldownSeconds: 60,
+    });
+
+    const results = await Promise.allSettled([
+      otp.createChallenge(input("22222222-2222-4222-8222-222222222222")),
+      otp.createChallenge(input("33333333-3333-4333-8333-333333333333")),
+    ]);
+
+    expect(results.every((r) => r.status === "fulfilled")).toBe(true);
+    const outcomes = results
+      .map((r) => (r as PromiseFulfilledResult<{ kind: string }>).value.kind)
+      .sort();
+    expect(outcomes).toEqual(["created", "too_soon"]);
+
+    const { rows } = await client.query(
+      `select id from auth_otp_challenges
+        where identifier_hmac = 'hmac-send-race' and verified_at is null and consumed_at is null`,
+    );
+    expect(rows).toHaveLength(1);
   });
 
   it("rotates a refresh token exactly once under concurrency", async () => {
@@ -209,6 +253,9 @@ withDatabase("drizzle store races against Postgres", () => {
         id, purpose: "SIGN_UP", identifierHmac, codeHmac: `code-${id}`,
         keyVersion: 1, identityId: null, sessionId: null, maxAttempts: 5,
         expiresAt: new Date(now.getTime() + 900_000), now,
+        // Seeding two challenges for one identifier: the cooldown is the
+        // service's rule, not the fixture's.
+        cooldownSeconds: 0,
       });
       await otp.markVerified(id, now);
     }
