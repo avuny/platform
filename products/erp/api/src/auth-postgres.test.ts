@@ -371,6 +371,45 @@ withDatabase("erp/api auth flows against the migrated schema", () => {
     expect([1, 2]).toContain(Number(row.rows[0].attempts));
   });
 
+  it("refuses further verifies of a verified challenge without counting them", async () => {
+    const fresh = "verified-refusal@example.com";
+    const send = await app.request("/auth/send-otp", json({ identifier: fresh, purpose: "SIGN_UP" }));
+    const { challengeId } = (await send.json()) as { challengeId: string };
+    const code = sent.at(-1)?.code as string;
+    const first = await app.request("/auth/verify-otp", json({ challengeId, code, purpose: "SIGN_UP" }));
+    expect(first.status).toBe(200);
+
+    // Six wrong codes after the challenge is already verified. With the B1
+    // guard every one is refused at the already-verified check, before the
+    // attempt is counted, so the answer stays OTP_EXPIRED and the row is
+    // untouched. Without the guard the attempts accumulate (maxAttempts is
+    // five) and the fifth wrong code consumes the challenge and answers
+    // OTP_ATTEMPTS_EXCEEDED. That difference is the whole point: mutation
+    // run 51937922248 at 5ae30f9 deleted the guard and this file still passed
+    // eight of eight, so the earlier assertion could not tell them apart.
+    for (let i = 0; i < 6; i += 1) {
+      const again = await app.request(
+        "/auth/verify-otp",
+        json({ challengeId, code: "000000", purpose: "SIGN_UP" }),
+      );
+      expect(again.status).toBe(400);
+      expect(((await again.json()) as { error: string }).error).toBe("OTP_EXPIRED");
+    }
+
+    const row = await client.query(
+      "select attempts, consumed_at, verified_at from auth_otp_challenges where id = $1",
+      [challengeId],
+    );
+    expect(Number(row.rows[0].attempts)).toBe(1);
+    expect(row.rows[0].consumed_at).toBeNull();
+    expect(row.rows[0].verified_at).not.toBeNull();
+
+    // The correct code cannot mint a second proof either.
+    const replay = await app.request("/auth/verify-otp", json({ challengeId, code, purpose: "SIGN_UP" }));
+    expect(replay.status).toBe(400);
+    expect(((await replay.json()) as { error: string }).error).toBe("OTP_EXPIRED");
+  });
+
   it("creates one account when two sign-ups race on the same proof", async () => {
     const fresh = "signup-race-one-proof@example.com";
     const { verificationToken } = await proofFor(fresh);
