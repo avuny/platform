@@ -5,7 +5,10 @@ surfaces only. Entitlements register (#149): module registry,
 feature/limit catalog, document-quota types and finite-only limit
 keys in `src/entitlements-register.ts`, consumed through the
 `@avuny/entitlements` kernel vocabulary; catalog/system-plan seed
-values are product data (D-0007), never kernel data.
+values are product data (D-0007), never kernel data. Erp-core
+prep (#53): party/unit/item-category/item constants, types and
+pure invariants in `src/<domain>.ts` with beside-it tests; prep
+only, no schema runtime or persistence claim.
 
 Product-specific package. Inherits root `AGENTS.md`, the product
 `AGENTS.md`, and `.agents/rules/` (boundaries:
