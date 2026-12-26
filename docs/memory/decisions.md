@@ -53,6 +53,12 @@ cannot be found does not count.
 - Decisions 3 (tenancy schema) and 5 (branch protection + 013
   bot identity) are still Khaled's and unruled. Silence is not
   approval.
+- 2026-12-26: sync docs scaffold merged (#180, `fc49769`) —
+  docs only; sync Gate B is still Khaled's and unruled, and
+  the merged docs authorise no implementation. Khaled queue
+  at delta 159 (8085197531): capture route (#179), entry
+  runtime (#175/#162), Gate B, decisions 3/5, O1,
+  brand/digit/font/PWA, N1, SaaS 13, dev-as-default.
 
 ## Auth rulings D-AUTH-05..08 (2026-12-22)
 
