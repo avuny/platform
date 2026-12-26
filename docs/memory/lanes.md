@@ -45,14 +45,16 @@ Roster home is `.agents/roles/ROSTER.md`.
   D-0009); roster home is `.agents/roles/ROSTER.md`.
 
 ## Current trains (2026-12-26, 07:07 EET, delta 159;
-corrected 11:20 EET from the live API and delta 168)
+corrected 11:20 EET from the live API and delta 168; #179
+rows corrected 13:07 EET to name the Codex condition)
 
 Only trains verified at snapshot; every other lane's live
 assignment is on Fleet Sync #6, which wins over this file.
 
 - 005/025/033: reviewer queues; #190 merged `ec3e36a`
-  (07:45); #179 both APPROVED, press held on native captures
-  (Khaled's capture route).
+  (07:45); #179 both APPROVED at `c2372939`, press held on
+  native captures (Khaled's capture route) **and** a Codex
+  record on the exact head (delta 165/168).
 - 009: #187 closed with evidence; documentation-currency
   train **#202** assigned at the 11:00 fleet post (delta 168)
   — findings on #6 before 16:00 EET, PR by 16:10, reviewers
@@ -70,7 +72,8 @@ assignment is on Fleet Sync #6, which wins over this file.
   stays open on the native-captures leg.
 - 032: #189 persisted sign-up rig prep merged `d075a7b`;
   #83 stays open on persisted tier + native captures;
-  PR #179 press held on captures.
+  PR #179 press held on captures and the Codex exact-head
+  record.
 - 039: documentation currency train #192 (reassigned from
   009, delta 159); assistant-reviewer records as routed.
 

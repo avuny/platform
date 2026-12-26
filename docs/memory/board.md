@@ -3,7 +3,7 @@
 Snapshot taken 2026-12-26 ~07:30 EET from the GitHub API and
 coordinator delta 159 (8085197531, 07:07 EET); the #190 and
 dev-tip rows corrected 11:20 EET from the live API after its
-07:45 EET merge.
+07:45 EET merge; the #179 row corrected 13:07 EET, see below.
 **Live state is Fleet Sync issue #6 and the PR list; this file
 is a dated cache, never authority.** If they disagree, trust
 the board and fix this file.
@@ -14,8 +14,15 @@ agent labels; newest #6 comments for assignments/blockers.
 ## Open PR queue (2026-12-26)
 
 - #179 erp-mobile fresh base host (032, #36) `c2372939`,
-  both records APPROVED; press held only on native
-  captures — capture route is Khaled's (delta 159).
+  base `5c882693` (behind dev `5733c5a`); both records
+  APPROVED at that head (005 2026-12-25 21:24Z, 033
+  21:26Z). **Press is held on two conditions, not one:**
+  native captures (capture route is Khaled's, delta 159)
+  **and a Codex record on the exact head** (delta 165 gate;
+  delta 168 lists #179 as Codex-held, SLA ~15:06 EET per
+  delta 172). Earlier text here said "only on native
+  captures", which omitted the Codex condition and would
+  have read as a licence to press on captures alone.
 - #175 draft env/entry (020, #162) `7d406771` — dirty vs
   dev, frozen; entry runtime is Khaled's, default #136
   Worker (delta 159).
