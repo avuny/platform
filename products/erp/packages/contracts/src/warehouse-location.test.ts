@@ -202,6 +202,22 @@ describe("bulk generation", () => {
     expect(planBulkCreate([{ ...levels[2]!, prefix: "bin", count: 1 }])[0]?.code).toBe("BIN01")
     expect(validateBulkLevelInputs(levels)).toBe(true)
   })
+  it("rejects unsafe-integer starts that would emit duplicate codes", () => {
+    const unsafe = [
+      { ...levels[0]!, start: 9007199254740992, count: 2 },
+    ]
+    expect(validateBulkLevelInputs(unsafe)).toBe(false)
+    expect(planBulkCreate(unsafe)).toEqual([])
+    // A safe start whose last suffix crosses the safe range also fails.
+    expect(
+      validateBulkLevelInputs([
+        { ...levels[0]!, start: Number.MAX_SAFE_INTEGER, count: 2 },
+      ])
+    ).toBe(false)
+    expect(countBulkNodes([{ ...levels[0]!, count: 9007199254740992 }])).toBe(
+      Infinity
+    )
+  })
   it("requires strictly increasing ranks from the parent", () => {
     expect(validateBulkLevels("zone", levels)).toBe(true)
     expect(validateBulkLevels("rack", levels)).toBe(false)

@@ -545,11 +545,12 @@ export function validateBulkLevelInputs(
 ): boolean {
   for (const level of levels) {
     if (
-      !Number.isInteger(level.start) ||
+      !Number.isSafeInteger(level.start) ||
       level.start < 0 ||
-      !Number.isInteger(level.count) ||
+      !Number.isSafeInteger(level.count) ||
       level.count < 1 ||
-      !Number.isInteger(level.pad) ||
+      level.count - 1 > Number.MAX_SAFE_INTEGER - level.start ||
+      !Number.isSafeInteger(level.pad) ||
       level.pad < 0 ||
       level.pad > WAREHOUSE_LOCATION_BULK_PAD_MAX
     ) {
@@ -583,7 +584,7 @@ export function validateBulkLevelInputs(
  */
 export function countBulkNodes(levels: readonly BulkLevel[]): number {
   if (
-    levels.some((level) => !Number.isInteger(level.count) || level.count < 1)
+    levels.some((level) => !Number.isSafeInteger(level.count) || level.count < 1)
   ) {
     return Infinity
   }
