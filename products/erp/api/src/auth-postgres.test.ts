@@ -5,6 +5,7 @@ import {
 } from "@avuny/erp-db";
 import { hashPassword } from "@avuny/auth";
 import { createMemoryDelivery } from "@avuny/auth/testing";
+import type { OtpDelivery } from "@avuny/auth";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createErpApiApp } from "./app.js";
 
@@ -64,15 +65,16 @@ withDatabase("erp/api auth flows against the migrated schema", () => {
     await pool.end();
   });
 
-  beforeEach(async () => {
-    await client.query(`truncate table
-      auth_audit_events, auth_throttle, auth_otp_challenges, auth_refresh_tokens,
-      auth_sessions, auth_password_credentials, auth_identity_identifiers, auth_identities
-      restart identity cascade`);
-    clock.at = new Date("2026-12-26T00:00:00Z");
+  // The app under test, over the migrated schema. A test that needs a
+  // different delivery port or a way to await the post-response send builds
+  // its own instance over the same database rather than mutating this one.
+  const buildApp = (
+    deliveryOverride?: OtpDelivery,
+    schedule?: (task: () => Promise<void>) => void,
+  ) => {
     const delivery = createMemoryDelivery();
     sent = delivery.sent;
-    const built = createErpApiApp(
+    return createErpApiApp(
       {
         store: createDrizzleAuthStore(db as never),
         keys,
@@ -82,12 +84,46 @@ withDatabase("erp/api auth flows against the migrated schema", () => {
       {
         otpStore: createDrizzleOtpStore(db as never),
         signUpStore: createDrizzleSignUpStore(db as never),
-        delivery: delivery.delivery,
+        delivery: deliveryOverride ?? delivery.delivery,
+        ...(schedule ? { scheduleAfterResponse: schedule } : {}),
         keys: otpKeys,
         now,
       },
+    ).app;
+  };
+
+  // Counted through the second connection, not through the app's pool: what
+  // a restarted process would read is the database, and that is the point.
+  const accountCount = async (value: string) => {
+    const rows = await client.query(
+      `select count(*)::int as n from auth_identities i
+         join auth_identity_identifiers d on d.identity_id = i.id
+        where d.value_normalised = $1 and d.tombstoned_until is null`,
+      [value],
     );
-    app = built.app;
+    return rows.rows[0].n as number;
+  };
+
+  /** send-otp then verify-otp over HTTP, returning the proof for sign-up. */
+  const proofFor = async (target: string) => {
+    const send = await app.request("/auth/send-otp", json({ identifier: target, purpose: "SIGN_UP" }));
+    expect(send.status).toBe(202);
+    const { challengeId } = (await send.json()) as { challengeId: string };
+    const code = sent.at(-1)?.code as string;
+    expect(code).toEqual(expect.any(String));
+    const verify = await app.request("/auth/verify-otp", json({ challengeId, code, purpose: "SIGN_UP" }));
+    expect(verify.status).toBe(200);
+    const { verificationToken } = (await verify.json()) as { verificationToken: string };
+    return { challengeId, verificationToken };
+  };
+
+  beforeEach(async () => {
+    await client.query(`truncate table
+      auth_audit_events, auth_throttle, auth_otp_challenges, auth_refresh_tokens,
+      auth_sessions, auth_password_credentials, auth_identity_identifiers, auth_identities
+      restart identity cascade`);
+    clock.at = new Date("2026-12-26T00:00:00Z");
+    app = buildApp();
 
     // The one seed: an account that already exists, as the database would
     // hold it. Everything after this is HTTP.
@@ -237,5 +273,163 @@ withDatabase("erp/api auth flows against the migrated schema", () => {
       [fresh],
     );
     expect(identities.rows[0].n).toBe(1); // one account for the value, never a second
+  });
+
+  // ---- #11's two unproven gaps, at the HTTP boundary -------------------
+  //
+  // Both are the same question the memory stores already answer: does the
+  // guarantee hold when the state lives in Postgres and the requests arrive
+  // together rather than in sequence? Each case below states the outcome it
+  // requires and then reads the database directly, because a status code
+  // alone cannot show that only one row moved.
+
+  it("voids the challenge in the database when delivery fails, and records a failure not a send", async () => {
+    const pending: Array<Promise<void>> = [];
+    const failing: OtpDelivery = {
+      send: async () => {
+        throw new Error("smtp refused the message");
+      },
+    };
+    const fresh = "failed-send@example.com";
+    // The same database, a different delivery port, and a collector so the
+    // post-response work is awaited instead of raced with.
+    const failingApp = buildApp(failing, (task) => {
+      pending.push(task());
+    });
+
+    const send = await failingApp.request(
+      "/auth/send-otp",
+      json({ identifier: fresh, purpose: "SIGN_UP" }),
+    );
+    expect(send.status).toBe(202);
+    const { challengeId } = (await send.json()) as { challengeId: string };
+    await Promise.all(pending);
+
+    const row = await client.query(
+      "select consumed_at, verified_at from auth_otp_challenges where id = $1",
+      [challengeId],
+    );
+    expect(row.rows).toHaveLength(1);
+    expect(row.rows[0].consumed_at).not.toBeNull();
+    expect(row.rows[0].verified_at).toBeNull();
+
+    // B5: the delivery that failed is recorded as a failure, and nothing
+    // claims a send that did not happen.
+    const audit = await client.query(
+      "select outcome, metadata from auth_audit_events where event_type = 'otp.sent'",
+    );
+    expect(audit.rows).toHaveLength(1);
+    expect(audit.rows[0].outcome).toBe("failure");
+    expect(audit.rows[0].metadata).toMatchObject({ reason: "delivery_failed" });
+
+    // The void is what a client meets. A wrong code on a live challenge
+    // answers OTP_INVALID; a voided one answers OTP_EXPIRED, so this asserts
+    // the exact error and not merely the 400 the two share.
+    const verify = await failingApp.request(
+      "/auth/verify-otp",
+      json({ challengeId, code: "000000", purpose: "SIGN_UP" }),
+    );
+    expect(verify.status).toBe(400);
+    expect(((await verify.json()) as { error: string }).error).toBe("OTP_EXPIRED");
+  });
+
+  it("issues exactly one proof when two verify-otp requests race on one challenge", async () => {
+    const fresh = "verify-race@example.com";
+    const send = await app.request(
+      "/auth/send-otp",
+      json({ identifier: fresh, purpose: "SIGN_UP" }),
+    );
+    const { challengeId } = (await send.json()) as { challengeId: string };
+    const code = sent.at(-1)?.code as string;
+
+    const [first, second] = await Promise.all([
+      app.request("/auth/verify-otp", json({ challengeId, code, purpose: "SIGN_UP" })),
+      app.request("/auth/verify-otp", json({ challengeId, code, purpose: "SIGN_UP" })),
+    ]);
+    expect([first.status, second.status].sort()).toEqual([200, 400]);
+    const winner = first.status === 200 ? first : second;
+    const loser = first.status === 400 ? first : second;
+    expect(((await winner.json()) as { verificationToken: string }).verificationToken).toEqual(
+      expect.any(String),
+    );
+    expect(((await loser.json()) as { error: string }).error).toBe("OTP_EXPIRED");
+
+    // One verified transition, and the loser refused rather than issued a
+    // second proof. The attempt counter is not pinned to one value, because
+    // both timings are correct and which one happens is the scheduler's: a
+    // loser that arrives after the winner's transition is refused at the
+    // already-verified check before the attempt is counted (B1), and one that
+    // arrives before it counts its attempt and then loses the conditional
+    // transition. Run 51927614136 failed this assertion at 2 and showed 1,
+    // which is the first timing.
+    const row = await client.query(
+      "select verified_at, consumed_at, attempts from auth_otp_challenges where id = $1",
+      [challengeId],
+    );
+    expect(row.rows[0].verified_at).not.toBeNull();
+    expect(row.rows[0].consumed_at).toBeNull();
+    expect([1, 2]).toContain(Number(row.rows[0].attempts));
+  });
+
+  it("creates one account when two sign-ups race on the same proof", async () => {
+    const fresh = "signup-race-one-proof@example.com";
+    const { verificationToken } = await proofFor(fresh);
+
+    const [first, second] = await Promise.all([
+      app.request("/auth/sign-up", json({ verificationToken, identifier: fresh, password: "another-horse-9" })),
+      app.request("/auth/sign-up", json({ verificationToken, identifier: fresh, password: "another-horse-9" })),
+    ]);
+    expect([first.status, second.status].sort()).toEqual([201, 400]);
+    const loser = first.status === 400 ? first : second;
+    expect(((await loser.json()) as { error: string }).error).toBe("VERIFICATION_TOKEN_INVALID");
+    expect(await accountCount(fresh)).toBe(1);
+  });
+
+  it("creates one account when two different proofs for one identifier race", async () => {
+    const fresh = "signup-race-two-proofs@example.com";
+    const first = await proofFor(fresh);
+    // The resend cooldown is 60s and it is the service's own rule, so the
+    // clock moves past it rather than the rule bending. The first challenge
+    // is already verified, so the second send supersedes nothing.
+    clock.at = new Date(clock.at.getTime() + 61_000);
+    const second = await proofFor(fresh);
+    expect(second.verificationToken).not.toBe(first.verificationToken);
+
+    const [a, b] = await Promise.all([
+      app.request("/auth/sign-up", json({ verificationToken: first.verificationToken, identifier: fresh, password: "another-horse-9" })),
+      app.request("/auth/sign-up", json({ verificationToken: second.verificationToken, identifier: fresh, password: "another-horse-9" })),
+    ]);
+    expect([a.status, b.status].sort()).toEqual([201, 401]);
+    const loser = a.status === 401 ? a : b;
+    // Ruled behaviour for a taken identifier: the proof is spent and the
+    // answer is the credentials one, indistinguishable from a bad sign-in.
+    expect(((await loser.json()) as { error: string }).error).toBe("INVALID_CREDENTIALS");
+
+    expect(await accountCount(fresh)).toBe(1);
+    // The loser's account writes rolled back to the savepoint; only its proof
+    // consume and its failure row stuck.
+    const sessions = await client.query(
+      `select count(*)::int as n from auth_sessions s
+         join auth_identity_identifiers d on d.identity_id = s.identity_id
+        where d.value_normalised = $1`,
+      [fresh],
+    );
+    expect(sessions.rows[0].n).toBe(1);
+    const audit = await client.query(
+      "select outcome, metadata from auth_audit_events where event_type = 'auth.sign_up'",
+    );
+    expect(audit.rows.map((r) => r.outcome).sort()).toEqual(["failure", "success"]);
+    expect(audit.rows.find((r) => r.outcome === "failure")?.metadata).toMatchObject({
+      reason: "duplicate",
+    });
+
+    // Both proofs are spent, so neither can create an account on a retry.
+    for (const token of [first.verificationToken, second.verificationToken]) {
+      const retry = await app.request(
+        "/auth/sign-up",
+        json({ verificationToken: token, identifier: fresh, password: "another-horse-9" }),
+      );
+      expect(retry.status).toBe(400);
+    }
   });
 });
