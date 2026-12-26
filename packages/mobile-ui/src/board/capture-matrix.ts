@@ -4,9 +4,9 @@
  * rendering, no Storybook dependency, no host import. Derived from
  * the board manifest so the capture leg cannot drift from the board
  * leg: every manifest entry × state is photographed in EN/AR ×
- * dark/light on the erp/mobile host once that host lands (032 fresh
- * mobile-only PR, superseding #61). Until then this file claims no
- * native rendering and no captures.
+ * dark/light on the erp/mobile host once that host lands (#36 /
+ * PR #179, superseding closed-unmerged PR #61). Until then this
+ * file claims no native rendering and no captures.
  *
  * Route contract (Khaled decision 4, delta 141 / 8073691850):
  * emulator/EAS native captures are accepted; an Expo-web layout

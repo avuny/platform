@@ -48,6 +48,56 @@ describe("mobile-ui native capture matrix", () => {
     }
   });
 
+  it("keeps every filename segment kebab-case and filesystem-safe", () => {
+    // Filename/copy audit at dev 5733c5a0 (issue #65 ungated
+    // slice): uniqueness + template were guarded, the segment
+    // charset was not — a state like "Open Menu" or "a/b" would
+    // have produced an ambiguous or path-escaping capture name
+    // while every test stayed green. All 368 current filenames
+    // already match; a non-kebab id/state turns this red.
+    const segment = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+    for (const entry of boardManifest) {
+      expect(entry.id, entry.id).toMatch(segment);
+      for (const state of entry.states) {
+        expect(state, `${entry.id}/${state}`).toMatch(segment);
+      }
+    }
+    for (const cell of captureMatrix) {
+      expect(cell.fileName, cell.fileName).toMatch(
+        /^[a-z0-9-]+--[a-z0-9-]+--(en|ar)--(dark|light)\.png$/,
+      );
+    }
+  });
+
+  it("shows Arabic copy in AR cells, named identical exceptions only", () => {
+    // Same audit: copy key parity + non-empty were guarded
+    // (board-manifest.test.ts), the script was not — English
+    // copy pasted into `ar` would have satisfied the matrix
+    // while the capture inspection rule ("arabic-inspected")
+    // photographed no Arabic. The only identical EN/AR values
+    // are the shortcut glyph and email fixtures, named here;
+    // any other AR value without Arabic script turns this red.
+    const identicalAllowed = new Set([
+      "dropdown-menu.shortcut",
+      "input.placeholder",
+      "input.value",
+      "sign-in.identifier.placeholder",
+    ]);
+    const arabic = /[\u0600-\u06FF]/;
+    for (const entry of boardManifest) {
+      for (const [key, value] of Object.entries(entry.copy.ar)) {
+        if (identicalAllowed.has(`${entry.id}.${key}`)) {
+          expect(value, `${entry.id}.ar.${key}`).toBe(entry.copy.en[key]);
+        } else {
+          expect(value, `${entry.id}.ar.${key}`).toMatch(arabic);
+          expect(value, `${entry.id}.ar.${key}`).not.toBe(
+            entry.copy.en[key],
+          );
+        }
+      }
+    }
+  });
+
   it("carries direction through: OTP slots ltr in AR, the rest rtl", () => {
     for (const cell of captureMatrix) {
       if (cell.locale === "en") {
