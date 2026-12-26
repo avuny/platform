@@ -1,7 +1,11 @@
 # Board snapshot
 
 Snapshot taken 2026-12-26 ~07:30 EET from the GitHub API and
-coordinator delta 159 (8085197531, 07:07 EET).
+coordinator delta 159 (8085197531, 07:07 EET); the #190 and
+dev-tip rows corrected 11:20 EET from the live API after its
+07:45 EET merge; the #179 row corrected 13:07 EET (Codex
+condition added) and again 13:50 EET (Codex dropped by
+Khaled's 13:47 ruling), see below.
 **Live state is Fleet Sync issue #6 and the PR list; this file
 is a dated cache, never authority.** If they disagree, trust
 the board and fix this file.
@@ -11,29 +15,40 @@ agent labels; newest #6 comments for assignments/blockers.
 
 ## Open PR queue (2026-12-26)
 
-- #190 persisted auth flows (011) `197ad80f`, clean, CI
-  green, 033 + 005 APPROVED at exact head; press held on
-  011's one PR-body lockfile line, cure by 07:35 EET
-  (delta 159).
 - #179 erp-mobile fresh base host (032, #36) `c2372939`,
-  both records APPROVED; press held only on native
-  captures — capture route is Khaled's (delta 159).
+  base `5c882693` (behind dev `5733c5a`); both records
+  APPROVED at that head (005 2026-12-25 21:24Z, 033
+  21:26Z). **Press is held on native captures** (capture
+  route is Khaled's, delta 159). A Codex record was also a
+  press condition between 09:37 and 13:47 EET today; Khaled
+  dropped that gate at 13:47 ("merge ready dual-approved
+  PRs"), so Codex is advisory only from then on and the
+  capture hold is the whole of it. The dates matter here:
+  this row stated the condition wrongly in both directions
+  today, first omitting the Codex gate while it was in force
+  and then keeping it after it was dropped.
 - #175 draft env/entry (020, #162) `7d406771` — dirty vs
   dev, frozen; entry runtime is Khaled's, default #136
   Worker (delta 159).
 - Merged 2026-12-26: #188 erp-contracts prep (#53)
   `e99b28e`, #189 persisted sign-up e2e rig prep (#83)
   `d075a7b`, #191 mobile-ui board state audit (#65)
-  `cf8d93c`. #53, #83 and #65 stay open: #83 on the
-  persisted tier + native captures, #65 on the
-  native-captures leg.
+  `cf8d93c`, #190 persisted auth flows (#10/#11) `ec3e36a`
+  at 07:45. #53, #83 and #65 stay open: #83 on the persisted
+  tier + native captures, #65 on the native-captures leg.
+  **#10/#11**: the HTTP-over-real-Postgres leg is proven in
+  the repo (four flows, drizzle stores, audit row); the
+  **deployable entry leg (#162/PR #175) is still open**, so
+  "proven" here means the handler and store path, not a
+  running process.
 - Merged 2026-12-26 earlier: #180 sync docs scaffold
   (docs only, no implementation authorised) `fc49769`,
   #185 watch-reviews rule `a033aab`, #183 decisions/roles
   currency `f66ef0c`; #187 closed with evidence.
 
-dev `cf8d93c` at snapshot — merged is not shipped; no
-tag/release without Khaled.
+dev `5733c5a` at this correction (was `cf8d93c` at the
+07:30 snapshot) — merged is not shipped; no tag/release
+without Khaled.
 
 ## Standing facts
 
@@ -43,7 +58,13 @@ tag/release without Khaled.
   ordinary, 005 third seat; 039 assistant reviewer for
   documentation records + sampled re-review, ordinary only
   coordinator-routed) merge after exact-head records, CI
-  green; author never merges own PR.
+  green; author never merges own PR. **Codex, CodeRabbit and
+  external reviews are advisory only** (ruling reported at
+  13:47 EET 26 Dec by the coordinator as Khaled's, relayed
+  rather than quoted from his own channel, dropping the 09:37
+  Codex gate); dual exact-head fleet records plus green CI are
+  the binding gate. If his own words differ, they win and this
+  line is the one to correct.
 - Decisions 1, 2 and 4 ruled 2026-12-25 (deltas 129, 141):
   schema, #62 accept-proof, native capture route =
   emulator/EAS. Still Khaled's, unruled (delta 159 queue):
