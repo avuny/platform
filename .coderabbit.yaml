@@ -1,0 +1,8 @@
+# CodeRabbit review policy for this repository.
+# The fleet opens pull requests against dev, not the default branch, and many
+# are opened as drafts. Both are excluded by CodeRabbit's defaults.
+reviews:
+  auto_review:
+    drafts: true
+    base_branches:
+      - "^dev$"
