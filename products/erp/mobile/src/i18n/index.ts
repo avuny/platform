@@ -1,3 +1,7 @@
+// Hermes lacks Intl.PluralRules; the polyfill must load before
+// i18n/ICU so Arabic plural selection works on device
+// (surfaces/mobile/AGENTS.md, issue #36).
+import "intl-pluralrules";
 import { defaultLocale, type Locale } from "@avuny/i18n";
 import i18next from "i18next";
 import ICU from "i18next-icu";

@@ -3,6 +3,9 @@ import ICU from "i18next-icu";
 import { describe, expect, it } from "vitest";
 import { errorMessageValues } from "../features/auth-module/sign-in-schema";
 import { ar, en } from "./resources";
+// Importing the i18n entry loads the Intl.PluralRules polyfill
+// before ICU (Hermes has none); Arabic categories below pin it.
+import "./index";
 
 // en/ar leaf-key parity (contracts carry keys only, D-0004).
 const leafKeys = (value: unknown, prefix = ""): string[] =>
@@ -37,5 +40,15 @@ describe("shell resources", () => {
     expect(arabic).toContain("8");
     expect(arabic).not.toContain("{min}");
     expect(errorMessageValues("auth.invalidCredentials")).toBeUndefined();
+  });
+
+  it("selects Arabic plural categories (zero/one/two/few/many/other)", () => {
+    const rules = new Intl.PluralRules("ar");
+    expect(rules.select(0)).toBe("zero");
+    expect(rules.select(1)).toBe("one");
+    expect(rules.select(2)).toBe("two");
+    expect(rules.select(5)).toBe("few");
+    expect(rules.select(11)).toBe("many");
+    expect(rules.select(100)).toBe("other");
   });
 });
