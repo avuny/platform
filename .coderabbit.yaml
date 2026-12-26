@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# CodeRabbit is a first-pass commenter only in this repository.
+# Its approval or comments never count as a fleet review record and
+# never gate merge; dual exact-head records remain binding (see
+# AGENTS.md and .agents/skills/review/SKILL.md). Agents do not
+# trigger CodeRabbit manually per PR (Khaled ruling 2026-12-26).
+language: en-GB
+reviews:
+  profile: chill
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false
+  review_status: true
+  collapse_walkthrough: true
+  auto_review:
+    enabled: true
+    auto_incremental_review: true
+    drafts: false
+    base_branches:
+      - "^dev$"
+  path_filters:
+    - "!**/pnpm-lock.yaml"
+    - "!**/*.lock"
+    - "!**/generated/**"
+    - "!**/*.generated.*"
+    - "!**/drizzle/meta/*_snapshot.json"
+    - "!tests/**/snapshots/**"
+    - "!docs/decisions/INDEX.md"
+    - "!**/docs/captures/**"
+    - "!**/dist/**"
+    - "!**/coverage/**"

@@ -50,8 +50,9 @@ path you will touch. Nearest wins; exceptions are written explicitly.
 - Version bump = version + changelog entry + proof links, or no
   merge; proof first, bump after, no tag/main/release without
   Khaled: `docs/versioning.md`
-- Reviewing: exact-head verdict evidence checklist, no
-  rubber-stamp approvals: `.agents/skills/review/SKILL.md`
+- Reviewing: exact-head verdicts, no rubber-stamp:
+  `.agents/skills/review/SKILL.md`; CodeRabbit
+  (`.coderabbit.yaml`) first-pass only, never a record/gate.
 - Fleet Sync board: check issue #6 before starting/resuming work;
   post per cadence/shape in `.agents/rules/50-lanes.md`.
 - Watch reviews, act as a real agent, never wait to be prompted (every agent): `.agents/rules/50-lanes.md`.
