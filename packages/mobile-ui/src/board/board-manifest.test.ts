@@ -174,6 +174,122 @@ describe("mobile-ui board manifest coverage", () => {
     expect(states("textarea")).toEqual(["empty", "filled", "disabled"]);
   });
 
+  it("classifies every entry kind exactly as the mirror inventory does", () => {
+    // Manifest copy/state naming audit at dev b98cb6b6 (issue #65
+    // ungated slice after PR #218 pressed): coverage pinned the
+    // ids on disk, but kind was unguarded — flipping a primitive
+    // to rnr-internal (same components/ folder, same source path)
+    // stayed green while the board mislabelled what it renders.
+    // components/mirror-inventory.test.ts names text/icon/
+    // native-only-animated-view as the RNR-internal keeps; the
+    // blocks are the two files under src/blocks. Any other
+    // classification turns this red.
+    const byKind = (kind: string) =>
+      boardManifest
+        .filter((e) => e.kind === kind)
+        .map((e) => e.id)
+        .sort();
+    expect(byKind("rnr-internal")).toEqual([
+      "icon",
+      "native-only-animated-view",
+      "text",
+    ]);
+    expect(byKind("block")).toEqual(["otp", "sign-in"]);
+    expect(byKind("primitive")).toEqual([
+      "alert",
+      "alert-dialog",
+      "avatar",
+      "badge",
+      "button",
+      "card",
+      "checkbox",
+      "dialog",
+      "dropdown-menu",
+      "input",
+      "label",
+      "popover",
+      "select",
+      "separator",
+      "skeleton",
+      "switch",
+      "tabs",
+      "textarea",
+      "tooltip",
+    ]);
+  });
+
+  it("pins the remaining entry states the source defines", () => {
+    // Same audit: button/text/dropdown/select/tabs/otp/checkbox/
+    // switch/input/textarea states were pinned above, the other
+    // fourteen entries were not — dropping e.g. badge "outline"
+    // or sign-in "pending" shrank the capture matrix silently,
+    // because the matrix is derived from this manifest. Each
+    // list below was checked against its source at dev b98cb6b6:
+    // alert/badge variant unions, avatar image+fallback, card
+    // footer export, separator orientation, label disabled,
+    // icon size classes, sign-in isPending/errorMessage, and
+    // closed/open for the four overlay primitives. Removing,
+    // renaming or adding a state turns this red.
+    const states = (id: string) =>
+      boardManifest.find((e) => e.id === id)?.states;
+    expect(states("alert")).toEqual(["default", "destructive"]);
+    expect(states("alert-dialog")).toEqual(["closed", "open"]);
+    expect(states("avatar")).toEqual(["image", "fallback"]);
+    expect(states("badge")).toEqual([
+      "default",
+      "secondary",
+      "destructive",
+      "outline",
+    ]);
+    expect(states("card")).toEqual(["default", "with-footer"]);
+    expect(states("dialog")).toEqual(["closed", "open"]);
+    expect(states("label")).toEqual(["default", "disabled"]);
+    expect(states("popover")).toEqual(["closed", "open"]);
+    expect(states("separator")).toEqual(["horizontal", "vertical"]);
+    expect(states("skeleton")).toEqual(["loading"]);
+    expect(states("tooltip")).toEqual(["closed", "open"]);
+    expect(states("icon")).toEqual(["default", "small", "large"]);
+    expect(states("native-only-animated-view")).toEqual(["mounted"]);
+    expect(states("sign-in")).toEqual([
+      "empty",
+      "filled",
+      "pending",
+      "error",
+    ]);
+  });
+
+  it("keeps copy keys camelCase/dotted and EN copy Latin-script", () => {
+    // Same audit: AR copy script is guarded in
+    // capture-matrix.test.ts, EN copy was not — Arabic pasted
+    // into `en` (a locale swap) or a punctuation-only EN value
+    // photographed as the labelled fixture while every test
+    // stayed green. Copy key naming was likewise unguarded:
+    // keys are camelCase, dotted only for nested block fields
+    // (sign-in identifier.label); a kebab/space key would drift
+    // from the props the board passes copy through. All 73 EN
+    // values and keys at dev b98cb6b6 already satisfy this
+    // (dropdown-menu shortcut "⌘E" carries a Latin letter, so
+    // no exception is needed); a swap or drift turns this red.
+    const keyPattern = /^[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)*$/;
+    expect(keyPattern.test("groupLabel")).toBe(true);
+    expect(keyPattern.test("identifier.label")).toBe(true);
+    expect(keyPattern.test("group-label")).toBe(false);
+    expect(keyPattern.test("Group Label")).toBe(false);
+    for (const e of boardManifest) {
+      for (const [key, value] of Object.entries(e.copy.en)) {
+        expect(key, `${e.id}.en.${key}`).toMatch(keyPattern);
+        expect(
+          /\p{Script=Latin}/u.test(value),
+          `${e.id}.en.${key}`,
+        ).toBe(true);
+        expect(
+          /\p{Script=Arabic}/u.test(value),
+          `${e.id}.en.${key}`,
+        ).toBe(false);
+      }
+    }
+  });
+
   it("keeps OTP slots ltr in AR and everything else rtl in AR", () => {
     for (const e of boardManifest) {
       expect(e.direction.en, e.id).toBe("ltr");
