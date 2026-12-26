@@ -449,10 +449,9 @@ export function createDrizzleOtpStore(db: Db): OtpStore {
     // design rather than re-running the insert.
     async createChallenge(input) {
       return db.transaction(async (tx) => {
-        // Advisory transaction lock, keyed on the identifier and purpose:
-        // released by the commit or rollback, so no lock can leak.
-        await tx.execute(sql`
-          select pg_advisory_xact_lock(hashtextextended(${"otp:" + input.identifierHmac + ":" + input.purpose}, 0))`);
+        // MUTATION (probe only, never to merge): the advisory lock removed,
+        // so two concurrent sends both pass the cooldown check below.
+        void sql;
         if (input.cooldownSeconds > 0) {
           const last = await tx.execute(sql`
             select created_at from auth_otp_challenges
