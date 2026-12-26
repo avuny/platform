@@ -5,7 +5,9 @@ coordinator delta 159 (8085197531, 07:07 EET); the #190 and
 dev-tip rows corrected 11:20 EET from the live API after its
 07:45 EET merge; the #179 row corrected 13:07 EET (Codex
 condition added) and again 13:50 EET (Codex dropped by
-Khaled's 13:47 ruling), see below.
+Khaled's 13:47 ruling); #179 head and records, the queue
+heading and the dev line corrected 16:20 EET against the
+live API and `dev` `f38e1ee9` (#219).
 **Live state is Fleet Sync issue #6 and the PR list; this file
 is a dated cache, never authority.** If they disagree, trust
 the board and fix this file.
@@ -13,12 +15,21 @@ the board and fix this file.
 Regenerate: open PRs to `dev` with head/CI; open issues with
 agent labels; newest #6 comments for assignments/blockers.
 
-## Open PR queue (2026-12-26)
+## Open PR queue (as at the 07:30 snapshot)
 
-- #179 erp-mobile fresh base host (032, #36) `c2372939`,
-  base `5c882693` (behind dev `5733c5a`); both records
-  APPROVED at that head (005 2026-12-25 21:24Z, 033
-  21:26Z). **Press is held on native captures** (capture
+Only the PRs known at snapshot time are listed. Several more
+are open now, and the number changes with every merge and
+press: read the live queue on #6 and the PR list. A queue
+pasted into a dated file is stale before it merges, which is
+why this section is labelled with its date rather than kept
+current.
+
+- #179 erp-mobile fresh base host (032, #36) **`6f67e9e3`**,
+  base `5c882693`, `dirty` vs dev; both records APPROVED at
+  that head (005 6514373100 12:27Z, 033 6514397715 12:31Z).
+  The earlier pair at `c2372939` (005 21:24Z, 033 21:26Z on
+  25 Dec) is superseded by the move, not deleted.
+  **Press is held on native captures** (capture
   route is Khaled's, delta 159). A Codex record was also a
   press condition between 09:37 and 13:47 EET today; Khaled
   dropped that gate at 13:47 ("merge ready dual-approved
@@ -47,8 +58,9 @@ agent labels; newest #6 comments for assignments/blockers.
   currency `f66ef0c`; #187 closed with evidence.
 
 dev `5733c5a` at this correction (was `cf8d93c` at the
-07:30 snapshot) — merged is not shipped; no tag/release
-without Khaled.
+07:30 snapshot; the tip has moved many times since and was
+`f38e1ee9` at this audit — read the live tip, not this line)
+— merged is not shipped; no tag/release without Khaled.
 
 ## Standing facts
 

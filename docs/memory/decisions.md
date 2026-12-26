@@ -53,17 +53,13 @@ cannot be found does not count.
 - Decisions 3 (tenancy schema) and 5 (branch protection + 013
   bot identity) are still Khaled's and unruled. Silence is not
   approval.
-- 2026-12-26: Codex gate ruled (Khaled, 09:37 EET, relayed
-  in coordinator delta 165 / 8087785251) — no PR merges to
-  `dev` without a Codex review record on the exact head, with
-  the dual fleet records and green CI; a new head voids the
-  Codex record, CodeRabbit and fleet records do not substitute,
-  4-hour SLA, no exception without Khaled's word for that PR and
-  head. Binding text and pointers land via #199 (039); this is
-  the dated index entry, not a second copy of the rule.
-  **SUPERSEDED the same day at 13:47 EET — see the next entry.**
-  The gate is kept here as history because it was in force for
-  four hours and shaped the queue; it is not the current rule.
+- 2026-12-26: Codex gate ruled (Khaled, 09:37 EET, delta 165 /
+  8087785251) — a Codex record on the exact head was a merge
+  condition, 4h SLA, no exception without his word for that PR
+  and head. **SUPERSEDED at 13:47 the same day, next entry**;
+  kept as history because it shaped the queue for four hours.
+  Trimmed to the ruling and its fate under the 120-line budget
+  (#219); the full text is in git history.
 - 2026-12-26: Codex gate **dropped** (Khaled, 13:47 EET, in
   chat, relayed in coordinator delta 8092207694): "Drop Codex
   hold, merge ready dual-approved PRs". Codex review is
@@ -86,12 +82,27 @@ cannot be found does not count.
   matter, so the entry is written to be corrected by them and
   not to stand against them. Nothing here authorises a merge
   that the dual records and green CI do not already support.
+- 2026-12-26: one binding review skill file ruled (Khaled,
+  14:02 EET, coordinator delta 8092460887): `.agents/skills/
+  review/SKILL.md` is the sole binding home for the review
+  checklist, the invalid-approval rule, the merge gate, the
+  external-advisory disposition and the escaped-defect audit;
+  rules, roles and `AGENTS.md` carry one-line pointers only.
+  Binding text lives there, not here — this is the dated
+  index line.
+- 2026-12-26: external deep review directed (Khaled, 14:03
+  EET, recorded by 011 in 8092488508): trigger the external
+  pass when a PR is ready, in parallel with the dual fleet
+  records, never as a gate; findings and disposition go on
+  the PR at the exact head; a valid P0/P1 is cured before
+  merge, a P2 gets a named owner and cure or a Khaled waiver;
+  4h then escalate; a new head re-triggers it. Advisory only,
+  and it substitutes for nothing. Home: the review skill
+  file's external-review section.
 - 2026-12-26: sync docs scaffold merged (#180, `fc49769`) —
-  docs only; sync Gate B is still Khaled's and unruled, and
-  the merged docs authorise no implementation. Khaled queue
-  as at delta 168 (8089377630): capture route (#179), entry
-  runtime (#175/#162), Gate B, decisions 3/5, O1,
-  brand/digit/font/PWA, N1, SaaS 13, dev-as-default.
+  docs only, no implementation authorised; sync Gate B is
+  still Khaled's and unruled. Queue as at delta 168
+  (8089377630), unchanged since and carried on #6.
 
 ## Auth rulings D-AUTH-05..08 (2026-12-22)
 
