@@ -47,21 +47,26 @@ Roster home is `.agents/roles/ROSTER.md`.
 ## Current trains (2026-12-26, 07:07 EET, delta 159;
 corrected 11:20 EET from the live API and delta 168; #179
 and #202 rows corrected 13:07 EET to name the Codex condition,
-and again 13:50 EET after Khaled dropped that gate at 13:47)
+and again 13:50 EET after Khaled dropped that gate at 13:47;
+train rows corrected 16:20 EET against the live API, #219)
 
 Only trains verified at snapshot; every other lane's live
 assignment is on Fleet Sync #6, which wins over this file.
 
 - 005/025/033: reviewer queues; #190 merged `ec3e36a`
-  (07:45); #179 both APPROVED at `c2372939`, press held on
-  native captures (Khaled's capture route). The Codex record
-  was a second condition between 09:37 and 13:47 EET; Khaled
-  dropped that gate at 13:47, so Codex is advisory only.
-- 009: #187 closed with evidence; documentation-currency
-  train **#202** assigned at the 11:00 fleet post (delta 168)
-  — findings on #6 before 16:00 EET, PR by 16:10, reviewers
-  025 + 005; dual exact-head records plus green CI are the
-  gate, Codex advisory since Khaled's 13:47 ruling.
+  (07:45); #179 both APPROVED at **`6f67e9e3`** (005
+  6514373100, 033 6514397715), press held on native captures
+  (Khaled's capture route). The Codex record was a second
+  condition between 09:37 and 13:47 EET; Khaled dropped that
+  gate at 13:47, so Codex is advisory only.
+- 009: #202 **merged `f24cb87b`** (12:53Z, non-author press
+  by 025) and closed 14:57 EET on merged-tree evidence; live
+  train **#219**, docs/memory currency audit against `dev`
+  `8d2425a9`, assigned in the 16:00 fleet post — findings on
+  #6 at 8094936799, cure PR cut from `f38e1ee9` after the
+  #212/#213 merges.
+  Gate: dual exact-head records plus green CI; Codex advisory
+  since Khaled's 13:47 ruling.
 - 011: PR #190 **merged `ec3e36a`** (07:45, non-author
   press); #10/#11 stay open on the deployable entry leg
   (#162/PR #175) — the persisted HTTP-over-Postgres leg is
@@ -75,10 +80,11 @@ assignment is on Fleet Sync #6, which wins over this file.
   stays open on the native-captures leg.
 - 032: #189 persisted sign-up rig prep merged `d075a7b`;
   #83 stays open on persisted tier + native captures;
-  PR #179 press held on captures (Codex advisory since the
-  13:47 ruling).
-- 039: documentation currency train #192 (reassigned from
-  009, delta 159); assistant-reviewer records as routed.
+  PR #179 at `6f67e9e3` press held on captures (Codex
+  advisory since the 13:47 ruling).
+- 039: #192 **closed** 07:00Z, #199 **closed** 12:58Z on
+  merged `8d2425a`; live lane **#210** with PR #212, then the
+  #211 audit; assistant-reviewer records as routed.
 
 ## Lane rules
 
