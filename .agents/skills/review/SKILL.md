@@ -254,3 +254,55 @@ on #6.
   around it. Changes-requested is a good verdict.
 - Reviewing your own cure, your own lane, or under a hold:
   refuse and route to the other reviewer/coordinator.
+
+## 12. Audit-proven miss classes (baseline #210, 2026-12-26)
+
+Baseline: 13 PRs, external-only valid 31/34 (P0 1, P1 13,
+P2 17), fleet-only 27, external false positives 0, escaped 2.
+Each step below cites its baseline; executing it is part of a
+valid approval (step 8) when the PR shape matches.
+
+- **Bypass enumeration (adversarial, 10 misses).** For every
+  guard, ban or validator, table every surface that can defeat
+  it and probe each row: entry points, env/config overrides
+  (#195 `ERP_WEB_E2E_URL`), syntactic forms — literal,
+  template, variable, commented-out (#206 dynamic imports,
+  #200 commented import), mixed/boundary inputs (#201 English
+  copy + Arabic punctuation U+061F), config-semantics
+  replacement (flat-config preset replacing root selectors,
+  #206). A row unprobed is named not-verified with why.
+- **Vocabulary table (cross-document, 8 misses).** When
+  documents define a shared interface, compare every registry,
+  status, error and lifecycle vocabulary cell by cell across
+  all documents, not spot-checks (#180: 11 external-only on an
+  approved head). Config/header ruling provenance is checked
+  against the board ruling it cites (#198 header conflict).
+  Counter-vs-actor pairs must agree on the same inputs (#194).
+- **Hostile boundaries (security/concurrency/idempotency, 6).**
+  Probe numeric edges (unsafe integer, precision at 2^53,
+  fractional counts, caps and resource exhaustion — #194),
+  replay after retention expiry (#180 P0 duplicate
+  application), and every URL/DB/env surface the guard does
+  not check (#195 `TEST_DATABASE_URL`). A cap seen and
+  dismissed as caller-side is a blocking finding unless a
+  ruling names the caller duty.
+- **Row-by-row criteria (criteria, 5).** A criterion covering
+  a list is verified row by row with the rows shown; asserting
+  it from the summary is an invalid approval (#176 owners
+  asserted, falsified). A guard-purpose bypass or an
+  incomplete gate statement in a snapshot agents read is
+  blocking, never non-blocking/next-pass (#203, #200).
+- **Evidence freshness (evidence, 2).** Source pins (commit,
+  version) named and re-verified live; PR-body checklist state
+  re-checked against live records/CI at verdict time (#198,
+  #180 unpinned books commit).
+- **Mutation pin (tests/proof).** For guard-wiring PRs, delete
+  or disable the wiring call: a test must go red, else the
+  wiring is unproven (#195, 29/29 green without the call).
+  Probe sets include the boundary case between the two
+  passing classes, not only each class alone (#201).
+- **Symbol-level migration diff (books-first).** Divergence
+  lists are symbol-level, not file-level: omitted and added
+  symbols named individually (#194: 5 omitted, 4 added
+  unnamed). Consumer run paths enumerated — CI, e2e, fresh-
+  clone dev — before export-shape changes approve (#206).
