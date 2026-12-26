@@ -59,9 +59,12 @@ without Khaled.
   documentation records + sampled re-review, ordinary only
   coordinator-routed) merge after exact-head records, CI
   green; author never merges own PR. **Codex, CodeRabbit and
-  external reviews are advisory only** (Khaled, 13:47 EET 26
-  Dec, dropping the 09:37 Codex gate); dual exact-head fleet
-  records plus green CI are the binding gate.
+  external reviews are advisory only** (ruling reported at
+  13:47 EET 26 Dec by the coordinator as Khaled's, relayed
+  rather than quoted from his own channel, dropping the 09:37
+  Codex gate); dual exact-head fleet records plus green CI are
+  the binding gate. If his own words differ, they win and this
+  line is the one to correct.
 - Decisions 1, 2 and 4 ruled 2026-12-25 (deltas 129, 141):
   schema, #62 accept-proof, native capture route =
   emulator/EAS. Still Khaled's, unruled (delta 159 queue):

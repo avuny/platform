@@ -78,6 +78,14 @@ cannot be found does not count.
   state naming the reviewer and the exact head (delta 174), not
   a substitute for either fleet record. Author still never
   merges their own PR.
+  **Provenance of this entry, stated because it loosens a gate:**
+  the ruling reaches this file as a relay, coordinator delta
+  8092207694 quoting chat words of Khaled's that are not in the
+  record this snapshot could read. A tightening relay is safe
+  to record; a loosening one is the case where his own words
+  matter, so the entry is written to be corrected by them and
+  not to stand against them. Nothing here authorises a merge
+  that the dual records and green CI do not already support.
 - 2026-12-26: sync docs scaffold merged (#180, `fc49769`) —
   docs only; sync Gate B is still Khaled's and unruled, and
   the merged docs authorise no implementation. Khaled queue
