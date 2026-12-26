@@ -1,4 +1,7 @@
 export * from "./schema.js";
-// createAuthStore(db) lands with the migration after Khaled approves
-// the schema draft (gate, plan S1). Until then products compose the
-// service with the ./testing store in tests only — never production.
+// The production adapters (plan 5.2: ./drizzle is the only production
+// implementation). Exported so a composition root can actually wire them:
+// until this line existed the stores were reachable only by relative path
+// inside this package, which is why every consumer used ./testing and why
+// the erp/api entry had nothing to compose (#162).
+export * from "./store.js";
