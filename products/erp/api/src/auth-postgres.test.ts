@@ -371,6 +371,41 @@ withDatabase("erp/api auth flows against the migrated schema", () => {
     expect([1, 2]).toContain(Number(row.rows[0].attempts));
   });
 
+  it("answers a concurrent second send with the cooldown at the route, one code delivered", async () => {
+    // #207's cure made the cooldown atomic inside the store transaction. Its
+    // body named the pre-cure 500 as inferred from the store-level 23505
+    // rather than captured at the route, so this case captures the route's
+    // answer: two sends that arrive together must resolve the way a
+    // sequential second click does - one 202, one 429 - and only the
+    // winner's code may reach the delivery port.
+    const pending: Array<Promise<void>> = [];
+    const collectingApp = buildApp(undefined, (task) => {
+      pending.push(task());
+    });
+    const request = json({ identifier: "send-race@example.com", purpose: "SIGN_UP" });
+    const [first, second] = await Promise.all([
+      collectingApp.request("/auth/send-otp", request),
+      collectingApp.request("/auth/send-otp", request),
+    ]);
+
+    expect([first.status, second.status].sort()).toEqual([202, 429]);
+    const loser = first.status === 429 ? first : second;
+    expect(((await loser.json()) as { error: string }).error).toBe("OTP_RESEND_TOO_SOON");
+
+    // Exactly one delivery, and it belongs to the winner: a second code
+    // would be dead on arrival because the loser's insert replaced the
+    // winner's challenge.
+    await Promise.all(pending);
+    expect(sent).toHaveLength(1);
+
+    // And one pending challenge in the database, not two.
+    const pendingRows = await client.query(
+      `select count(*)::int as n from auth_otp_challenges
+        where verified_at is null and consumed_at is null`,
+    );
+    expect(pendingRows.rows[0].n).toBe(1);
+  });
+
   it("refuses further verifies of a verified challenge without counting them", async () => {
     const fresh = "verified-refusal@example.com";
     const send = await app.request("/auth/send-otp", json({ identifier: fresh, purpose: "SIGN_UP" }));
