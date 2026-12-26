@@ -312,6 +312,97 @@ describe("mobile-ui board manifest coverage", () => {
     }
   });
 
+  it("pins the exact copy keys every entry carries", () => {
+    // Board-guard audit at dev efc652f3 (issue #65 ungated leg
+    // after PR #222 pressed): EN/AR key parity, camelCase naming
+    // and script guards were pinned, but the key set itself was
+    // not — renaming e.g. badge `label` to `caption` in both
+    // locales, or dropping sign-in `errorMessage`, stayed green
+    // while the native board lost the labelled fixture its
+    // states (pending/error) exist to photograph. Each list
+    // below is the exact key set at dev efc652f3; adding,
+    // dropping or renaming a key in either locale turns red.
+    const keys = (id: string) => {
+      const e = boardManifest.find((x) => x.id === id);
+      return {
+        en: Object.keys(e?.copy.en ?? {}).sort(),
+        ar: Object.keys(e?.copy.ar ?? {}).sort(),
+      };
+    };
+    const expected: Record<string, string[]> = {
+      alert: ["description", "title"],
+      "alert-dialog": ["cancel", "confirm", "description", "title"],
+      avatar: ["fallback", "label"],
+      badge: ["label"],
+      button: ["label"],
+      card: ["description", "footer", "title"],
+      checkbox: ["label"],
+      dialog: ["close", "description", "title"],
+      "dropdown-menu": [
+        "archive",
+        "card",
+        "cash",
+        "duplicate",
+        "edit",
+        "emailReceipt",
+        "groupLabel",
+        "more",
+        "printReceipt",
+        "refund",
+        "remove",
+        "shortcut",
+        "trigger",
+      ],
+      input: ["label", "placeholder", "value"],
+      label: ["label"],
+      popover: ["body", "trigger"],
+      select: [
+        "acme",
+        "closedBranch",
+        "groupLabel",
+        "label",
+        "nile",
+        "placeholder",
+      ],
+      separator: ["after", "before"],
+      skeleton: ["label"],
+      switch: ["label"],
+      tabs: [
+        "activity",
+        "activityBody",
+        "overview",
+        "overviewBody",
+        "settings",
+      ],
+      textarea: ["label", "placeholder", "value"],
+      tooltip: ["body", "trigger"],
+      icon: ["label"],
+      "native-only-animated-view": ["label"],
+      text: ["body"],
+      "sign-in": [
+        "description",
+        "errorMessage",
+        "forgotPasswordLabel",
+        "identifier.label",
+        "identifier.placeholder",
+        "password.label",
+        "password.placeholder",
+        "signUpLabel",
+        "signUpPrompt",
+        "submitLabel",
+        "submittingLabel",
+        "title",
+      ],
+      otp: ["errorMessage", "label"],
+    };
+    expect(Object.keys(expected).sort()).toEqual(
+      boardManifest.map((e) => e.id).sort(),
+    );
+    for (const [id, want] of Object.entries(expected)) {
+      expect(keys(id), id).toEqual({ en: want, ar: want });
+    }
+  });
+
   it("keeps OTP slots ltr in AR and everything else rtl in AR", () => {
     for (const e of boardManifest) {
       expect(e.direction.en, e.id).toBe("ltr");
