@@ -270,22 +270,44 @@ describe("mobile-ui board manifest coverage", () => {
     // values and keys at dev b98cb6b6 already satisfy this
     // (dropdown-menu shortcut "⌘E" carries a Latin letter, so
     // no exception is needed); a swap or drift turns this red.
+    // Cure (039 CHANGES_REQUESTED 6515481630 on PR #222): the
+    // first cut required only some Latin letter and no
+    // Arabic-script character, so mixed boundary values passed
+    // — Arabic punctuation (U+061F), tatweel (U+0640), an
+    // Arabic diacritic, or Cyrillic/CJK letters appended to
+    // English. Mirror of the AR-side bypass cured in PR #201:
+    // every letter must be Latin-script, at least one letter
+    // must exist, and no character from an Arabic Unicode
+    // block may appear at all (punctuation, marks and tatweel
+    // carry Script=Common, so a script check alone misses
+    // them).
     const keyPattern = /^[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)*$/;
     expect(keyPattern.test("groupLabel")).toBe(true);
     expect(keyPattern.test("identifier.label")).toBe(true);
     expect(keyPattern.test("group-label")).toBe(false);
     expect(keyPattern.test("Group Label")).toBe(false);
+    const arabicBlock =
+      /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/u;
+    const isLatinEnCopy = (value: string) => {
+      const letters = [...value].filter((ch) => /\p{L}/u.test(ch));
+      return (
+        letters.length > 0 &&
+        letters.every((ch) => /\p{Script=Latin}/u.test(ch)) &&
+        !arabicBlock.test(value)
+      );
+    };
+    expect(isLatinEnCopy("⌘E")).toBe(true);
+    expect(isLatinEnCopy("Sign in…")).toBe(true);
+    expect(isLatinEnCopy("Save؟")).toBe(false);
+    expect(isLatinEnCopy("Save ـ")).toBe(false);
+    expect(isLatinEnCopy("Saveً")).toBe(false);
+    expect(isLatinEnCopy("Save Сохранить")).toBe(false);
+    expect(isLatinEnCopy("Save中文")).toBe(false);
+    expect(isLatinEnCopy("…")).toBe(false);
     for (const e of boardManifest) {
       for (const [key, value] of Object.entries(e.copy.en)) {
         expect(key, `${e.id}.en.${key}`).toMatch(keyPattern);
-        expect(
-          /\p{Script=Latin}/u.test(value),
-          `${e.id}.en.${key}`,
-        ).toBe(true);
-        expect(
-          /\p{Script=Arabic}/u.test(value),
-          `${e.id}.en.${key}`,
-        ).toBe(false);
+        expect(isLatinEnCopy(value), `${e.id}.en.${key}`).toBe(true);
       }
     }
   });
