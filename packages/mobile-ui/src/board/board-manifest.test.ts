@@ -403,6 +403,54 @@ describe("mobile-ui board manifest coverage", () => {
     }
   });
 
+  it("pins the exact copy values every entry carries", () => {
+    // Board-guard audit at dev 73dbf3e6 (issue #65 ungated leg
+    // after PR #223 pressed, named in the 21:00 EET fleet
+    // reaction): exact copy keys, naming and EN/AR script were
+    // pinned, but the values under those keys were not —
+    // swapping e.g. alert-dialog cancel/confirm values, or
+    // drifting badge `label` to another Latin word, stayed
+    // green while the native board photographed the wrong
+    // labelled fixture. Each value below is the exact fixture
+    // at dev 73dbf3e6, read against board-manifest.ts source;
+    // any value drift in either locale turns red.
+    const expected: Record<
+      string,
+      { en: Record<string, string>; ar: Record<string, string> }
+    > = {
+      "alert": { en: { "title": "Heads up", "description": "Stock is running low." }, ar: { "title": "تنبيه", "description": "المخزون يقترب من النفاد." } },
+      "alert-dialog": { en: { "title": "Delete item?", "description": "This cannot be undone.", "cancel": "Cancel", "confirm": "Delete" }, ar: { "title": "حذف العنصر؟", "description": "لا يمكن التراجع عن هذا الإجراء.", "cancel": "إلغاء", "confirm": "حذف" } },
+      "avatar": { en: { "fallback": "LH", "label": "Layla Hassan" }, ar: { "fallback": "لح", "label": "ليلى حسن" } },
+      "badge": { en: { "label": "Paid" }, ar: { "label": "مدفوع" } },
+      "button": { en: { "label": "Save changes" }, ar: { "label": "حفظ التغييرات" } },
+      "card": { en: { "title": "Invoice 1042", "description": "Due in 7 days", "footer": "View invoice" }, ar: { "title": "فاتورة 1042", "description": "تستحق خلال 7 أيام", "footer": "عرض الفاتورة" } },
+      "checkbox": { en: { "label": "Email me a receipt" }, ar: { "label": "أرسل لي إيصالاً بالبريد" } },
+      "dialog": { en: { "title": "Edit profile", "description": "Update your display name.", "close": "Close" }, ar: { "title": "تعديل الملف الشخصي", "description": "حدّث اسم العرض.", "close": "إغلاق" } },
+      "dropdown-menu": { en: { "trigger": "Actions", "edit": "Edit", "duplicate": "Duplicate", "remove": "Delete", "refund": "Refund", "groupLabel": "Invoice", "emailReceipt": "Email receipt", "printReceipt": "Print receipt", "cash": "Cash", "card": "Card", "more": "More", "archive": "Archive", "shortcut": "⌘E" }, ar: { "trigger": "إجراءات", "edit": "تعديل", "duplicate": "تكرار", "remove": "حذف", "refund": "استرداد", "groupLabel": "الفاتورة", "emailReceipt": "إيصال بالبريد", "printReceipt": "طباعة الإيصال", "cash": "نقداً", "card": "بطاقة", "more": "المزيد", "archive": "أرشفة", "shortcut": "⌘E" } },
+      "input": { en: { "label": "Email", "placeholder": "name@company.com", "value": "layla@company.com" }, ar: { "label": "البريد الإلكتروني", "placeholder": "name@company.com", "value": "layla@company.com" } },
+      "label": { en: { "label": "Warehouse" }, ar: { "label": "المستودع" } },
+      "popover": { en: { "trigger": "Details", "body": "Ships from Cairo warehouse." }, ar: { "trigger": "التفاصيل", "body": "يُشحن من مستودع القاهرة." } },
+      "select": { en: { "label": "Company", "placeholder": "Choose a company", "acme": "Acme Trading", "nile": "Nile Supplies", "groupLabel": "Active companies", "closedBranch": "Closed branch" }, ar: { "label": "الشركة", "placeholder": "اختر شركة", "acme": "شركة الأفق للتجارة", "nile": "النيل للتوريدات", "groupLabel": "الشركات النشطة", "closedBranch": "فرع مغلق" } },
+      "separator": { en: { "before": "Above", "after": "Below" }, ar: { "before": "أعلاه", "after": "أسفله" } },
+      "skeleton": { en: { "label": "Loading invoice" }, ar: { "label": "جارٍ تحميل الفاتورة" } },
+      "switch": { en: { "label": "Notifications" }, ar: { "label": "الإشعارات" } },
+      "tabs": { en: { "overview": "Overview", "activity": "Activity", "overviewBody": "Summary", "activityBody": "Recent events", "settings": "Settings" }, ar: { "overview": "نظرة عامة", "activity": "النشاط", "overviewBody": "الملخص", "activityBody": "الأحداث الأخيرة", "settings": "الإعدادات" } },
+      "textarea": { en: { "label": "Notes", "placeholder": "Add a note", "value": "Deliver after 6 pm." }, ar: { "label": "ملاحظات", "placeholder": "أضف ملاحظة", "value": "التوصيل بعد الساعة 6 مساءً." } },
+      "tooltip": { en: { "trigger": "Help", "body": "Tax is included." }, ar: { "trigger": "مساعدة", "body": "الضريبة مشمولة." } },
+      "icon": { en: { "label": "Search" }, ar: { "label": "بحث" } },
+      "native-only-animated-view": { en: { "label": "Animated container" }, ar: { "label": "حاوية متحركة" } },
+      "text": { en: { "body": "The quick brown fox." }, ar: { "body": "نص عربي للمعاينة." } },
+      "sign-in": { en: { "title": "Sign in", "description": "Use your work email.", "identifier.label": "Email", "identifier.placeholder": "name@company.com", "password.label": "Password", "password.placeholder": "Your password", "submitLabel": "Sign in", "submittingLabel": "Signing in…", "signUpPrompt": "New here?", "signUpLabel": "Create account", "forgotPasswordLabel": "Forgot password?", "errorMessage": "Email or password is incorrect." }, ar: { "title": "تسجيل الدخول", "description": "استخدم بريد العمل.", "identifier.label": "البريد الإلكتروني", "identifier.placeholder": "name@company.com", "password.label": "كلمة المرور", "password.placeholder": "كلمة المرور", "submitLabel": "تسجيل الدخول", "submittingLabel": "جارٍ تسجيل الدخول…", "signUpPrompt": "جديد هنا؟", "signUpLabel": "إنشاء حساب", "forgotPasswordLabel": "نسيت كلمة المرور؟", "errorMessage": "البريد أو كلمة المرور غير صحيحة." } },
+      "otp": { en: { "label": "Verification code", "errorMessage": "That code is incorrect." }, ar: { "label": "رمز التحقق", "errorMessage": "هذا الرمز غير صحيح." } },
+    };
+    expect(Object.keys(expected).sort()).toEqual(
+      boardManifest.map((e) => e.id).sort(),
+    );
+    for (const e of boardManifest) {
+      expect(e.copy, e.id).toEqual(expected[e.id]);
+    }
+  });
+
   it("keeps OTP slots ltr in AR and everything else rtl in AR", () => {
     for (const e of boardManifest) {
       expect(e.direction.en, e.id).toBe("ltr");
