@@ -15,15 +15,35 @@
 # an owning seat. An unowned path is a defect, fixed at
 # intake — a PR that adds a new top-level, package, or
 # product path adds its CODEOWNERS line in the same PR.
-packages/sync/ @avuny
-packages/ui-tokens/ @avuny
-packages/web-ui/ @avuny
-packages/mobile-ui/ @avuny
-packages/contracts/ @avuny
-packages/auth/ @avuny
-packages/lint-config/ @avuny
-packages/tsconfig/ @avuny
-products/workout/ @avuny
-products/erp/ @avuny
-.agents/ @avuny
-.github/ @avuny
+* @avuny
+/.agents/ @avuny
+/.github/ @avuny
+/docs/ @avuny
+/scripts/ @avuny
+/surfaces/ @avuny
+/tests/ @avuny
+/products/erp/ @avuny
+/products/workout/ @avuny
+/packages/api-client/ @avuny
+/packages/attachment/ @avuny
+/packages/auth/ @avuny
+/packages/contracts/ @avuny
+/packages/db-tools/ @avuny
+/packages/entitlements/ @avuny
+/packages/hono/ @avuny
+/packages/i18n/ @avuny
+/packages/jobs/ @avuny
+/packages/lint-config/ @avuny
+/packages/logger/ @avuny
+/packages/messaging/ @avuny
+/packages/mobile-ui/ @avuny
+/packages/sync/ @avuny
+/packages/sync-client/ @avuny
+/packages/sync-contracts/ @avuny
+/packages/sync-server/ @avuny
+/packages/test-support/ @avuny
+/packages/tsconfig/ @avuny
+/packages/ui-tokens/ @avuny
+/packages/utils/ @avuny
+/packages/web-ui/ @avuny
+/packages/zod/ @avuny

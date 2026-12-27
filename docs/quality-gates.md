@@ -28,12 +28,29 @@ a merge and are never cited as a pass.
 
 Not enabled. D-0009 deferred merge queue and preview
 deploys, revisit 2027-01-20 from staging/CI evidence. The
-trigger to adopt is PR volume above ~5/day, when serialising
+trigger to adopt is PR volume above 5/day (>5/day, plan
+§10/§15.3 — already met at ~21 merges/day, 21–27 Dec, but a
+met trigger does not override the D-0009 deferral), when serialising
 integration (lockfile and generated-file conflicts) through a
 queue that validates against the current integration head
 beats manual sequencing. Adopting it is a settings change
 (below) plus a decision record superseding the D-0009
 deferral — not a code change in this repo.
+
+## Integration branch — always staging-releasable (§8.3)
+
+`dev` is the integration branch and must always be
+staging-releasable: every merge to `dev` leaves it in a state
+that could be deployed to staging as-is — required checks
+green on the merged head, migrations applicable, no
+half-landed slice that needs a follow-up merge to become
+coherent. A change that would leave `dev` not
+staging-releasable does not merge until it is whole, however
+green its own checks are; staging-releasability is a merge
+gate, not a release-time cleanup. (Staging itself does not
+exist yet, U-5; this rule binds the branch state now so the
+environment, when it lands, deploys `dev` without a
+stabilisation phase.)
 
 ## Settings-only flags (owner applies, API verifies)
 
