@@ -1,7 +1,9 @@
 # Daily digest workflow
 
-Status: DRAFT pending Khaled's approval of the operating
-system. One digest per day is the owner's whole interface
+Status: approved — operating system approved by Khaled
+(decision 16, 2026-12-27 20:40 EET); effective on landing
+(merge order #256, #257 before #255, then #258–#264).
+One digest per day is the owner's whole interface
 to flow: outcome, what became usable, blockers with
 owners, decisions needed. The owner reads one artefact
 per day, not a board.

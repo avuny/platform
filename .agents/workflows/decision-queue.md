@@ -1,7 +1,9 @@
 # Decision queue workflow
 
-Status: DRAFT pending Khaled's approval of the operating
-system. Reserved decisions are owner-only (see
+Status: approved — operating system approved by Khaled
+(decision 16, 2026-12-27 20:40 EET); effective on landing
+(merge order #256, #257 before #255, then #258–#264).
+Reserved decisions are owner-only (see
 [20-owner-only](../rules/20-owner-only.md)): product scope
 and business logic, architecture patterns, statutory and
 financial figures, production and `dev → main`, secrets

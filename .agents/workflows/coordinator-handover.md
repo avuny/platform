@@ -1,7 +1,9 @@
 # Coordinator handover workflow
 
-Status: DRAFT pending Khaled's approval of the operating
-system. The coordinator acts under its own bot identity,
+Status: approved — operating system approved by Khaled
+(decision 16, 2026-12-27 20:40 EET); effective on landing
+(merge order #256, #257 before #255, then #258–#264).
+The coordinator acts under its own bot identity,
 never the owner's login; delegated voice is labelled as
 delegation, and owner rulings are cited with the owner's
 own message and timestamp.

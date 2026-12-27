@@ -2,8 +2,10 @@
 
 Operating procedures for agents (human-readable). CI enforcement
 lives in `.github/workflows/`; do not duplicate it here.
-Status: DRAFT pending Khaled's approval of the operating
-system; until then, the cadence rules on `dev` govern.
+Status: approved — operating system approved by Khaled
+(decision 16, 2026-12-27 20:40 EET); effective on landing
+(merge order #256, #257 before #255, then #258–#264).
+Until landing, the cadence rules on `dev` govern.
 
 - `lane.md` — one task: context bundle, pull assignment,
   expiry/reclaim, definition of done.

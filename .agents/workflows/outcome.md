@@ -1,7 +1,9 @@
 # Outcome workflow
 
-Status: DRAFT pending Khaled's approval of the operating
-system. One global product outcome is in flight at a time;
+Status: approved — operating system approved by Khaled
+(decision 16, 2026-12-27 20:40 EET); effective on landing
+(merge order #256, #257 before #255, then #258–#264).
+One global product outcome is in flight at a time;
 a second starts only when the first is accepted on staging
 or formally killed by the owner. Foundation work enters
 only as a named dependency of the active outcome or a

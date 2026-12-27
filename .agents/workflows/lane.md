@@ -1,8 +1,9 @@
 # Lane workflow
 
-Status: DRAFT pending Khaled's approval of the operating
-system. Until then, the cadence rules on `dev` govern;
-this file must not be applied on silence or relay.
+Status: approved — operating system approved by Khaled
+(decision 16, 2026-12-27 20:40 EET); effective on landing
+(merge order #256, #257 before #255, then #258–#264).
+Until landing, the cadence rules on `dev` govern.
 Binding lanes rule: [50-lanes](../rules/50-lanes.md).
 
 ## 1. Context bundle
