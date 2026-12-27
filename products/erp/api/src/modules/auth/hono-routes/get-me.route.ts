@@ -1,9 +1,12 @@
-import { authErrorMessageKey, authErrorSchema } from "@avuny/auth/contracts";
-import { requireAuthFromHeader } from "@avuny/auth/hono";
+import { authErrorSchema } from "@avuny/auth/contracts";
 import { createRoute, type OpenAPIHono } from "@hono/zod-openapi";
+import type { Context } from "hono";
 import { z } from "@avuny/zod";
 import type { AuthModuleDeps } from "../deps.js";
-import { translateAuthError } from "../../../intl/auth-messages.js";
+import {
+  createRequireAuth,
+  type AuthContextEnv,
+} from "../require-auth.middleware.js";
 
 // One createRoute + handler per file (issue #174, books
 // hono-routes shape cleaned). Behaviour unchanged from the former
@@ -35,24 +38,11 @@ export function registerGetMeRoute(
   app: OpenAPIHono,
   deps: Pick<AuthModuleDeps, "auth">,
 ): void {
+  // Auth is checked once, in route middleware (#174); the handler
+  // only reads the typed context user the middleware proved.
+  app.use("/auth/me", createRequireAuth(deps));
   app.openapi(meRoute, async (c) => {
-    const result = await requireAuthFromHeader(
-      deps.auth,
-      c.req.header("authorization"),
-    );
-    if (!result.ok) {
-      return c.json(
-        {
-          error: result.error,
-          messageKey: authErrorMessageKey[result.error],
-          msg: translateAuthError(
-            result.error,
-            c.req.header("accept-language") ?? null,
-          ),
-        },
-        401,
-      );
-    }
-    return c.json(result.data, 200);
+    const user = (c as Context<AuthContextEnv>).get("user");
+    return c.json(user, 200);
   });
 }
