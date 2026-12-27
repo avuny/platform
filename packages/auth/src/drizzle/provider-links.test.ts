@@ -20,6 +20,14 @@ import { createDrizzleAuthStore, uuidv7 } from "./store.js";
 // 2. a real sign-in on an existing email writes no provider link, and the
 //    service exposes no provider or linking entry point to write one.
 //
+// Criterion 6 is therefore only PARTIALLY met by this file, and it says so
+// rather than implying otherwise: the schema half is proven directly, the
+// no-auto-linking half is not. Password sign-in is the only sign-in flow
+// that exists, so what is proven there is that password sign-in creates no
+// link - not that a provider sign-in presenting an email that matches an
+// existing identity refuses implicit linking. That refusal case lands with
+// the S4 provider flow (external review 8115837020 on #247).
+//
 // Each assertion fails if the thing it guards is removed: drop an index and
 // the duplicate inserts below succeed; drop the check and the closed-list
 // insert succeeds; wire auto-linking into sign-in and the row count is no
@@ -147,8 +155,10 @@ withDatabase("provider links against Postgres", () => {
     const store = createDrizzleAuthStore(db as never);
     const service = createAuthService({ store, keys });
 
-    // No provider or linking entry point exists on the service: if one is
-    // added, this fails and the refusal case above has to be written with it.
+    // Shape check only, not evidence: it passes if a linking path arrives
+    // under a name this regex misses, so it is a cheap tripwire on the
+    // service surface and nothing more. The real guard against auto-linking
+    // is the provider-flow refusal case that lands with S4.
     expect(Object.keys(service).filter((name) => /provider|link/i.test(name))).toEqual([]);
 
     const identityId = uuidv7();
