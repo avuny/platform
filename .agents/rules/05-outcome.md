@@ -54,10 +54,10 @@ means, no ceremony waits).
 ## Platform-native first (§2.3)
 
 Prefer platform primitives in this exact order:
-1. branch protection; 2. required checks; 3. CODEOWNERS;
+1. branch protection; 2. required checks; 3. CODEOWNERS (file);
 4. merge queue; 5. labels; 6. projects/boards;
 7. issue templates; 8. environments with protection rules;
-9. CODEOWNERS-required review; 10. auto-merge. Custom
+9. CODEOWNERS-required review (enforcement of 3); 10. auto-merge. Custom
 bots only where the platform has no primitive, and then
 small, single-purpose and deletable.
 

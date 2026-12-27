@@ -12,7 +12,8 @@ happen, however fast it was.
 
 ## 0. Before opening the diff
 
-1. Re-read Fleet Sync #226 latest comments: queue order, holds,
+1. Interim until structured state exists (`55-state.md`):
+   re-read Fleet Sync #226 latest comments: queue order, holds,
    coordinator assignments, sensitive flag. A hold stops the
    review; pressing over it is never the reviewer's call.
 2. Confirm you are eligible: not the author, not the lane owner,
