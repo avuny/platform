@@ -151,3 +151,98 @@ export interface JobQueue {
 export interface SqlExecutor {
   query<Row>(text: string, params?: readonly unknown[]): Promise<{ rows: Row[] }>
 }
+
+/**
+ * Transactional outbox (#140 slice 11B, design decisions 2 + 9).
+ * The event commits in the same transaction as the business state
+ * change; the relay delivers at-least-once and marks
+ * `published_at` only after the consumer accepts, so a relay crash
+ * between delivery and mark redelivers and the consumer's dedupe
+ * on `idempotencyKey` makes the effect exactly-once. This is the
+ * server outbox; the client offline outbox in `packages/sync` is a
+ * different mechanism.
+ */
+
+export type OutboxEventStatus = "pending" | "published" | "dead"
+
+export interface OutboxEventRecord {
+  id: string
+  aggregateType: string
+  aggregateId: string
+  eventType: string
+  payload: unknown
+  idempotencyKey: string
+  status: OutboxEventStatus
+  attempts: number
+  nextAttemptAt: Date
+  lastError: string | null
+  createdAt: Date
+  publishedAt: Date | null
+}
+
+export interface InsertOutboxEventInput {
+  aggregateType: string
+  aggregateId: string
+  /**
+   * Stable event-type key (e.g. `invoice.issued`). `otp` event
+   * types are refused: OTP codes never enter the outbox, it would
+   * store plaintext codes.
+   */
+  eventType: string
+  /** JSON payload, max 64 KB. Reference row ids, never blobs, never OTP codes or secrets. */
+  payload: unknown
+  /**
+   * Derived from the business fact; unique. Duplicate insert is a
+   * no-op returning the existing event, and consumers deduplicate
+   * redelivery on this key.
+   */
+  idempotencyKey: string
+}
+
+export interface InsertOutboxResult {
+  event: OutboxEventRecord
+  /** False when the idempotency key already existed and the existing event was returned. */
+  created: boolean
+}
+
+/**
+ * Delivery target wired by the product (job enqueue or provider
+ * call). Resolving means acceptance — only then does the relay
+ * mark the event published. Throwing schedules a retry with
+ * backoff; after 8 attempts the event is dead. The consumer must
+ * be safe to run twice for the same event and deduplicate on
+ * `event.idempotencyKey`: delivery is at-least-once by design.
+ */
+export type OutboxConsumer = (event: OutboxEventRecord) => Promise<void>
+
+export interface RelayOutboxInput {
+  /** Default 20, matching the job claim batch. */
+  batchSize?: number
+  /**
+   * Claim visibility window in seconds, default 60. A crashed
+   * relay's events are claimable again after it; a consumer
+   * slower than the window may be redelivered concurrently.
+   */
+  leaseSeconds?: number
+  now?: Date
+}
+
+export interface RelayOutboxResult {
+  claimed: number
+  published: number
+  /** Failed this pass, retry scheduled with backoff. */
+  retried: number
+  /** Dead-lettered this pass (attempts exhausted, or otp event type). */
+  dead: number
+}
+
+export interface OutboxRelay {
+  /**
+   * Claims due unpublished events oldest-first with
+   * `FOR UPDATE SKIP LOCKED` (concurrent relays never receive the
+   * same event inside the lease window), delivers each to the
+   * consumer, and marks `published_at` only after acceptance.
+   * Scheduling (every minute) belongs to the dispatcher slice.
+   */
+  relayOnce(input?: RelayOutboxInput): Promise<RelayOutboxResult>
+}

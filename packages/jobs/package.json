@@ -5,7 +5,7 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "private": true,
-  "description": "Universal Postgres job queue: idempotent enqueue, SKIP LOCKED claim with lease + fencing, retry classes, dead-letter. No provider SDK; products own their database and wire the executor.",
+  "description": "Universal Postgres job queue + transactional outbox: idempotent enqueue, SKIP LOCKED claim with lease + fencing, retry classes, dead-letter, insert-in-transaction outbox with at-least-once relay. No provider SDK; products own their database and wire the executor.",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
