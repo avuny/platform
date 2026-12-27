@@ -1,0 +1,75 @@
+/* Storybook design-board host values for @avuny/mobile-ui (issue
+   #65 slice, coordinator delta 197): the board is the first host of
+   the mobile mirror, so it owns palette values exactly like an app
+   global.css (40-theme two-layer contract; components carry role
+   names only). Shape mirrors books apps/mobile/global.css
+   (@layer theme, @variant light/dark, --color-<role>); values are
+   the platform board palette (books globals.css verbatim via
+   packages/web-ui/.storybook/board.css) for every role the mobile
+   components use, so web and mobile boards photograph the same
+   palette. Web-rendered proof only — no native claim; native
+   captures stay gated on PR #179 + the Khaled EAS/device route.
+   Named pending Khaled decision 4 (digit/Arabic font/brand):
+   proposed default is these books values + Noto Sans Arabic +
+   Latin digits; silence is not approval. */
+@import "tailwindcss";
+@import "uniwind";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/noto-sans-arabic";
+@source "../src";
+
+@theme {
+  --font-sans: "Geist Variable", "Noto Sans Arabic Variable", ui-sans-serif,
+    system-ui, sans-serif;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+}
+
+@layer theme {
+  :root {
+    @variant light {
+      --color-background: oklch(0.984 0.004 276);
+      --color-foreground: oklch(0.205 0.032 276);
+      --color-card: oklch(1 0 0);
+      --color-card-foreground: oklch(0.205 0.032 276);
+      --color-popover: oklch(1 0 0);
+      --color-popover-foreground: oklch(0.205 0.032 276);
+      --color-primary: oklch(0.5 0.19 276);
+      --color-primary-foreground: oklch(0.99 0 0);
+      --color-secondary: oklch(0.962 0.007 276);
+      --color-secondary-foreground: oklch(0.285 0.034 276);
+      --color-muted: oklch(0.966 0.006 276);
+      --color-muted-foreground: oklch(0.515 0.026 276);
+      --color-accent: oklch(0.955 0.021 276);
+      --color-accent-foreground: oklch(0.36 0.171 276);
+      --color-destructive: oklch(0.575 0.215 25);
+      --color-destructive-foreground: oklch(1 0 0);
+      --color-border: oklch(0.925 0.008 276);
+      --color-input: oklch(0.9 0.01 276);
+      --color-ring: oklch(0.64 0.152 276);
+    }
+    @variant dark {
+      --color-background: oklch(0.165 0.015 276);
+      --color-foreground: oklch(0.968 0.006 276);
+      --color-card: oklch(0.205 0.017 276);
+      --color-card-foreground: oklch(0.968 0.006 276);
+      --color-popover: oklch(0.225 0.019 276);
+      --color-popover-foreground: oklch(0.968 0.006 276);
+      --color-primary: oklch(0.54 0.181 276);
+      --color-primary-foreground: oklch(0.99 0 0);
+      --color-secondary: oklch(0.265 0.019 276);
+      --color-secondary-foreground: oklch(0.955 0.006 276);
+      --color-muted: oklch(0.255 0.017 276);
+      --color-muted-foreground: oklch(0.705 0.022 276);
+      --color-accent: oklch(0.285 0.049 276);
+      --color-accent-foreground: oklch(0.86 0.067 276);
+      --color-destructive: oklch(0.685 0.19 22);
+      --color-destructive-foreground: oklch(0.2 0.02 22);
+      --color-border: oklch(1 0 0 / 8%);
+      --color-input: oklch(1 0 0 / 12%);
+      --color-ring: oklch(0.67 0.162 276);
+    }
+  }
+}

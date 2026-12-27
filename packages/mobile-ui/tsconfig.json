@@ -1,7 +1,7 @@
 {
   "extends": "@avuny/tsconfig/base.json",
   "compilerOptions": {
-    "lib": ["ES2022"],
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "jsx": "react-jsx",
     "module": "ESNext",
     "moduleResolution": "bundler",
@@ -11,6 +11,6 @@
       "@avuny/mobile-ui/*": ["./src/*"]
     }
   },
-  "include": ["src", "vitest.config.ts", "uniwind-types.d.ts"],
+  "include": ["src", "vitest.config.ts", "uniwind-types.d.ts", ".storybook"],
   "exclude": ["node_modules", "dist"]
 }
