@@ -1,7 +1,9 @@
 # Owner-only areas
 
 > Approved expansion 2026-12-27 (decision 16, Khaled
-> 2026-12-27 20:40 EET); effective on landing. The
+> own voice 2026-12-27 21:23 EET, coordinator delta 237
+> on board #226; 20:40 EET relay is history, not the
+> ruling of record); effective on landing. The
 > reserved list below restates existing owner-only
 > practice plus plan §4.2; additions bind on landing.
 > Existing practice governs until this lands; sibling

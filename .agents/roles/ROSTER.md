@@ -13,7 +13,8 @@ changes role.
 ## [Owner](owner.md)
 - Khaled (human) — outcome, scope, date, reserved
   decisions (`20-owner-only.md`), kill/descope. Role file
-  approved 2026-12-27 (decision 16, Khaled 20:40 EET);
+  approved 2026-12-27 (decision 16, Khaled own voice
+  21:23 EET, delta 237; 20:40 relay is history);
   effective on landing.
 
 ## [Coordinator](coordinator.md)

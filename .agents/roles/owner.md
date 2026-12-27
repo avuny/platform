@@ -1,7 +1,9 @@
 # Owner
 
-> Approved 2026-12-27 (decision 16, Khaled 2026-12-27
-> 20:40 EET); effective on landing. Existing practice
+> Approved 2026-12-27 (decision 16, Khaled own voice
+> 2026-12-27 21:23 EET, coordinator delta 237 on board
+> #226; 20:40 EET relay is history, not the ruling of
+> record); effective on landing. Existing practice
 > governs until this lands; sibling parts effective when
 > their PR lands (merge order #256, #257 before #255,
 > then #258–#264).
@@ -20,13 +22,9 @@ builds, reviews, merges or micromanages lanes.
 
 ## Reserved decisions
 
-Owner only, by explicit recorded ruling: the full list is
-`20-owner-only.md` (product scope and business logic,
-architecture patterns, statutory/financial figures,
-production and `dev -> main`, secrets and external
-permissions, pricing/billing policy, gate overrides,
-kill/descope, coordinator appointment and charter
-changes). Silence is never approval.
+Owner only, by explicit recorded ruling: the full list
+lives once in `20-owner-only.md` and is not copied here.
+Silence is never approval.
 
 ## Interface
 
