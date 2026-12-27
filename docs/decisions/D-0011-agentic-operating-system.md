@@ -1,10 +1,12 @@
 # D-0011 — Agentic operating system
 
-Date: 2026-12-27. Status: PROPOSED, pending Khaled. Nothing
-in this record is binding until Khaled rules on it; silence
-is not approval. Source: coordinator-rule plan (agentic
-repository operating system, normative target-state design
-for owner approval), census of avuny/platform 21–27 Dec 2026.
+Date: 2026-12-27. Status: accepted — operating system
+approved by Khaled (decision 16, 2026-12-27 20:40 EET):
+"I approve the OS"; effective on landing (merge order
+#256, #257 before #255, then #258–#264). Source:
+coordinator-rule plan (agentic repository operating system,
+normative target-state design, approved by the owner),
+census of avuny/platform 21–27 Dec 2026.
 
 ## Context
 
@@ -29,7 +31,10 @@ re-verified here.
 
 ## Decision summary
 
-Adopt the operating system as target state: one global
+Adopted: the operating system as target state, approved by
+Khaled (decision 16, 2026-12-27 20:40 EET), effective on
+landing (merge order #256, #257 before #255, then
+#258–#264): one global
 outcome, pull assignment with WIP limits and parking,
 structured state over comments, event-driven exceptions with
 one daily digest, risk-tiered review, staging definition of
@@ -55,7 +60,7 @@ mechanism has exactly one home; homes link, never copy.
 | Merger seat | `.agents/roles/merger.md` (os-rules-roles) |
 | Builder specialisations (planner/documentation/cleaner) | `.agents/roles/planner.md`, `documentation.md`, `cleaner.md` (existing files; mapping in ROSTER/README, os-rules-roles) |
 | Automation seat | roster row only, no role file (ROSTER.md, os-rules-roles); runbook below |
-| Review tiers T0–T3, exact-head and author rules | [`.agents/skills/review/SKILL.md`](../../.agents/skills/review/SKILL.md) §9 — sole binding home for review (branch `bot-037/os-gates`, DRAFT vs D-0009) |
+| Review tiers T0–T3, exact-head and author rules | [`.agents/skills/review/SKILL.md`](../../.agents/skills/review/SKILL.md) §9 — sole binding home for review (branch `bot-037/os-gates`; approved tiers supersede D-0009's risk-tiering rejection — see Conflicts and repeals) |
 | Outcome workflow | `.agents/workflows/outcome.md` (branch `bot-037/os-workflows`) |
 | Lane workflow | `.agents/workflows/lane.md` (os-workflows) |
 | Daily digest workflow + schema | `.agents/workflows/digest.md` (os-workflows) |
@@ -75,12 +80,12 @@ mechanism has exactly one home; homes link, never copy.
 | Decision register format, defaults, relay, expiry, supersedes | [`README.md`](README.md) in this directory |
 | This adoption record | this file |
 
-Sibling-branch homes above are drafted on the named branches
-from base `84020ab`; until they merge, the path names are the
-agreed homes, not yet files on `dev`. This table is the
-complete home list as of the cure pass — every rule, role,
-workflow, template, runbook, metrics, plan, and gate home
-drafted for this operating system appears above.
+Sibling-branch homes above land on the named branches
+from base `84020ab`; until each merges, the path names are
+the agreed homes, not yet files on `dev`. This table is the
+complete home list — every rule, role, workflow, template,
+runbook, metrics, plan, and gate home for this operating
+system appears above.
 
 Merge order: `bot-037/os-owner` (#256) and
 `bot-037/os-lanes` (#257) merge before
@@ -93,38 +98,44 @@ references `.agents/roles/owner.md`, which only #256
 supplies, so landing #255 first would leave that pointer
 dangling on `dev`. Guidance-check does not catch backtick
 path references, so this order is declared here, not
-machine-enforced.
+machine-enforced. Then #258–#264 land. The operating system
+is effective on landing in that order.
 
 ## Conflicts and repeals
 
-Approval of this record must rule on each conflict; none is
-resolved by this record alone.
+Khaled's approval (decision 16, 2026-12-27 20:40 EET) rules
+on each conflict as follows; the repeals take effect on
+landing (merge order #256, #257 before #255, then
+#258–#264).
 
-- **Dual record / no auto-merge vs T0–T1.** Binding today:
-  dual fleet exact-head records on every PR, no auto-merge,
-  and D-0009 rejected risk-tiering docs to one review
-  (revisit 2027-01-02). The T0 auto-merge / T1 single-record
-  table in the review skill is DRAFT until Khaled supersedes
-  that rejection.
+- **Dual record / no auto-merge vs T0–T1.** Resolved by
+  approval: the T0 auto-merge / T1 single-record tier table
+  in the review skill is approved and supersedes D-0009's
+  rejection of risk-tiering docs to one review (revisit
+  2027-01-02), effective on landing; dual records remain
+  required at T2/T3. Until landing, dual records on every PR
+  and no auto-merge remain binding. Enabling the auto-merge
+  setting is an owner settings action for Khaled (below);
+  approval does not claim the setting is already enabled.
 - **Narration cadence vs event-driven state.** Fleet posts,
   reaction windows, and heartbeat obligations in the lanes
   rule conflict with parking and exception-only notification.
   Repealing them — including parked agents' heartbeat
-  obligations — needs Khaled's explicit ruling; until then
-  the cadence stands.
+  obligations — repealed by Khaled's approval, effective on
+  landing; until landing the cadence stands.
 - **Coordinator identity.** Coordinator posting under the
   owner login conflicts with one bot identity per seat.
   Provisioning the coordinator bot is settings-only (below).
 - **Board as state.** Status living in board comments
   conflicts with structured state in issues, labels, checks,
   and registers; board successor/freeze procedure is replaced
-  only on approval.
+  on landing.
 - **Press/hold merge decisions** are replaced by gates plus
   merge queue only when the queue exists (deferred, below).
 - **Identity-exception labels** are abolished as routine on
-  approval; every action is attributable to a seat.
+  landing; every action is attributable to a seat.
 - **Prep/speculative inventory** without a consumer and an
-  expiry date stops entering the queue on approval.
+  expiry date stops entering the queue on landing.
 - **Not repealed:** D-0009 stands where this record does not
   name a conflict — settings-first sequencing, CODEOWNERS-
   required review deferred to 2027-02-01 or an org with
@@ -145,8 +156,10 @@ calls: `docs/quality-gates.md` (sibling PR).
   `Postgres (migrate + db tests)`.
 - Dismiss stale reviews on new head; 2 approvals from the
   reviewer pool, no single reviewer mandatory.
-- Auto-merge off and merge queue off until Khaled rules on
-  the T0/T1 conflict and the D-0009 deferral respectively.
+- Auto-merge approved for T0, but the setting remains off
+  until Khaled enables it as an owner settings action and
+  the enabled state is API-verified; merge queue off until
+  the D-0009 deferral revisit.
 - Bot identity per seat, including the coordinator. Labels
   as state vocabulary only as D-0009 allows: assignees +
   project-board state machine were rejected by D-0009 (bots
@@ -157,8 +170,9 @@ calls: `docs/quality-gates.md` (sibling PR).
 
 The plan's unmapped register, complete. Each item waits for
 its named ruling or trigger rather than landing as process
-ahead of need. U-6 and U-8 are resolved on sibling branches,
-pending approval of this record; the rest remain open.
+ahead of need. U-6 and U-8 are resolved on sibling branches
+and ratified by Khaled's approval, effective on landing;
+the rest remain open.
 
 - **U-1 — CODEOWNERS vs bot seats.** Fleet seats are GitHub
   App bots, not users or teams, so they cannot be named as
@@ -174,13 +188,13 @@ pending approval of this record; the rest remain open.
   collision.
 - **U-3 — Decision-queue storage:** permanent home unnamed
   (issue, project, or register file). Interim home ruled in
-  the os-workflows draft (#258): one labelled issue per entry
-  (`decision-queue` label, fields in body), enumerable by
-  label today; label creation owed at adoption. Permanent
+  the os-workflows workflow (#258): one labelled issue per
+  entry (`decision-queue` label, fields in body), enumerable
+  by label today; label creation owed on landing. Permanent
   storage and SLA measurement remain unruled.
 - **U-4 — Digest + metrics destination:** daily issue,
   discussion, committed file, or Pages — unnamed; retention
-  rule needed. Digest workflow drafted (os-workflows),
+  rule needed. Digest workflow in os-workflows (#258),
   destination not ruled.
 - **U-5 — Staging environment:** does not exist. Host,
   secrets, and environment protection are owner-reserved;
@@ -190,7 +204,7 @@ pending approval of this record; the rest remain open.
   Cleaner/documentation/planner are builder specialisations,
   merger and slice lead have own files, owner has own file
   (os-owner), automation is a roster row not a role file.
-  Approval of this record ratifies or reopens it.
+  Ratified by Khaled's approval, effective on landing.
 - **U-7 — Unnamed people:** coordinator alternate, human
   successor, merger seat holder. The repo can hold names
   once Khaled appoints; until then the roster has holes.
@@ -217,17 +231,21 @@ pending approval of this record; the rest remain open.
   (revisit 2027-01-09). Without a declarative home the state
   vocabulary drifts from its checklist.
 - **U-14 — `35-configuration.md` dependency:** cited as
-  landed in the plan draft, absent on base `84020ab`
+  landed in the plan (os-plan), absent on base `84020ab`
   (PR #246 branch only, with D-0010). Land #246 first or
   re-home the seed-vs-admin configuration row.
 
 Blocking for Phase 1–2: U-1, U-3, U-4, U-14.
 
-## Consequences of approval
+## Consequences
 
-On Khaled's approval this record becomes accepted, the
-sibling PRs land in dependency order, settings are applied
-and API-verified, and the repeals above take effect as
-ruled. Until then every current rule — dual records, no
-auto-merge, cadence, board — remains binding exactly as
-written, and this record authorises no change by itself.
+This record is accepted (approved by Khaled, decision 16,
+2026-12-27 20:40 EET). The sibling PRs land in the merge
+order above (#256, #257 before #255, then #258–#264); on
+landing the repeals above take effect as ruled.
+Settings enablement (branch protection, auto-merge) remains
+an owner settings action for Khaled, applied and
+API-verified separately; nothing here claims those settings
+are already enabled. Until landing every current rule —
+dual records, no auto-merge, cadence, board — remains
+binding exactly as written.
