@@ -136,23 +136,31 @@ withDatabase("revoke path timing oracle against Postgres", () => {
       restart identity cascade`);
   });
 
-  const seedIdentity = async (): Promise<string> => {
-    const id = uuidv7();
+  // Identity and session are seeded in one statement on purpose. The
+  // package's Postgres files run in parallel and `race.test.ts` truncates
+  // these same tables in its own beforeEach, so two separate inserts leave
+  // a window where the identity can be truncated away before the session
+  // lands. That window is what failed Postgres 52063856350 with a foreign
+  // key violation on `auth_sessions`. One statement cannot be split by a
+  // concurrent truncate. The deeper fix - serial execution for the
+  // package's database files - changes how every test file in the package
+  // runs and is a named follow-up, not part of this PR.
+  const seedIdentityWithSession = async (): Promise<{ identityId: string; sessionId: string }> => {
+    const identityId = uuidv7();
+    const sessionId = uuidv7();
     await client.query(
-      "insert into auth_identities (id, status, security_version) values ($1, 'active', 1)",
-      [id],
+      `with identity as (
+         insert into auth_identities (id, status, security_version) values ($1, 'active', 1)
+       ), session as (
+         insert into auth_sessions (
+           id, identity_id, platform, authenticated_at,
+           idle_expires_at, absolute_expires_at, created_at
+         ) values ($2, $1, 'web', now(), now() + interval '1 hour', now() + interval '1 day', now())
+       )
+       select 1`,
+      [identityId, sessionId],
     );
-    return id;
-  };
-
-  const seedSession = async (identityId: string, id: string): Promise<void> => {
-    await client.query(
-      `insert into auth_sessions (
-         id, identity_id, platform, authenticated_at,
-         idle_expires_at, absolute_expires_at, created_at
-       ) values ($1, $2, 'web', now(), now() + interval '1 hour', now() + interval '1 day', now())`,
-      [id, identityId],
-    );
+    return { identityId, sessionId };
   };
 
   const revoke = (store: ReturnType<typeof createDrizzleAuthStore>, identityId: string, sessionId: string) =>
@@ -181,10 +189,8 @@ withDatabase("revoke path timing oracle against Postgres", () => {
     // a row and the unknown one does not, and that difference is invisible
     // here. The externally observable answer is covered by the HTTP case
     // below.
-    const mine = await seedIdentity();
-    const theirs = await seedIdentity();
-    const foreignSession = uuidv7();
-    await seedSession(theirs, foreignSession);
+    const mine = (await seedIdentityWithSession()).identityId;
+    const foreignSession = (await seedIdentityWithSession()).sessionId;
     const unknownSession = uuidv7();
 
     const unknownStatements: string[] = [];
@@ -211,6 +217,7 @@ withDatabase("revoke path timing oracle against Postgres", () => {
     expect(unknownStatements.some((s) => s.includes("insert into auth_audit_events"))).toBe(false);
 
     const sessions = await client.query("select revoked_at from auth_sessions where id = $1", [foreignSession]);
+    expect(sessions.rows).toHaveLength(1);
     expect(sessions.rows[0].revoked_at).toBeNull();
     const audits = await client.query("select count(*)::int as n from auth_audit_events");
     expect(audits.rows[0].n).toBe(0);
@@ -226,12 +233,10 @@ withDatabase("revoke path timing oracle against Postgres", () => {
     const service = createAuthService({ store, keys });
     const app = createAuthRoutes(service);
 
-    const mine = await seedIdentity();
-    const theirs = await seedIdentity();
-    const mySession = uuidv7();
-    await seedSession(mine, mySession);
-    const foreignSession = uuidv7();
-    await seedSession(theirs, foreignSession);
+    const mineSeed = await seedIdentityWithSession();
+    const mine = mineSeed.identityId;
+    const mySession = mineSeed.sessionId;
+    const foreignSession = (await seedIdentityWithSession()).sessionId;
     const unknownSession = uuidv7();
 
     const { accessToken } = signAccessToken(
@@ -272,10 +277,8 @@ withDatabase("revoke path timing oracle against Postgres", () => {
     // is a gross asymmetry - a sleep, a network hop, an extra transaction
     // - and a regression that makes one path an order of magnitude slower.
     const store = createDrizzleAuthStore(db as never);
-    const mine = await seedIdentity();
-    const theirs = await seedIdentity();
-    const foreignSession = uuidv7();
-    await seedSession(theirs, foreignSession);
+    const mine = (await seedIdentityWithSession()).identityId;
+    const foreignSession = (await seedIdentityWithSession()).sessionId;
 
     const samples = 120;
     const unknownTimes: number[] = [];
