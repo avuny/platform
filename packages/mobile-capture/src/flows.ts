@@ -4,11 +4,13 @@
 // cannot produce an "ar, dark" cell that is an English light screen, and
 // cannot claim an assertion that ran after the image was taken.
 //
-// Two limits are deliberate and are named in the README: assertions are
+// Three limits are deliberate and are named in the README: assertions are
 // read from `assertVisible` blocks only (a string in a comment or a tap
-// does not count), and a capture flow may not use `runFlow`, because a
+// does not count); a capture flow may not use `runFlow`, because a
 // sub-flow's assertions would be invisible to this checker and therefore
-// unverified.
+// unverified; and an assertion may not carry `optional` or `when`, because
+// Maestro lets both of those fail without stopping the flow, so the step
+// would prove nothing while the index claimed it had.
 
 import type { CaptureCell } from "./config.js";
 
@@ -18,6 +20,9 @@ export interface FlowLine {
 }
 
 const isComment = (line: string): boolean => /^\s*#/.test(line);
+const isModifier = (line: string): boolean => /^\s*(optional|when)\s*:/.test(line);
+const inlineModifier = (line: string): string | undefined =>
+  /\b(optional|when)\s*:/.test(line) ? (/\b(optional)\s*:/.test(line) ? "optional" : "when") : undefined;
 const startsItem = (line: string): boolean => /^\s*-(\s|$)/.test(line);
 
 const splitLines = (flowText: string): string[] => flowText.split(/\r?\n/);
@@ -60,6 +65,45 @@ export const assertions = (flowText: string): FlowLine[] => {
   return out;
 };
 
+export interface FlowModifier {
+  /** The assertVisible block the modifier sits in. */
+  readonly blockLine: number;
+  /** The line the modifier appears on. */
+  readonly line: number;
+  /** `optional` or `when`. */
+  readonly modifier: string;
+}
+
+/**
+ * Modifiers that make an assertion unable to fail the flow. Maestro runs an
+ * `optional` step and continues if it fails, and a `when` step only runs
+ * conditionally, so either one turns the assertion into decoration while
+ * the index still says the state was asserted.
+ */
+export const assertionModifiers = (flowText: string): FlowModifier[] => {
+  const lines = splitLines(flowText);
+  const out: FlowModifier[] = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index] ?? "";
+    if (!/^\s*-\s*assertVisible\s*:/.test(line)) continue;
+    const inline = inlineModifier(line);
+    if (inline !== undefined) out.push({ blockLine: index + 1, line: index + 1, modifier: inline });
+    for (let next = index + 1; next < lines.length; next += 1) {
+      const child = lines[next] ?? "";
+      if (startsItem(child)) break;
+      if (isComment(child)) continue;
+      if (isModifier(child)) {
+        out.push({
+          blockLine: index + 1,
+          line: next + 1,
+          modifier: /optional/.test(child) ? "optional" : "when",
+        });
+      }
+    }
+  }
+  return out;
+};
+
 /**
  * Problems with one flow: it must assert every string the cell claims, and
  * it must do so above the `takeScreenshot` step that produces the cell's
@@ -91,7 +135,15 @@ export const flowProblems = (cell: CaptureCell, flowText: string): string[] => {
 
   for (const line of runFlowLines(flowText)) {
     problems.push(
-      `${cell.name}: ${cell.flow} uses runFlow at line ${line} - capture flows must be self-contained, because the checker does not resolve subflows and an assertion inside one would go unverified`,
+      `${cell.name}: ${cell.flow} uses runFlow at line ${line} - capture flows must be self-contained, because the checker does not resolve subflows and an assertion inside one would go unverified; inline the steps instead`,
+    );
+  }
+
+  for (const { blockLine, line, modifier } of assertionModifiers(flowText)) {
+    problems.push(
+      modifier === "optional"
+        ? `${cell.name}: ${cell.flow} marks the assertVisible at line ${blockLine} optional at line ${line} - an optional assertion continues after it fails, so it proves nothing; drop \`optional\``
+        : `${cell.name}: ${cell.flow} guards the assertVisible at line ${blockLine} with \`when\` at line ${line} - a conditional assertion may never run, so it proves nothing; assert it unconditionally`,
     );
   }
 

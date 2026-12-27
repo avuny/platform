@@ -83,6 +83,33 @@ describe("flowProblems", () => {
     expect(problems[0]).toContain("self-contained");
   });
 
+  it("rejects an optional assertion, which Maestro continues past", () => {
+    const flow =
+      '---\n- assertVisible: "Theme: Dark"\n- assertVisible:\n    text: "Sign in"\n    optional: true\n- takeScreenshot: x\n';
+    const problems = flowProblems(cell("en-dark"), flow);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain("optional at line 5");
+    expect(problems[0]).toContain("proves nothing");
+  });
+
+  it("rejects an inline optional assertion", () => {
+    const flow = '---\n- assertVisible: { text: "Theme: Dark", optional: true }\n- takeScreenshot: x\n';
+    const problems = flowProblems(cell("en-dark"), flow);
+    expect(problems.some((problem) => problem.includes("optional at line 2"))).toBe(true);
+  });
+
+  it("rejects a conditional assertion", () => {
+    const flow =
+      '---\n- assertVisible:\n    text: "Theme: Dark"\n    when: ${darkMode}\n- takeScreenshot: x\n';
+    const problems = flowProblems(cell("en-dark"), flow);
+    expect(problems.some((problem) => problem.includes("`when` at line 4"))).toBe(true);
+  });
+
+  it("tells the author to inline the steps instead of runFlow", () => {
+    const flow = '---\n- runFlow: shared/theme.yaml\n- assertVisible: "Theme: Dark"\n- takeScreenshot: x\n';
+    expect(flowProblems(cell("en-dark"), flow)[0]).toContain("inline the steps instead");
+  });
+
   it("rejects a flow with no screenshot at all", () => {
     const problems = flowProblems(cell("en-dark"), '---\n- assertVisible: "Theme: Dark"\n');
     expect(problems.some((problem) => problem.includes("no takeScreenshot step"))).toBe(true);

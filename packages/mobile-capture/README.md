@@ -52,9 +52,15 @@ The whole reusability claim, as a checklist:
       `takeScreenshot` step. Cells must cover `en`/`ar` x `light`/`dark` -
       the config rejects anything less.
 - [ ] Keep each capture flow self-contained: `verify-flows` rejects
-      `runFlow`, because a sub-flow's assertions would be invisible to the
-      checker and therefore unverified. Factoring shared steps out is fine
-      for other test flows, not for capture flows.
+      `runFlow` (inline the steps instead), and rejects `optional` or
+      `when` on an `assertVisible`, because Maestro lets both continue after
+      a failed assertion, which would leave the index claiming a state the
+      run never proved. Factoring shared steps out is fine for other test
+      flows, not for capture flows.
+- [ ] Do not change the asserted state between the assertion and the
+      `takeScreenshot`. Ordering is checked; "nothing happened in between"
+      is not, and a tap that flips the theme after the assertion would
+      still produce a screenshot the cell's label does not describe.
 - [ ] Make every cell reachable on the shipped head without seeded state,
       or add a `seed` command that creates what the cells need.
 - [ ] Add `android.package` to the app's `app.json` so prebuild has a
