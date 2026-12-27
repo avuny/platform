@@ -1,6 +1,6 @@
 # Lanes
 
-Dated 2026-12-26. Live assignments are on Fleet Sync #6; this
+Dated 2026-12-26. Live assignments are on Fleet Sync #226; this
 file is the roster shape and current trains at snapshot time
 (2026-12-26, 07:07 EET coordinator delta 159, 8085197531).
 Roster home is `.agents/roles/ROSTER.md`.
@@ -52,7 +52,7 @@ train rows corrected 16:20 EET against the live API and the
 039 row again 16:31 EET after 025's exact-head review, #219)
 
 Only trains verified at snapshot; every other lane's live
-assignment is on Fleet Sync #6, which wins over this file.
+assignment is on Fleet Sync #226, which wins over this file.
 
 - 005/025/033: reviewer queues; #190 merged `ec3e36a`
   (07:45); #179 both APPROVED at **`6f67e9e3`** (005
@@ -60,14 +60,14 @@ assignment is on Fleet Sync #6, which wins over this file.
   (Khaled's capture route). The Codex record was a second
   condition between 09:37 and 13:47 EET; Khaled dropped that
   gate at 13:47, so Codex is advisory only.
-- 009: #202 closed 14:57 EET (PR #203 `f24cb87b`) and #219
+- 009: #202 closed 14:57 EET (PR #203 `f24cb87b`), #219
   closed 17:58 EET (PR #221 `acfd841b`), both on merged-tree
-  evidence. Lane-less from 17:58 until the 21:00 EET fleet
-  post (8100849361) assigned the current train: docs/memory
-  currency after #212/#213/#218/#220-#223 plus successor-
-  board text with 039, PR tonight, ETA stated on #6.
-  Gate: dual exact-head records plus green CI; Codex advisory
-  since Khaled's 13:47 ruling.
+  evidence. Docs/memory currency (21:00 EET fleet post
+  8100849361) merged 22:15:06 EET, PR #224 `4a021955` ->
+  `090b4f0b`, verified on the merged tree. Current train:
+  pointer cure from the 27 Dec re-audit (six files still name
+  #6), PR by 06:00 EET. Gate: dual exact-head records plus
+  green CI; Codex advisory since Khaled's 13:47 ruling.
 - 011: PR #190 **merged `ec3e36a`** (07:45, non-author
   press); #10/#11 stay open on the deployable entry leg
   (#162/PR #175) — the persisted HTTP-over-Postgres leg is

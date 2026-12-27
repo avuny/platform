@@ -102,9 +102,9 @@ cannot be found does not count.
 - 2026-12-26: sync docs scaffold merged (#180, `fc49769`) —
   docs only, no implementation authorised; sync Gate B is
   still Khaled's and unruled.
-- The Khaled queue is **not** restated here: it lives on #6
+- The Khaled queue is **not** restated here: it lives on #226
   and moves every delta. (Corrected 21:05 EET 26 Dec: this
-  entry once froze it at delta 168; it is at 189 now.)
+  entry once froze it at delta 168; read the number on the board.)
 
 ## Auth rulings D-AUTH-05..08 (2026-12-22)
 
