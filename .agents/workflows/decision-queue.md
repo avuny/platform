@@ -55,10 +55,14 @@ Every reserved decision arrives as one line:
 ## Storage — decision flagged
 
 Undecided, needs Khaled's ruling before automation:
-where the queue itself is stored (issue, project board,
-or register file). The choice determines how the digest
+where the queue itself is stored (issue or register file;
+a project board conflicts with D-0009, which rejected
+assignees + project board as state machine because bots
+cannot be assignees). The choice determines how the digest
 is generated and how SLA age is measured, so neither may
-be built on an invented home. Until ruled, every queue
-entry still carries the full one-line fields above in
-structured state the coordinator can enumerate from the
-API, and no entry may exist only in a comment or chat.
+be built on an invented home. Interim home, until ruled:
+one labelled issue per queue entry (`decision-queue`
+label), carrying the full one-line fields above in its
+body — enumerable from the API by label today, and no
+entry may exist only in a comment or chat. The interim
+label is a storage placeholder, not the ruled design.
