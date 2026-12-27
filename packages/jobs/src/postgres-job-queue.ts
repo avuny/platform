@@ -9,7 +9,8 @@ import type {
   JobRecord,
   SqlExecutor,
 } from "./port.js"
-import { DEFAULT_RETRY_CLASS, RETRY_CLASS_POLICIES } from "./retry.js"
+import { RETRY_CLASS_POLICIES, type RetryClassPolicy } from "./retry.js"
+import type { RetryClass } from "./port.js"
 import { uuidv7 } from "./uuidv7.js"
 
 /** Payload cap at enqueue (#140 decision 6): large work references row ids, never blobs. */
@@ -18,7 +19,17 @@ export const MAX_PAYLOAD_BYTES = 64 * 1024
 export const MAX_ERROR_CHARS = 4096
 export const DEFAULT_BATCH_SIZE = 20
 export const DEFAULT_LEASE_SECONDS = 60
-export const DEFAULT_MAX_ATTEMPTS = 5
+/**
+ * First-crash marker written to `last_error` on lease reclaim. A
+ * second consecutive crash-reclaim sees the marker and dead-letters
+ * the job as poison (#140 decision 4) without a schema column: a
+ * normal `fail` overwrites `last_error` and clears the marker, so
+ * only consecutive crashes count.
+ */
+export const CRASH_RECLAIM_MARKER =
+  "lease expired: worker presumed crashed (1 of 2 before poison dead-letter)"
+export const POISON_DEAD_LETTER_REASON =
+  "poison: worker crashed twice (lease expired on consecutive attempts)"
 
 interface JobRow {
   id: string
@@ -78,6 +89,17 @@ function requirePositiveInteger(value: number, field: string): number {
   return value
 }
 
+/** Retry class is mandatory with no silent default (#140 decision 4). */
+function requireRetryClassPolicy(retryClass: RetryClass): RetryClassPolicy {
+  const policy = RETRY_CLASS_POLICIES[retryClass]
+  if (!policy) {
+    throw new Error(
+      `jobs: retryClass must be one of ${Object.keys(RETRY_CLASS_POLICIES).join(", ")}`,
+    )
+  }
+  return policy
+}
+
 export interface PostgresJobQueueOptions {
   /** Injectable clock/id/random for tests; production defaults are real. */
   now?: () => Date
@@ -107,14 +129,23 @@ export function createPostgresJobQueue(
         throw new Error("jobs: payload must be a JSON value (use null for none)")
       }
       const payloadJson = JSON.stringify(input.payload)
+      if (payloadJson === undefined) {
+        throw new Error("jobs: payload must be a JSON value (use null for none)")
+      }
       if (new TextEncoder().encode(payloadJson).length > MAX_PAYLOAD_BYTES) {
         throw new Error(`jobs: payload exceeds ${MAX_PAYLOAD_BYTES} bytes; reference row ids instead`)
       }
       const payloadVersion = requirePositiveInteger(input.payloadVersion ?? 1, "payloadVersion")
+      const policy = requireRetryClassPolicy(input.retryClass)
       const maxAttempts = requirePositiveInteger(
-        input.maxAttempts ?? DEFAULT_MAX_ATTEMPTS,
+        input.maxAttempts ?? policy.maxAttempts,
         "maxAttempts",
       )
+      if (maxAttempts > policy.maxAttempts) {
+        throw new Error(
+          `jobs: maxAttempts ${maxAttempts} exceeds the ${input.retryClass} cap ${policy.maxAttempts}; overrides may only lower caps`,
+        )
+      }
       const at = now()
       // Claim-first idempotency (books `notification_log` shape): the
       // unique index decides, never a pre-check, so concurrent
@@ -190,7 +221,7 @@ export function createPostgresJobQueue(
 
     async fail(input: FailJobInput): Promise<JobRecord | null> {
       const at = input.now ?? now()
-      const policy = RETRY_CLASS_POLICIES[input.retryClass ?? DEFAULT_RETRY_CLASS]
+      const policy = requireRetryClassPolicy(input.retryClass)
       const error = input.error.slice(0, MAX_ERROR_CHARS)
       // Backoff is computed in SQL from the row's own attempts
       // (`min(2^attempts * base, cap) * jitter`, full jitter), so the
@@ -235,22 +266,29 @@ export function createPostgresJobQueue(
     },
 
     async reclaimExpiredLeases(at: Date = now()): Promise<string[]> {
-      // A job whose worker died mid-handler returns to pending; one
-      // that already exhausted its attempts dead-letters instead of
-      // being reclaimed in a loop (poison handling, decision 4).
+      // A job whose worker died mid-handler returns to pending with
+      // the crash marker in last_error; a second consecutive crash
+      // (marker still present) dead-letters as poison, and one that
+      // already exhausted its attempts dead-letters instead of being
+      // reclaimed in a loop (#140 decision 4).
       const { rows } = await executor.query<{ id: string }>(
         `update jobs_jobs
-         set status = case when attempts >= max_attempts then 'dead'::jobs_job_status else 'pending'::jobs_job_status end,
+         set status = case
+               when last_error like $2 || '%' or attempts >= max_attempts
+                 then 'dead'::jobs_job_status else 'pending'::jobs_job_status end,
              lease_owner = null, lease_expires_at = null,
              last_error = case
+               when last_error like $2 || '%' then $3
                when attempts >= max_attempts
                  then coalesce(last_error, 'lease expired with attempts exhausted')
-               else last_error end,
-             completed_at = case when attempts >= max_attempts then $1 else completed_at end,
+               else $2 || coalesce(' (previous error: ' || last_error || ')', '') end,
+             completed_at = case
+               when last_error like $2 || '%' or attempts >= max_attempts
+                 then $1 else completed_at end,
              updated_at = $1
          where status = 'running' and lease_expires_at <= $1
          returning id`,
-        [at],
+        [at, CRASH_RECLAIM_MARKER, POISON_DEAD_LETTER_REASON],
       )
       return rows.map((row) => row.id)
     },

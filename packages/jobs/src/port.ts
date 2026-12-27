@@ -19,9 +19,11 @@
 export type JobStatus = "pending" | "running" | "succeeded" | "dead"
 
 /**
- * Mandatory per job definition (#140 decision 4). The class is passed
- * at fail time in slice 1; the typed handler registry (later slice)
- * will own the declaration per type.
+ * Mandatory per job definition (#140 decision 4), with no silent
+ * default: the caller declares it at enqueue (which fixes the
+ * max-attempts cap) and again at fail time (which fixes the backoff
+ * policy) in slice 1; the typed handler registry (later slice) will
+ * own the declaration per type and supply both.
  */
 export type RetryClass = "transient-external" | "billing-reconciliation" | "internal"
 
@@ -55,6 +57,14 @@ export interface EnqueueJobInput {
    * returning the existing job.
    */
   idempotencyKey: string
+  /** Mandatory (#140 decision 4): fixes the max-attempts cap for this job. */
+  retryClass: RetryClass
+  /**
+   * Defaults to the retry-class cap (transient-external 5,
+   * billing-reconciliation 8, internal 5). An override may only
+   * lower the cap; raising it needs a recorded decision, so enqueue
+   * refuses a value above the class cap.
+   */
   maxAttempts?: number
   runAt?: Date
 }
@@ -85,7 +95,8 @@ export interface FailJobInput {
   id: string
   fencingToken: number
   error: string
-  retryClass?: RetryClass
+  /** Mandatory (#140 decision 4): the job definition's class, no default. */
+  retryClass: RetryClass
   /**
    * Permanent failures never retry in any class (validation errors,
    * unknown type/payload version, permanent provider 4xx except
@@ -123,9 +134,11 @@ export interface JobQueue {
   /** Extends the lease; false when the fencing token is stale. */
   heartbeat(input: HeartbeatJobInput): Promise<boolean>
   /**
-   * Returns expired-lease running jobs to pending (or `dead` when
-   * attempts are exhausted, so a worker-crashing job is never
-   * reclaimed in a loop). Returns the reclaimed job ids.
+   * Returns expired-lease running jobs to pending. A job whose
+   * worker crashes on two consecutive attempts is dead-lettered
+   * with reason `poison` (#140 decision 4), and one that exhausted
+   * its attempts dead-letters instead of being reclaimed in a loop.
+   * Returns the reclaimed job ids.
    */
   reclaimExpiredLeases(now?: Date): Promise<string[]>
 }

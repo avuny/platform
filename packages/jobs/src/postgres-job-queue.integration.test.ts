@@ -28,7 +28,7 @@ function isSafeTestDatabase(connectionString: string): boolean {
     const named = /(^|[_-])(test|e2e|ci)($|[_-])/i.test(
       decodeURIComponent(parsed.pathname.replace(/^\//, "")),
     )
-    return local || named
+    return local && named
   } catch {
     return false
   }
@@ -97,7 +97,7 @@ withDatabase("postgres job queue against real Postgres", () => {
     const q = queue()
     const results = await Promise.all(
       Array.from({ length: 8 }, () =>
-        q.enqueue({ type: "purge.tombstones", payload: {}, idempotencyKey: "purge:tombstones:2026-12-27" }),
+        q.enqueue({ retryClass: "internal", type: "purge.tombstones", payload: {}, idempotencyKey: "purge:tombstones:2026-12-27" }),
       ),
     )
     expect(results.filter((r) => r.created)).toHaveLength(1)
@@ -109,7 +109,7 @@ withDatabase("postgres job queue against real Postgres", () => {
   it("two dispatchers claiming simultaneously never receive the same job", async () => {
     const q = queue()
     for (let i = 0; i < 10; i++) {
-      await q.enqueue({ type: "sweep", payload: { i }, idempotencyKey: `sweep:${i}` })
+      await q.enqueue({ retryClass: "internal", type: "sweep", payload: { i }, idempotencyKey: `sweep:${i}` })
     }
     const [a, b] = await Promise.all([
       q.claim({ workerId: "worker-a", batchSize: 10, now: T0 }),
@@ -123,16 +123,16 @@ withDatabase("postgres job queue against real Postgres", () => {
 
   it("claims due jobs in run_at order and leaves future jobs pending", async () => {
     const q = queue()
-    await q.enqueue({ type: "sweep", payload: {}, idempotencyKey: "late", runAt: new Date(T0.getTime() - 1_000) })
-    await q.enqueue({ type: "sweep", payload: {}, idempotencyKey: "early", runAt: new Date(T0.getTime() - 5_000) })
-    await q.enqueue({ type: "sweep", payload: {}, idempotencyKey: "future", runAt: new Date(T0.getTime() + 60_000) })
+    await q.enqueue({ retryClass: "internal", type: "sweep", payload: {}, idempotencyKey: "late", runAt: new Date(T0.getTime() - 1_000) })
+    await q.enqueue({ retryClass: "internal", type: "sweep", payload: {}, idempotencyKey: "early", runAt: new Date(T0.getTime() - 5_000) })
+    await q.enqueue({ retryClass: "internal", type: "sweep", payload: {}, idempotencyKey: "future", runAt: new Date(T0.getTime() + 60_000) })
     const claimed = await q.claim({ workerId: "worker-a", now: T0 })
     expect(claimed.map((job) => job.idempotencyKey)).toEqual(["early", "late"])
   })
 
   it("expired lease is reclaimed and zombie completion is rejected by fencing", async () => {
     const q = queue()
-    await q.enqueue({ type: "revoke", payload: {}, idempotencyKey: "revoke:1" })
+    await q.enqueue({ retryClass: "internal", type: "revoke", payload: {}, idempotencyKey: "revoke:1" })
     const [first] = await q.claim({ workerId: "worker-a", leaseSeconds: 60, now: T0 })
     const afterLease = new Date(T0.getTime() + 61_000)
     expect(await q.reclaimExpiredLeases(afterLease)).toEqual([first.id])
@@ -154,7 +154,7 @@ withDatabase("postgres job queue against real Postgres", () => {
 
   it("fail retries inside the class backoff bound, then dead-letters exhausted", async () => {
     const q = queue()
-    await q.enqueue({ type: "dunning", payload: {}, idempotencyKey: "dunning:1", maxAttempts: 2 })
+    await q.enqueue({ retryClass: "transient-external", type: "dunning", payload: {}, idempotencyKey: "dunning:1", maxAttempts: 2 })
     const [first] = await q.claim({ workerId: "worker-a", now: T0 })
     const retried = await q.fail({
       id: first.id,
@@ -187,12 +187,13 @@ withDatabase("postgres job queue against real Postgres", () => {
 
   it("permanent failure dead-letters on first attempt", async () => {
     const q = queue()
-    await q.enqueue({ type: "webhook.process", payload: {}, idempotencyKey: "webhook:1" })
+    await q.enqueue({ retryClass: "internal", type: "webhook.process", payload: {}, idempotencyKey: "webhook:1" })
     const [job] = await q.claim({ workerId: "worker-a", now: T0 })
     const dead = await q.fail({
       id: job.id,
       fencingToken: job.fencingToken,
       error: "unknown payload version",
+      retryClass: "internal",
       permanent: true,
       now: T0,
     })
@@ -202,7 +203,7 @@ withDatabase("postgres job queue against real Postgres", () => {
 
   it("heartbeat extends the lease only for the fencing-token owner", async () => {
     const q = queue()
-    await q.enqueue({ type: "sweep", payload: {}, idempotencyKey: "sweep:hb" })
+    await q.enqueue({ retryClass: "internal", type: "sweep", payload: {}, idempotencyKey: "sweep:hb" })
     const [job] = await q.claim({ workerId: "worker-a", leaseSeconds: 60, now: T0 })
     const at = new Date(T0.getTime() + 20_000)
     expect(await q.heartbeat({ id: job.id, fencingToken: job.fencingToken, now: at })).toBe(true)
@@ -214,9 +215,37 @@ withDatabase("postgres job queue against real Postgres", () => {
     expect(rows[0].lease_expires_at).toEqual(new Date(at.getTime() + 60_000))
   })
 
+  it("second consecutive crash-reclaim dead-letters as poison at default maxAttempts", async () => {
+    const q = queue()
+    // No maxAttempts override: internal cap 5, so exhaustion cannot
+    // explain the dead-letter — only the poison rule can.
+    const { job } = await q.enqueue({
+      retryClass: "internal",
+      type: "sweep",
+      payload: {},
+      idempotencyKey: "sweep:poison-twice",
+    })
+    expect(job.maxAttempts).toBe(5)
+    const [first] = await q.claim({ workerId: "worker-a", leaseSeconds: 60, now: T0 })
+    const afterFirstLease = new Date(T0.getTime() + 61_000)
+    expect(await q.reclaimExpiredLeases(afterFirstLease)).toEqual([first.id])
+    let rows = (await pool.query("select status, last_error from jobs_jobs where id = $1", [job.id])).rows
+    expect(rows[0].status).toBe("pending")
+    expect(rows[0].last_error).toContain("worker presumed crashed (1 of 2")
+    const [second] = await q.claim({ workerId: "worker-b", leaseSeconds: 60, now: afterFirstLease })
+    expect(second.attempts).toBe(2)
+    expect(
+      await q.reclaimExpiredLeases(new Date(afterFirstLease.getTime() + 61_000)),
+    ).toEqual([second.id])
+    rows = (await pool.query("select status, last_error, attempts from jobs_jobs where id = $1", [job.id])).rows
+    expect(rows[0].status).toBe("dead")
+    expect(rows[0].attempts).toBe(2)
+    expect(rows[0].last_error).toContain("poison")
+  })
+
   it("reclaim dead-letters a job that exhausted attempts instead of looping", async () => {
     const q = queue()
-    await q.enqueue({ type: "sweep", payload: {}, idempotencyKey: "sweep:poison", maxAttempts: 1 })
+    await q.enqueue({ retryClass: "internal", type: "sweep", payload: {}, idempotencyKey: "sweep:poison", maxAttempts: 1 })
     const [job] = await q.claim({ workerId: "worker-a", leaseSeconds: 60, now: T0 })
     expect(await q.reclaimExpiredLeases(new Date(T0.getTime() + 61_000))).toEqual([job.id])
     const { rows } = await pool.query("select status, last_error from jobs_jobs where id = $1", [job.id])

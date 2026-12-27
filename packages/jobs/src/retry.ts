@@ -17,8 +17,6 @@ export const RETRY_CLASS_POLICIES: Record<RetryClass, RetryClassPolicy> = {
   internal: { maxAttempts: 5, baseMs: 30_000, capMs: 30 * 60_000 },
 }
 
-export const DEFAULT_RETRY_CLASS: RetryClass = "transient-external"
-
 /** Upper bound of the retry delay for a job that has made `attempts` attempts. */
 export function retryDelayBoundMs(retryClass: RetryClass, attempts: number): number {
   const policy = RETRY_CLASS_POLICIES[retryClass]

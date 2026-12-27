@@ -59,6 +59,7 @@ describe("enqueue", () => {
   it("inserts claim-first on the idempotency key and reports created", async () => {
     const { queue, calls } = queueWith([[jobRow()]])
     const result = await queue.enqueue({
+      retryClass: "internal",
       type: "purge.tombstones",
       payload: { date: "2026-12-27" },
       idempotencyKey: "purge:tombstones:2026-12-27",
@@ -75,6 +76,7 @@ describe("enqueue", () => {
   it("returns the existing job on duplicate key, created=false", async () => {
     const { queue, calls } = queueWith([[], [jobRow()]])
     const result = await queue.enqueue({
+      retryClass: "internal",
       type: "purge.tombstones",
       payload: { date: "2026-12-27" },
       idempotencyKey: "purge:tombstones:2026-12-27",
@@ -86,16 +88,53 @@ describe("enqueue", () => {
   it("refuses oversize payloads, empty type/key and undefined payload before any SQL", async () => {
     const { queue, calls } = queueWith([])
     await expect(
-      queue.enqueue({ type: "x", payload: "a".repeat(70_000), idempotencyKey: "k" }),
+      queue.enqueue({ retryClass: "internal", type: "x", payload: "a".repeat(70_000), idempotencyKey: "k" }),
     ).rejects.toThrow(/exceeds 65536 bytes/)
     await expect(
-      queue.enqueue({ type: " ", payload: null, idempotencyKey: "k" }),
+      queue.enqueue({ retryClass: "internal", type: " ", payload: null, idempotencyKey: "k" }),
     ).rejects.toThrow(/type/)
     await expect(
-      queue.enqueue({ type: "x", payload: null, idempotencyKey: "" }),
+      queue.enqueue({ retryClass: "internal", type: "x", payload: null, idempotencyKey: "" }),
     ).rejects.toThrow(/idempotencyKey/)
     await expect(
-      queue.enqueue({ type: "x", payload: undefined, idempotencyKey: "k" }),
+      queue.enqueue({ retryClass: "internal", type: "x", payload: undefined, idempotencyKey: "k" }),
+    ).rejects.toThrow(/payload/)
+    expect(calls).toHaveLength(0)
+  })
+
+  it("defaults maxAttempts to the retry-class cap (billing 8, not 5)", async () => {
+    const { queue, calls } = queueWith([[jobRow({ max_attempts: 8 })]])
+    await queue.enqueue({
+      retryClass: "billing-reconciliation",
+      type: "dunning",
+      payload: {},
+      idempotencyKey: "dunning:1",
+    })
+    expect(calls[0].params[5]).toBe(8)
+  })
+
+  it("refuses maxAttempts above the class cap and a missing/invalid class", async () => {
+    const { queue, calls } = queueWith([])
+    await expect(
+      queue.enqueue({
+        retryClass: "transient-external",
+        type: "x",
+        payload: null,
+        idempotencyKey: "k",
+        maxAttempts: 6,
+      }),
+    ).rejects.toThrow(/exceeds the transient-external cap 5/)
+    await expect(
+      queue.enqueue({
+        // @ts-expect-error retryClass is mandatory, no silent default
+        retryClass: undefined,
+        type: "x",
+        payload: null,
+        idempotencyKey: "k",
+      }),
+    ).rejects.toThrow(/retryClass/)
+    await expect(
+      queue.enqueue({ retryClass: "internal", type: "x", payload: () => 1, idempotencyKey: "k" }),
     ).rejects.toThrow(/payload/)
     expect(calls).toHaveLength(0)
   })
@@ -143,7 +182,7 @@ describe("complete / fail / heartbeat fencing", () => {
 
   it("fail truncates last_error to 4 KB and forwards the permanent flag", async () => {
     const { queue, calls } = queueWith([[jobRow({ status: "dead" })]])
-    await queue.fail({ id: "j1", fencingToken: 1, error: "x".repeat(9_000), permanent: true })
+    await queue.fail({ id: "j1", fencingToken: 1, error: "x".repeat(9_000), retryClass: "internal", permanent: true })
     expect((calls[0].params[2] as string).length).toBe(4096)
     expect(calls[0].params[3]).toBe(true)
   })
@@ -155,11 +194,13 @@ describe("complete / fail / heartbeat fencing", () => {
     expect(await queue.heartbeat({ id: "j1", fencingToken: 0 })).toBe(false)
   })
 
-  it("reclaim returns expired-lease ids and dead-letters exhausted jobs in SQL", async () => {
+  it("reclaim dead-letters second consecutive crash as poison, exhausted otherwise", async () => {
     const { queue, calls } = queueWith([[{ id: "j1" }, { id: "j2" }]])
     expect(await queue.reclaimExpiredLeases(NOW)).toEqual(["j1", "j2"])
     expect(calls[0].text).toContain("lease_expires_at <= $1")
-    expect(calls[0].text).toContain("attempts >= max_attempts then 'dead'")
+    expect(calls[0].text).toContain("last_error like $2 || '%' or attempts >= max_attempts")
+    expect(calls[0].params[1]).toContain("worker presumed crashed (1 of 2")
+    expect(calls[0].params[2]).toContain("poison: worker crashed twice")
   })
 })
 
