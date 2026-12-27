@@ -7,7 +7,9 @@ moved to #226 in six files on 27 Dec, merged as PR #237
 (`0289c328`) and PR #238 (`04956c5f`) — not by these passes.
 The 27 Dec 06:10 pass dated the dev line, merged list and #179
 row to `04956c5f`; the 11:10 pass re-dated them to `e632cc46`
-with the full fourteen-merge list. Git history holds the rest.
+with the fourteen-merge list; the 16:10 pass re-dated them to
+`84020ab6` with all twenty-one 27 Dec merges and the presses
+behind them. Git history holds the rest.
 **Live state is Fleet Sync issue #226 and the PR list; this file
 is a dated cache, never authority.** (#6 is frozen at 2,482
 comments; read #226.) If they disagree, fix this file.
@@ -55,9 +57,10 @@ current.
   #185 watch-reviews rule `a033aab`, #183 decisions/roles
   currency `f66ef0c`; #187 closed with evidence.
 
-dev `e632cc46` at this correction (was `04956c5f` at the 06:10
-pass and `73dbf3e6` at 26 Dec 21:05 — read the live tip, not
-this line) — merged is not shipped; no tag/release without Khaled.
+dev `84020ab6` at this correction (was `e632cc46` at the 11:10
+pass, `04956c5f` at 06:10, `73dbf3e6` at 26 Dec 21:05 — read
+the live tip, not this line) — merged is not shipped; no
+tag/release without Khaled.
 
 **Merged since the rows above:** eighteen more PRs landed
 after #191/#190 — #193-#195, #198, #200, #201, #203-#207,
@@ -66,9 +69,11 @@ restated row by row: a list of merges is stale by the next
 press, so read `git log --oneline` and the live board
 instead. What survives from them is below.
 
-**Merged 27 Dec:** fourteen — #229, #230, #234, #236, #237, #238, #240, #239, #241, #245, #175, #243, #244, #247; `dev` `e632cc46`.
-Open PRs besides the currency/record PRs in flight: two — #179 `ec9250a9` ready, capture-held (decision 1); #246 `7e4071be` draft, held on Khaled's Gate G0 / D-0007 confirm. #248 (009, this pass) open at `62c5e60e` at the 11:10 date.
-Closures today: #228, #232, #163, #162.
+**Merged 27 Dec:** twenty-one — #229, #230, #234, #236, #237, #238, #239, #240, #241, #243, #244, #245, #247, #248 (009, `dcbff25f`, pressed by 005 at 11:35:43 EET), #249, #250, #251, #252, #253, #254, #175; `dev` `84020ab6`.
+Presses, read from `merged_by` per PR: 005 twelve (#230/#236/#237/#238/#239/#240/#245/#247/#248/#249/#250/#254), 033 seven (#229/#175/#241/#243/#251/#252/#253), 025 two (#234/#244) — twenty-one presses for twenty-one merges.
+Open PRs: twelve — #179 `ec9250a9` ready, capture-held (decision 1); #246 `80571d8a` draft, held on Khaled's Gate G0 / D-0007; #255-#264 drafts (037, docs(os)), held with no review seats until scope/order is ruled (decision 16).
+Closures today: #228, #232, #163, #162, #174.
+`dev` went red at `6f3e1fb6` (Postgres, jobs truncate interleaving) and green again at `84020ab6` via #254 — auth legs proven at a dev tip again, a live reading, not a standing fact.
 
 ## Standing facts
 
