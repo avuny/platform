@@ -54,15 +54,15 @@ assignment is on Fleet Sync #226, which wins over this file.
 - 005/025/033: reviewer queues (#68/#40/#19); #179 `ec9250a9`
   ready/clean/green, capture-held (decision 1), all earlier
   records void by head moves, fresh dual records owed at the
-  captures. 27 Dec presses: 005 on #230/#236/#237/#238/#245/
-  #247, 025 on #234/#244, 033 on #175/#241/#243. Sampled
-  re-review audits due 16:10 EET; Codex and external advisory.
+  captures. 27 Dec presses, read from `merged_by`: 005 on
+  #230/#236/#237/#238/#239/#240/#245/#247, 025 on #234/#244,
+  033 on #229/#175/#241/#243. Sampled re-review audits 16:10.
 - 009: #202 and #219 closed 26 Dec on merged-tree evidence;
   #224, #237 `0289c328`, #238 `04956c5f` and #239 `0a94cb9c`
   all merged and verified on their merged trees. Current train:
-  docs-currency re-audit against `e632cc46`, PR 16:10 /
-  merged+closed 21:10 EET (039 + 005). Gate: dual exact-head
-  records plus green CI; Codex and external review advisory.
+  docs-currency re-audit against `e632cc46`, PR **#248 open**
+  at `62c5e60e`, merged+closed target 21:10 EET (039 + 005).
+  Gate: dual exact-head records plus green CI; Codex advisory.
 - 011: #190, #230 `17da700`, #240 `7871487f` and #247
   `e632cc46` merged; #10 criterion 6 schema half proven, tally
   6/8 corrected at 8115622955; #10 closure stays decision 7

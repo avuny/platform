@@ -67,7 +67,7 @@ press, so read `git log --oneline` and the live board
 instead. What survives from them is below.
 
 **Merged 27 Dec:** fourteen — #229, #230, #234, #236, #237, #238, #240, #239, #241, #245, #175, #243, #244, #247; `dev` `e632cc46`.
-Open PRs: two — #179 `ec9250a9` ready, capture-held (decision 1); #246 `7e4071be` draft, held on Khaled's Gate G0 / D-0007 confirm.
+Open PRs besides the currency/record PRs in flight: two — #179 `ec9250a9` ready, capture-held (decision 1); #246 `7e4071be` draft, held on Khaled's Gate G0 / D-0007 confirm. #248 (009, this pass) open at `62c5e60e` at the 11:10 date.
 Closures today: #228, #232, #163, #162.
 
 ## Standing facts
