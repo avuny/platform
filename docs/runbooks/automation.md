@@ -28,6 +28,13 @@ in this order (plan §2.3):
 9. CODEOWNERS-required review
 10. Auto-merge
 
+This order is a preference order for adoption, not an
+enablement schedule: D-0009 deferrals govern when items may
+switch on — CODEOWNERS-required review deferred to
+2027-02-01, merge queue deferred to revisit 2027-01-20,
+auto-merge off; plan T0/T1 only if Khaled supersedes D-0009
+by name.
+
 Custom bots are justified only where the platform has no primitive
 (assignment, stale detection, digest generation, duplicate detection)
 and must be small, single-purpose, and deletable.
@@ -37,9 +44,9 @@ and must be small, single-purpose, and deletable.
 | # | Automation | Primitive | Trigger to add | State on base `84020ab` |
 |---|---|---|---|---|
 | 1 | Branch protection + required checks | Platform setting | Immediately, always | Not set: `dev`/`main` verified `protected: false` 27 Dec 2026 — see [branch protection](branch-protection.md) |
-| 2 | CODEOWNERS review routing | Platform (`.github/CODEOWNERS`) | Immediately | File exists, routes to the owner only; seat routing blocked on decision U-1 (bots cannot be CODEOWNERS) |
-| 3 | Merge queue + auto-merge T0/T1 | Platform setting | PR volume >5/day | Trigger already met (~21 merges/day, 21–27 Dec); not enabled |
-| 4 | Labels/projects state machine | Platform setting | Immediately | Not established as the state home; declarative home undecided (U-13) |
+| 2 | CODEOWNERS path-ownership record | Platform (`.github/CODEOWNERS`) | Immediately (record); required review deferred | File routes to @avuny as placeholder; CODEOWNERS-required review **off**, deferred by D-0009 to 2027-02-01 (bots cannot be CODEOWNERS, U-1) |
+| 3 | Merge queue + auto-merge T0/T1 | Platform setting | PR volume >5/day | Trigger already met (~21 merges/day, 21–27 Dec) **but deferred**: merge queue revisit 2027-01-20 and auto-merge off per D-0009; a met trigger does not override the deferral — enablement needs Khaled superseding D-0009 by name |
+| 4 | Labels state vocabulary | Platform setting | Immediately, within D-0009 | Assignees + project-board state machine rejected by D-0009 (bots cannot be assignees), revisit 2027-01-09; labels declarative home undecided (U-13) |
 | 5 | Stale assignment/PR detection | Small bot / scheduled workflow | Assignment expiry exists | Parked until assignment records carry expiry |
 | 6 | Duplicate-work detection at intake | Bot on issue/PR open | First duplicate incident | Parked; manual intake check until trigger |
 | 7 | Shared-file lock register | Bot + label | First shared-file collision | Parked; register storage undecided (U-2) |

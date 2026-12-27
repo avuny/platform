@@ -16,19 +16,38 @@ Verified starting point, 27 Dec 2026: `dev` and `main` both
 Related runbooks: [automation](automation.md),
 [failure modes](failure-modes.md).
 
+**D-0009 governs every setting below.** Where the operating-
+system plan's target state differs from D-0009 (production
+sequencing and reviewer seat, landed), D-0009 stands until
+Khaled supersedes it **by name**: 2 approvals from the
+reviewer pool, CODEOWNERS-required review deferred to
+2027-02-01 (or an org with teams), merge queue deferred to
+revisit 2027-01-20, auto-merge off. Plan T0/T1 auto-land /
+single-record review takes effect only if Khaled supersedes
+D-0009 by name; a met volume trigger does not supersede it.
+
 ## Settings checklist — `dev` (integration branch)
 
 - [ ] Require a pull request before merging.
-- [ ] Require approvals: at least 1 (T1); T2 paths require 2 via
-      CODEOWNERS-required review once seat routing is ruled (U-1).
+- [ ] Require approvals: **2 from the reviewer pool** (D-0009);
+      no single reviewer mandatory. Not 1, and not tiered,
+      until Khaled supersedes D-0009 by name (plan T0/T1).
 - [ ] Dismiss stale pull request approvals when new commits are
       pushed (exact-head review validity).
-- [ ] Require review from Code Owners.
+- [ ] Do **not** require review from Code Owners:
+      CODEOWNERS-required review is off, deferred by D-0009
+      to 2027-02-01 or an org with teams (bot seats cannot
+      satisfy it, U-1). The CODEOWNERS file is the path-
+      ownership record only until then.
 - [ ] Require status checks to pass before merging, with the
-      required-check selection from item 9 below; require branches
-      to be up to date (or merge queue, item 2).
+      required-check selection from item 9 below; require
+      branches to be up to date. Merge queue is off,
+      deferred by D-0009 to revisit 2027-01-20 (item 2).
 - [ ] Require conversation resolution before merging.
 - [ ] Block force pushes; block branch deletion.
+- [ ] Auto-merge **off** (D-0009 / binding dual-record gate);
+      T0/T1 auto-merge only if Khaled supersedes D-0009 by
+      name.
 - [ ] Do not allow bypassing the above (no admin bypass as routine;
       a bypass is a recorded gate override with reason and expiry).
 
@@ -47,11 +66,11 @@ checklist; the platform holds the truth.
 | # | Settings-only item | Plan source | Owner | Verify via |
 |---|---|---|---|---|
 | 1 | Branch protection on `dev`/`main`: required checks, required approvals, dismiss stale reviews, force-push/deletion blocks | §8.2, §15.2, Phase 1 | Owner applies; coordinator verifies | Branch protection API (below) |
-| 2 | Merge queue enablement + auto-merge enablement (T0/T1) | §8.3, §10 | Owner applies; coordinator verifies | Rulesets / branch protection API |
-| 3 | CODEOWNERS-required review toggle (the CODEOWNERS file is in repo; enforcement is a setting) | §6.4, §10 | Owner | Branch protection API: `require_code_owner_reviews` |
+| 2 | Merge queue + auto-merge: **both off** — merge queue deferred by D-0009 to revisit 2027-01-20, auto-merge off; plan T0/T1 enablement only if Khaled supersedes D-0009 by name | §8.3, §10 | Owner applies; coordinator verifies | Rulesets / branch protection API; `allow_auto_merge: false` |
+| 3 | CODEOWNERS-required review toggle: **off**, deferred by D-0009 to 2027-02-01 or an org with teams (the CODEOWNERS file is in repo as ownership record; enforcement is a setting) | §6.4, §10 | Owner | Branch protection API: `require_code_owner_reviews: false` until the deferral is superseded |
 | 4 | GitHub App creation/installation/permissions per agent, incl. coordinator; PAT path removal | §3.4, §12.7, §15.2 | Owner (reserved: secrets/external permissions) | App installations API; each agent acts under its own bot identity |
 | 5 | Environments + protection rules for staging/production | §8.4, Phase 5 | Owner | Environments API; staging does not exist yet (U-5) |
-| 6 | Labels + project board columns (the state machine) | §7.1, §10 | Coordinator proposes set; owner approves | Labels/projects API; declarative home undecided (U-13) |
+| 6 | Labels as state vocabulary (assignees + project-board state machine rejected by D-0009, revisit 2027-01-09; bots cannot be assignees) | §7.1, §10 | Coordinator proposes set; owner approves | Labels API; declarative home undecided (U-13) |
 | 7 | Secrets for digest/metrics/stale bots (App private keys/tokens in Actions secrets or vault) | §10 | Owner | Secrets exist by name only; values never in repo, logs, or chat |
 | 8 | Owner successor vault access | §4.5 | Owner | Vault record; successor unnamed (U-7) — at most a name + pointer in repo, never credentials |
 | 9 | Required-check selection: which CI jobs gate vs advise | §8.2 | Coordinator proposes; owner approves | Branch protection API: required status check contexts |
