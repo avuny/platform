@@ -1,11 +1,11 @@
 # Agentic Repository Operating System — plan of 2026-12-27
 
-**Status:** dated proposal, 2026-12-27. Normative target-state design
-awaiting owner approval (Phase 0 gate: owner ruling recorded). Until
-that ruling, nothing in this document overrides the current rules;
-on approval, the status line flips to approved with the ruling
-citation, and each mechanism lands in its own home (rules, roles,
-workflows, runbooks, metrics, templates, platform settings) — this
+**Status:** approved by Khaled, decision 16, 2026-12-27 20:40 EET
+("I approve the OS"); effective on landing (merge order #256, #257
+before #255, then #258–#264). Normative target-state design dated
+2026-12-27; the Phase 0 gate is satisfied by decision 16. Each
+mechanism lands in its own home (rules, roles, workflows, runbooks,
+metrics, templates, platform settings) — this
 plan holds the evidence, scaling tiers, gap register, sequence, and
 traceability, and links to those homes rather than copying them.
 **Scope:** a software product repository built by many AI agents
@@ -150,52 +150,55 @@ voting, free-form agent negotiation, reputation markets.
 ## 15. Gap register
 
 Status as of 2026-12-27 against base `84020ab`, updated in the
-cure pass. "Open" rows close only when the proposed home lands
-or the platform setting is verified via API — not when the
-intention is recorded. "Drafted on branch" means the home text
-exists on the named sibling branch, pending owner approval and
-landing; it is not yet in force.
+cure pass; status wording updated for decision 16 (2026-12-27
+20:40 EET, "I approve the OS"). "Open" rows close only when the home
+lands or the platform setting is verified via API — not when the
+intention is recorded. "Approved on branch" means the home text is
+approved by decision 16 and exists on the named sibling branch,
+landing via its PR (merge order #256, #257 before #255, then
+#258–#264) and effective on landing; settings items remain owner
+actions to apply and are not claimed applied.
 
 ### 15.1 Practised but not recorded — record or abolish
 
-| Practice | Proposed home | Owner | Status |
+| Practice | Home | Owner | Status |
 |---|---|---|---|
-| Coordinator deltas / cure marks / reaction windows | Abolish; replaced by event-driven state + daily digest; record abolition in lanes rule | Coordinator | Drafted on `bot-037/os-lanes` + `bot-037/os-rules-roles` (55-state) — abolition still needs explicit, dated, owner-cited ruling |
+| Coordinator deltas / cure marks / reaction windows | Abolish; replaced by event-driven state + daily digest; record abolition in lanes rule | Coordinator | Approved on `bot-037/os-lanes` + `bot-037/os-rules-roles` (55-state), landing via their PRs — abolition approved by decision 16, 2026-12-27 20:40 EET, effective on landing |
 | Press/hold merge decisions | Quality gates + merge queue; record in lanes rule | Coordinator | Open — merge queue deferred by D-0009 to 2027-01-20; press/hold not yet recorded in lanes rule |
-| Decision numbering and relay format | Decision register format in decisions README | Coordinator | Drafted on `bot-037/os-decision`, pending approval/landing |
-| Review routing and cover assignment | Risk tiers + CODEOWNERS; record in lanes rule | Coordinator | Drafted on `bot-037/os-gates` (review skill §9 DRAFT, CODEOWNERS); still blocked on U-1 and D-0009 |
-| Identity-exception labels | Abolish as routine; identity rule | Owner | Drafted on `bot-037/os-rules-roles` (00-identity), pending approval/landing |
-| Board successor/freeze procedure | Structured state replaces the board; record in lanes rule | Coordinator | Drafted in part on `bot-037/os-rules-roles` (55-state board-as-state abolition); explicit successor/freeze procedure still open |
+| Decision numbering and relay format | Decision register format in decisions README | Coordinator | Approved on `bot-037/os-decision`, landing via its PR, effective on landing |
+| Review routing and cover assignment | Risk tiers + CODEOWNERS; record in lanes rule | Coordinator | Approved on `bot-037/os-gates` (review skill §9, CODEOWNERS), landing via its PR, effective on landing; still blocked on U-1 and D-0009 |
+| Identity-exception labels | Abolish as routine; identity rule | Owner | Approved on `bot-037/os-rules-roles` (00-identity), landing via its PR, effective on landing |
+| Board successor/freeze procedure | Structured state replaces the board; record in lanes rule | Coordinator | Approved in part on `bot-037/os-rules-roles` (55-state board-as-state abolition), landing via its PR, effective on landing; explicit successor/freeze procedure still open |
 
 ### 15.2 Recorded but not enforced — enforce by platform
 
 | Rule | Enforcement | Owner | Status |
 |---|---|---|---|
-| Branch protection on dev/main | Platform setting + required checks | Owner | Open — both branches `protected: false` at base; checklist drafted on `bot-037/os-runbooks`/`os-gates`, setting not applied |
-| Bot identity per agent, never owner login | GitHub App per agent; remove PAT path | Owner | Open — coordinator bot is the critical one; rule drafted on `bot-037/os-rules-roles`, provisioning is settings-only |
+| Branch protection on dev/main | Platform setting + required checks | Owner | Open — both branches `protected: false` at base; approved checklist on `bot-037/os-runbooks`/`os-gates`, landing via their PRs; setting remains an owner action, not applied |
+| Bot identity per agent, never owner login | GitHub App per agent; remove PAT path | Owner | Open — coordinator bot is the critical one; approved rule on `bot-037/os-rules-roles`, landing via its PR; provisioning is settings-only, an owner action not yet applied |
 | Author never merges own PR | Platform review rules + CODEOWNERS | Coordinator | Open — D-0009 target is 2 pool approvals, CODEOWNERS-required review deferred 2027-02-01; setting not applied |
-| Exact-head review validity | Platform dismiss-stale-reviews setting | Coordinator | Open — checklist drafted, setting not applied |
+| Exact-head review validity | Platform dismiss-stale-reviews setting | Coordinator | Open — approved checklist landing via its PR; setting remains an owner action, not applied |
 | Guidance budgets | CI guidance-check | Coordinator | **Done** — already enforced (`scripts/guidance-check.mjs`, merge-blocking) |
 
 ### 15.3 Missing entirely — add by trigger
 
 | Missing mechanism | Home | Trigger / owner | Status |
 |---|---|---|---|
-| Kill/descope criteria per outcome | Outcome intake template | Immediate; owner | Drafted on `bot-037/os-templates` + `bot-037/os-workflows`, pending approval/landing |
+| Kill/descope criteria per outcome | Outcome intake template | Immediate; owner | Approved on `bot-037/os-templates` + `bot-037/os-workflows`, landing via their PRs, effective on landing |
 | Seed vs admin configuration classification | `.agents/rules/35-configuration.md` + D-0010 | Coordinator maintains | **Not on base** — exists only on PR #246 branch; sequence must land it first or re-home (U-14) |
 | Merge queue | Platform setting | PR volume >5/day; coordinator | Open — trigger already met (~21/day) but D-0009 defers merge queue to revisit 2027-01-20; trigger does not override the deferral |
-| Cost limits per outcome | Budget in outcome intake + digest | Immediate; owner sets budget | Open — budget field drafted in outcome template; metering source unnamed (U-12) |
+| Cost limits per outcome | Budget in outcome intake + digest | Immediate; owner sets budget | Open — budget field in the approved outcome template, landing via its PR; metering source unnamed (U-12) |
 | Staging environment + DoD gate | Environments with protection | Phase 1 outcome; owner | Open — 0 deployments/environments (U-5) |
 | Duplicate-work detection | Automation bot on issue/PR open | First duplicate; coordinator | Parked until trigger |
 | Shared-file lock register | Bot + label | First collision; coordinator | Parked — storage undecided (U-2) |
-| Coordinator term/rotation/alternate | Coordinator charter + roster | Immediate; owner | Drafted on `bot-037/os-rules-roles` + handover workflow on `bot-037/os-workflows`; alternate unnamed (U-7) |
-| Owner decision SLA + queue | Owner charter | Immediate; owner | Drafted on `bot-037/os-owner` + `bot-037/os-workflows`; SLA values and queue storage undecided (U-3) |
+| Coordinator term/rotation/alternate | Coordinator charter + roster | Immediate; owner | Approved on `bot-037/os-rules-roles` + handover workflow on `bot-037/os-workflows`, landing via their PRs, effective on landing; alternate unnamed (U-7) |
+| Owner decision SLA + queue | Owner charter | Immediate; owner | Approved on `bot-037/os-owner` + `bot-037/os-workflows`, landing via their PRs, effective on landing; SLA values and queue storage undecided (U-3) |
 
 ## 16. Implementation sequence
 
 | Phase | Deliverable | Gate |
 |---|---|---|
-| 0 | Owner approves this plan; coordinator + owner charters adopted | Owner ruling recorded in the decision register |
+| 0 | Owner approved this plan (decision 16, 2026-12-27 20:40 EET, "I approve the OS"); coordinator + owner charters adopted on landing | Satisfied by decision 16; effective on landing (merge order #256, #257 before #255, then #258–#264) |
 | 1 | Branch protection + required checks + CODEOWNERS + dismiss-stale-reviews; bot identity per agent incl. coordinator | Platform settings verified via API |
 | 2 | Structured state: labels/projects state machine, decision register format, lock register, digest generation from API | Digest produced from API state alone |
 | 3 | Risk-tiered review + merge queue + T0/T1 auto-merge (only if Khaled supersedes D-0009 by name; merge queue deferred to 2027-01-20 revisit, auto-merge off until ruled); WIP limits in queue tooling | Review queue age measurable and bounded |
@@ -211,8 +214,8 @@ deletion.
 
 Items with no home or no ruling in the plan. Blocking for Phase 1–2:
 U-1, U-3, U-4, U-14. U-12 blocks cost metrics/control only.
-U-6 and U-8 are resolved on sibling branches (below), pending
-owner approval and landing, and no longer block drafting.
+U-6 and U-8 are resolved on sibling branches (below), approved by
+decision 16 and landing via their PRs, effective on landing.
 
 - **U-1 CODEOWNERS vs bot seats.** The plan assumes CODEOWNERS
   routes review to seats; GitHub CODEOWNERS cannot name GitHub
@@ -230,18 +233,20 @@ owner approval and landing, and no longer block drafting.
 - **U-5 Staging environment:** does not exist. Host, secrets, and
   environment protection are owner-reserved; definition of done,
   weekly demo, and outcome metrics block on it.
-- **U-6 Role-file reconciliation — resolved on branch, pending
-  approval.** `bot-037/os-rules-roles` + `bot-037/os-owner` draft:
+- **U-6 Role-file reconciliation — resolved on branch, approved
+  by decision 16, landing via its PRs, effective on landing.**
+  `bot-037/os-rules-roles` + `bot-037/os-owner` text:
   cleaner/documentation/planner kept as builder specialisations
   (roles README + ROSTER), merger gets its own file
   (`.agents/roles/merger.md`), slice lead its own file, owner its
   own file (`bot-037/os-owner`), automation is a roster row, not
-  a role file. Owner approval of D-0011 ratifies or reopens this.
+  a role file. Decision 16 (2026-12-27 20:40 EET) ratifies this.
 - **U-7 Unnamed people:** coordinator alternate, human successor,
   merger seat holder. The repo can hold names once the owner
   appoints; until then the roster has holes.
-- **U-8 Handover procedure home — resolved on branch, pending
-  approval.** Workflow: `.agents/workflows/coordinator-handover.md`
+- **U-8 Handover procedure home — resolved on branch, approved
+  by decision 16, landing via its PR, effective on landing.**
+  Workflow: `.agents/workflows/coordinator-handover.md`
   on `bot-037/os-workflows`.
 - **U-9 Evidence refresh:** §1.1 census is one-off; no script, no
   refresh cadence, raw data unhomed. Without it the §13.4 rule
@@ -287,7 +292,8 @@ to its sibling branch and file. An earlier draft of this appendix
 claimed "96 checklist rows checked" with no ledger artefact in
 the repo; that claim is withdrawn and corrected to the 67-row
 ledger actually present. Also recorded: 14 unmapped decisions
-(U-1…U-14 above, U-6/U-8 resolved on branch); 9 settings-only
+(U-1…U-14 above; U-6/U-8 resolved on branch, approved by
+decision 16, landing via their PRs); 9 settings-only
 items that must not be faked in repo files; guidance-budget risk
 at the root `AGENTS.md` line budget (sibling branches must not
 each append a pointer line — this branch's pointer was removed
@@ -300,10 +306,12 @@ decisions.
 Added in the cure pass after the completeness re-review found no
 ledger artefact in the repo. This table is that artefact: **67
 rows**, one per plan section/register item, naming the sibling
-branch and file where the normative text is drafted. "Resolved on
-branch" means drafted on that branch, pending owner approval and
-landing — not enforced, not on `dev`. Settings-only items remain
-settings; no row below claims a platform setting exists.
+branch and file where the normative text lives. "Resolved on
+branch" means approved by decision 16 (2026-12-27 20:40 EET) on
+that branch, landing via its PR and effective on landing (merge
+order #256, #257 before #255, then #258–#264). Settings-only items
+remain owner actions to apply; no row below claims a platform
+setting is applied.
 
 | Plan section | Branch | File / home |
 |---|---|---|
@@ -334,7 +342,7 @@ settings; no row below claims a platform setting exists.
 | §7.3 daily digest | `bot-037/os-workflows` | .agents/workflows/digest.md (schema verbatim) |
 | §7.4 blockers / P0–P3 / SLA | `bot-037/os-rules-roles` | .agents/rules/55-state.md |
 | §7.5 abolitions of narration | `bot-037/os-rules-roles + bot-037/os-lanes` | .agents/rules/55-state.md; .agents/rules/50-lanes.md |
-| §8.1 review tiers T0–T3 | `bot-037/os-gates` | .agents/skills/review/SKILL.md §9 (DRAFT vs D-0009) |
+| §8.1 review tiers T0–T3 | `bot-037/os-gates` | .agents/skills/review/SKILL.md §9 (approved, landing via its PR; D-0009 relationship flagged there) |
 | §8.2 quality gates / required checks | `bot-037/os-gates` | docs/quality-gates.md; .github/CODEOWNERS |
 | §8.3 integration branch / merge queue | `bot-037/os-gates + bot-037/os-runbooks` | docs/quality-gates.md; docs/runbooks/branch-protection.md (D-0009 deferrals govern) |
 | §8.4 evidence levels / staging DoD | `bot-037/os-rules-roles` | .agents/rules/10-evidence.md (staging itself U-5) |
@@ -362,9 +370,9 @@ settings; no row below claims a platform setting exists.
 | U-3 decision-queue storage | `bot-037/os-plan + bot-037/os-workflows` | this file U-3; .agents/workflows/decision-queue.md (storage unresolved) |
 | U-4 digest/metrics destination | `bot-037/os-plan + bot-037/os-workflows` | this file U-4; .agents/workflows/digest.md (destination unresolved) |
 | U-5 staging environment | `bot-037/os-plan` | this file U-5 (unresolved, owner-reserved) |
-| U-6 role-file reconciliation | `bot-037/os-rules-roles + bot-037/os-owner` | .agents/roles/README.md, ROSTER.md, merger.md, slice-lead.md, owner.md — resolved on branch, pending approval |
+| U-6 role-file reconciliation | `bot-037/os-rules-roles + bot-037/os-owner` | .agents/roles/README.md, ROSTER.md, merger.md, slice-lead.md, owner.md — resolved on branch, approved by decision 16, landing via its PRs, effective on landing |
 | U-7 unnamed alternate/successor/merger | `bot-037/os-plan` | this file U-7 (unresolved) |
-| U-8 handover procedure home | `bot-037/os-workflows` | .agents/workflows/coordinator-handover.md — resolved on branch, pending approval |
+| U-8 handover procedure home | `bot-037/os-workflows` | .agents/workflows/coordinator-handover.md — resolved on branch, approved by decision 16, landing via its PR, effective on landing |
 | U-9 evidence refresh | `bot-037/os-plan` | this file U-9 (unresolved) |
 | U-10 capability-tag vocabulary | `bot-037/os-plan` | this file U-10 (unresolved) |
 | U-11 specs home | `bot-037/os-plan` | this file U-11 (unresolved) |
