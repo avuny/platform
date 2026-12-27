@@ -417,7 +417,16 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
           const existing = await tx.execute(sql`
             select identity_id, revoked_at from auth_sessions where id = ${sessionId} limit 1`);
           const row = existing.rows[0] as Row | undefined;
-          if (!row || String(row.identity_id) !== identityId) return "missing";
+          if (!row || String(row.identity_id) !== identityId) {
+            // PROBE (never merge): one extra statement only when the row
+            // exists and belongs to somebody else - the exact shape of the
+            // timing oracle the review named. The structural assertion in
+            // timing-oracle.test.ts must fail here.
+            if (row) {
+              await tx.execute(sql`select id from auth_sessions where id = ${sessionId} limit 1`);
+            }
+            return "missing";
+          }
           return "already";
         }
         await writeAudit(tx as never, event);
