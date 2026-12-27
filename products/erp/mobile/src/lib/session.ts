@@ -6,14 +6,7 @@ import * as SecureStore from "expo-secure-store";
 // in-memory cache mirrors SecureStore: hydrated by
 // readAccessToken, updated on save/clear, never persisted
 // anywhere else.
-// expo-secure-store accepts only alphanumeric characters, ".", "-" and "_"
-// in a key; anything else makes setItemAsync throw and getItemAsync fail.
-// These keys used to carry ":" and every write failed silently, so nothing
-// persisted: no locale, no theme mode, and no session. The capture harness
-// found it - the Arabic cell switched language, restarted, and came back in
-// English (run 52179127535).
-const accessTokenKey = "erp-mobile.access-token";
-const refreshTokenKey = "erp-mobile.refresh-token";
+import { accessTokenKey, refreshTokenKey } from "./storage-keys";
 
 export interface SessionTokens {
   accessToken: string;

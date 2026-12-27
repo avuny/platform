@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { languageStorageKey } from "./language";
-import { themeStorageKey } from "./theme";
+import {
+  accessTokenKey,
+  languageStorageKey,
+  refreshTokenKey,
+  themeStorageKey,
+} from "./storage-keys";
 
 // expo-secure-store rejects any key containing a character outside
 // [A-Za-z0-9._-]: setItemAsync throws and the write is lost. Every key the
@@ -12,8 +16,8 @@ describe("SecureStore keys", () => {
   it.each([
     ["language", languageStorageKey],
     ["theme", themeStorageKey],
-    ["access token", "erp-mobile.access-token"],
-    ["refresh token", "erp-mobile.refresh-token"],
+    ["access token", accessTokenKey],
+    ["refresh token", refreshTokenKey],
   ])("%s key is valid for expo-secure-store", (_label, key) => {
     expect(key).toMatch(SECURE_STORE_KEY);
   });

@@ -1,10 +1,11 @@
 import { defaultLocale, isLocale, type Locale } from "@avuny/i18n";
 
+export { languageStorageKey } from "./storage-keys";
+
 // Language/dir resolution, same contract as erp/web. On mobile the
 // direction is applied via I18nManager; forceRTL needs an app reload
 // to take effect, so a locale switch is persisted first and applied
 // on next boot — never assumed live (trap named in #36 analysis).
-export const languageStorageKey = "erp-mobile.language";
 
 export type Direction = "ltr" | "rtl";
 
