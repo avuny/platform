@@ -1,7 +1,10 @@
 # Guidance files
 
-> DRAFT additions dated 2026-12-27, pending Khaled ruling —
-> not approved.
+> Additions dated 2026-12-27 approved (decision 16,
+> Khaled 2026-12-27 20:40 EET); effective on landing.
+> Existing practice governs until this lands; sibling
+> parts effective when their PR lands (#256, #257 before
+> #255, then #258–#264).
 
 - `AGENTS.md` files are short summaries plus pointers; content lives
   once in rules, skills, workflows, or docs. Link, never copy.
@@ -14,7 +17,7 @@
 - Repo memory (`docs/memory/`) holds pointers and dated
   snapshots only; rules/decisions keep their own homes.
 
-## One home (DRAFT, §9.5)
+## One home (approved decision 16, §9.5)
 
 - Rules state what, decisions record why, specs define
   behaviour, plans sequence work. Link, never copy.
@@ -23,7 +26,7 @@
   state rules (`05-outcome.md`, `55-state.md`) follow this:
   they state the rule once and point, never restate plans.
 
-## Anti-over-engineering test (DRAFT, §2.4)
+## Anti-over-engineering test (approved decision 16, §2.4)
 
 Every mechanism, rule, seat and automation answers four
 questions in writing before adoption:
@@ -37,7 +40,7 @@ questions in writing before adoption:
 A mechanism that cannot answer is not adopted. A mechanism
 whose trigger has not fired is parked, however elegant.
 
-## Quarterly rule review (DRAFT, §13.4)
+## Quarterly rule review (approved decision 16, §13.4)
 
 - Quarterly, or every three outcomes, every rule and
   automation re-passes the anti-over-engineering test with

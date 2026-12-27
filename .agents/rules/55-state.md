@@ -1,9 +1,11 @@
 # State and communication
 
-> DRAFT 2026-12-27, pending Khaled ruling — not approved.
-> The abolitions below supersede cadence practice only if
-> Khaled rules them; until then existing fleet rules in
-> `50-lanes.md` govern and this file is a proposal.
+> Approved 2026-12-27 (decision 16, Khaled 2026-12-27
+> 20:40 EET); effective on landing. The abolitions below
+> supersede cadence practice on landing; until this lands
+> existing fleet rules in `50-lanes.md` govern. Sibling
+> parts effective when their PR lands (#256, #257 before
+> #255, then #258–#264).
 
 ## Structured state over comments (§7.1)
 
@@ -57,10 +59,10 @@ SLAs bind roles, not individuals, and are measured from
 structured timestamps. Coordinator escalation duties are
 in `15-coordinator.md`.
 
-## Abolitions (DRAFT, dated 2026-12-27)
+## Abolitions (approved decision 16, dated 2026-12-27)
 
-Proposed abolition, effective only on Khaled's ruling,
-each replaced by the mechanism above:
+Approved abolition, effective on landing, each replaced
+by the mechanism above:
 
 - Coordinator deltas, cure marks and fleet-post reaction
   windows — replaced by event-driven state plus one daily

@@ -1,8 +1,11 @@
 # Outcome
 
-> DRAFT 2026-12-27, pending Khaled ruling — not approved.
-> Where this file conflicts with existing fleet rules, the
-> existing rules govern until Khaled rules by name.
+> Approved 2026-12-27 (decision 16, Khaled 2026-12-27
+> 20:40 EET); effective on landing. Where this file
+> conflicts with existing fleet rules, the existing rules
+> govern until this lands; on landing this file governs.
+> Sibling parts effective when their PR lands (#256, #257
+> before #255, then #258–#264).
 
 ## What the evidence forbids (§1.2)
 

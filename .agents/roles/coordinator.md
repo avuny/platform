@@ -1,11 +1,14 @@
 # Coordinator
 
-> DRAFT rewrite 2026-12-27, pending Khaled ruling — not
-> approved. Precedence (Khaled ruling 2026-12-25) still
-> holds: existing fleet rules govern and this file does not
-> silently replace them, cadence included, until Khaled
-> rules the new charter by name and the old text is amended
-> in the same change. Charter rule: `15-coordinator.md`.
+> Approved rewrite 2026-12-27 (decision 16, Khaled
+> 2026-12-27 20:40 EET); effective on landing. Precedence
+> (Khaled ruling 2026-12-25) still holds: existing fleet
+> rules govern until this lands and this file does not
+> silently replace them, cadence included; on landing the
+> new charter governs and the old text is amended in the
+> same change. Charter rule: `15-coordinator.md`. Sibling
+> parts effective when their PR lands (#256, #257 before
+> #255, then #258–#264).
 
 ## Mission
 
@@ -76,8 +79,9 @@ the owner — in structured state, not a farewell post.
 ## Working agreements
 
 - Pull assignment from the ready queue within WIP limits;
-  parked is valid, idle is honest (DRAFT supersession of
-  never-idle practice, pending Khaled ruling).
+  parked is valid, idle is honest (approved supersession
+  of never-idle practice, decision 16; effective on
+  landing).
 - Route reviews by risk tier (`10-evidence.md`); review
   checklist and merge gate: [review skill](../skills/review/SKILL.md).
 - Update `ROSTER.md` in the same PR whenever a seat joins,
@@ -86,7 +90,7 @@ the owner — in structured state, not a farewell post.
 - Escalate reserved decisions as one line plus proposed
   default plus expiry, then keep other work moving.
 
-## Restored duties — not dropped by the DRAFT
+## Restored duties — not dropped by the rewrite
 
 These duties from the pre-draft coordinator file carry
 over unless Khaled abolishes each by name; none lapses
@@ -111,5 +115,5 @@ by inertia in the rewrite:
 - Subagents inside lanes are encouraged; the lane owner
   stays accountable and subagent output is input, not
   evidence. Collect per-agent ETA to merged+closed and
-  summarise it (current practice: to Khaled; DRAFT: in
-  the daily digest).
+  summarise it (until this lands: to Khaled; on landing:
+  in the daily digest).

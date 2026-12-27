@@ -1,7 +1,9 @@
 # Slice lead
 
-> DRAFT 2026-12-27, pending Khaled ruling — not approved.
-> Existing fleet rules govern until Khaled rules by name.
+> Approved 2026-12-27 (decision 16, Khaled 2026-12-27
+> 20:40 EET); effective on landing. Existing fleet rules
+> govern until this lands; sibling parts effective when
+> their PR lands (#256, #257 before #255, then #258–#264).
 
 ## Mission
 

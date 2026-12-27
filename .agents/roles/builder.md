@@ -22,19 +22,20 @@ Job: implement one approved plan as one pull request.
   before opening the PR.
 - In the PR, state what changed, why, the check output and
   what you left out. Post the PR and exact head on #226
-  (current practice; DRAFT structured state would replace
-  the board post only on Khaled's ruling).
+  (current practice until this lands; on landing
+  approved structured state replaces the board post).
 - Seeing repetitive work? Open an issue proposing a
   `turbo gen` generator.
 
 ## Never
 - Add unrelated refactors, options or "nice to have" code.
   Open a new issue instead.
-- Merge your own PR. Current practice: an independent
-  reviewer merges and there is no auto-merge. DRAFT,
-  pending Khaled ruling: a merger seat (`merger.md`)
-  would execute merges after gates pass; auto-merge only
-  if ruled and enabled as a platform setting.
+- Merge your own PR. Until this lands, current practice:
+  an independent reviewer merges and there is no
+  auto-merge. On landing (approved, decision 16): a
+  merger seat (`merger.md`) executes merges after gates
+  pass; auto-merge only if separately ruled and enabled
+  as a platform setting.
 
 ## Stop and escalate to the coordinator
 - After 3 failed attempts, or when the plan turns out to be
@@ -42,15 +43,17 @@ Job: implement one approved plan as one pull request.
   blocker, owner, need and proposed default.
 
 ## Watch reviews — act as a real agent (Khaled, 2026-12-25)
-- Current practice governs until Khaled rules the DRAFT:
+- Current practice governs until this lands:
   watch reviews/comments on your work and act without
   prompting per the "Watch reviews" duty in force on `dev`
   ([50-lanes](../rules/50-lanes.md)); Fleet Sync successor
   is #226, #6 is frozen history.
-- DRAFT, not in force: the lanes/state rewrite would
-  replace the 10-minute watch with event-driven exceptions
-  plus review/blocker SLAs (`55-state.md`). Apply it only
-  when Khaled rules it by name and it lands; repeal of the
-  watch/cure duty must be explicit, never by deletion.
+- Approved (decision 16, Khaled 2026-12-27 20:40 EET),
+  effective on landing: the lanes/state rewrite replaces
+  the 10-minute watch with event-driven exceptions plus
+  review/blocker SLAs (`55-state.md`; sibling lanes part
+  effective when #257 lands). Apply it on landing; repeal
+  of the watch/cure duty is named explicitly in that
+  rewrite, never by deletion.
 - For a builder, opening a PR does not end the job: its
   reviews are yours to watch and cure.

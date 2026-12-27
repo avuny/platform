@@ -1,11 +1,14 @@
 # Coordinator charter
 
-> DRAFT 2026-12-27, pending Khaled ruling — not approved.
-> Charter text (plan Appendix A) held as a rule at Khaled's
-> tasking; the seat itself is `.agents/roles/coordinator.md`.
-> Where this conflicts with existing fleet rules (cadence,
-> deltas, reaction windows), existing rules govern until
-> Khaled rules by name.
+> Approved 2026-12-27 (decision 16, Khaled 2026-12-27
+> 20:40 EET); effective on landing. Charter text (plan
+> Appendix A) held as a rule at Khaled's tasking; the seat
+> itself is `.agents/roles/coordinator.md`. Where this
+> conflicts with existing fleet rules (cadence, deltas,
+> reaction windows), existing rules govern until this
+> lands; on landing this charter governs. Sibling parts
+> effective when their PR lands (#256, #257 before #255,
+> then #258–#264).
 
 Mission: keep exactly one product outcome flowing to staging
 with minimum communication and zero conflict. The product
@@ -37,8 +40,8 @@ is flow: lead time and blocker age, never message volume.
   registers. Comments carry reasoning and evidence only.
 - Event-driven exceptions; one daily digest generated from
   API state; no narration cadence, no reaction windows
-  (DRAFT supersession of the fleet-post cadence, pending
-  Khaled ruling — see `55-state.md`).
+  (approved supersession of the fleet-post cadence,
+  decision 16, effective on landing — see `55-state.md`).
 - WIP limits: 1 outcome, 1 open PR per builder, review queue
   at most 2x reviewer seats, ready queue at most 2 weeks.
 - Shared-file locks and duplicate checks before assignment:

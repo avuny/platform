@@ -1,8 +1,11 @@
 # Evidence
 
-> DRAFT additions dated 2026-12-27, pending Khaled ruling —
-> not approved. Existing evidence practice governs until
-> he rules; staging items bind only once staging exists.
+> Additions dated 2026-12-27 approved (decision 16,
+> Khaled 2026-12-27 20:40 EET); effective on landing.
+> Existing evidence practice governs until this lands;
+> staging items bind only once staging exists. Sibling
+> parts effective when their PR lands (#256, #257 before
+> #255, then #258–#264).
 
 - A pass is a run, a capture, or a quoted response on the exact head
   SHA — never a claim from reading code alone.
@@ -11,7 +14,7 @@
   inspected where the surface is bilingual.
 - Cannot-verify means no version bump and no closure.
 
-## Definition of done (DRAFT, §8.4)
+## Definition of done (approved decision 16, §8.4)
 
 - Done means a person completes the named workflow on
   staging and the evidence is recorded. Merge is not done;
@@ -20,7 +23,7 @@
 - Each outcome declares its required evidence level at
   intake; claims cite the level actually achieved.
 
-## Evidence levels, never conflated (DRAFT, §8.4)
+## Evidence levels, never conflated (approved decision 16, §8.4)
 
 - Unit/integration proof: tests pass on the exact head.
 - Persisted E2E proof: real app against a migrated database.
@@ -33,7 +36,7 @@
 - A lower level never substitutes for a higher claim, and
   advisory reporters gate nothing and are labelled advisory.
 
-## Risk tiers (DRAFT pointer, §8.1)
+## Risk tiers (approved pointer, decision 16, §8.1)
 
 - Review depth is risk-tiered, not uniform: T0 docs and
   generated files, T1 ordinary code, T2 auth, schema,

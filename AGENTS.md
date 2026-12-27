@@ -28,8 +28,8 @@ path you will touch. Nearest wins; exceptions are written explicitly.
   `10-evidence.md`, `20-owner-only.md`; owner seat
   (approved, decision 16; effective on landing):
   `.agents/roles/owner.md`
-- Outcome, coordinator charter, security, state (DRAFT 2026-12-27,
-  pending Khaled ruling): `05-outcome.md`, `15-coordinator.md`,
+- Outcome, coordinator charter, security, state (approved
+  decision 16, 2026-12-27; effective on landing): `05-outcome.md`, `15-coordinator.md`,
   `25-security.md`, `55-state.md` in `.agents/rules/`
 - Boundaries: products -> packages only, never product -> product;
   universal vs product-specific package homes, promotion at second need;

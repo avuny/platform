@@ -1,8 +1,10 @@
 # Identity
 
-> Amendments below marked DRAFT are dated 2026-12-27 and
-> pending Khaled ruling — not approved. Existing identity
-> practice governs until he rules.
+> Amendments below are dated 2026-12-27 and approved
+> (decision 16, Khaled 2026-12-27 20:40 EET); effective
+> on landing. Existing identity practice governs until
+> this lands; sibling parts effective when their PR lands
+> (#256, #257 before #255, then #258–#264).
 
 - Every commit is authored as the agent's own `avuny-agent-NNN[bot]`
   identity, never the shared owner account (public repo: commit
@@ -12,12 +14,14 @@
   never a shared token. Delegated voice is labelled as
   delegation; an owner ruling is cited with the owner's own
   message and timestamp, never paraphrased into existence.
-- The PR opener matches the commit author. DRAFT abolition:
+- The PR opener matches the commit author. Approved
+  abolition (decision 16; effective on landing):
   the identity-exception label is abolished as routine — an
   exception is a named defect with an owner and a fix date,
   not a label the coordinator applies to keep work moving.
-  Until Khaled rules, the existing exception practice and
-  its label remain as they are.
+  Until this lands, the existing exception practice and
+  its label remain as they are; on landing the abolition
+  applies.
 - Identity confusion is a defect class, not a clerical
   error: posting, committing, reviewing or merging as
   another seat or as the owner invalidates the action's
