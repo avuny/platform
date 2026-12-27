@@ -26,7 +26,6 @@ path you will touch. Nearest wins; exceptions are written explicitly.
 - Repo memory: `docs/memory/` (roster/lanes, decisions index,
   lessons, dated board snapshot; pointers, never copies)
 - Enforcement: `.github/workflows/`, `packages/lint-config/`
-- Metrics: `docs/metrics/README.md` (definitions, API sources, anti-metrics)
 
 ## Non-negotiables (details in rules)
 - Identity, evidence, owner-only areas: `.agents/rules/00-identity.md`,

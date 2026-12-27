@@ -10,6 +10,17 @@ Every metric is measured from API state, never self-report. If a
 number cannot be derived from the API (or a named external source),
 it is not reported — the gap is flagged instead of estimated.
 
+**Assignee assumption — D-0009 conflict, flagged.** Several flow
+metrics below name the GitHub `assignee` field as their API
+source (WIP age, blocker age by owner, assignment latency).
+D-0009 **rejected** assignees + project-board state machine —
+bots cannot be assignees — revisit 2027-01-09. Until that
+revisit rules otherwise, any metric whose only source is the
+assignee field is reported `n/a (D-0009)`, never estimated and
+never silently re-sourced: the seat must be named in structured
+state the API can read (label + seat named in the issue record)
+before the metric computes. This file does not repeal D-0009.
+
 ## Outcome metrics
 
 | Metric | Definition | API source | Blocked on |
@@ -23,10 +34,10 @@ it is not reported — the gap is flagged instead of estimated.
 | Metric | Definition | API source |
 |---|---|---|
 | Lead time | Task ready → merged, per task; report median and oldest, not only mean | Issue label/assignment timestamps → PR `merged_at` (issues + pulls APIs, timeline events) |
-| WIP age | Age of every open task/PR against WIP limits (1 outcome, 1 open PR per builder, review queue ≤ 2× reviewer seats) | Pulls/issues APIs: `created_at`, assignees, labels |
+| WIP age | Age of every open task/PR against WIP limits (1 outcome, 1 open PR per builder, review queue ≤ 2× reviewer seats) | Pulls/issues APIs: `created_at`, labels; per-builder split needs a seat source — assignee field rejected by D-0009, `n/a` until ruled |
 | Review queue age | Time from review requested (or PR ready) to first independent exact-head review record; oldest item called out | Pulls API: requested reviewers, reviews with commit SHA |
-| Blocker age by owner | Time since blocker label applied, grouped by the seat named as blocker owner; measured against decision SLA (24h blocking / 72h non-blocking, to be owner-ruled exactly) | Issue timeline: label events + assignee |
-| Assignment latency | Task ready → assignment recorded (assignee + branch + expiry) | Issue timeline: label and assignee events |
+| Blocker age by owner | Time since blocker label applied, grouped by the seat named as blocker owner; measured against decision SLA (24h blocking / 72h non-blocking, to be owner-ruled exactly) | Issue timeline: label events + owner seat named in the issue record (assignee rejected by D-0009 — see flag above) |
+| Assignment latency | Task ready → assignment recorded (seat + branch + expiry) | Issue timeline: label events + assignment record; assignee events unavailable under D-0009, `n/a` until a seat source is ruled |
 | Merge-queue wait | Time from PR entering the merge queue to merge | Merge queue / check-run timestamps; `n/a` until merge queue is enabled (settings item, Phase 1/3) |
 
 ## Quality metrics
@@ -107,7 +118,7 @@ workflow can compute honestly:
 | Tier | `tier:T0`, `tier:T1`, `tier:T2`, `tier:T3` | Escaped defects by tier, review records per PR by tier |
 | Severity | `P0`, `P1`, `P2`, `P3` | Blocker age by severity against SLA |
 | State | `ready`, `assigned`, `blocked`, `in-review`, `parked` | Lead time, WIP age, assignment latency, review queue age |
-| Blocker | `blocked` + owner seat recorded as assignee | Blocker age by owner |
+| Blocker | `blocked` + owner seat named in the issue record (not assignee — D-0009) | Blocker age by owner |
 | Outcome | `outcome` on the outcome issue; tasks link to it | Outcome metrics, cost per outcome (once metered) |
 | Defect | `escaped-defect` linked to introducing PR | Escaped defects by tier |
 | Decision | `decision-needed` with expiry in the record | Decision-queue age, digest accuracy |
