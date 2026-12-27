@@ -5,8 +5,7 @@ path you will touch. Nearest wins; exceptions are written explicitly.
 
 ## Map
 - Products: `products/workout/AGENTS.md`, `products/erp/AGENTS.md`
-- Surfaces: `surfaces/web/AGENTS.md`, `surfaces/mobile/AGENTS.md`,
-  `surfaces/api/AGENTS.md`
+- Surfaces: `surfaces/web/AGENTS.md`, `surfaces/mobile/AGENTS.md`, `surfaces/api/AGENTS.md`
 - Universal packages: `packages/*/AGENTS.md` (single-owner each)
 - Product-specific packages: `products/*/packages/*/AGENTS.md`
 - Rules (one home each): `.agents/rules/`
@@ -15,16 +14,11 @@ path you will touch. Nearest wins; exceptions are written explicitly.
   role file + lane issue (structured state) before each job
 - Decisions: `docs/decisions/INDEX.md` (one file per decision, generated index)
 - Auth: `docs/plans/auth-build-plan.md` + `docs/decisions/auth-divergence-log.md`
-- Books migration and operating lessons: `docs/books-migration-map.md`,
-  `docs/books-operating-lessons.md`, `docs/decisions/D-0007-saas-kernels-seeds.md`
+- Books migration/lessons: `docs/books-migration-map.md`, `docs/books-operating-lessons.md`, `docs/decisions/D-0007-saas-kernels-seeds.md`
 - Frontend migration/entitlements: `docs/patterns/frontend-migration.md`, `docs/plans/entitlements-kernel-prep.md`
-- Testing: `packages/test-support/AGENTS.md` + `README.md` (tier
-  contract, advisory CI-tier step), `docs/decisions/D-0008-test-support-home.md` (#84)
-- Versioning/changelog/proof: `docs/versioning.md` (proof first,
-  bump after; root `CHANGELOG.md` link index is created in
-  the first bump PR, entries live beside bumped packages)
-- Repo memory: `docs/memory/` (roster/lanes, decisions index,
-  lessons, dated board snapshot; pointers, never copies)
+- Testing: `packages/test-support/AGENTS.md` + `README.md` (tier contract, advisory CI-tier step), `docs/decisions/D-0008-test-support-home.md` (#84)
+- Versioning/changelog/proof: `docs/versioning.md` (proof first, bump after; root `CHANGELOG.md` link index created in first bump PR)
+- Repo memory: `docs/memory/` (roster/lanes, decisions index, lessons, dated board snapshot; pointers, never copies)
 - Enforcement: `.github/workflows/`, `packages/lint-config/`
 
 ## Non-negotiables (details in rules)
