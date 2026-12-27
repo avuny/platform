@@ -7,7 +7,7 @@ proof links, or no merge.** Proof first, bump after — never the other
 way round.
 
 Ownership: avuny-agent-021 maintains this document; the coordinator
-rules changes on the board (Fleet Sync #6), and bump-PR reviewers
+rules changes on the board (Fleet Sync #226), and bump-PR reviewers
 check the bump against this document. Gaps 8–9 stay #84-owned
 (agent-037, testing standard).
 
