@@ -404,7 +404,8 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
     // narrowed after external review 8112782109): an id that belongs to
     // nobody and an id that belongs to another identity run the same
     // statements in the same order inside the same transaction, and the
-    // API answers both with the same status, body and headers. That, and
+    // API answers both with the same status, the same body bytes and the
+    // same Fetch-visible headers. That, and
     // nothing more, is what `timing-oracle.test.ts` proves. It is not a
     // claim that the database does equal work: the foreign re-read returns
     // a row where the unknown one returns none, and lock waits, pool

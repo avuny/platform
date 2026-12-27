@@ -18,8 +18,12 @@ import { createDrizzleAuthStore, uuidv7 } from "./store.js";
 // here and nothing more:
 //
 // 1. the store issues the same statements, in the same order, including
-//    the transaction boundary, for both ids;
-// 2. the API answers both with the same status, body and headers.
+//    the transaction boundary, for both ids, compared after a
+//    canonicalisation that leaves string literals untouched;
+// 2. the API answers both with the same status, the same body bytes and
+//    the same Fetch-visible headers (names lowercased and repeated fields
+//    combined by the runtime, which is not the same claim as raw wire
+//    bytes; `date` is the one field allowed to differ).
 //
 // What is NOT proven, and is not claimed: that the database does equal
 // work. The foreign re-read returns a row where the unknown one returns
@@ -41,8 +45,49 @@ withDatabase("revoke path timing oracle against Postgres", () => {
   let pool: Pool;
   let db: ReturnType<typeof drizzle>;
 
-  const normalise = (text: unknown): string =>
-    String(text).replace(/\s+/g, " ").trim().toLowerCase();
+  // Canonicalisation for comparison only, and literal-safe: outside single
+  // quotes the text is lowercased and whitespace-collapsed, inside a
+  // quoted literal it is kept exactly, because case and spacing inside a
+  // literal can change what the statement means (review 8112990518). A
+  // change that only reformats the SQL compares equal; a change inside a
+  // literal does not.
+  const normalise = (text: unknown): string => {
+    const source = String(text);
+    let out = "";
+    let inLiteral = false;
+    let pendingSpace = false;
+    for (let i = 0; i < source.length; i += 1) {
+      const ch = source[i] as string;
+      if (inLiteral) {
+        out += ch;
+        if (ch === "'") {
+          if (source[i + 1] === "'") {
+            out += "'";
+            i += 1;
+          } else {
+            inLiteral = false;
+          }
+        }
+        continue;
+      }
+      if (ch === "'") {
+        inLiteral = true;
+        out += ch;
+        pendingSpace = false;
+        continue;
+      }
+      if (/\s/.test(ch)) {
+        pendingSpace = out.length > 0;
+        continue;
+      }
+      if (pendingSpace) {
+        out += " ";
+        pendingSpace = false;
+      }
+      out += ch.toLowerCase();
+    }
+    return out;
+  };
 
   // Statements are recorded at the drizzle boundary, not at the pg client:
   // two attempts to wrap the client (pool.query, then Client.prototype.query)
@@ -197,12 +242,19 @@ withDatabase("revoke path timing oracle against Postgres", () => {
     const foreign = await app.request(`/auth/sessions/${foreignSession}`, { method: "DELETE", headers });
     const unknown = await app.request(`/auth/sessions/${unknownSession}`, { method: "DELETE", headers });
 
+    // The body is compared as bytes, not as decoded text: `Response.text()`
+    // would let a difference in bytes that decode to the same string pass.
+    // Headers are compared as the Fetch `Headers` iterator exposes them,
+    // which is normalised - that is the layer a browser or client sees
+    // through fetch, and it is the layer claimed here.
     const strip = (response: Response) =>
       Object.fromEntries([...response.headers].filter(([name]) => name !== "date"));
+    const bodyBytes = async (response: Response) =>
+      Array.from(new Uint8Array(await response.arrayBuffer()));
 
     expect(foreign.status).toBe(401);
     expect(unknown.status).toBe(401);
-    expect(await foreign.text()).toBe(await unknown.text());
+    expect(await bodyBytes(foreign)).toEqual(await bodyBytes(unknown));
     expect(strip(foreign)).toEqual(strip(unknown));
 
     // And neither refusal touched the foreign session or the audit log.
