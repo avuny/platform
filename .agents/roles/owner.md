@@ -29,8 +29,8 @@ changes). Silence is never approval.
 - One daily digest: outcome, what became usable, blockers
   with owners, decisions needed. The owner reads one
   artefact per day, not a board. Digest schema and state
-  rules are a separate pending change (plain-text
-  reference: `55-state.md`, not yet landed).
+  rules: `55-state.md` (DRAFT 2026-12-27, pending Khaled
+  ruling); until ruled, current board practice governs.
 - One decision queue: every reserved decision arrives as
   one line — question, proposed default, cost of delay,
   expiry. The owner answers approve, override or kill.
@@ -64,9 +64,9 @@ changes). Silence is never approval.
 
 - Delegation is by written charter with an authority
   matrix, revocable at any time, and never includes
-  reserved decisions. Coordinator charter is a separate
-  pending change (plain-text reference:
-  `15-coordinator.md`, not yet landed).
+  reserved decisions. Coordinator charter:
+  `15-coordinator.md` (DRAFT 2026-12-27, pending Khaled
+  ruling); until ruled, existing fleet rules govern.
 - Owner unavailable past the decision SLA: the current
   outcome proceeds to its next gate and stops there. No
   new outcome starts, no gate is waived.
