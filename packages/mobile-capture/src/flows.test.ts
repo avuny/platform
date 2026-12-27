@@ -98,6 +98,14 @@ describe("flowProblems", () => {
     expect(problems.some((problem) => problem.includes("optional at line 2"))).toBe(true);
   });
 
+  it("does not mistake UI copy for a modifier", () => {
+    const flow = '---\n- assertVisible: "When: 10:00"\n- takeScreenshot: x\n';
+    expect(flowProblems(cell("en-dark"), flow)).toHaveLength(1); // missing Theme: Dark, not a modifier
+    expect(flowProblems(cell("en-dark"), flow)[0]).toContain("never asserts");
+    const ok = '---\n- assertVisible: "Theme: Dark"\n- assertVisible: "Optional: notes"\n- takeScreenshot: x\n';
+    expect(flowProblems(cell("en-dark"), ok)).toEqual([]);
+  });
+
   it("rejects a conditional assertion", () => {
     const flow =
       '---\n- assertVisible:\n    text: "Theme: Dark"\n    when: ${darkMode}\n- takeScreenshot: x\n';

@@ -18,6 +18,11 @@ on:
         required: false
         type: string
         default: ""
+      head_sha:
+        description: Head commit under capture (the PR head, not the merge commit)
+        required: false
+        type: string
+        default: ""
       timeout_minutes:
         description: Job timeout; the emulator phase alone can take 35 minutes
         required: false
@@ -35,6 +40,7 @@ env:
   # is non-interactive but the flag makes the intent explicit.
   EXPO_NO_GIT_STATUS: "1"
   CAPTURE_CONFIG: ${{ inputs.config }}
+  CAPTURE_HEAD_SHA: ${{ inputs.head_sha }}
 
 jobs:
   capture:

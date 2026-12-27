@@ -4,13 +4,16 @@
 // cannot produce an "ar, dark" cell that is an English light screen, and
 // cannot claim an assertion that ran after the image was taken.
 //
-// Three limits are deliberate and are named in the README: assertions are
+// Four limits are deliberate and are named in the README: assertions are
 // read from `assertVisible` blocks only (a string in a comment or a tap
 // does not count); a capture flow may not use `runFlow`, because a
 // sub-flow's assertions would be invisible to this checker and therefore
-// unverified; and an assertion may not carry `optional` or `when`, because
-// Maestro lets both of those fail without stopping the flow, so the step
-// would prove nothing while the index claimed it had.
+// unverified; an assertion may not carry `optional: true` or an
+// interpolated `when:`, because Maestro lets both continue without stopping
+// the flow, so the step would prove nothing while the index claimed it had;
+// and an assertion nested inside a `repeat` or `while` block is NOT
+// detected here - it sits above the screenshot and looks unconditional, but
+// it may never run. That last one is a known gap, not a covered case.
 
 import type { CaptureCell } from "./config.js";
 
@@ -20,9 +23,13 @@ export interface FlowLine {
 }
 
 const isComment = (line: string): boolean => /^\s*#/.test(line);
-const isModifier = (line: string): boolean => /^\s*(optional|when)\s*:/.test(line);
-const inlineModifier = (line: string): string | undefined =>
-  /\b(optional|when)\s*:/.test(line) ? (/\b(optional)\s*:/.test(line) ? "optional" : "when") : undefined;
+// Anchored on the shapes that actually disable an assertion, not on the bare
+// words: UI copy legitimately contains "When: 10:00" or a label starting
+// "Optional:", and rejecting that would fail a correct flow for its text.
+const MODIFIER = /\b(optional\s*:\s*true|when\s*:\s*\$\{)/;
+
+const modifierName = (text: string): string =>
+  /optional\s*:\s*true/.test(text) ? "optional" : "when";
 const startsItem = (line: string): boolean => /^\s*-(\s|$)/.test(line);
 
 const splitLines = (flowText: string): string[] => flowText.split(/\r?\n/);
@@ -86,18 +93,15 @@ export const assertionModifiers = (flowText: string): FlowModifier[] => {
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index] ?? "";
     if (!/^\s*-\s*assertVisible\s*:/.test(line)) continue;
-    const inline = inlineModifier(line);
-    if (inline !== undefined) out.push({ blockLine: index + 1, line: index + 1, modifier: inline });
+    if (MODIFIER.test(line)) {
+      out.push({ blockLine: index + 1, line: index + 1, modifier: modifierName(line) });
+    }
     for (let next = index + 1; next < lines.length; next += 1) {
       const child = lines[next] ?? "";
       if (startsItem(child)) break;
       if (isComment(child)) continue;
-      if (isModifier(child)) {
-        out.push({
-          blockLine: index + 1,
-          line: next + 1,
-          modifier: /optional/.test(child) ? "optional" : "when",
-        });
+      if (MODIFIER.test(child)) {
+        out.push({ blockLine: index + 1, line: next + 1, modifier: modifierName(child) });
       }
     }
   }

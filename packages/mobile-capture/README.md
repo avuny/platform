@@ -57,6 +57,10 @@ The whole reusability claim, as a checklist:
       a failed assertion, which would leave the index claiming a state the
       run never proved. Factoring shared steps out is fine for other test
       flows, not for capture flows.
+- [ ] Do not put an assertion inside `repeat` or `while`. The checker does
+      not look inside those blocks: the assertion would sit above the
+      screenshot, look unconditional, and may never run. This is a known
+      gap in `verify-flows`, named here rather than papered over.
 - [ ] Do not change the asserted state between the assertion and the
       `takeScreenshot`. Ordering is checked; "nothing happened in between"
       is not, and a tap that flips the theme after the assertion would

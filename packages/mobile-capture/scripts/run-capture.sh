@@ -228,7 +228,7 @@ log "install $CAP_APK_PATH"
 adb -s "$SERIAL" install -r "$CAP_APK_PATH"
 
 {
-  echo "head: ${GITHUB_SHA:-$(git rev-parse HEAD 2>/dev/null || echo unknown)}"
+  echo "head: ${CAPTURE_HEAD_SHA:-${GITHUB_SHA:-$(git rev-parse HEAD 2>/dev/null || echo unknown)}}"
   echo "app: $CAP_APP ($CAP_APP_DIR)"
   echo "package: $CAP_PACKAGE_NAME"
   echo "apk: $CAP_APK_PATH"
@@ -274,6 +274,19 @@ while IFS=$'\t' read -r cell locale scheme flow; do
       --device "$SERIAL" \
       "$ROOT/$CAP_APP_DIR/$flow"
   ) 2>&1 | tee "$ARTIFACTS/maestro-$cell.log"
+
+  # A failed flow that leaves no evidence costs a whole run to diagnose.
+  # Dump the device's own view hierarchy and a screen capture beside the
+  # cell, and copy Maestro's debug output, so the next reader sees what the
+  # app actually showed instead of a one-line assertion failure.
+  adb -s "$SERIAL" shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || true
+  adb -s "$SERIAL" pull /sdcard/ui.xml "$ARTIFACTS/$cell/ui.xml" > /dev/null 2>&1 || true
+  adb -s "$SERIAL" exec-out screencap -p > "$ARTIFACTS/$cell/screen.png" 2>/dev/null || true
+  latest="$(ls -1dt "$HOME"/.maestro/tests/*/ 2>/dev/null | head -1 || true)"
+  if [ -n "$latest" ]; then
+    mkdir -p "$ARTIFACTS/$cell/maestro-debug"
+    cp -R "$latest". "$ARTIFACTS/$cell/maestro-debug/" 2>/dev/null || true
+  fi
 done < <(node "$CLI" cells --config "$CONFIG")
 
 kill "$LOGCAT_PID" 2>/dev/null || true

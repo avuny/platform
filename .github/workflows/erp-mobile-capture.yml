@@ -23,3 +23,4 @@ jobs:
     uses: ./.github/workflows/mobile-capture.yml
     with:
       config: products/erp/mobile/capture.config.json
+      head_sha: ${{ github.event.pull_request.head.sha || github.sha }}
