@@ -53,15 +53,17 @@ describe("session list (S3)", () => {
     const listed = await service.listSessions(second.accessToken);
     expect(listed.ok).toBe(true);
     if (!listed.ok) return;
-    expect(listed.data).toHaveLength(2);
-    expect(listed.data.every((s) => s.id === first.sessionId || s.id === second.sessionId)).toBe(true);
+    const rows = listed.data.sessions;
+    expect(rows).toHaveLength(2);
+    expect(listed.data.truncated).toBe(false);
+    expect(rows.every((s) => s.id === first.sessionId || s.id === second.sessionId)).toBe(true);
     // Exactly one row is the calling session, and it is the one the token
     // was minted for - not simply the newest.
-    expect(listed.data.filter((s) => s.current)).toHaveLength(1);
-    expect(listed.data.find((s) => s.current)?.id).toBe(second.sessionId);
-    // Newest first.
-    expect(listed.data[0]?.createdAt.getTime())
-      .toBeGreaterThanOrEqual(listed.data[1]?.createdAt.getTime() ?? 0);
+    expect(rows.filter((s) => s.current)).toHaveLength(1);
+    expect(rows.find((s) => s.current)?.id).toBe(second.sessionId);
+    // Newest first within a group of live sessions.
+    expect(rows[0]?.createdAt.getTime())
+      .toBeGreaterThanOrEqual(rows[1]?.createdAt.getTime() ?? 0);
   });
 
   it("never lists another identity's sessions", async () => {
@@ -80,8 +82,8 @@ describe("session list (S3)", () => {
     const listed = await service.listSessions(mine.accessToken);
     expect(listed.ok).toBe(true);
     if (!listed.ok) return;
-    expect(listed.data.map((s) => s.id)).not.toContain(theirs.sessionId);
-    expect(listed.data.every((s) => s.id !== theirs.sessionId)).toBe(true);
+    expect(listed.data.sessions.map((s) => s.id)).not.toContain(theirs.sessionId);
+    expect(listed.data.sessions.every((s) => s.id !== theirs.sessionId)).toBe(true);
   });
 
   it("refuses a list with no valid token", async () => {
@@ -90,6 +92,51 @@ describe("session list (S3)", () => {
     expect(listed.ok).toBe(false);
     if (listed.ok) return;
     expect(listed.error).toBe(AuthErrorCode.UNAUTHENTICATED);
+  });
+
+  it("keeps the caller's own live session on the page when newer dead rows fill the cap", async () => {
+    // #230 review B4: the list used to be `created_at desc limit N` over
+    // live and dead rows alike, so newer revoked or expired rows pushed
+    // older live sessions - the caller's own included - off the page,
+    // where they stayed valid and individually unrevocable. Here the
+    // caller's session is the oldest of five and the four newer ones are
+    // revoked: it must still be on the page, first.
+    const { service, signIn } = await setup();
+    const mine = await signIn("web");
+    for (let i = 0; i < 4; i += 1) {
+      const doomed = await signIn("mobile");
+      const revoked = await service.revokeSession({
+        accessToken: mine.accessToken, sessionId: doomed.sessionId,
+        ip: null, userAgent: null,
+      });
+      expect(revoked.ok).toBe(true);
+    }
+
+    const listed = await service.listSessions(mine.accessToken, 3);
+    expect(listed.ok).toBe(true);
+    if (!listed.ok) return;
+    expect(listed.data.sessions).toHaveLength(3);
+    expect(listed.data.sessions[0]?.id).toBe(mine.sessionId);
+    expect(listed.data.sessions[0]?.current).toBe(true);
+    // Five rows exist, three are shown: the client is told there are more.
+    expect(listed.data.truncated).toBe(true);
+  });
+
+  it("lists live sessions ahead of newer revoked ones and reports a complete page", async () => {
+    const { service, signIn } = await setup();
+    const live = await signIn("web");
+    const dead = await signIn("mobile");
+    const revoked = await service.revokeSession({
+      accessToken: live.accessToken, sessionId: dead.sessionId,
+      ip: null, userAgent: null,
+    });
+    expect(revoked.ok).toBe(true);
+
+    const listed = await service.listSessions(live.accessToken);
+    if (!listed.ok) throw new Error(`list failed: ${listed.error}`);
+    expect(listed.data.sessions.map((s) => s.id)).toEqual([live.sessionId, dead.sessionId]);
+    expect(listed.data.sessions[1]?.revokedAt).not.toBeNull();
+    expect(listed.data.truncated).toBe(false);
   });
 });
 
@@ -161,7 +208,10 @@ describe("sign out everywhere (S3)", () => {
     for (const token of [a, b, c]) {
       expect((await service.requireAuth(token.accessToken)).ok).toBe(false);
     }
-    const rows = await mem.store.listSessions(a.identityId, 10);
+    const { sessions: rows } = await mem.store.listSessions({
+      identityId: a.identityId, currentSessionId: a.sessionId,
+      now: new Date(), limit: 10,
+    });
     expect(rows.every((s) => s.revokedAt !== null)).toBe(true);
     expect(rows.every((s) => s.revokeReason === "sign_out_all")).toBe(true);
   });
@@ -278,9 +328,13 @@ describe("session routes (S3)", () => {
 
     const listed = await app.request("/auth/sessions", bearer(second.accessToken));
     expect(listed.status).toBe(200);
-    const body = (await listed.json()) as Array<{ id: string; current: boolean }>;
-    expect(body).toHaveLength(2);
-    expect(body.find((row) => row.current)?.id).toBe(second.sessionId);
+    const body = (await listed.json()) as {
+      sessions: Array<{ id: string; current: boolean }>;
+      truncated: boolean;
+    };
+    expect(body.sessions).toHaveLength(2);
+    expect(body.truncated).toBe(false);
+    expect(body.sessions.find((row) => row.current)?.id).toBe(second.sessionId);
 
     const revoked = await app.request(
       `/auth/sessions/${first.sessionId}`,

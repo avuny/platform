@@ -490,49 +490,61 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "properties": {
-                      "absoluteExpiresAt": {
-                        "type": "string"
+                  "properties": {
+                    "sessions": {
+                      "items": {
+                        "properties": {
+                          "absoluteExpiresAt": {
+                            "type": "string"
+                          },
+                          "createdAt": {
+                            "type": "string"
+                          },
+                          "current": {
+                            "type": "boolean"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "idleExpiresAt": {
+                            "type": "string"
+                          },
+                          "platform": {
+                            "type": "string"
+                          },
+                          "revokedAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "platform",
+                          "createdAt",
+                          "idleExpiresAt",
+                          "absoluteExpiresAt",
+                          "revokedAt",
+                          "current"
+                        ],
+                        "type": "object"
                       },
-                      "createdAt": {
-                        "type": "string"
-                      },
-                      "current": {
-                        "type": "boolean"
-                      },
-                      "id": {
-                        "type": "string"
-                      },
-                      "idleExpiresAt": {
-                        "type": "string"
-                      },
-                      "platform": {
-                        "type": "string"
-                      },
-                      "revokedAt": {
-                        "type": [
-                          "string",
-                          "null"
-                        ]
-                      }
+                      "type": "array"
                     },
-                    "required": [
-                      "id",
-                      "platform",
-                      "createdAt",
-                      "idleExpiresAt",
-                      "absoluteExpiresAt",
-                      "revokedAt",
-                      "current"
-                    ],
-                    "type": "object"
+                    "truncated": {
+                      "type": "boolean"
+                    }
                   },
-                  "type": "array"
+                  "required": [
+                    "sessions",
+                    "truncated"
+                  ],
+                  "type": "object"
                 }
               }
             },
-            "description": "The caller's sessions"
+            "description": "One page of the caller's sessions, the calling one included"
           },
           "401": {
             "content": {
@@ -580,7 +592,7 @@
             "description": "Authentication required"
           }
         },
-        "summary": "List the caller's sessions, newest first",
+        "summary": "List the caller's sessions, live ones first",
         "tags": [
           "auth"
         ]

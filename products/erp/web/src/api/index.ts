@@ -26,7 +26,7 @@ import type {
 import type {
   GetMe200,
   GetMe401,
-  ListSessions200Item,
+  ListSessions200,
   ListSessions401,
   RefreshToken200,
   RefreshToken401,
@@ -422,7 +422,7 @@ export const useSendOtp = <TError = SendOtp422 | SendOtp429,
     }
 
 export type listSessionsResponse200 = {
-  data: ListSessions200Item[]
+  data: ListSessions200
   status: 200
 }
 
@@ -449,7 +449,7 @@ export const getListSessionsUrl = () => {
 }
 
 /**
- * @summary List the caller's sessions, newest first
+ * @summary List the caller's sessions, live ones first
  */
 export const listSessions = async ( options?: Parameters<typeof customInstance>[1]): Promise<listSessionsResponse> => {
 
@@ -496,7 +496,7 @@ export type ListSessionsQueryResult = NonNullable<Awaited<ReturnType<typeof list
 export type ListSessionsQueryError = ListSessions401
 
 
-/** @summary List the caller's sessions, newest first */
+/** @summary List the caller's sessions, live ones first */
 export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>, TError = ListSessions401>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSessions>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -507,7 +507,7 @@ export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>
       >, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSessions>>, TError> }
-/** @summary List the caller's sessions, newest first */
+/** @summary List the caller's sessions, live ones first */
 export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>, TError = ListSessions401>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSessions>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -518,12 +518,12 @@ export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>
       >, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSessions>>, TError> }
-/** @summary List the caller's sessions, newest first */
+/** @summary List the caller's sessions, live ones first */
 export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>, TError = ListSessions401>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSessions>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSessions>>, TError> }
-/** @summary List the caller's sessions, newest first */
+/** @summary List the caller's sessions, live ones first */
 export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>, TError = ListSessions401>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSessions>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient

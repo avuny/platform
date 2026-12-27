@@ -51,6 +51,16 @@ export interface SessionSummary {
   current: boolean;
 }
 
+/**
+ * S3 account management: one page of a client's session list. `truncated`
+ * says the identity has more rows than the page returned, so a client can
+ * offer "older sessions" instead of showing a silently short list.
+ */
+export interface SessionList {
+  sessions: SessionSummary[];
+  truncated: boolean;
+}
+
 export interface RefreshTokenRecord {
   id: string;
   sessionId: string;

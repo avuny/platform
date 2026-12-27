@@ -143,16 +143,24 @@ const sessionSummarySchema = z.object({
   current: z.boolean(),
 });
 
+// #230 review B4: a page, not "all of them". `truncated` is the signal
+// that older rows exist, so a client can offer more instead of showing a
+// silently short list.
+const sessionListSchema = z.object({
+  sessions: z.array(sessionSummarySchema),
+  truncated: z.boolean(),
+});
+
 const listSessionsRoute = createRoute({
   method: "get",
   path: "/auth/sessions",
   operationId: "listSessions",
   tags: ["auth"],
-  summary: "List the caller's sessions, newest first",
+  summary: "List the caller's sessions, live ones first",
   responses: {
     200: {
-      description: "The caller's sessions",
-      content: { "application/json": { schema: z.array(sessionSummarySchema) } },
+      description: "One page of the caller's sessions, the calling one included",
+      content: { "application/json": { schema: sessionListSchema } },
     },
     401: errorResponse("Authentication required"),
   },
@@ -465,15 +473,18 @@ export function createAuthRoutes(
     const bearer = (c.req.header("authorization") ?? "").replace(/^Bearer /, "").trim();
     const result = await service.listSessions(bearer);
     if (!result.ok) return respondError(c, result);
-    return c.json(result.data.map((session) => ({
-      id: session.id,
-      platform: session.platform,
-      createdAt: session.createdAt.toISOString(),
-      idleExpiresAt: session.idleExpiresAt.toISOString(),
-      absoluteExpiresAt: session.absoluteExpiresAt.toISOString(),
-      revokedAt: session.revokedAt ? session.revokedAt.toISOString() : null,
-      current: session.current,
-    })), 200);
+    return c.json({
+      sessions: result.data.sessions.map((session) => ({
+        id: session.id,
+        platform: session.platform,
+        createdAt: session.createdAt.toISOString(),
+        idleExpiresAt: session.idleExpiresAt.toISOString(),
+        absoluteExpiresAt: session.absoluteExpiresAt.toISOString(),
+        revokedAt: session.revokedAt ? session.revokedAt.toISOString() : null,
+        current: session.current,
+      })),
+      truncated: result.data.truncated,
+    }, 200);
   });
 
   app.openapi(revokeSessionRoute, async (c) => {

@@ -20,7 +20,7 @@ import {
   throttleIpKey,
 } from "./rules.js";
 import {
-  AuthAuditEvent, type SessionPlatform, type SessionSummary,
+  AuthAuditEvent, type SessionList, type SessionPlatform, type SessionSummary,
 } from "./types.js";
 
 export interface SignInInput {
@@ -361,27 +361,38 @@ export function createAuthService(deps: AuthDeps) {
   }
 
   /**
-   * S3 account management: the caller's own sessions, newest first, with
-   * the calling session marked so a client can label "this device".
-   * Nothing about another identity is reachable: the list is keyed on
-   * the identity the access token resolved to, never on a parameter.
+   * S3 account management: one page of the caller's own sessions, live
+   * ones first, with the calling session marked so a client can label
+   * "this device". The calling session is always on the page and
+   * `truncated` says whether more rows exist, so a run of newer dead
+   * sessions cannot hide a live one. Nothing about another identity is
+   * reachable: the list is keyed on the identity the access token
+   * resolved to, never on a parameter.
    */
   async function listSessions(
     accessToken: string,
     limit = 20,
-  ): Promise<AuthResult<SessionSummary[]>> {
+  ): Promise<AuthResult<SessionList>> {
     const auth = await requireAuth(accessToken);
     if (!auth.ok) return auth;
-    const rows = await store.listSessions(auth.data.identityId, limit);
-    return ok(rows.map((session) => ({
-      id: session.id,
-      platform: session.platform,
-      createdAt: session.createdAt,
-      idleExpiresAt: session.idleExpiresAt,
-      absoluteExpiresAt: session.absoluteExpiresAt,
-      revokedAt: session.revokedAt,
-      current: session.id === auth.data.sessionId,
-    })));
+    const page = await store.listSessions({
+      identityId: auth.data.identityId,
+      currentSessionId: auth.data.sessionId,
+      now: now(),
+      limit,
+    });
+    return ok({
+      sessions: page.sessions.map((session): SessionSummary => ({
+        id: session.id,
+        platform: session.platform,
+        createdAt: session.createdAt,
+        idleExpiresAt: session.idleExpiresAt,
+        absoluteExpiresAt: session.absoluteExpiresAt,
+        revokedAt: session.revokedAt,
+        current: session.id === auth.data.sessionId,
+      })),
+      truncated: page.truncated,
+    });
   }
 
   /**

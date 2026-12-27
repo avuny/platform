@@ -299,11 +299,25 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
 
     // S3: the identity's sessions, newest first. The cap is the caller's
     // (service-side) so the store stays a plain adapter.
-    async listSessions(identityId, limit) {
+    async listSessions({ identityId, currentSessionId, now, limit }) {
+      // #230 review B4: the caller's session first, then live before
+      // revoked/expired, then newest first with the id as a total-order
+      // tiebreaker. `count(*) over ()` makes `truncated` exact without a
+      // second round trip.
       const { rows } = await db.execute(sql`
-        select * from auth_sessions where identity_id = ${identityId}
-        order by created_at desc limit ${limit}`);
-      return rows.map((r) => toSession(r as Row));
+        select *, count(*) over () as total_rows
+        from auth_sessions where identity_id = ${identityId}
+        order by
+          (id = ${currentSessionId}) desc,
+          (revoked_at is null and idle_expires_at > ${now} and absolute_expires_at > ${now}) desc,
+          created_at desc,
+          id desc
+        limit ${limit}`);
+      const total = rows.length === 0 ? 0 : Number((rows[0] as Row).total_rows ?? rows.length);
+      return {
+        sessions: rows.map((r) => toSession(r as Row)),
+        truncated: total > rows.length,
+      };
     },
 
     async findRefreshToken(tokenHash) {

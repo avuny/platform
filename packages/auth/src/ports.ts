@@ -53,12 +53,21 @@ export interface AuthStore {
   }): Promise<{ session: SessionRecord; refreshToken: RefreshTokenRecord } | null>;
   getSession(sessionId: string): Promise<SessionRecord | null>;
   /**
-   * S3 account management: the sessions an identity has, newest first.
-   * Revoked rows are included - a client shows "signed out" entries -
-   * and `limit` is enforced by the store so a long-lived account cannot
-   * make the endpoint unbounded.
+   * S3 account management: one page of the sessions an identity has.
+   * Revoked and expired rows are included - a client shows "signed out"
+   * entries - but live ones come first and `currentSessionId` is always
+   * on the page, so a run of newer dead rows cannot push a live session
+   * (the caller's own included) off the list. Within a group the order is
+   * `created_at desc, id desc`: a total order, so two reads of unchanged
+   * rows return the same page. `limit` is enforced by the store, and
+   * `truncated` reports that more rows exist than the page shows.
    */
-  listSessions(identityId: string, limit: number): Promise<SessionRecord[]>;
+  listSessions(input: {
+    identityId: string;
+    currentSessionId: string;
+    now: Date;
+    limit: number;
+  }): Promise<{ sessions: SessionRecord[]; truncated: boolean }>;
   findRefreshToken(tokenHash: string): Promise<RefreshTokenRecord | null>;
   getRefreshToken(id: string): Promise<RefreshTokenRecord | null>;
   /** The replacement issued for a token: Q3 lost-response grace needs it. */

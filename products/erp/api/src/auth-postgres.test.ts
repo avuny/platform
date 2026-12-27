@@ -486,6 +486,48 @@ withDatabase("erp/api auth flows against the migrated schema", () => {
     expect(await malformed.json()).toEqual(await unknown.json());
   });
 
+  it("keeps the caller's live session on the page when newer revoked rows fill the cap", async () => {
+    // #230 review B4 against the real schema: 24 newer revoked rows filled
+    // `created_at desc limit 20` and pushed the caller's own live session -
+    // the one making the call - off the list, where it stayed valid and
+    // unrevocable through the API.
+    const signIn = await app.request("/auth/sign-in", json({ identifier, password }));
+    expect(signIn.status).toBe(200);
+    const { accessToken } = (await signIn.json()) as { accessToken: string };
+    const headers = { authorization: `Bearer ${accessToken}` };
+
+    const newest = await client.query(
+      "select identity_id, id from auth_sessions order by created_at desc limit 1",
+    );
+    const identityId = newest.rows[0].identity_id as string;
+    const currentSessionId = newest.rows[0].id as string;
+    await client.query(
+      `insert into auth_sessions (
+         id, identity_id, platform, authenticated_at,
+         idle_expires_at, absolute_expires_at, revoked_at, revoke_reason, created_at
+       )
+       select gen_random_uuid(), $1, 'web', now() + (g || ' seconds')::interval,
+              now() + interval '1 hour', now() + interval '1 day',
+              now() - interval '1 minute', 'revoked_by_user',
+              now() + (g || ' seconds')::interval
+       from generate_series(1, 24) g`,
+      [identityId],
+    );
+
+    const listed = await app.request("/auth/sessions", { headers });
+    expect(listed.status).toBe(200);
+    const body = (await listed.json()) as {
+      sessions: Array<{ id: string; current: boolean; revokedAt: string | null }>;
+      truncated: boolean;
+    };
+    expect(body.sessions).toHaveLength(20);
+    expect(body.truncated).toBe(true);
+    expect(body.sessions[0]?.id).toBe(currentSessionId);
+    expect(body.sessions.filter((row) => row.current)).toHaveLength(1);
+    // Live before dead: the only live row is the first one.
+    expect(body.sessions.slice(1).every((row) => row.revokedAt !== null)).toBe(true);
+  });
+
   it("refuses further verifies of a verified challenge without counting them", async () => {
     const fresh = "verified-refusal@example.com";
     const send = await app.request("/auth/send-otp", json({ identifier: fresh, purpose: "SIGN_UP" }));

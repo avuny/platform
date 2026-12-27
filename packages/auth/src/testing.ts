@@ -92,12 +92,27 @@ export function createMemoryAuthStore(deps: {
       const s = sessions.get(id);
       return s ? { ...s } : null;
     },
-    async listSessions(identityId, limit) {
-      return [...sessions.values()]
+    async listSessions({ identityId, currentSessionId, now, limit }) {
+      const isLive = (s: SessionRecord) =>
+        s.revokedAt === null && s.idleExpiresAt > now && s.absoluteExpiresAt > now;
+      const all = [...sessions.values()]
         .filter((s) => s.identityId === identityId)
-        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
-        .slice(0, limit)
-        .map((s) => ({ ...s }));
+        .sort((a, b) => {
+          // Same order as the drizzle store: the caller's own session,
+          // then live before dead, then newest first with the id as a
+          // total-order tiebreaker.
+          const mine = Number(b.id === currentSessionId) - Number(a.id === currentSessionId);
+          if (mine !== 0) return mine;
+          const live = Number(isLive(b)) - Number(isLive(a));
+          if (live !== 0) return live;
+          const byTime = b.createdAt.getTime() - a.createdAt.getTime();
+          if (byTime !== 0) return byTime;
+          return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
+        });
+      return {
+        sessions: all.slice(0, limit).map((s) => ({ ...s })),
+        truncated: all.length > limit,
+      };
     },
     async findRefreshToken(tokenHash) {
       const t = [...refreshTokens.values()].find((r) => r.tokenHash === tokenHash);

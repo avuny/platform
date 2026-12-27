@@ -262,7 +262,12 @@ withDatabase("drizzle store races against Postgres", () => {
     await insert("22222222-2222-4222-8222-222222222222", mine, "2026-12-25T01:00:00Z");
     await insert("33333333-3333-4333-8333-333333333333", theirs, "2026-12-25T02:00:00Z");
 
-    const rows = await store.listSessions(mine, 10);
+    const { sessions: rows } = await store.listSessions({
+      identityId: mine,
+      currentSessionId: "44444444-4444-4444-8444-444444444444",
+      now: new Date("2026-12-25T00:30:00Z"),
+      limit: 10,
+    });
     expect(rows.map((row) => row.id)).toEqual([
       "22222222-2222-4222-8222-222222222222",
       "11111111-1111-4111-8111-111111111111",
@@ -270,12 +275,77 @@ withDatabase("drizzle store races against Postgres", () => {
     expect(rows.every((row) => row.identityId === mine)).toBe(true);
   });
 
-  it("writes one audit row per revocation, in the same transaction", async () => {
+  it("keeps a live session on the page past the cap and orders ties deterministically", async () => {
+    // #230 review B4: with `created_at desc limit 20` over live and dead
+    // rows alike, twenty newer revoked rows pushed the caller's own live
+    // session off the page - still valid, still unrevocable through the
+    // API. Live-first ordering plus the current-session guarantee keeps
+    // it, and the id tiebreaker makes the page a total order.
+    const store = createDrizzleAuthStore(db as never);
+    const identityId = await seedIdentity(client);
+    const insert = (forIdentity: string, id: string, createdAt: string, revoked: boolean) =>
+      client.query(
+        `insert into auth_sessions (
+           id, identity_id, platform, authenticated_at,
+           idle_expires_at, absolute_expires_at, revoked_at, revoke_reason, created_at
+         ) values ($1, $2, 'web', $3, $4, $5, $6, $7, $3)`,
+        [
+          id, forIdentity, createdAt,
+          new Date(Date.parse(createdAt) + 3_600_000).toISOString(),
+          new Date(Date.parse(createdAt) + 86_400_000).toISOString(),
+          revoked ? new Date(Date.parse(createdAt) + 60_000).toISOString() : null,
+          revoked ? "revoked_by_user" : null,
+        ],
+      );
+
+    const liveId = "99999999-9999-4999-8999-999999999999";
+    await insert(identityId, liveId, "2026-12-25T00:00:00Z", false);
+    for (let i = 1; i <= 24; i += 1) {
+      const id = `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
+      const createdAt = new Date(Date.parse("2026-12-25T01:00:00Z") + i * 60_000).toISOString();
+      await insert(identityId, id, createdAt, true);
+    }
+
+    const now = new Date("2026-12-25T03:00:00Z");
+    const page = await store.listSessions({
+      identityId, currentSessionId: liveId, now, limit: 20,
+    });
+    expect(page.sessions).toHaveLength(20);
+    expect(page.sessions[0]?.id).toBe(liveId);
+    expect(page.truncated).toBe(true);
+
+    // Ties: identical created_at rows come back in one fixed order, so a
+    // client paging twice cannot see one twice or miss one.
+    const tie = await seedIdentity(client);
+    await insert(tie, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "2026-12-25T00:00:00Z", false);
+    await insert(tie, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "2026-12-25T00:00:00Z", false);
+    const read = () => store.listSessions({
+      identityId: tie,
+      currentSessionId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      now, limit: 20,
+    });
+    const firstRead = await read();
+    const secondRead = await read();
+    expect(firstRead.sessions.map((row) => row.id)).toEqual([
+      "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    ]);
+    expect(secondRead.sessions.map((row) => row.id))
+      .toEqual(firstRead.sessions.map((row) => row.id));
+    expect(firstRead.truncated).toBe(false);
+  });
+
+  it("audits the first revoke and nothing on the repeat", async () => {
     // S3 external review 8106998266: the audit used to be written after
-    // the revoke, from a separate call, so a failure left a revoked
-    // session with no evidence and a retry could audit it twice. Here the
-    // first call revokes and audits; the second finds the row already
-    // revoked and writes nothing.
+    // the revoke, from a separate call, so a retry could audit the same
+    // revocation twice. Here the first call revokes and audits; the
+    // second finds the row already revoked and writes nothing.
+    //
+    // This case proves idempotence only. Two sequential calls cannot
+    // prove the revoke and its audit share a transaction - an
+    // implementation that committed the UPDATE and wrote the audit on a
+    // second connection passes it - so the transaction itself is proved
+    // by the failure-injection case below (external review 8107375734).
     const store = createDrizzleAuthStore(db as never);
     const identityId = await seedIdentity(client);
     const sessionId = "44444444-4444-4444-8444-444444444444";
@@ -313,6 +383,117 @@ withDatabase("drizzle store races against Postgres", () => {
     );
     expect(revoked.rows[0].revoked_at).not.toBeNull();
     expect(revoked.rows[0].revoke_reason).toBe("revoked_by_user");
+  });
+
+  it("rolls the revocations back when the audit insert fails, so neither survives alone", async () => {
+    // External review 8107375734 P0: the case above runs the store twice
+    // and counts final rows, which a revoke committed on one connection
+    // and audited on another would also pass. Here the audit insert is
+    // made to fail inside Postgres itself: the revocations must be gone
+    // with it, and no session may be left revoked without its row.
+    const store = createDrizzleAuthStore(db as never);
+    const identityId = await seedIdentity(client);
+    const ids = [
+      "11111111-1111-4111-8111-111111111111",
+      "22222222-2222-4222-8222-222222222222",
+    ];
+    for (const id of ids) {
+      await client.query(
+        `insert into auth_sessions (
+           id, identity_id, platform, authenticated_at,
+           idle_expires_at, absolute_expires_at, created_at
+         ) values ($1, $2, 'web', now(), now() + interval '1 hour', now() + interval '1 day', now())`,
+        [id, identityId],
+      );
+    }
+
+    await client.query(`
+      create or replace function auth_audit_inject_failure() returns trigger
+      language plpgsql as $$
+      begin
+        raise exception 'audit failure injected';
+      end $$`);
+    await client.query(`
+      create trigger auth_audit_inject_failure before insert on auth_audit_events
+      for each row when (new.metadata->>'inject_failure' = 'true')
+      execute function auth_audit_inject_failure()`);
+
+    try {
+      await expect(store.revokeAllSessionsAudited({
+        identityId,
+        reason: "sign_out_all",
+        now: new Date("2026-12-25T00:10:00Z"),
+        event: {
+          eventType: "auth.sign_out", outcome: "success",
+          subjectIdentityId: identityId, ipAddress: null, userAgent: null,
+          requestId: null, metadata: { scope: "all", inject_failure: "true" },
+        },
+      })).rejects.toThrow(/audit failure injected/);
+
+      // Both halves are gone: no session was left revoked, no audit row
+      // survived on its own.
+      const sessions = await client.query(
+        "select revoked_at from auth_sessions where identity_id = $1", [identityId]);
+      expect(sessions.rows).toHaveLength(ids.length);
+      expect(sessions.rows.every((row) => row.revoked_at === null)).toBe(true);
+      const audits = await client.query("select count(*)::int as n from auth_audit_events");
+      expect(audits.rows[0].n).toBe(0);
+    } finally {
+      await client.query("drop trigger if exists auth_audit_inject_failure on auth_audit_events");
+      await client.query("drop function if exists auth_audit_inject_failure()");
+    }
+  });
+
+  it("revokes once when two Postgres transactions contend for the same session", async () => {
+    // Same P0: the memory-store concurrency case and a sequential double
+    // call never put two Postgres transactions on one row. Here a third
+    // connection holds the row lock, two real store transactions block on
+    // it - read from pg_stat_activity while they wait, so the overlap is
+    // observed and not assumed - and only the winner audits.
+    const store = createDrizzleAuthStore(db as never);
+    const identityId = await seedIdentity(client);
+    const sessionId = "55555555-5555-4555-8555-555555555555";
+    await client.query(
+      `insert into auth_sessions (
+         id, identity_id, platform, authenticated_at,
+         idle_expires_at, absolute_expires_at, created_at
+       ) values ($1, $2, 'web', now(), now() + interval '1 hour', now() + interval '1 day', now())`,
+      [sessionId, identityId],
+    );
+
+    const holder = new Client({ connectionString: url });
+    await holder.connect();
+    const revoke = () => store.revokeSessionAudited({
+      identityId, sessionId, reason: "revoked_by_user",
+      now: new Date("2026-12-27T00:00:00Z"),
+      event: {
+        eventType: "auth.sign_out", outcome: "success",
+        subjectIdentityId: identityId, sessionId,
+        ipAddress: null, userAgent: null, requestId: null,
+        metadata: { scope: "one" },
+      },
+    });
+
+    try {
+      await holder.query("begin");
+      await holder.query("select id from auth_sessions where id = $1 for update", [sessionId]);
+
+      const calls = [revoke(), revoke()];
+      await expect(waitForRevokeLockWaiters(client, 2)).resolves.toBe(true);
+
+      await holder.query("commit");
+      const outcomes = await Promise.all(calls);
+      expect(outcomes.sort()).toEqual(["already", "revoked"]);
+
+      const audits = await client.query(
+        "select count(*)::int as n from auth_audit_events where session_id = $1", [sessionId]);
+      expect(audits.rows[0].n).toBe(1);
+      const row = await client.query(
+        "select revoked_at from auth_sessions where id = $1", [sessionId]);
+      expect(row.rows[0].revoked_at).not.toBeNull();
+    } finally {
+      await holder.end();
+    }
   });
 
   it("creates one account when two sign-ups race for the same identifier", async () => {
@@ -521,6 +702,25 @@ withDatabase("drizzle store races against Postgres", () => {
 // rather than importing the adapter's, so a field silently dropped from
 // the adapter's canonical string shows up as a mismatch instead of
 // agreeing with itself.
+// How many backends are inside the store's revoke UPDATE and waiting on a
+// row lock right now. A blocked statement keeps its own text in
+// pg_stat_activity, so this reads the contention from the server instead
+// of inferring it from two promises started together.
+async function waitForRevokeLockWaiters(client: Client, expected: number): Promise<boolean> {
+  const deadline = Date.now() + 5_000;
+  while (Date.now() < deadline) {
+    const { rows } = await client.query(
+      `select count(*)::int as n from pg_stat_activity
+        where datname = current_database()
+          and wait_event_type = 'Lock'
+          and query ilike '%update auth_sessions%'`,
+    );
+    if ((rows[0].n as number) >= expected) return true;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  return false;
+}
+
 function canonicalJson(value: unknown): string {
   if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
