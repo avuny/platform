@@ -126,12 +126,14 @@ So the ruling has two real options, and they differ in cost:
    S4's third provider is writable. Nothing writes provider rows today, so
    there is no data to migrate.
 2. **Drop `facebook` from S4's scope.** No provider-list migration, and S4
-   ships Google and Apple only. This is a scope change against the plan's own
-   line, "Google, then Apple, then Facebook" (auth-build-plan.md, S4), and the
-   Facebook data-deletion callback in the same scope line goes with it. The
-   callback is scope, not an acceptance criterion, so dropping the provider
-   does not fail an acceptance test; it removes a requirement. That makes it
-   the owner's call, not this slice's.
+   ships Google and Apple only. This is a scope change against the plan's
+   provider line, "Google, then Apple, then Facebook" (auth-build-plan.md:410),
+   and it removes the Facebook bullet in the same scope section
+   (auth-build-plan.md:417, the data-deletion callback) along with the
+   provider. That bullet is scope, not an acceptance criterion (the acceptance
+   line is :419-420), so dropping the provider does not fail an acceptance
+   test; it removes a requirement. That makes it the owner's call, not this
+   slice's.
 
 What is not true: that leaving the list as it is costs nothing. It costs the
 Facebook provider.
@@ -139,8 +141,8 @@ Facebook provider.
 ## The nonce state home: a dependency, not an invention
 
 There is no nonce or provider-state table in the schema, and this document
-does not invent one. Where nonces live decides whether S4 carries a second
-migration:
+does not invent one. Where nonces live decides whether S4 carries a migration
+of its own, which it does under option 2 below and may not under option 1:
 
 - **Table in the database.** One migration, state in the same place as
   everything else. **Its cost depends on the provider-list ruling above:** if
@@ -160,7 +162,8 @@ store exists.
 1. **Provider list:** option 1 or option 2 above. Owner decision; a migration
    if option 1.
 2. **Nonce state home:** table (proposed default) or KV store. This decides
-   whether S4 carries a second migration.
+   whether the nonce table is S4's own migration or rides in the provider-list
+   one.
 3. **Identifier uniqueness:** if a sign-in-then-link flow is ever wanted, the
    `(type, value_normalised)` uniqueness rule has to change first. Not
    proposed here, named so nobody plans against a branch that cannot exist.
