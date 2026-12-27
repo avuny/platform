@@ -4,7 +4,7 @@ Checkbox mirror of `IMPLEMENTATION-PLAN.md`. The plan says
 what and why; this file says what is done, with evidence.
 Spec: `SPEC.md`.
 
-Counts at last refresh: 27 checkboxes, 3 checked, 24 open.
+Counts at last refresh: 32 checkboxes, 4 checked, 28 open.
 Recount in any PR that adds or flips items.
 
 ## Status legend
@@ -30,7 +30,7 @@ this file records order, not deadlines.
 ## Docs (Gate G0)
 
 - [x] Draft `docs/SPEC.md` — normative, TN-xxx-n ids,
-  DECISION NEEDED list (drafted 2026-12-27; Khaled review
+  decisions list (drafted 2026-12-27; Khaled review
   pending)
 - [x] Draft `docs/IMPLEMENTATION-PLAN.md` — books
   COPY/ENHANCE/FIX/DELETE/ADD map pinned to books
@@ -38,12 +38,16 @@ this file records order, not deadlines.
 - [x] Draft `docs/PROGRESS.md` — this file (2026-12-27)
 - [ ] SPEC judged/verified by Khaled; structure accepted
   as base for reusable SaaS packages (owner + date here)
-- [ ] DECISION NEEDED ruled (§14): naming/split, vocabulary,
-  RLS, member types, username, code/subdomain, access:mode,
-  table prefix, workspace/branch, geo/currency, POS PIN,
-  org-structure, system-role overrides, invitation id
-- [ ] D-0007 amended if §14.1 ruling supersedes the
-  tenancy+rbac split; #56/#57 folded or superseded
+- [x] Decisions ruled (§14) by Khaled 2026-12-27 11:51 EET:
+  one package, vocabulary, RLS MUST, member types,
+  org-scoped username/user, code/subdomain, access:mode,
+  tenant_ prefix, branches optional, geo separate package,
+  POS PIN out, org-structure out, general identifier
+  (frontend email-only first) — applied throughout SPEC
+- [ ] Sole open decision: system-role admin overrides
+  (recommendation immutable/code-seed only) — close at G0
+- [ ] D-0007 amended (§14.1 one package supersedes
+  tenancy+rbac split); #56/#57 folded or superseded
 
 ## S0 — Characterisation
 
@@ -63,11 +67,15 @@ this file records order, not deadlines.
 - [ ] Drizzle table definitions + memory store + port suite
 - [ ] DB-level proofs: exactly-one-owner, same-org
   assignment, on real Postgres
+- [ ] RLS policies + tx-local context + app/seed roles;
+  foreign-row and no-context fail-closed proofs (TN-RLS-*)
 
 ## S3 — Service
 
 - [ ] Organizations + memberships + ownership (TN-SVC-1/2)
-- [ ] Invitations (TN-DAT-5)
+- [ ] Organization-scoped users create/bind/disable/convert
+  (TN-DAT-8)
+- [ ] Invitations, general identifier (TN-DAT-5)
 - [ ] Roles, statements, assignment, escalation (TN-SVC-4)
 - [ ] Resolver/checker + cache immediacy (TN-SVC-5/7)
 - [ ] Seed sync exact + idempotent (TN-SVC-6)
@@ -83,6 +91,13 @@ this file records order, not deadlines.
 - [ ] Erp register module + seeds + composition root
 - [ ] Party slice permission-gated on org context;
   staging proof per SPEC §12.7
+
+## S5b — Optional branches
+
+- [ ] Branch module behind enablement; disabled consumer
+  proves zero tables/routes/permissions (TN-BRN-1)
+- [ ] Enabled consumer: same-org branch assignment +
+  branch-scoped visibility (TN-BRN-2)
 
 ## S6 — Admin configuration
 

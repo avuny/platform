@@ -11,7 +11,9 @@ No code, no schema, no routes before that approval.
 Read first:
 
 - `docs/SPEC.md` — normative, TN-xxx-n requirement ids,
-  DECISION NEEDED list (naming/split is #1)
+  §14 decisions ruled by Khaled 2026-12-27 (one package,
+  mandatory RLS, optional branches, org-scoped users;
+  sole open item system-role admin overrides)
 - `docs/IMPLEMENTATION-PLAN.md` — books COPY/ENHANCE/FIX/
   DELETE/ADD map pinned to books `a5915c8fb`, slices, gates
 - `docs/PROGRESS.md` — tracker; evidence rule inside
@@ -25,8 +27,13 @@ Rules that bind here (pointers, not copies):
 - Root `AGENTS.md` and `.agents/rules/` — boundaries
   (products → packages, never reverse), evidence, lanes.
 - D-0003 dist exports; D-0005 books-first, analyse before
-  inventing; D-0006 package defines tables, product owns
-  migrations; D-0007 registry + seed-sync semantics.
+  inventing; D-0006 package defines tables + RLS policies,
+  product owns migrations; D-0007 registry + seed-sync
+  semantics (package split superseded §14.1, amendment owed).
+- RLS mandatory (TN-RLS-*): transaction-local org context,
+  fail-closed, app role never bypasses. Branches optional
+  module (TN-BRN-*): zero cost when disabled. Geo data is
+  a separate package; tenant uses it via port only.
 - Contracts carry codes and message keys, never
   translations. Kebab-case files. No classes, no DI
   container: factories with injected ports, as auth.

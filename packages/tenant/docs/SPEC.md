@@ -1,16 +1,19 @@
 # @avuny/tenant — Specification
 
-Status: draft for Khaled's judgement (Gate G0, 2026-12-27).
+Status: draft for Khaled's judgement (Gate G0, 2026-12-27);
+§14 decisions 1–12 and 14 ruled by Khaled 2026-12-27 11:51
+EET and applied throughout. One item remains open:
+system-role admin overrides (§14).
 Docs-only: no code is authorised by this document until
 Khaled approves it. This package is the base template for
 all reusable SaaS packages in avuny/platform, modelled on
 `@avuny/auth`: logic maintained once for every product,
 data declared per product and configured from its admin app.
 
-Words MUST, MUST NOT, SHOULD and MAY are normative. Items
-marked **DECISION NEEDED** are open choices Khaled rules on
-before the affected behaviour is implemented; an
-implementation MUST NOT silently pick a side. Requirement
+Words MUST, MUST NOT, SHOULD and MAY are normative. Ruled
+decisions are recorded in §14 with Khaled's date; the one
+item still marked **DECISION NEEDED** there is an open
+choice an implementation MUST NOT silently pick a side on. Requirement
 ids `TN-xxx-n` are stable: cite them in PRs and tests,
 never renumber, retire by marking superseded.
 
@@ -20,6 +23,11 @@ organization-invitation ~2,307, contracts registry ~1,592
 LOC over ~90 modules) and platform `@avuny/auth` as the
 shape template. D-0005 books-first and D-0007 SaaS kernels
 bind this spec; where it diverges, the divergence is named.
+Khaled's 2026-12-27 rulings supersede D-0007's package
+split (one `@avuny/tenant`, §14.1) and add two named
+improvements over books: mandatory Row Level Security
+(§6.6) and optional branches (§6.5). A D-0007 amendment is
+owed before code (plan Gate G0).
 
 ## 1. Purpose and scaffolding outcome
 
@@ -27,14 +35,20 @@ TN-PUR-1: `@avuny/tenant` MUST provide every Avuny SaaS
 product the same tenant base: organization/tenant,
 membership, invitation, ownership transfer, org status
 gates, tenant context, and role-based permissions
-evaluated over a product-owned module/permission registry.
+evaluated over a product-owned module/permission registry,
+in one package (tenancy + RBAC subdomains, §14.1).
+Optional branches (§6.5) and organization-scoped users
+(§6.2) are part of the base; Row Level Security (§6.6) is
+mandatory, not an optional hardening layer.
 
 TN-PUR-2: The outcome is scaffolding speed. A new product
 MUST reach "users sign up, create an organization, invite
 members, assign roles, and every route is permission-gated"
 by declaring data (one register module, system-role seeds,
 composition-root wiring — §12), not by writing tenant or
-RBAC logic. Target: under one day of wiring for a product
+RBAC logic. Optional modules (branches) are enabled by
+declaration; a product that does not enable them pays no
+schema, route, or registry cost (TN-BRN-1). Target: under one day of wiring for a product
 that already has auth and a composition root.
 
 TN-PUR-3: The logic is identical for all consumers; what
@@ -53,26 +67,39 @@ message keys, never translations; `Result` ok/fail from
 
 ## 2. Scope and non-scope
 
-In scope: registry contract and derivation (§5), data model
-(§6), service surface (§7), ports (§8), route factory and
-middleware (§9), errors (§10), admin configuration contract
-(§11), scaffolding checklist (§12), conformance (§13).
+In scope: registry contract and derivation incl.
+`access:mode` (§5), data model incl. optional branches,
+organization-scoped users and mandatory RLS (§6), service
+surface (§7), ports incl. geo reference data (§8), route
+factory and middleware (§9), errors (§10), admin
+configuration contract (§11), scaffolding checklist (§12),
+conformance (§13). One package: tenancy and RBAC are
+subdomains/exports of `@avuny/tenant`, not separate
+packages (§14.1, superseding D-0007's split).
 
 Out of scope, owned elsewhere:
 
 - Identity, credentials, sessions: `@avuny/auth`. This
-  package consumes `identityId` only (TN-PRT-2).
+  package consumes `identityId` and, for organization-
+  scoped users (§6.2), asks auth through its port to create
+  a bound identity; it never owns credentials (TN-PRT-2).
 - Plans, subscriptions, quotas enforcement mechanics:
   `@avuny/entitlements`. This package asks through a port
   (§8) and never prices or bills.
 - Product domain modules (party, item, workout, …): the
   product. They register in the registry; they are not here.
-- Workspace/branch/space layers below the tenant: product
-  tables referencing the tenant (D-0007), §14 decision 9.
-- Geo, currency, tax reference data: product/platform data
-  packages, §14 decision 10.
-- POS PIN, org-structure trees, HR records: product
-  concerns, §14 decisions 11–12.
+- Workspace/space layers below the tenant: product tables
+  referencing the tenant. **Branches are the exception**:
+  an optional module inside this package (§6.5, §14.9) —
+  enabled per product, ignored otherwise.
+- Geo, currency, timezone and tax reference data: a
+  separate package (`@avuny/geo` proposed, §14.10/13).
+  Tenant MAY use it through a port/reference (TN-PRT-6);
+  it MUST NOT own or copy that data.
+- POS PIN / device access (§14.11) and org-structure trees
+  / departments (§14.12), HR records: product concerns,
+  out of this package. Optional branches (§6.5) are not
+  org-structure; they are the one ruled exception.
 - Admin app UI itself: each product's admin surface. This
   package defines what it may edit (§11), not its screens.
 - Migrations: the product owns its database and migration
@@ -103,6 +130,15 @@ Out of scope, owned elsewhere:
 - **System role**: a code-defined role seeded into every
   organization, exact-synced at deploy (§7.5). Custom
   roles are admin-created data, entitlement-gated (§11).
+- **Branch**: an optional sub-unit of an organization
+  (§6.5). A product enables branches by declaration or
+  ignores them entirely; there is no half-enabled state.
+- **Organization-scoped user**: an identity created for
+  one specific organization only (§6.2), signing in with a
+  per-organization username. It is not a general account.
+- **RLS**: Row Level Security — Postgres policies on
+  tenant tables keyed by transaction-local organization
+  context (§6.6). Mandatory in every consumer database.
 
 ## 4. Ownership split
 
@@ -120,6 +156,9 @@ Out of scope, owned elsewhere:
 | Seed defaults on org creation | transaction + hook | ✓ `seedDefaults` data | |
 | Email/SMS delivery | port only | ✓ adapter + templates | |
 | Vocabulary, labels | message keys | ✓ translations | display names |
+| Branches (optional module) | logic + tables + routes | enable/disable declaration | branch records |
+| Geo/currency/timezone data | port/reference only | `@avuny/geo` package | reference rows |
+| RLS policies + tx context | policy definitions + context contract | DB role/migration applying them | |
 | Audit | sink port + event shapes | ✓ storage/retention | |
 | Composition root, env, secrets | never | ✓ | |
 
@@ -168,12 +207,30 @@ Routes and services MUST reference the action, not restate
 permission strings, so catalog, checks and audit cannot
 drift apart.
 
+TN-REG-7: `access:mode` is part of the generic registry
+(§14.7, as books proves): a virtual scopable resource
+whose statements grant access to a product-declared mode
+(destination set) by mode id in `resource_id`. Modes are
+product data declared in the register module; the
+evaluator, catalog derivation and validation of unknown
+mode ids against the organization's mode catalog are
+package logic. A product with no modes declares none and
+the resource derives empty.
+
+TN-REG-8: The package MUST ship a `branch` core module
+whose actions/permissions derive only when the product
+enables branches (§6.5). Disabled means: no branch
+permissions in the catalog, no branch routes mounted, no
+branch tables required by the product's migrations.
+
 ## 6. Data model
 
-Table prefix proposal: `tenant_` (auth uses `auth_`).
-**DECISION NEEDED** §14.1 covers package naming; the prefix
-follows that ruling. All ids UUIDv7, timestamps UTC,
-soft-removal over deletion where stated.
+Table prefix: `tenant_` (ruled §14.8, as auth uses
+`auth_`). All ids UUIDv7, timestamps UTC, soft-removal
+over deletion where stated. Every tenant-owned table
+carries `organization_id` (system-role rows excepted by
+the NULL rule, TN-DAT-7) and MUST be covered by RLS
+policies (§6.6).
 
 ### 6.1 `tenant_organizations`
 
@@ -184,8 +241,13 @@ product seed data), `name`, `status`
 
 TN-DAT-1: `code` MUST be unique platform-wide per product
 database, immutable after creation, and rejected if
-reserved. Whether `code` doubles as a subdomain is
-§14 decision 6.
+reserved. `code` IS the tenant subdomain / URL slug
+platform-wide (§14.6): routing, links and invitation
+acceptance resolve the organization by `code`, and a
+closed organization's code stays reserved — never reused,
+so a new tenant cannot impersonate a closed one. Reserved
+codes (www, api, admin, app, …) are product seed data
+validated at creation.
 
 TN-DAT-2: Status gates MUST be enforced in the service
 layer on every tenant-scoped operation: `suspended` blocks
@@ -198,10 +260,12 @@ directly.
 
 `id`, `organization_id` FK, `identity_id` (auth identity,
 no FK across package boundary — product may add one),
-`type` (`owner|managed|portal`, §14 decision 4),
-`username` (unique per organization when present,
-§14 decision 5), `status` (`active|removed`),
-`created_at`, `removed_at`, `removed_by`.
+`type` (`owner|managed|portal`, ruled §14.4 — generic
+SaaS types; a product MAY use only `owner`+`managed`),
+`username` (unique per organization when present, §14.5),
+`branch_id` FK nullable (only when branches enabled,
+§6.5), `status` (`active|removed`), `created_at`,
+`removed_at`, `removed_by`.
 
 TN-DAT-3: There is no `owner_id` on the organization.
 Ownership is a membership of type `owner`; a partial
@@ -214,9 +278,32 @@ and historical attribution survive. A removed membership
 MUST fail every permission resolution immediately
 (TN-SEC-3), cache notwithstanding.
 
+TN-DAT-8: Organization-scoped users (§14.5, stronger than
+a username column): an organization admin MAY create a
+specific user for that organization only. The service
+asks the auth identity port (TN-PRT-2) to create an
+identity bound to the organization (`scoped_organization_id`
+recorded auth-side or on the membership, per auth's
+contract), with a per-organization `username` as its
+sign-in handle inside that organization (resolved with
+the org `code`, §14.6). Lifecycle rules: the identity
+MUST NOT join, be invited to, or create another
+organization, and MUST NOT own an organization; removal
+from its organization disables sign-in; conversion to a
+general account is an explicit, audited product flow
+(verified general identifier attached, binding lifted),
+never a side effect. A general identity MAY also hold a
+per-org username on its membership without being scoped.
+Username uniqueness is per organization among live
+memberships; a removed membership's username MUST NOT be
+reused while audit attribution would be ambiguous —
+product policy declares the reuse window, default never.
+
 ### 6.3 `tenant_invitations`
 
-`id`, `organization_id` FK, `email`/identifier, `role_id`
+`id`, `organization_id` FK, `identifier_type`
+(`email|phone|username`, general identifier as books,
+§14.14) + `identifier`, `role_id`
 FK (required — an invitation always lands in a role),
 `type`, `token_hash` (never the raw token), `expires_at`
 (default 7 days, product-configurable), `status`
@@ -226,7 +313,11 @@ FK (required — an invitation always lands in a role),
 TN-DAT-5: Invitation tokens MUST be stored hashed,
 single-use, and expiry-checked at acceptance. Acceptance
 creates the membership and role assignment in one
-transaction with the invitation state change.
+transaction with the invitation state change. The backend
+identifier is generic from day one (email, phone,
+username); which identifier types a frontend accepts is
+product UI policy — email-only first (§14.14) — and MUST
+NOT narrow the contract or schema.
 
 ### 6.4 `tenant_roles`, `tenant_role_statements`, `tenant_role_assignments`
 
@@ -247,8 +338,87 @@ impossible at the database level, not only in service
 code. This is the IDOR backstop (TN-SEC-2).
 
 TN-DAT-7: System role rows MUST NOT be edited through
-tenant-facing APIs. Admin overrides, if allowed, are
-separate data (§11), never mutation of the seeded row.
+tenant-facing APIs. Admin overrides, if allowed (§14,
+sole open item), are separate data (§11), never mutation
+of the seeded row.
+
+### 6.5 Optional branches — `tenant_branches`
+
+Ruled §14.9: branches are an optional module inside this
+package. A product that needs branches enables them; a
+product that does not, ignores them at zero cost.
+
+`tenant_branches`: `id`, `organization_id` FK, `code`
+(unique per organization, immutable), `name`, `status`
+(`active|closed`), timestamps. Memberships MAY carry a
+nullable `branch_id` (composite FK guaranteeing same-org,
+as TN-DAT-6); role statements MAY scope by branch through
+the existing `resource_id` mechanism — no second
+permission system.
+
+TN-BRN-1: Enablement is one declaration in the register
+module / composition root. Disabled: no branch tables in
+the product's migrations, no branch routes, no branch
+permissions derived (TN-REG-8), membership `branch_id`
+absent or always NULL. Enabled later is additive
+(migration adds table + column); disabling after use is a
+product data decision, never a package migration that
+drops tenant data silently.
+
+TN-BRN-2: Branch is a scoping unit, not a tenant: it has
+no owner, no roles of its own, no invitations, no code
+subdomain. Permission checks remain organization-scoped;
+branch scoping narrows visibility of product data where
+the product declares it, enforced by the same resolver
+plus RLS branch context where declared (§6.6).
+
+### 6.6 Row Level Security — mandatory
+
+Ruled §14.3: RLS MUST be adopted. This is a named
+divergence/improvement over books, which runs service-
+level `organization_id` scoping only (RLS opt-in, never
+applied; its stateless driver could not carry session
+state). Platform does not inherit that limitation as a
+design: the driver/runtime ruling (#129, evidence #165)
+MUST select a stack that carries transaction-local
+context, and this package's conformance depends on it.
+
+TN-RLS-1: Every tenant-owned table (`tenant_*` and, by
+product obligation, product tables carrying
+`organization_id`) MUST have RLS enabled and forced, with
+policies keyed on transaction-local context
+(`SET LOCAL app.organization_id`, set by the store port
+inside the transaction — never session-level state that
+can leak across pooled connections). No context set means
+no rows visible and no writes accepted: fail closed.
+
+TN-RLS-2: RLS is a second, independent layer under
+service-level scoping, never a replacement: services
+still filter by organization and verify membership
+(TN-SEC-1); RLS catches the query that forgot. System-
+role rows (`organization_id IS NULL`) are readable under
+a declared policy and writable only by the seed-sync
+role/context. Branch context (`app.branch_id`) applies
+only where a product declares branch-scoped tables
+(TN-BRN-2).
+
+TN-RLS-3: The application DB role MUST NOT bypass RLS
+(no `BYPASSRLS`, not table owner); migrations and seed
+sync run under a separate, named role/context. Policy
+definitions ship with `./drizzle` beside the tables
+(D-0006); the product's migrations apply them, and a
+consumer without policies applied is non-conforming, not
+a supported mode.
+
+TN-RLS-4: Conformance MUST prove at the database level
+(§13): with organization A's context set, a query with
+the service filter deliberately omitted returns zero of
+organization B's rows and cannot insert/update into B;
+with no context, tenant tables return nothing. A driver
+or runtime that cannot carry transaction-local context
+fails this package's conformance — that constraint binds
+the #129 driver ruling, recorded here so it cannot be
+traded away silently.
 
 ## 7. Service surface
 
@@ -268,12 +438,22 @@ rolls back the organization — never a half-created tenant.
 Limits (e.g. organizations per identity) are asked through
 the entitlements port before the transaction (TN-PRT-4).
 
-### 7.2 Memberships
+### 7.2 Memberships and organization-scoped users
 
 List, get, update type/username, remove (never the sole
 owner), leave (never the sole owner), transfer ownership.
 TN-SVC-2: Removing or demoting the last owner MUST fail
 with a named error; transfer first is the only path.
+
+Create organization-scoped user (TN-DAT-8): admin creates
+username + initial credential through the auth port,
+membership + role assignment in one transaction, audit
+emitted. Disable/enable follows membership status.
+Conversion to a general account is a named, audited
+operation (§6.2), permission-gated separately from member
+management. Sign-in resolution by org `code` + username
+is an auth-facing lookup this package serves; credential
+verification stays in auth.
 
 ### 7.3 Invitations
 
@@ -316,7 +496,15 @@ report a summary (created/updated/unchanged). One seed
 command per product API runs all kernel seeds (D-0007);
 definitions are validated against the registry before write.
 
-### 7.6 Checker
+### 7.6 Branches (optional module)
+
+Only when enabled (TN-BRN-1): branch CRUD, assign member
+to branch, list members by branch. Same Result/error/
+audit conventions; `branch` registry actions gate every
+route. Disabled products get no service surface beyond an
+explicit not-enabled error if called.
+
+### 7.7 Checker
 
 `can(identityId, organizationId, action, resourceId?)` and
 `assertCan(...)` for service-to-service use, plus
@@ -334,8 +522,11 @@ handling visible; `./testing` ships a memory store
 implementing the same port with the same semantics.
 
 TN-PRT-2: Identity port: resolve `identityId` existence and
-display facts from `@avuny/auth`; this package never reads
-auth tables directly.
+display facts from `@avuny/auth`, and create/bind/disable
+organization-scoped identities (TN-DAT-8) — auth owns
+credentials and the binding record; this package owns the
+membership lifecycle that drives it. This package never
+reads auth tables directly.
 
 TN-PRT-3: Clock/id ports (`now`, id generator) injected for
 deterministic tests, as auth.
@@ -349,6 +540,16 @@ TN-PRT-5: Audit sink port receiving registry-derived event
 shapes; delivery port for invitation messages; optional
 cache port for statement sets (TN-SVC-5). Logger injected;
 package reads no env, no secrets, no globals.
+
+TN-PRT-6: Geo reference port (§14.10/13): country, state,
+currency and timezone reference data lives in a separate
+package (`@avuny/geo` proposed), maintained once for all
+products. Tenant stores only reference codes/ids on the
+organization (country, currency, timezone defaults) and
+validates them through the geo port/package; it MUST NOT
+copy geo tables or seed lists. A product without geo
+needs declares no geo fields; the port is then absent,
+explicitly.
 
 ## 9. Routes and middleware
 
@@ -371,12 +572,24 @@ surface (final paths are Khaled's to judge):
   `POST|DELETE .../members/{memberId}/roles/{roleId}`
 - `GET /organizations/{orgId}/permission-catalog`,
   `GET /me/organizations`, `GET /me/permissions?orgId=`
+- `POST /organizations/{orgId}/org-users` (create
+  organization-scoped user, TN-DAT-8),
+  `POST .../org-users/{memberId}/convert` (audited
+  conversion to general account)
+- Branches, only when enabled (TN-BRN-1):
+  `GET|POST /organizations/{orgId}/branches`,
+  `GET|PATCH|DELETE .../branches/{branchId}`,
+  `PUT .../members/{memberId}/branch`
 
 TN-RTE-2: `requirePermission(action)` middleware and a
 tenant-context middleware MUST ship with the package:
 resolve identity (auth), resolve membership fresh, enforce
 org status gate, evaluate statements, attach tenant
-context. Books proves this at ~247 consumer files; product
+context — including setting the transaction-local RLS
+context for every tenant-scoped transaction the request
+opens (TN-RLS-1); a route that queries tenant tables
+outside that context fails closed by policy, not by
+convention. Books proves this at ~247 consumer files; product
 routes declare the registry action, nothing else.
 
 TN-RTE-3: Every tenant-scoped route MUST take `orgId` from
@@ -392,7 +605,10 @@ TN-ERR-1: Errors are stable codes plus message keys in
 `tenant.code_reserved`, `tenant.invitation_expired`,
 `tenant.role_escalation`, `tenant.limit_reached`,
 `tenant.feature_not_enabled`, `tenant.org_suspended`,
-`tenant.org_closed`). No translations in the package;
+`tenant.org_closed`, `tenant.username_taken`,
+`tenant.identity_scoped_to_organization`,
+`tenant.branch_not_found`, `tenant.branches_not_enabled`,
+`tenant.mode_not_found`). No translations in the package;
 products map keys to EN/AR. Denied vs not-found MUST NOT
 leak cross-tenant existence (TN-SEC-4).
 
@@ -405,8 +621,8 @@ never blocks signup or login.**
 TN-ADM-1: Each product's admin app MAY edit, as data:
 plans and their feature/limit grants (via entitlements),
 business applications/app types, platform settings, module
-overrides, and — decision §14.13 — system-role statement
-overrides. Assignment and plan screens present grants
+overrides, and — sole open decision, §14 — system-role
+statement overrides. Assignment and plan screens present grants
 derived from the registry, never hand-typed keys.
 
 TN-ADM-2: Custom roles are tenant-admin data, gated by
@@ -422,9 +638,12 @@ creation, invitation acceptance, or sign-in.
 
 ## 12. Scaffolding checklist for a new product
 
-1. Add `@avuny/auth` + `@avuny/tenant`; re-export table
-   definitions in the product db package; generate
-   migrations (product-owned, D-0006).
+1. Add `@avuny/auth` + `@avuny/tenant` (plus `@avuny/geo`
+   if the product uses geo reference data); re-export
+   table definitions AND RLS policies in the product db
+   package; generate migrations (product-owned, D-0006);
+   provision app/seed DB roles per TN-RLS-3. Decide
+   branches on or off — one declaration (TN-BRN-1).
 2. Write the register module: modules, actions, features,
    limits, product-modules, system roles (start from core
    modules + Administrator-equivalent seed).
@@ -438,8 +657,11 @@ creation, invitation acceptance, or sign-in.
 6. Admin app: plan/feature/limit editing over derived
    catalog; custom-role screens if the plan sells them.
 7. Conformance suite (§13) green against the product's
-   registry; staging proof: signup → create org → invite →
-   accept → assign role → denied action actually denied.
+   registry, including the RLS database-level proof
+   (TN-RLS-4); staging proof: signup → create org (code
+   subdomain resolves) → invite → accept → assign role →
+   denied action actually denied → org-scoped user signs
+   in by username inside its org and nowhere else.
 
 TN-SCF-1: If a step needs tenant/RBAC logic written in the
 product, that is a package defect or a named divergence —
@@ -459,58 +681,47 @@ exact, custom roles untouched (TN-SVC-6); org creation
 atomic with seedDefaults (TN-SVC-1); status gates on every
 route (TN-DAT-2); IDOR suite: foreign orgId in path, body
 and header all denied without existence leak (TN-SEC-1/4);
-registry validation failures (TN-REG-5); admin fallback
+registry validation failures (TN-REG-5); `access:mode`
+grant/deny incl. unknown mode (TN-REG-7); admin fallback
 never blocks signup (TN-ADM-3); memory store and drizzle
-store pass the same port suite (TN-PRT-1).
+store pass the same port suite (TN-PRT-1); RLS proof on
+real Postgres: foreign rows invisible and unwritable with
+the service filter omitted, no-context fail-closed, app
+role cannot bypass (TN-RLS-1/3/4); branches disabled =
+no tables/routes/permissions, enabled = same-org branch
+assignment enforced and branch-scoped visibility proven
+(TN-BRN-1/2); organization-scoped user cannot join/create
+another organization, removal disables sign-in, conversion
+audited (TN-DAT-8); invitation identifier generic in
+contract while product UI accepts email only (TN-DAT-5).
 
-## 14. DECISION NEEDED
+## 14. Decisions ruled (Khaled, 2026-12-27 11:51 EET)
 
-1. **Naming/split.** Khaled ordered one tenant package
-   including roles; D-0007 (approved 2026-12-22) rules two
-   kernels `@avuny/tenancy` + `@avuny/rbac`, issues #56/#57.
-   Options: (a) one `@avuny/tenant` package with `tenancy`
-   and `rbac` subdomains/exports; (b) two packages sharing
-   this spec as their base. Recommendation: **(a) one
-   package** — auth proves one package can hold a whole
-   subsystem; membership and roles are one transaction
-   domain (invitation needs role, assignment needs
-   membership, owner is both); one package scaffolds a new
-   product faster and has one owner; subpath exports keep
-   the seam if a split is ever earned. This supersedes the
-   D-0007 package split (not its registry/seed semantics)
-   and needs a D-0007 amendment. Overridable.
-2. **Vocabulary**: organization (erp) vs gym/space
-   (workout) as display terms over one model (D-0007 open
-   item). Recommend: model `organization`, display data.
-3. **RLS second layer**: books has none applied
-   (service-level `org_id` + composite FKs; neon-http
-   cannot carry session state). Recommend: service-level
-   first, RLS only if the driver ruling + Worker runtime
-   prove transaction-local context; never claim isolation
-   the runtime cannot carry.
-4. **Member types**: are `managed`/`portal` generic SaaS
-   concepts or books/erp-specific? Recommend: keep the
-   three-type enum, products may use only `owner`+`managed`.
-5. **Per-org username**: generic or erp-only? Recommend:
-   keep, nullable, unique per org when present.
-6. **Code as subdomain**: does `code` become the tenant
-   subdomain/URL slug platform-wide?
-7. **`access:mode`** and similar books mode facets: in the
-   generic registry or product extension?
-8. **Table prefix**: `tenant_` vs `org_` vs following the
-   naming ruling in decision 1.
-9. **Workspace/branch** layers: confirm product tables
-   referencing tenant (D-0007), never kernel tables.
-10. **Geo/currency** reference data: separate data package
-    or product-owned?
-11. **POS PIN / device access**: out of tenant package?
-    Recommend out — product auth extension.
-12. **Org-structure trees** (departments): out? Recommend
-    out — product tables.
-13. **System-role admin overrides** (§11): allowed, or
-    system roles immutable except by code seed?
-14. **Invitation identifier**: email-only, or phone/
-    username identifiers generic from day one?
+| # | Decision | Ruling |
+|---|---|---|
+| 1 | Naming/split | One tenancy package incl. roles: `@avuny/tenant`, tenancy+RBAC subdomains. Supersedes D-0007 package split (registry/seed semantics kept); D-0007 amendment + #56/#57 fold owed at Gate G0 |
+| 2 | Vocabulary | Model `organization`; display term per product is data |
+| 3 | Row Level Security | MUST be adopted (§6.6, TN-RLS-*). Named improvement over books (none applied); binds driver ruling #129 |
+| 4 | Member types | `owner|managed|portal` generic; products may use a subset |
+| 5 | Per-org username | Yes, stronger: create a specific user for only a specific organization (TN-DAT-8) |
+| 6 | Code/subdomain | Yes: `code` is the tenant subdomain/URL slug (TN-DAT-1) |
+| 7 | `access:mode` | Yes, in the generic registry (TN-REG-7) |
+| 8 | Table prefix | `tenant_` |
+| 9 | Branches | Optional module in the package (§6.5): product enables if needed, ignores if not, zero cost unused |
+| 10/13 | Geo etc. | Separate package (`@avuny/geo` proposed); tenant may use it via port/reference, never owns it (TN-PRT-6) |
+| 11 | POS PIN | Out — product auth extension |
+| 12 | Org-structure | Out — departments are product tables; optional branches are the exception |
+| 14 | Invitation identifier | General identifier like books (email/phone/username) in contract/schema; frontend accepts email only first (TN-DAT-5) |
+
+**DECISION NEEDED (sole remaining item): system-role
+admin overrides** (§11) — may a product admin override
+system-role statements as layered data, or are system
+roles immutable except by code seed? Recommendation:
+immutable except by code seed — exact-sync would erase
+manual edits at deploy, so overrides create an illusion
+of control; a different role is a custom role. Not ruled
+on 2026-12-27 (Khaled's item 13 answered geo); Gate G0
+should close it.
 
 ## 15. Security invariants (summary)
 
@@ -522,4 +733,9 @@ returns indistinguishable not-found/denied. TN-SEC-5:
 Escalation guard on every grant path, including admin
 overrides and seed sync. TN-SEC-6: Tokens hashed at rest,
 secrets never enter the package, logs redact invitation
-tokens and recipient fields.
+tokens and recipient fields. TN-SEC-7: RLS fail-closed is
+an invariant, not a deployment option (TN-RLS-1/3): no
+transaction context, no tenant rows; app role never
+bypasses. TN-SEC-8: An organization-scoped identity's
+binding is enforced auth-side and service-side together;
+neither layer alone is trusted (TN-DAT-8).
