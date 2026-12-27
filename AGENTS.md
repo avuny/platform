@@ -12,7 +12,7 @@ path you will touch. Nearest wins; exceptions are written explicitly.
 - Rules (one home each): `.agents/rules/`
 - Procedures: `.agents/skills/` · Operating flow: `.agents/workflows/`
 - Roles: `.agents/roles/ROSTER.md` — find yourself, read your
-  role file + latest #6 delta + lane issue before each job
+  role file + lane issue (structured state) before each job
 - Decisions: `docs/decisions/INDEX.md` (one file per decision, generated index)
 - Auth: `docs/plans/auth-build-plan.md` + `docs/decisions/auth-divergence-log.md`
 - Books migration and operating lessons: `docs/books-migration-map.md`,
@@ -44,13 +44,13 @@ path you will touch. Nearest wins; exceptions are written explicitly.
   [shared-hooks](docs/patterns/shared-hooks.md),
   [async-combobox](docs/patterns/async-combobox.md),
   [frontend-standards](docs/frontend-standards.md).
-- One lane, finish-first; a gate blocks one step, never the
-  lane: `.agents/rules/50-lanes.md`
+- Seats, parking, WIP limits, pull assignment, locks:
+  `.agents/rules/50-lanes.md`
 - Version bump = version + changelog entry + proof links, or no
   merge; proof first, bump after, no tag/main/release without
   Khaled: `docs/versioning.md`
 - Review: `.agents/skills/review/SKILL.md` — sole binding home.
-- Fleet Sync board: check issue #226 before starting/resuming work
-  (#6 is frozen history); post per cadence/shape in `.agents/rules/50-lanes.md`.
-- Watch reviews, act as a real agent, never wait to be prompted (every agent): `.agents/rules/50-lanes.md`.
+- Fleet Sync #226 (#6 frozen history) governs until Khaled
+  approves the DRAFT cadence repeals in `.agents/rules/50-lanes.md`;
+  check #226 before starting/resuming work until then.
 - No CLAUDE.md anywhere; this file family is the single source.
