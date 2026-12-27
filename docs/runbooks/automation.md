@@ -1,8 +1,9 @@
 # Automation runbook
 
-**Status:** proposed with the operating-system plan; effective on owner
-approval (Phase 0). Automations are added by trigger only (Phase 6),
-never ahead of need.
+**Status:** approved by Khaled, decision 16, 2026-12-27 20:40 EET
+("I approve the OS"); effective on landing (merge order #256, #257
+before #255, then #258–#264). Automations are added by trigger
+only (Phase 6), never ahead of need.
 **Scope:** plan §10 — what is automated, on which primitive, and what
 trigger justifies adding it. Related runbooks:
 [failure modes](failure-modes.md),

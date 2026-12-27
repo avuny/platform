@@ -1,8 +1,9 @@
 # Failure modes and controls
 
-**Status:** proposed with the operating-system plan; effective on owner
-approval (Phase 0). Until then this runbook records the target controls,
-not current practice.
+**Status:** approved by Khaled, decision 16, 2026-12-27 20:40 EET
+("I approve the OS"); effective on landing (merge order #256, #257
+before #255, then #258–#264). This runbook records the target
+controls.
 **Scope:** the nine failure modes of the agentic operating system
 (plan §12.1–§12.9). Each entry names how the failure is **detected**
 (from structured state, never from narration) and the **control** that

@@ -1,7 +1,9 @@
 # Branch protection and settings-only items
 
-**Status:** proposed with the operating-system plan; the settings
-below are applied in Phase 1, after owner approval (Phase 0).
+**Status:** approved by Khaled, decision 16, 2026-12-27 20:40 EET
+("I approve the OS"); effective on landing (merge order #256, #257
+before #255, then #258–#264). The settings below remain owner
+actions to apply in Phase 1 — they are not yet applied.
 **Scope:** plan §8.2, §15.2 — every enforcement that lives in GitHub
 settings or external systems, not in repo files.
 
