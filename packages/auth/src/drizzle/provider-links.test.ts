@@ -79,15 +79,31 @@ withDatabase("provider links against Postgres", () => {
   const seedLink = async (
     provider: string,
     subject: string,
-    identityId = uuidv7(),
+    existingIdentityId?: string,
   ): Promise<{ identityId: string }> => {
+    const identityId = existingIdentityId ?? uuidv7();
+    const linkId = uuidv7();
+    if (existingIdentityId) {
+      // The identity is already there, so only the link insert runs: one
+      // statement, one possible violation, the provider index this case is
+      // about. The first version re-inserted the identity in the same
+      // statement, which put a primary-key violation and the provider-index
+      // violation in one statement - Postgres does not promise which one
+      // surfaces, so the green was plan order, not evidence (033 review
+      // 6520142275).
+      await client.query(
+        "insert into auth_provider_links (id, identity_id, provider, subject) values ($1, $2, $3, $4)",
+        [linkId, identityId, provider, subject],
+      );
+      return { identityId };
+    }
     await client.query(
       `with identity as (
          insert into auth_identities (id, status, security_version) values ($1, 'active', 1)
        )
        insert into auth_provider_links (id, identity_id, provider, subject)
-       values ($3, $1, $2, $4)`,
-      [identityId, provider, uuidv7(), subject],
+       values ($2, $1, $3, $4)`,
+      [identityId, linkId, provider, subject],
     );
     return { identityId };
   };
