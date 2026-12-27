@@ -399,6 +399,14 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
     // for the row this transaction actually changed, so a failure rolls
     // both back and a retry cannot audit the same revocation twice
     // (plan 4.1, D-AUTH-02).
+    //
+    // Guarantee (#230 review P2, cured by coordinator delta 210): an id
+    // that belongs to nobody and an id that belongs to another identity
+    // do the same work - one conditional UPDATE, then one re-read - so
+    // the two answers cannot be told apart by timing. Adding, dropping,
+    // reordering or short-circuiting a statement on either path breaks
+    // that, and `timing-oracle.test.ts` fails on the statement sequence
+    // rather than on a stopwatch.
     async revokeSessionAudited({ identityId, sessionId, reason, now, event }) {
       return db.transaction(async (tx) => {
         const { rows } = await tx.execute(sql`
