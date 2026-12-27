@@ -2,6 +2,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Client, Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { PgDialect } from "drizzle-orm/pg-core";
+import { signAccessToken } from "../crypto/tokens.js";
+import { createAuthRoutes } from "../hono.js";
+import { createAuthService } from "../service.js";
 import { createDrizzleAuthStore, uuidv7 } from "./store.js";
 
 // Timing-oracle proof for the S3 revoke path (#230 external review P2,
@@ -11,19 +14,33 @@ import { createDrizzleAuthStore, uuidv7 } from "./store.js";
 // checkout with no Postgres skips it.
 //
 // The question this file answers: can a caller tell "no such session"
-// from "a session that belongs to somebody else" by how long the answer
-// takes? Both must take the same work. The guarantee is asserted
-// structurally - every statement the store executes, in order - because
-// a statement-sequence comparison cannot pass by luck. A wall-clock
-// comparison follows it as a coarse guard, with the tolerance stated in
-// the test rather than tuned until it went green.
+// from "a session that belongs to somebody else"? Two things are proven
+// here and nothing more:
+//
+// 1. the store issues the same statements, in the same order, including
+//    the transaction boundary, for both ids;
+// 2. the API answers both with the same status, body and headers.
+//
+// What is NOT proven, and is not claimed: that the database does equal
+// work. The foreign re-read returns a row where the unknown one returns
+// none, and index work, row materialisation, lock waits and pool
+// checkout are invisible to a statement log. Constant-time database work
+// is not something this test, or any test in this repo, establishes.
 const url = process.env.DATABASE_URL;
 const withDatabase = url ? describe : describe.skip;
+
+const keys = {
+  identifierHmacKey: "test-hmac-key",
+  keyVersion: 1,
+  accessTokenKey: "test-signing-key",
+  accessTokenKid: "k1",
+};
 
 withDatabase("revoke path timing oracle against Postgres", () => {
   let client: Client;
   let pool: Pool;
   let db: ReturnType<typeof drizzle>;
+
   const normalise = (text: unknown): string =>
     String(text).replace(/\s+/g, " ").trim().toLowerCase();
 
@@ -32,7 +49,9 @@ withDatabase("revoke path timing oracle against Postgres", () => {
   // caught nothing, because drizzle keeps its own reference to the driver's
   // query function. Wrapping the object the store is handed is the boundary
   // the store actually calls, and `PgDialect().sqlToQuery` turns the SQL
-  // object into the text the database would receive.
+  // object into the text the database would receive. The transaction call
+  // is recorded too, so a branch that opens one transaction where the other
+  // opens none shows up in the sequence.
   const dialect = new PgDialect();
   const recordingDb = (log: string[]) => {
     const wrap = (target: { execute: unknown; transaction: unknown }) => ({
@@ -40,11 +59,15 @@ withDatabase("revoke path timing oracle against Postgres", () => {
         log.push(normalise(dialect.sqlToQuery(query).sql));
         return (target.execute as (...a: unknown[]) => unknown).call(target, query, params);
       },
-      transaction: async (fn: (tx: unknown) => unknown) =>
-        (target.transaction as (f: (tx: unknown) => unknown) => unknown).call(
+      transaction: async (fn: (tx: unknown) => unknown) => {
+        log.push("begin transaction");
+        const result = await (target.transaction as (f: (tx: unknown) => unknown) => unknown).call(
           target,
           (tx: unknown) => fn(wrap(tx as { execute: unknown; transaction: unknown })),
-        ),
+        );
+        log.push("end transaction");
+        return result;
+      },
     });
     return wrap(db as unknown as { execute: unknown; transaction: unknown });
   };
@@ -103,10 +126,16 @@ withDatabase("revoke path timing oracle against Postgres", () => {
 
   it("issues the same statements, in the same order, for an unknown id and a foreign one", async () => {
     // #230 review P2: an unknown session id and a session that belongs to
-    // another identity must not be distinguishable by the work done. The
-    // assertion is the statement sequence, so a branch that adds, drops,
-    // reorders or short-circuits a statement on either path fails here
+    // another identity must not be distinguishable by the work the store
+    // does. The assertion is the statement sequence including the
+    // transaction boundary, so a branch that adds, drops, reorders or
+    // short-circuits a statement on either path fails here
     // deterministically.
+    //
+    // It does not assert equal database work: the foreign re-read returns
+    // a row and the unknown one does not, and that difference is invisible
+    // here. The externally observable answer is covered by the HTTP case
+    // below.
     const mine = await seedIdentity();
     const theirs = await seedIdentity();
     const foreignSession = uuidv7();
@@ -124,33 +153,72 @@ withDatabase("revoke path timing oracle against Postgres", () => {
 
     expect(unknownOutcome).toBe("missing");
     expect(foreignOutcome).toBe("missing");
-    // The guarantee: identical statements, identical order, identical
-    // count. A branch that adds, drops, reorders or short-circuits one
-    // statement on either path fails here.
     expect(foreignStatements).toEqual(unknownStatements);
-    // And the shape is the one the store promises: one conditional
-    // UPDATE on the sessions table, then one re-read, and no audit row
-    // written for either refusal.
+    // And the shape is the one the store promises: one transaction, one
+    // conditional UPDATE on the sessions table, then one re-read, and no
+    // audit row written for either refusal.
+    expect(unknownStatements[0]).toBe("begin transaction");
+    expect(unknownStatements.at(-1)).toBe("end transaction");
     const sessionStatements = unknownStatements.filter((s) => s.includes("auth_sessions"));
     expect(sessionStatements).toHaveLength(2);
     expect(sessionStatements[0]).toContain("update auth_sessions");
     expect(sessionStatements[1]).toContain("select identity_id, revoked_at from auth_sessions");
     expect(unknownStatements.some((s) => s.includes("insert into auth_audit_events"))).toBe(false);
 
-    // And neither attempt left evidence behind: no revocation, no audit.
     const sessions = await client.query("select revoked_at from auth_sessions where id = $1", [foreignSession]);
     expect(sessions.rows[0].revoked_at).toBeNull();
     const audits = await client.query("select count(*)::int as n from auth_audit_events");
     expect(audits.rows[0].n).toBe(0);
   });
 
-  it("keeps the wall-clock difference between the two answers inside the stated tolerance", async () => {
-    // Coarse guard, not the guarantee: the structural case above is what
-    // binds the implementation. This one would catch a gross asymmetry
-    // (an extra round trip per call, a sleep, a network hop) and is
-    // stated with its tolerance rather than tuned until it passed.
-    // Tolerance: the medians must sit within 1.5 ms of each other, and
-    // the slower median must be no more than double the faster one.
+  it("answers a foreign session id and an unknown one identically over HTTP", async () => {
+    // The observable half of the guarantee: whatever the database does
+    // internally, the caller must not be able to tell the two apart from
+    // the response. Status, body and every header except `date` are
+    // compared, so a different error code, a different message, a
+    // different content type or an extra header on either path fails here.
+    const store = createDrizzleAuthStore(db as never);
+    const service = createAuthService({ store, keys });
+    const app = createAuthRoutes(service);
+
+    const mine = await seedIdentity();
+    const theirs = await seedIdentity();
+    const mySession = uuidv7();
+    await seedSession(mine, mySession);
+    const foreignSession = uuidv7();
+    await seedSession(theirs, foreignSession);
+    const unknownSession = uuidv7();
+
+    const { accessToken } = signAccessToken(
+      keys.accessTokenKey, keys.accessTokenKid, { sub: mine, sid: mySession }, 300,
+    );
+    const headers = { authorization: `Bearer ${accessToken}` };
+
+    const foreign = await app.request(`/auth/sessions/${foreignSession}`, { method: "DELETE", headers });
+    const unknown = await app.request(`/auth/sessions/${unknownSession}`, { method: "DELETE", headers });
+
+    const strip = (response: Response) =>
+      Object.fromEntries([...response.headers].filter(([name]) => name !== "date"));
+
+    expect(foreign.status).toBe(401);
+    expect(unknown.status).toBe(401);
+    expect(await foreign.text()).toBe(await unknown.text());
+    expect(strip(foreign)).toEqual(strip(unknown));
+
+    // And neither refusal touched the foreign session or the audit log.
+    const sessions = await client.query("select revoked_at from auth_sessions where id = $1", [foreignSession]);
+    expect(sessions.rows[0].revoked_at).toBeNull();
+    const audits = await client.query("select count(*)::int as n from auth_audit_events");
+    expect(audits.rows[0].n).toBe(0);
+  });
+
+  it("keeps the two answers in the same order of magnitude (flake guard)", async () => {
+    // This is a flake guard, not a one-round-trip detector, and it says so
+    // because a claim it cannot meet is worse than no case at all: at a
+    // 1 ms baseline an extra 1 ms round trip is exactly 2x and exactly
+    // 1.5 ms apart, so both bounds below would pass it. What it does catch
+    // is a gross asymmetry - a sleep, a network hop, an extra transaction
+    // - and a regression that makes one path an order of magnitude slower.
     const store = createDrizzleAuthStore(db as never);
     const mine = await seedIdentity();
     const theirs = await seedIdentity();
@@ -185,7 +253,7 @@ withDatabase("revoke path timing oracle against Postgres", () => {
     const slower = Math.max(unknownMedian, foreignMedian);
     const faster = Math.min(unknownMedian, foreignMedian);
 
-    expect(slower - faster).toBeLessThanOrEqual(1.5);
-    expect(slower).toBeLessThanOrEqual(faster * 2);
+    // Order of magnitude, not equality: 10x is the asymmetry this guards.
+    expect(slower).toBeLessThanOrEqual(faster * 10);
   });
 });

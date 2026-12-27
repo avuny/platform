@@ -400,13 +400,15 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
     // both back and a retry cannot audit the same revocation twice
     // (plan 4.1, D-AUTH-02).
     //
-    // Guarantee (#230 review P2, cured by coordinator delta 210): an id
-    // that belongs to nobody and an id that belongs to another identity
-    // do the same work - one conditional UPDATE, then one re-read - so
-    // the two answers cannot be told apart by timing. Adding, dropping,
-    // reordering or short-circuiting a statement on either path breaks
-    // that, and `timing-oracle.test.ts` fails on the statement sequence
-    // rather than on a stopwatch.
+    // Guarantee (#230 review P2, cured by coordinator delta 210 and
+    // narrowed after external review 8112782109): an id that belongs to
+    // nobody and an id that belongs to another identity run the same
+    // statements in the same order inside the same transaction, and the
+    // API answers both with the same status, body and headers. That, and
+    // nothing more, is what `timing-oracle.test.ts` proves. It is not a
+    // claim that the database does equal work: the foreign re-read returns
+    // a row where the unknown one returns none, and lock waits, pool
+    // checkout and row materialisation are invisible to a statement log.
     async revokeSessionAudited({ identityId, sessionId, reason, now, event }) {
       return db.transaction(async (tx) => {
         const { rows } = await tx.execute(sql`
