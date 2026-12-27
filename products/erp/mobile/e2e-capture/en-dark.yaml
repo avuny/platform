@@ -3,8 +3,17 @@ appId: com.avuny.erp
 ---
 - launchApp:
     clearState: true
+- extendedWaitUntil:
+    visible: "Sign in"
+    timeout: 30000
 - assertVisible: "Sign in"
 - tapOn: "Theme: System"
+- extendedWaitUntil:
+    visible: "Theme: Light"
+    timeout: 10000
 - tapOn: "Theme: Light"
+- extendedWaitUntil:
+    visible: "Theme: Dark"
+    timeout: 10000
 - assertVisible: "Theme: Dark"
 - takeScreenshot: en-dark-01-sign-in

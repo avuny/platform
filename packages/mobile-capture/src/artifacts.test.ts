@@ -77,6 +77,22 @@ describe("renderIndex", () => {
   });
 });
 
+describe("diagnostics are not captures", () => {
+  it("does not count a diagnostic screencap as a capture", () => {
+    expect(emptyCells([{ cell: cell("en-light"), files: ["screen.png", "ui.xml"] }])).toEqual([
+      "en-light",
+    ]);
+  });
+
+  it("does not list a diagnostic image in the index as a screenshot", () => {
+    const markdown = renderIndex(config, [
+      { cell: cell("en-light"), files: ["screen.png", "ui.xml"] },
+    ]);
+    expect(markdown).toContain("_No screenshots produced by this cell._");
+    expect(markdown).not.toContain("screen.png](");
+  });
+});
+
 describe("emptyCells", () => {
   it("names the cells that produced no screenshot", () => {
     expect(

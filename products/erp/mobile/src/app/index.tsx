@@ -12,9 +12,16 @@ export default function Index() {
 
   useEffect(() => {
     let live = true;
-    void hasSession().then((present) => {
-      if (live) setRoute(initialRouteForSession(present));
-    });
+    void hasSession()
+      .then((present) => {
+        if (live) setRoute(initialRouteForSession(present));
+      })
+      .catch(() => {
+        // A storage read that fails is not a session. Failing to the
+        // sign-in screen beats rendering a blank root forever, which is
+        // what the capture run saw before this guard existed.
+        if (live) setRoute(initialRouteForSession(false));
+      });
     return () => {
       live = false;
     };

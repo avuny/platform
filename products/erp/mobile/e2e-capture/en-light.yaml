@@ -1,12 +1,23 @@
 # en / light cell. The sign-in shell is the only screen this host has
 # pre-auth, and it carries the language and theme entries (#36), so both
 # axes are reachable on the shipped head without seeded state.
+#
+# Cold start on an emulator takes seconds, not milliseconds: wait for the
+# screen explicitly instead of asserting immediately, or the cell fails on
+# the app's first frame rather than on its content (run 52170278165 failed
+# one second after launch).
 appId: com.avuny.erp
 ---
 - launchApp:
     clearState: true
+- extendedWaitUntil:
+    visible: "Sign in"
+    timeout: 30000
 - assertVisible: "Sign in"
 # Theme cycles system -> light -> dark; one tap lands on light.
 - tapOn: "Theme: System"
+- extendedWaitUntil:
+    visible: "Theme: Light"
+    timeout: 10000
 - assertVisible: "Theme: Light"
 - takeScreenshot: en-light-01-sign-in

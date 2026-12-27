@@ -3,14 +3,22 @@ appId: com.avuny.erp
 ---
 - launchApp:
     clearState: true
-- assertVisible: "Sign in"
+- extendedWaitUntil:
+    visible: "Sign in"
+    timeout: 30000
 - tapOn: "العربية"
 - stopApp
 - launchApp
+- extendedWaitUntil:
+    visible: "تسجيل الدخول"
+    timeout: 30000
 - assertVisible: "تسجيل الدخول"
 - tapOn:
     text: "المظهر: .*"
 - tapOn:
     text: "المظهر: .*"
+- extendedWaitUntil:
+    visible: "المظهر: داكن"
+    timeout: 10000
 - assertVisible: "المظهر: داكن"
 - takeScreenshot: ar-dark-01-sign-in

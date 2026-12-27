@@ -24,7 +24,10 @@ The harness owns the emulator, the run, and the artifact layout:
   cell whose flow never asserts its locale or scheme fails there instead
   of producing a screenshot the index would mislabel.
 - `src/artifacts.ts` — one directory per cell plus `index.md` naming every
-  image with its locale, scheme and flow.
+  image with its locale, scheme and flow. Diagnostics live in a sibling
+  `diagnostics/<cell>/` (`ui.xml`, `screen.png`, Maestro's debug output) and
+  are never counted as captures: a cell with no real screenshot fails the
+  index even when a diagnostic image exists.
 - `.github/workflows/mobile-capture.yml` — the reusable workflow
   (`workflow_call`) with the runner, JDK, Maestro, artifact upload.
 

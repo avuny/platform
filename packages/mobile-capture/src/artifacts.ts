@@ -6,7 +6,16 @@
 import type { CaptureCell, CaptureConfig } from "./config.js";
 
 export const ARTIFACT_INDEX = "index.md";
+export const DIAGNOSTICS_DIR = "diagnostics";
 export const SCREENSHOT_EXTENSIONS = [".png", ".jpg", ".jpeg"] as const;
+/**
+ * File names the harness writes as diagnostics rather than captures. The
+ * runner puts them under `diagnostics/`, and they are excluded here as
+ * well: a diagnostic image counted as a capture would make a failed cell
+ * look captured, which is the one guard that separates a green job from
+ * green evidence.
+ */
+export const DIAGNOSTIC_FILES = ["screen.png", "ui.xml"] as const;
 
 export const cellDir = (cell: CaptureCell): string => cell.name;
 
@@ -23,6 +32,7 @@ export interface IndexFile {
 }
 
 const isScreenshot = (file: string): boolean =>
+  !(DIAGNOSTIC_FILES as readonly string[]).includes(file.toLowerCase()) &&
   SCREENSHOT_EXTENSIONS.some((extension) => file.toLowerCase().endsWith(extension));
 
 /**

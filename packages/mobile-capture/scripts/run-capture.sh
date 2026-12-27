@@ -23,6 +23,10 @@
 #   logcat.txt            device log for the whole run
 #   device.txt            device and package facts, for the record
 #   maestro-<cell>.log    driver output per cell
+#   diagnostics/<cell>/   what the device actually showed: ui.xml hierarchy,
+#                         screen.png, and Maestro's own debug directory.
+#                         Deliberately outside the cell directory, because a
+#                         .png inside one counts as a capture.
 set -euo pipefail
 
 ROOT="${GITHUB_WORKSPACE:-$(pwd)}"
@@ -259,37 +263,62 @@ fi
 # Each cell runs its flow from its own directory, so the driver's
 # screenshots land beside the cell they belong to and the index can name
 # them without guessing.
+#
+# A failing cell does NOT abort the loop. Every cell is attempted, every
+# cell leaves its diagnostics, the index is written, and the run fails at
+# the end naming the cells that failed - one run should answer all four
+# questions, not stop at the first. (The previous version exited on the
+# first Maestro failure, before its own diagnostics ran, so a failed cell
+# shipped an empty artifact.)
+FAILED_CELLS=()
 while IFS=$'\t' read -r cell locale scheme flow; do
   [ -n "$cell" ] || continue
   log "cell $cell ($locale, $scheme): $flow"
   mkdir -p "$ARTIFACTS/$cell"
   if [ ! -f "$CAP_APP_DIR/$flow" ]; then
     echo "flow not found: $CAP_APP_DIR/$flow" >&2
-    exit 1
+    FAILED_CELLS+=("$cell")
+    continue
   fi
-  (
+  cell_status=0
+  if ! (
     cd "$ARTIFACTS/$cell"
     MAESTRO_CLI_NO_ANALYTICS=1 maestro test \
       -e CELL_NAME="$cell" -e CELL_LOCALE="$locale" -e CELL_SCHEME="$scheme" \
       --device "$SERIAL" \
       "$ROOT/$CAP_APP_DIR/$flow"
-  ) 2>&1 | tee "$ARTIFACTS/maestro-$cell.log"
+  ) 2>&1 | tee "$ARTIFACTS/maestro-$cell.log"; then
+    cell_status=1
+  fi
 
-  # A failed flow that leaves no evidence costs a whole run to diagnose.
-  # Dump the device's own view hierarchy and a screen capture beside the
-  # cell, and copy Maestro's debug output, so the next reader sees what the
-  # app actually showed instead of a one-line assertion failure.
+  # Whatever the cell's outcome, record what the device actually showed.
+  # Diagnostics go under diagnostics/, never into the cell's own directory:
+  # a .png in the cell directory counts as a capture, and a diagnostic image
+  # there would make a failed cell look captured and the empty-cell guard
+  # unfailable (run 52170278165 shipped exactly that mistake).
+  DIAG="$ARTIFACTS/diagnostics/$cell"
+  mkdir -p "$DIAG"
   adb -s "$SERIAL" shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || true
-  adb -s "$SERIAL" pull /sdcard/ui.xml "$ARTIFACTS/$cell/ui.xml" > /dev/null 2>&1 || true
-  adb -s "$SERIAL" exec-out screencap -p > "$ARTIFACTS/$cell/screen.png" 2>/dev/null || true
+  adb -s "$SERIAL" pull /sdcard/ui.xml "$DIAG/ui.xml" > /dev/null 2>&1 || true
+  adb -s "$SERIAL" exec-out screencap -p > "$DIAG/screen.png" 2>/dev/null || true
   latest="$(ls -1dt "$HOME"/.maestro/tests/*/ 2>/dev/null | head -1 || true)"
   if [ -n "$latest" ]; then
-    mkdir -p "$ARTIFACTS/$cell/maestro-debug"
-    cp -R "$latest". "$ARTIFACTS/$cell/maestro-debug/" 2>/dev/null || true
+    cp -R "$latest". "$DIAG/maestro/" 2>/dev/null || true
+  fi
+
+  if [ "$cell_status" -ne 0 ]; then
+    FAILED_CELLS+=("$cell")
   fi
 done < <(node "$CLI" cells --config "$CONFIG")
 
 kill "$LOGCAT_PID" 2>/dev/null || true
 
 log "write artifact index"
-node "$CLI" index --config "$CONFIG" --dir "$ARTIFACTS"
+index_status=0
+node "$CLI" index --config "$CONFIG" --dir "$ARTIFACTS" || index_status=1
+
+if [ "${#FAILED_CELLS[@]}" -gt 0 ]; then
+  echo "cells that failed: ${FAILED_CELLS[*]} - see diagnostics/<cell>/ for what the device showed" >&2
+  exit 1
+fi
+exit "$index_status"
