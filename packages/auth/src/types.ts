@@ -35,6 +35,32 @@ export interface SessionRecord {
   createdAt: Date;
 }
 
+/**
+ * S3 account management: one row of a client's session list. The
+ * refresh token is deliberately absent - a session list is a display
+ * surface, not a credential store.
+ */
+export interface SessionSummary {
+  id: string;
+  platform: SessionPlatform;
+  createdAt: Date;
+  idleExpiresAt: Date;
+  absoluteExpiresAt: Date;
+  revokedAt: Date | null;
+  /** True for the session that made this request. */
+  current: boolean;
+}
+
+/**
+ * S3 account management: one page of a client's session list. `truncated`
+ * says the identity has more rows than the page returned, so a client can
+ * offer "older sessions" instead of showing a silently short list.
+ */
+export interface SessionList {
+  sessions: SessionSummary[];
+  truncated: boolean;
+}
+
 export interface RefreshTokenRecord {
   id: string;
   sessionId: string;

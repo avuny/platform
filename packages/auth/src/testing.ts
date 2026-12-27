@@ -92,6 +92,28 @@ export function createMemoryAuthStore(deps: {
       const s = sessions.get(id);
       return s ? { ...s } : null;
     },
+    async listSessions({ identityId, currentSessionId, now, limit }) {
+      const isLive = (s: SessionRecord) =>
+        s.revokedAt === null && s.idleExpiresAt > now && s.absoluteExpiresAt > now;
+      const all = [...sessions.values()]
+        .filter((s) => s.identityId === identityId)
+        .sort((a, b) => {
+          // Same order as the drizzle store: the caller's own session,
+          // then live before dead, then newest first with the id as a
+          // total-order tiebreaker.
+          const mine = Number(b.id === currentSessionId) - Number(a.id === currentSessionId);
+          if (mine !== 0) return mine;
+          const live = Number(isLive(b)) - Number(isLive(a));
+          if (live !== 0) return live;
+          const byTime = b.createdAt.getTime() - a.createdAt.getTime();
+          if (byTime !== 0) return byTime;
+          return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
+        });
+      return {
+        sessions: all.slice(0, limit).map((s) => ({ ...s })),
+        truncated: all.length > limit,
+      };
+    },
     async findRefreshToken(tokenHash) {
       const t = [...refreshTokens.values()].find((r) => r.tokenHash === tokenHash);
       return t ? { ...t } : null;
@@ -145,6 +167,30 @@ export function createMemoryAuthStore(deps: {
         }
       }
       return n;
+    },
+    // S3: audit and revoke together. The audit rows are pushed before the
+    // revocation and a throwing sink aborts the whole call, which is the
+    // in-memory shape of the transaction the drizzle adapter runs.
+    async revokeSessionAudited({ identityId, sessionId, reason, now, event }) {
+      const session = sessions.get(sessionId);
+      if (!session || session.identityId !== identityId) return "missing";
+      if (session.revokedAt) return "already";
+      audit.push(event);
+      session.revokedAt = now;
+      session.revokeReason = reason;
+      return "revoked";
+    },
+    async revokeAllSessionsAudited({ identityId, reason, now, event }) {
+      const live = [...sessions.values()]
+        .filter((s) => s.identityId === identityId && !s.revokedAt);
+      for (const session of live) {
+        audit.push({ ...event, sessionId: session.id });
+      }
+      for (const session of live) {
+        session.revokedAt = now;
+        session.revokeReason = reason;
+      }
+      return live.length;
     },
     async setIdentityStatus(identityId, status) {
       const i = identities.get(identityId);

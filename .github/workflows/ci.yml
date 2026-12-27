@@ -36,17 +36,19 @@ jobs:
           fi
           pnpm --filter @avuny/test-support build
           node packages/test-support/scripts/ci-tier.mjs /tmp/ci-tier-files.txt >> "$GITHUB_STEP_SUMMARY"
+      # Mobile generated tree lands with PR #179 (#36); the pathspec
+      # is a no-op until then and covers mobile drift from merge on.
       - name: Codegen drift (OpenAPI snapshot + generated clients, #50)
         run: |
           pnpm codegen
-          git diff --exit-code -- products/erp/api/openapi.json products/erp/web/src/api || {
+          git diff --exit-code -- products/erp/api/openapi.json products/erp/web/src/api products/erp/mobile/src/api || {
             echo "::error::Generated code drifted. Run 'pnpm codegen' and commit the result; never hand-edit generated files."
             exit 1
           }
           # Untracked-file backstop: a brand-new generated file is
           # invisible to git diff (025 review on PR #71).
-          if [ -n "$(git status --porcelain -- products/erp/api/openapi.json products/erp/web/src/api)" ]; then
-            git status --porcelain -- products/erp/api/openapi.json products/erp/web/src/api
+          if [ -n "$(git status --porcelain -- products/erp/api/openapi.json products/erp/web/src/api products/erp/mobile/src/api)" ]; then
+            git status --porcelain -- products/erp/api/openapi.json products/erp/web/src/api products/erp/mobile/src/api
             echo "::error::Generated code drifted (untracked files). Run 'pnpm codegen' and commit the result; never hand-edit generated files."
             exit 1
           fi

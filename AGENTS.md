@@ -50,7 +50,7 @@ path you will touch. Nearest wins; exceptions are written explicitly.
   merge; proof first, bump after, no tag/main/release without
   Khaled: `docs/versioning.md`
 - Review: `.agents/skills/review/SKILL.md` — sole binding home.
-- Fleet Sync board: check issue #6 before starting/resuming work;
-  post per cadence/shape in `.agents/rules/50-lanes.md`.
+- Fleet Sync board: check issue #226 before starting/resuming work
+  (#6 is frozen history); post per cadence/shape in `.agents/rules/50-lanes.md`.
 - Watch reviews, act as a real agent, never wait to be prompted (every agent): `.agents/rules/50-lanes.md`.
 - No CLAUDE.md anywhere; this file family is the single source.

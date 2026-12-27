@@ -10,18 +10,18 @@ heading and the dev line corrected 16:20 EET against the
 live API and `dev` `f38e1ee9` (#219); the dev line and the
 merged-today list corrected again 21:05 EET against `dev`
 `73dbf3e6`, after 18 further merges landed.
-**Live state is Fleet Sync issue #6 and the PR list; this file
-is a dated cache, never authority.** If they disagree, trust
-the board and fix this file.
+**Live state is Fleet Sync issue #226 and the PR list; this file
+is a dated cache, never authority.** (#6 is frozen at 2,482
+comments; read #226.) If they disagree, fix this file.
 
 Regenerate: open PRs to `dev` with head/CI; open issues with
-agent labels; newest #6 comments for assignments/blockers.
+agent labels; newest #226 comments for assignments/blockers.
 
 ## Open PR queue (as at the 07:30 snapshot)
 
 Only the PRs known at snapshot time are listed. Several more
 are open now, and the number changes with every merge and
-press: read the live queue on #6 and the PR list. A queue
+press: read the live queue on #226 and the PR list. A queue
 pasted into a dated file is stale before it merges, which is
 why this section is labelled with its date rather than kept
 current.
@@ -73,8 +73,8 @@ instead. What survives from them is below.
 
 ## Standing facts
 
-- Board: issue #6, fleet posts 06/11/16/21/02 Africa/Cairo,
-  reactions within 10 minutes (`.agents/rules/50-lanes.md`).
+- Board: issue #226 (#6 frozen), fleet posts 06/11/16/21/02
+  Africa/Cairo, reactions within 10 minutes (`.agents/rules/50-lanes.md`).
 - Reviewer merges: dedicated reviewers (033 sensitive, 025
   ordinary, 005 third seat; 039 assistant reviewer for
   documentation records + sampled re-review, ordinary only

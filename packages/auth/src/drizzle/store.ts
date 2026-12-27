@@ -297,6 +297,29 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
       return rows[0] ? toSession(rows[0] as Row) : null;
     },
 
+    // S3: the identity's sessions, newest first. The cap is the caller's
+    // (service-side) so the store stays a plain adapter.
+    async listSessions({ identityId, currentSessionId, now, limit }) {
+      // #230 review B4: the caller's session first, then live before
+      // revoked/expired, then newest first with the id as a total-order
+      // tiebreaker. `count(*) over ()` makes `truncated` exact without a
+      // second round trip.
+      const { rows } = await db.execute(sql`
+        select *, count(*) over () as total_rows
+        from auth_sessions where identity_id = ${identityId}
+        order by
+          (id = ${currentSessionId}) desc,
+          (revoked_at is null and idle_expires_at > ${now} and absolute_expires_at > ${now}) desc,
+          created_at desc,
+          id desc
+        limit ${limit}`);
+      const total = rows.length === 0 ? 0 : Number((rows[0] as Row).total_rows ?? rows.length);
+      return {
+        sessions: rows.map((r) => toSession(r as Row)),
+        truncated: total > rows.length,
+      };
+    },
+
     async findRefreshToken(tokenHash) {
       const { rows } = await db.execute(sql`
         select * from auth_refresh_tokens where token_hash = ${tokenHash} limit 1`);
@@ -370,6 +393,44 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
         where identity_id = ${identityId} and revoked_at is null
         returning id`);
       return rows.length;
+    },
+
+    // S3: revoke and audit in one transaction. The audit row is written
+    // for the row this transaction actually changed, so a failure rolls
+    // both back and a retry cannot audit the same revocation twice
+    // (plan 4.1, D-AUTH-02).
+    async revokeSessionAudited({ identityId, sessionId, reason, now, event }) {
+      return db.transaction(async (tx) => {
+        const { rows } = await tx.execute(sql`
+          update auth_sessions set revoked_at = ${now.toISOString()}, revoke_reason = ${reason}
+          where id = ${sessionId} and identity_id = ${identityId} and revoked_at is null
+          returning id`);
+        if (rows.length === 0) {
+          const existing = await tx.execute(sql`
+            select identity_id, revoked_at from auth_sessions where id = ${sessionId} limit 1`);
+          const row = existing.rows[0] as Row | undefined;
+          if (!row || String(row.identity_id) !== identityId) return "missing";
+          return "already";
+        }
+        await writeAudit(tx as never, event);
+        return "revoked";
+      });
+    },
+
+    // S3: the same for every live session of an identity. The audited set
+    // is the returned set, not a separate snapshot, so no session can be
+    // revoked without its row and none can be audited twice.
+    async revokeAllSessionsAudited({ identityId, reason, now, event }) {
+      return db.transaction(async (tx) => {
+        const { rows } = await tx.execute(sql`
+          update auth_sessions set revoked_at = ${now.toISOString()}, revoke_reason = ${reason}
+          where identity_id = ${identityId} and revoked_at is null
+          returning id`);
+        for (const row of rows) {
+          await writeAudit(tx as never, { ...event, sessionId: String((row as Row).id) });
+        }
+        return rows.length;
+      });
     },
 
     async setIdentityStatus(identityId, status, now) {
