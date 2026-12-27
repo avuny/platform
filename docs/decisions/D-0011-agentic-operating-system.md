@@ -82,6 +82,14 @@ complete home list as of the cure pass — every rule, role,
 workflow, template, runbook, metrics, plan, and gate home
 drafted for this operating system appears above.
 
+Merge order: `bot-037/os-owner` (#256) merges before
+`bot-037/os-rules-roles` (#255) — the roster in #255
+references `.agents/roles/owner.md`, which only #256
+supplies, so landing #255 first would leave that pointer
+dangling on `dev`. Guidance-check does not catch backtick
+path references, so this order is declared here, not
+machine-enforced.
+
 ## Conflicts and repeals
 
 Approval of this record must rule on each conflict; none is
