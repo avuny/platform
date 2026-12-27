@@ -55,15 +55,24 @@ count while doing the thing the row exists to prevent.
 | Replayed nonce | token verification | a typed refusal **distinct** from the provider-subject index violation, plus the nonce recorded as consumed. The absence of a second link row is not enough: the unique index refuses that on its own, so a flow with replay detection removed would look identical on the row count |
 | Unverified email presented for linking | linking | typed refusal; no link row; `email_verified_at_link` never true on an unproven email |
 
-### On order-independence
+### On order-independence and concurrency
 
 An earlier draft claimed these four refusals are order-independent. **They
-are not established by anything in this plan.** A check-then-insert nonce
-flow would pass every observable above, because the second insert is refused
-by the unique index rather than by replay detection. If order-independence
-matters for a given refusal, the plan needs a case that races two identical
-assertions and requires exactly one success. That case is named here as
-needed, not claimed as covered.
+are not established by anything in this plan.**
+
+The replayed-nonce row above now separates replay detection from the
+provider-subject index in the **sequential** case: the flow must return a
+typed refusal that is distinct from the index violation, and must record the
+nonce as consumed, so a flow with replay detection removed fails on the
+refusal type rather than passing on the row count.
+
+What is still missing is **concurrency**. No case here races two identical
+assertions, so a check-then-insert nonce flow that is correct in sequence can
+still admit both under load. If order-independence matters for a given
+refusal, the plan needs a case that races two identical assertions and
+requires exactly one success. That case is named as needed, not claimed as
+covered, and it is the reason this section exists rather than a reason to
+delete the discriminator above.
 
 ## The criterion-6 remainder test plan
 
@@ -117,9 +126,12 @@ So the ruling has two real options, and they differ in cost:
    S4's third provider is writable. Nothing writes provider rows today, so
    there is no data to migrate.
 2. **Drop `facebook` from S4's scope.** No provider-list migration, and S4
-   ships Google and Apple only. This contradicts #13's own acceptance (the
-   Facebook data-deletion callback) and is a scope change, so it is the
-   owner's call, not this slice's.
+   ships Google and Apple only. This is a scope change against the plan's own
+   line, "Google, then Apple, then Facebook" (auth-build-plan.md, S4), and the
+   Facebook data-deletion callback in the same scope line goes with it. The
+   callback is scope, not an acceptance criterion, so dropping the provider
+   does not fail an acceptance test; it removes a requirement. That makes it
+   the owner's call, not this slice's.
 
 What is not true: that leaving the list as it is costs nothing. It costs the
 Facebook provider.
@@ -131,8 +143,11 @@ does not invent one. Where nonces live decides whether S4 carries a second
 migration:
 
 - **Table in the database.** One migration, state in the same place as
-  everything else, and the migration is already needed for the provider list.
-  This is the proposed default.
+  everything else. **Its cost depends on the provider-list ruling above:** if
+  option 1 is taken, the nonce table can ride in the migration that already
+  has to happen; if option 2 is taken, there is no provider-list migration
+  and the nonce table would be S4's first and only one. This is the proposed
+  default, and it is not free under either option.
 - **KV store.** No migration, but a new runtime dependency and a new failure
   mode: a nonce that expires out of band.
 
