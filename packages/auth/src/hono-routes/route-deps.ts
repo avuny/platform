@@ -1,0 +1,191 @@
+import type { createOpenAPIRouter } from "@avuny/hono";
+import type { Context } from "hono";
+import { getCookie } from "hono/cookie";
+import { authErrorSchema } from "../contracts.js";
+import {
+  authErrorHttpStatus,
+  authErrorMessageKey,
+  type AuthErrorCode,
+  type AuthResult,
+} from "../errors.js";
+import {
+  originRefused as requestOriginRefused,
+  REFRESH_COOKIE,
+  setRefreshTokenCookie,
+  type RefreshCookieOptions,
+} from "../cookies.js";
+import type { AuthService } from "../service.js";
+import type { SessionPlatform } from "../types.js";
+
+// Shared deps for the auth hono-routes (issue #174, books
+// module/hono-routes shape cleaned): types + factory wiring only,
+// no singletons. Each *.route.ts holds one createRoute + handler
+// and registers on the router the factory in ./index.ts builds.
+export type AuthRouter = ReturnType<typeof createOpenAPIRouter>;
+
+export const errorResponse = (
+  description: string,
+): {
+  description: string;
+  content: { "application/json": { schema: typeof authErrorSchema } };
+} => ({
+  description,
+  content: { "application/json": { schema: authErrorSchema } },
+});
+
+// Translations are injected by the product api intl layer (books
+// pattern); auth owns codes + stable message keys only. Without a
+// translator, msg falls back to the message key itself.
+export interface AuthRoutesOptions extends RefreshCookieOptions {
+  translateError?: (
+    error: AuthErrorCode,
+    acceptLanguage: string | null,
+  ) => string;
+}
+
+// The bucket a deployed request falls into when the platform address
+// is missing (books #1685): a real, valid address on purpose, so the
+// per-address limit keeps counting those requests together instead
+// of switching itself off (fail-closed).
+export const UNKNOWN_CLIENT_ADDRESS = "0.0.0.0";
+
+/** A literal the database will accept as `inet` (books #1685). */
+export function isIpLiteral(value: string): boolean {
+  if (/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.test(value)) {
+    return value.split(".").every((octet) => Number(octet) <= 255);
+  }
+  if (!value.includes(":") || !/^[0-9a-fA-F:]+$/.test(value)) return false;
+  const compressions = value.match(/::/g)?.length ?? 0;
+  if (compressions > 1 || value.includes(":::")) return false;
+  const groups = value.split(":").filter((group) => group.length > 0);
+  if (groups.some((group) => group.length > 4)) return false;
+  return compressions === 1 ? groups.length <= 7 : groups.length === 8;
+}
+
+/**
+ * The address the sign-in throttle counts (books #1685).
+ * `cf-connecting-ip` is set by the platform and cannot be forged;
+ * `x-forwarded-for`'s first entry is client-written, so it is only
+ * read outside production. A deployed request without the trusted
+ * header (or with a non-literal value) gets UNKNOWN_CLIENT_ADDRESS.
+ */
+export function getClientIp(
+  header: (name: string) => string | undefined,
+  nodeEnv: string | undefined,
+): string | undefined {
+  const platform = header("cf-connecting-ip")?.trim();
+  if (platform && isIpLiteral(platform)) return platform;
+  if (nodeEnv !== "production") {
+    const forwarded = header("x-forwarded-for")?.split(",")[0]?.trim();
+    return forwarded && isIpLiteral(forwarded) ? forwarded : undefined;
+  }
+  return UNKNOWN_CLIENT_ADDRESS;
+}
+
+/** Books getClientPlatform: header, never the request body. */
+export function getClientPlatform(
+  header: (name: string) => string | undefined,
+): SessionPlatform {
+  return header("x-client-platform")?.toLowerCase() === "mobile"
+    ? "mobile"
+    : "web";
+}
+
+/**
+ * Plan 4.6: a refresh token that arrived as a cookie leaves only as a
+ * cookie, whatever the client says it is. So the shape of the response
+ * is decided by the request, not by the client's claim: a refresh
+ * cookie or an Origin header means a browser, and a browser never gets
+ * a refresh token in a body. Only a request with neither can present as
+ * mobile. The remaining divergence is named in the PR: a server-side
+ * client that sends no Origin can still claim mobile, which is the
+ * books-ported part and cannot be told apart from a native app.
+ */
+export function resolveClientPlatform(input: {
+  claimed: SessionPlatform;
+  hasRefreshCookie: boolean;
+  origin: string | undefined;
+}): SessionPlatform {
+  if (input.hasRefreshCookie) return "web";
+  if (input.origin) return "web";
+  return input.claimed;
+}
+
+export interface AuthRouteDeps {
+  service: AuthService;
+  options: AuthRoutesOptions;
+  errorBody: (error: AuthErrorCode, acceptLanguage: string | null) => {
+    error: AuthErrorCode;
+    messageKey: string;
+    msg: string;
+  };
+  // Generic so each handler keeps its exact OpenAPI typed-response
+  // union; the body/status pair is built once in createAuthRouteDeps.
+  respondError: <T>(
+    c: Context,
+    result: Extract<AuthResult<unknown>, { ok: false }>,
+  ) => T;
+  setRefreshCookie: (c: Context, refreshToken: string) => void;
+  clientIp: (c: Context) => string | null;
+  originRefused: (c: Context) => boolean;
+  platformFor: (c: Context) => SessionPlatform;
+}
+
+export function createAuthRouteDeps(
+  service: AuthService,
+  options: AuthRoutesOptions,
+): AuthRouteDeps {
+  const errorBody = (
+    error: AuthErrorCode,
+    acceptLanguage: string | null,
+  ) => ({
+    error,
+    messageKey: authErrorMessageKey[error],
+    msg:
+      options.translateError?.(error, acceptLanguage) ??
+      authErrorMessageKey[error],
+  });
+  // Error responses only; success bodies are returned typed by each
+  // route handler so OpenAPI response types stay exact.
+  function respondError(
+    c: Context,
+    result: Extract<AuthResult<unknown>, { ok: false }>,
+  ) {
+    return c.json(
+      errorBody(result.error, c.req.header("accept-language") ?? null),
+      authErrorHttpStatus[result.error] as 401,
+    ) as never;
+  }
+  // The cookie itself lives in ../cookies.ts so sign-up sets the same one.
+  const setRefreshCookie = (c: Context, refreshToken: string) =>
+    setRefreshTokenCookie(c, refreshToken, options);
+  const clientIp = (c: Context) =>
+    getClientIp((n) => c.req.header(n), options.nodeEnv) ?? null;
+  const originRefused = (c: Context) => requestOriginRefused(c, options);
+  const platformFor = (c: Context) =>
+    resolveClientPlatform({
+      claimed: getClientPlatform((n) => c.req.header(n)),
+      hasRefreshCookie: Boolean(getCookie(c, REFRESH_COOKIE)),
+      origin: c.req.header("origin"),
+    });
+  return {
+    service,
+    options,
+    errorBody,
+    respondError,
+    setRefreshCookie,
+    clientIp,
+    originRefused,
+    platformFor,
+  };
+}
+
+export async function requireAuthFromHeader(
+  service: AuthService,
+  authorization: string | undefined,
+) {
+  const token = authorization?.startsWith("Bearer ")
+    ? authorization.slice(7).trim()
+    : "";
+  return service.requireAuth(token);
+}

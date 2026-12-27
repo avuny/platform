@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { sessionTokensSchema } from "../contracts.js";
 import { createOtpService, type OtpKeys } from "../otp/service.js";
 import { createMemoryOtpStore } from "../otp/testing.js";
-import { createSignUpRoutes, type SignUpRoutesOptions } from "./routes.js";
-import { createSignUpService, type SignUpKeys } from "./service.js";
-import { createMemorySignUpStore } from "./testing.js";
+import { createSignUpRoutes, type SignUpRoutesOptions } from "./sign-up.route.js";
+import { createSignUpService, type SignUpKeys } from "../signup/service.js";
+import { createMemorySignUpStore } from "../signup/testing.js";
 
 const keys: OtpKeys & SignUpKeys = {
   otpSecret: "test-otp-secret", keyVersion: 1,
