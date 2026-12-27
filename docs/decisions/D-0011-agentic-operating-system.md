@@ -39,21 +39,48 @@ mechanism has exactly one home; homes link, never copy.
 
 | Mechanism | Home |
 |---|---|
-| Coordinator and owner charters, authority, reserved decisions | `.agents/rules/` charter rules (sibling PR) |
-| Lanes, WIP limits, parking, cadence repeal | `.agents/rules/50-lanes.md` (sibling PR) |
-| Roles and seats | `.agents/roles/` (sibling PR) |
-| Review tiers T0–T3, exact-head and author rules | [`.agents/skills/review/SKILL.md`](../../.agents/skills/review/SKILL.md) §9 — sole binding home for review |
-| Outcome intake (capability, staging acceptance, date, kill/descope, budget) | `.github/ISSUE_TEMPLATE/outcome.md` (sibling PR) |
-| Lane intake (criterion, locks, context bundle, expiry, duplicate check) | `.github/ISSUE_TEMPLATE/lane.md` (sibling PR) |
-| PR purpose line, tier, exact head, evidence level, deletion named | `.github/pull_request_template.md` (sibling PR) |
-| Path ownership and its defect rule | [`.github/CODEOWNERS`](../../.github/CODEOWNERS) |
-| Required CI checks, merge queue, settings checklist | `docs/quality-gates.md` (sibling PR) |
+| Outcome gating, anti-metrics ban, platform order | `.agents/rules/05-outcome.md` (branch `bot-037/os-rules-roles`) |
+| Identity per seat, identity-exception abolition | `.agents/rules/00-identity.md` (os-rules-roles) |
+| Evidence levels, staging definition of done | `.agents/rules/10-evidence.md` (os-rules-roles) |
+| Coordinator charter (App A), term, span | `.agents/rules/15-coordinator.md` (os-rules-roles) |
+| Owner reserved decisions | `.agents/rules/20-owner-only.md` (branch `bot-037/os-owner`) |
+| Security rules | `.agents/rules/25-security.md` (os-rules-roles) |
+| Lanes, WIP limits, parking, cadence repeal | `.agents/rules/50-lanes.md` (branch `bot-037/os-lanes`) |
+| Structured state, blockers P0–P3, abolitions | `.agents/rules/55-state.md` (os-rules-roles) |
+| Guidance budgets, anti-over-engineering, lifecycle | `.agents/rules/60-guidance.md` (os-rules-roles) |
+| Roles and seats map | `.agents/roles/ROSTER.md` + `.agents/roles/README.md` (os-rules-roles/os-owner) |
+| Owner seat | `.agents/roles/owner.md` (os-owner) |
+| Coordinator seat | `.agents/roles/coordinator.md` (os-rules-roles) |
+| Slice-lead seat | `.agents/roles/slice-lead.md` (os-rules-roles) |
+| Merger seat | `.agents/roles/merger.md` (os-rules-roles) |
+| Builder specialisations (planner/documentation/cleaner) | `.agents/roles/planner.md`, `documentation.md`, `cleaner.md` (existing files; mapping in ROSTER/README, os-rules-roles) |
+| Automation seat | roster row only, no role file (ROSTER.md, os-rules-roles); runbook below |
+| Review tiers T0–T3, exact-head and author rules | [`.agents/skills/review/SKILL.md`](../../.agents/skills/review/SKILL.md) §9 — sole binding home for review (branch `bot-037/os-gates`, DRAFT vs D-0009) |
+| Outcome workflow | `.agents/workflows/outcome.md` (branch `bot-037/os-workflows`) |
+| Lane workflow | `.agents/workflows/lane.md` (os-workflows) |
+| Daily digest workflow + schema | `.agents/workflows/digest.md` (os-workflows) |
+| Decision-queue workflow | `.agents/workflows/decision-queue.md` (os-workflows) |
+| Coordinator handover workflow | `.agents/workflows/coordinator-handover.md` (os-workflows) |
+| Workflows index | `.agents/workflows/README.md` (os-workflows) |
+| Outcome intake (capability, staging acceptance, date, kill/descope, budget) | `.github/ISSUE_TEMPLATE/outcome.md` (branch `bot-037/os-templates`) |
+| Lane intake (criterion, locks, context bundle, expiry, duplicate check) | `.github/ISSUE_TEMPLATE/lane.md` (os-templates) |
+| PR purpose line, tier, exact head, evidence level, deletion named | `.github/pull_request_template.md` (os-templates) |
+| Path ownership and its defect rule | [`.github/CODEOWNERS`](../../.github/CODEOWNERS) (os-gates) |
+| Required CI checks, merge-queue deferral, settings checklist | `docs/quality-gates.md` (os-gates) |
+| Failure modes (§12) | `docs/runbooks/failure-modes.md` (branch `bot-037/os-runbooks`) |
+| Automation table, triggers, degradation (§10) | `docs/runbooks/automation.md` (os-runbooks) |
+| Branch protection + 9 settings-only items | `docs/runbooks/branch-protection.md` (os-runbooks) |
+| Metrics definitions, API sources, anti-metrics (§11) | `docs/metrics/README.md` (branch `bot-037/os-metrics`) |
+| Plan: evidence, scaling, gaps, sequence, traceability ledger | `docs/plans/operating-system-2026-12-27.md` (branch `bot-037/os-plan`) |
 | Decision register format, defaults, relay, expiry, supersedes | [`README.md`](README.md) in this directory |
 | This adoption record | this file |
 
-Sibling-PR homes land in their own PRs from the same base;
-until they merge, the path names above are the agreed homes,
-not yet files on `dev`.
+Sibling-branch homes above are drafted on the named branches
+from base `84020ab`; until they merge, the path names are the
+agreed homes, not yet files on `dev`. This table is the
+complete home list as of the cure pass — every rule, role,
+workflow, template, runbook, metrics, plan, and gate home
+drafted for this operating system appears above.
 
 ## Conflicts and repeals
 
@@ -107,36 +134,79 @@ calls: `docs/quality-gates.md` (sibling PR).
   reviewer pool, no single reviewer mandatory.
 - Auto-merge off and merge queue off until Khaled rules on
   the T0/T1 conflict and the D-0009 deferral respectively.
-- Bot identity per seat, including the coordinator; labels
-  and project state machine.
+- Bot identity per seat, including the coordinator. Labels
+  as state vocabulary only as D-0009 allows: assignees +
+  project-board state machine were rejected by D-0009 (bots
+  cannot be assignees), revisit 2027-01-09 — this record does
+  not repeal that rejection.
 
-## Unmapped U-items
+## Unmapped U-items (U-1…U-14)
 
-No repo home exists yet for these; each waits for its named
-trigger rather than landing as process ahead of need. Only
-U-1 carries an ID in the source material; the rest are
-listed without invented IDs.
+The plan's unmapped register, complete. Each item waits for
+its named ruling or trigger rather than landing as process
+ahead of need. U-6 and U-8 are resolved on sibling branches,
+pending approval of this record; the rest remain open.
 
-- **U-1 — Bot-seat CODEOWNERS limitation.** Fleet seats are
-  GitHub App bots, not users or teams, so they cannot be
-  named as code owners or satisfy CODEOWNERS-required
-  review. No in-repo fix; resolves only with an org with
-  teams or a platform change. Recorded in
-  [`.github/CODEOWNERS`](../../.github/CODEOWNERS).
-- **Staging environment and DoD gate** — unmapped until the
-  Phase 1 outcome; environments with protection rules.
-- **Digest and metrics generation from API** — unmapped
-  automation; mandatory once the digest replaces narration.
-- **Duplicate-work detection at intake** — trigger: first
-  duplicate incident.
-- **Shared-file lock register** — trigger: first shared-file
+- **U-1 — CODEOWNERS vs bot seats.** Fleet seats are GitHub
+  App bots, not users or teams, so they cannot be named as
+  code owners or satisfy CODEOWNERS-required review. The
+  CODEOWNERS file (os-gates) routes to @avuny as placeholder
+  and records the limitation; CODEOWNERS-required review
+  stays off, deferred by D-0009 to 2027-02-01 or an org with
+  teams. Decide: teams per seat, human seat-holders, or
+  label/bot routing with CODEOWNERS as ownership record only.
+- **U-2 — Lock register storage:** label-per-surface,
+  committed file, or bot state — unnamed. A committed file
+  merge-conflicts on itself. Trigger: first shared-file
   collision.
-- **Assignment automation** — trigger: ready queue above 10
-  tasks.
-- **Cost metering per outcome** — trigger: agent spend
-  material against outcome budgets.
-- **Federation (sub-coordinators)** — trigger: more than 8
-  active seats or concurrent owner-approved outcomes.
+- **U-3 — Decision-queue storage:** issue, project, or
+  register file — unnamed. The decision-queue workflow is
+  drafted (os-workflows); its storage, and with it SLA
+  measurement, is not ruled.
+- **U-4 — Digest + metrics destination:** daily issue,
+  discussion, committed file, or Pages — unnamed; retention
+  rule needed. Digest workflow drafted (os-workflows),
+  destination not ruled.
+- **U-5 — Staging environment:** does not exist. Host,
+  secrets, and environment protection are owner-reserved;
+  definition of done, weekly demo, and outcome metrics
+  block on it.
+- **U-6 — Role-file reconciliation: resolved on branch.**
+  Cleaner/documentation/planner are builder specialisations,
+  merger and slice lead have own files, owner has own file
+  (os-owner), automation is a roster row not a role file.
+  Approval of this record ratifies or reopens it.
+- **U-7 — Unnamed people:** coordinator alternate, human
+  successor, merger seat holder. The repo can hold names
+  once Khaled appoints; until then the roster has holes.
+- **U-8 — Handover procedure home: resolved on branch.**
+  Workflow: `.agents/workflows/coordinator-handover.md`
+  (os-workflows).
+- **U-9 — Evidence refresh:** the plan §1.1 census is
+  one-off; no script, no refresh cadence, raw data unhomed.
+  Without it the quarterly rule review has no input beyond
+  the metrics workflow.
+- **U-10 — Capability-tag vocabulary:** assignment matching
+  assumes tags that are never enumerated.
+- **U-11 — Specs home:** "specs define behaviour" assumes a
+  specs home; none exists on base. Decide a global specs
+  home or amend the one-home rule.
+- **U-12 — Cost metering:** token/compute spend is not in
+  the GitHub API; no provider source, budget unit, or
+  hard-stop mechanism is named. Name the source or descope
+  to budget-field-only. Blocks cost metrics/control only.
+- **U-13 — Labels/projects declarative home:** label set and
+  project columns are platform settings; a sync script is a
+  new mechanism needing anti-over-engineering answers, and
+  D-0009 rejected the assignee/project state machine
+  (revisit 2027-01-09). Without a declarative home the state
+  vocabulary drifts from its checklist.
+- **U-14 — `35-configuration.md` dependency:** cited as
+  landed in the plan draft, absent on base `84020ab`
+  (PR #246 branch only, with D-0010). Land #246 first or
+  re-home the seed-vs-admin configuration row.
+
+Blocking for Phase 1–2: U-1, U-3, U-4, U-14.
 
 ## Consequences of approval
 
