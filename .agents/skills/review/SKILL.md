@@ -12,7 +12,7 @@ happen, however fast it was.
 
 ## 0. Before opening the diff
 
-1. Re-read Fleet Sync #6 latest comments: queue order, holds,
+1. Re-read Fleet Sync #226 latest comments: queue order, holds,
    coordinator assignments, sensitive flag. A hold stops the
    review; pressing over it is never the reviewer's call.
 2. Confirm you are eligible: not the author, not the lane owner,
@@ -210,12 +210,12 @@ re-review will check.
 
 Merge only when all hold, re-checked minutes before pressing:
 dual fleet exact-head records (primary + second, both valid
-under step 8), CI green on that head, no hold on #6, queue
+under step 8), CI green on that head, no hold on #226, queue
 order respected, sensitive second record present, external
 P0/P1 cured and P2 owned/waived (step 7), author is not you —
 the author never merges their own PR. A new head voids both
 records. Then merge, post merged + head + issue-closure owner
-on #6.
+on #226.
 
 ## 10. Escaped-defect audit and weekly comparison
 
@@ -224,7 +224,7 @@ on #6.
   otherwise at least five, chosen after merging, not announced
   before): exact head merged, CI green at merge, verdict
   checklist complete, criteria proof real, migration comparison
-  true. Results published on Fleet Sync #6. An escaped defect is
+  true. Results published on Fleet Sync #226. An escaped defect is
   named with the reviewer, the missed check, and a cure issue —
   the pattern, not the person, is fixed; the cure is added as a
   checklist element or example in this same file, nowhere else.
@@ -235,7 +235,7 @@ on #6.
   external verdicts linked, finding overlap / fleet-only /
   external-only split P0/P1/P2, false positives both sides,
   cure cycles, ready-to-merge time, parallel-vs-delay timing.
-  Metrics line on Fleet Sync #6; coordinator reports metrics to
+  Metrics line on Fleet Sync #226; coordinator reports metrics to
   Khaled in chat. A proven new miss class gets a same-cycle
   enhancement PR amending only this file, each change citing
   the baseline finding(s); no proven miss, no invented edits.

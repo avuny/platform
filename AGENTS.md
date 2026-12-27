@@ -11,7 +11,9 @@ path you will touch. Nearest wins; exceptions are written explicitly.
 - Rules (one home each): `.agents/rules/`
 - Procedures: `.agents/skills/` · Operating flow: `.agents/workflows/`
 - Roles: `.agents/roles/ROSTER.md` — find yourself, read your
-  role file + lane issue (structured state) before each job
+  role file + lane issue before each job; interim until
+  structured state is enabled (55-state.md): also latest
+  #226 delta
 - Decisions: `docs/decisions/INDEX.md` (one file per decision, generated index)
 - Auth: `docs/plans/auth-build-plan.md` + `docs/decisions/auth-divergence-log.md`
 - Books migration/lessons: `docs/books-migration-map.md`, `docs/books-operating-lessons.md`, `docs/decisions/D-0007-saas-kernels-seeds.md`
