@@ -71,15 +71,26 @@ if [ ! -e /dev/kvm ]; then
   echo "no /dev/kvm on this runner: the emulator cannot be accelerated" >&2
   exit 1
 fi
-sudo chmod 666 /dev/kvm 2>/dev/null || true
-if ! dd if=/dev/kvm of=/dev/null bs=1 count=1 2>/dev/null; then
-  echo "/dev/kvm is not readable/writable by $(id -un); refusing to boot an unaccelerated emulator" >&2
+sudo chmod 666 /dev/kvm
+ls -l /dev/kvm >> "$ARTIFACTS/kvm-check.txt" 2>&1 || true
+# Read/write permission is the gate, not a probe read: a read() on /dev/kvm is
+# not a supported operation, so probing it with dd fails on a perfectly usable
+# runner (run 52161375274 failed exactly that way before this was fixed).
+if [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ]; then
+  echo "/dev/kvm is not readable/writable by $(id -un) even after chmod 666; refusing to boot an unaccelerated emulator" >&2
   exit 1
 fi
 
 log "install SDK packages"
 yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
 "$SDKMANAGER" "platform-tools" "emulator" "platforms;android-${API_LEVEL}" "$SYSTEM_IMAGE" > "$ARTIFACTS/sdkmanager.log" 2>&1
+# A silent sdkmanager leaves the boot to fail minutes later with nothing to
+# read; fail here instead, with its log in the artifact.
+if [ ! -x "$ANDROID_HOME/emulator/emulator" ]; then
+  echo "emulator binary missing after sdkmanager install: $ANDROID_HOME/emulator/emulator" >&2
+  tail -40 "$ARTIFACTS/sdkmanager.log" >&2 || true
+  exit 1
+fi
 
 log "create AVD ${AVD_NAME}"
 echo no | avdmanager create avd --force -n "$AVD_NAME" --package "$SYSTEM_IMAGE" --device pixel_7 > "$ARTIFACTS/avd-create.log" 2>&1
