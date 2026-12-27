@@ -82,8 +82,13 @@ complete home list as of the cure pass — every rule, role,
 workflow, template, runbook, metrics, plan, and gate home
 drafted for this operating system appears above.
 
-Merge order: `bot-037/os-owner` (#256) merges before
-`bot-037/os-rules-roles` (#255) — the roster in #255
+Merge order: `bot-037/os-owner` (#256) and
+`bot-037/os-lanes` (#257) merge before
+`bot-037/os-rules-roles` (#255) — #257 first because dev
+`50-lanes.md` still names frozen Fleet Sync #6 as the live
+board while #255's review skill names #226, so landing #255
+first would leave binding guidance contradicting itself; and
+the roster in #255
 references `.agents/roles/owner.md`, which only #256
 supplies, so landing #255 first would leave that pointer
 dangling on `dev`. Guidance-check does not catch backtick
@@ -167,10 +172,12 @@ pending approval of this record; the rest remain open.
   committed file, or bot state — unnamed. A committed file
   merge-conflicts on itself. Trigger: first shared-file
   collision.
-- **U-3 — Decision-queue storage:** issue, project, or
-  register file — unnamed. The decision-queue workflow is
-  drafted (os-workflows); its storage, and with it SLA
-  measurement, is not ruled.
+- **U-3 — Decision-queue storage:** permanent home unnamed
+  (issue, project, or register file). Interim home ruled in
+  the os-workflows draft (#258): one labelled issue per entry
+  (`decision-queue` label, fields in body), enumerable by
+  label today; label creation owed at adoption. Permanent
+  storage and SLA measurement remain unruled.
 - **U-4 — Digest + metrics destination:** daily issue,
   discussion, committed file, or Pages — unnamed; retention
   rule needed. Digest workflow drafted (os-workflows),
