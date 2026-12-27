@@ -72,6 +72,14 @@ jobs:
       - name: Auth store races against the migrated database
         run: pnpm --filter @avuny/auth test
 
+      # 1b2. The jobs queue integration suite (#140 slice 1): SKIP
+      #     LOCKED claim, fencing, idempotent enqueue and retry
+      #     bounds against this database. Skips without DATABASE_URL,
+      #     which is why it is green in the verify job and only proves
+      #     anything here.
+      - name: Jobs queue races against Postgres
+        run: pnpm --filter @avuny/jobs test
+
       # 1c. The persisted auth flow suite in erp/api: the real Hono app, the
       #     real services, the drizzle stores, over HTTP. It skips without
       #     DATABASE_URL, so the verify job proves it skips and this job
