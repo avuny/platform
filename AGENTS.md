@@ -34,6 +34,7 @@ path you will touch. Nearest wins; exceptions are written explicitly.
   universal vs product-specific package homes, promotion at second need;
   migrate only books-used code, kebab-case filenames.
   `.agents/rules/30-boundaries.md`
+- Seed sync vs admin configuration (type-safe code vs versioned data): `.agents/rules/35-configuration.md`, D-0010
 - Theme roles, never raw values outside theme files:
   `.agents/rules/40-theme.md`
 - Frontend pack — read before building: thin hosts, ui layers,

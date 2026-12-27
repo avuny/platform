@@ -13,7 +13,7 @@ Read first:
 - `docs/SPEC.md` — normative, TN-xxx-n requirement ids,
   §14 decisions ruled by Khaled 2026-12-27 (one package,
   mandatory RLS, optional branches, org-scoped users;
-  sole open item system-role admin overrides)
+  system-role overrides closed by D-0010)
 - `docs/IMPLEMENTATION-PLAN.md` — books COPY/ENHANCE/FIX/
   DELETE/ADD map pinned to books `a5915c8fb`, slices, gates
 - `docs/PROGRESS.md` — tracker; evidence rule inside
@@ -25,7 +25,8 @@ Read first:
 Rules that bind here (pointers, not copies):
 
 - Root `AGENTS.md` and `.agents/rules/` — boundaries
-  (products → packages, never reverse), evidence, lanes.
+  (products → packages, never reverse), evidence, lanes,
+  `35-configuration.md` seed vs admin configuration (D-0010).
 - D-0003 dist exports; D-0005 books-first, analyse before
   inventing; D-0006 package defines tables + RLS policies,
   product owns migrations; D-0007 registry + seed-sync

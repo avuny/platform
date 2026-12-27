@@ -56,8 +56,8 @@ source; re-verify paths at slice start (books may move).
 
 Gate G0 — Khaled approves SPEC as ruled 2026-12-27
 (one `@avuny/tenant`; D-0007 amendment + #56/#57 fold in
-the G0 PR; sole open item system-role admin overrides
-closed here). No code before G0. Schema gate G1 — Khaled
+the G0 PR; system-role overrides closed by D-0010
+under global rule `.agents/rules/35-configuration.md`). No code before G0. Schema gate G1 — Khaled
 approves §6 data model incl. RLS policy shape (§6.6),
 optional branches (§6.5) and organization-scoped users
 (TN-DAT-8) before any table definition. Driver ruling
@@ -130,9 +130,10 @@ duplicated.
 - Registry drift: product declares action, route forgets
   middleware. Mitigate: route factory binds action facet;
   lint/CI check that tenant routes declare an action.
-- Admin override power: sole open decision; if allowed,
-  overrides are a privilege-escalation surface, TN-SEC-5
-  applies to admin paths too. Recommendation: immutable.
+- Admin override power: closed by D-0010 (immutable
+  definition, override layer/clone); override layer and
+  config import remain privilege-escalation surfaces,
+  TN-SEC-5 applies to admin paths too.
 - RLS context leakage: pooled connections + session-level
   state would leak tenant context; transaction-local only
   (TN-RLS-1), proven under pool reuse in S2.

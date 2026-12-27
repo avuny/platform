@@ -1,9 +1,9 @@
 # @avuny/tenant — Specification
 
 Status: draft for Khaled's judgement (Gate G0, 2026-12-27);
-§14 decisions 1–12 and 14 ruled by Khaled 2026-12-27 11:51
-EET and applied throughout. One item remains open:
-system-role admin overrides (§14).
+§14 decisions ruled by Khaled 2026-12-27 11:51 EET and
+applied throughout; system-role overrides closed by
+D-0010 (global configuration rule, §11).
 Docs-only: no code is authorised by this document until
 Khaled approves it. This package is the base template for
 all reusable SaaS packages in avuny/platform, modelled on
@@ -11,9 +11,7 @@ all reusable SaaS packages in avuny/platform, modelled on
 data declared per product and configured from its admin app.
 
 Words MUST, MUST NOT, SHOULD and MAY are normative. Ruled
-decisions are recorded in §14 with Khaled's date; the one
-item still marked **DECISION NEEDED** there is an open
-choice an implementation MUST NOT silently pick a side on. Requirement
+decisions are recorded in §14 with Khaled's date. Requirement
 ids `TN-xxx-n` are stable: cite them in PRs and tests,
 never renumber, retire by marking superseded.
 
@@ -128,7 +126,8 @@ Out of scope, owned elsewhere:
 - **Statement**: one ALLOW or DENY grant in a role:
   action pattern, optional resource scope (§7.4).
 - **System role**: a code-defined role seeded into every
-  organization, exact-synced at deploy (§7.5). Custom
+  organization, exact-synced at deploy (§7.5); definition
+  immutable except by code seed (D-0010, §11). Custom
   roles are admin-created data, entitlement-gated (§11).
 - **Branch**: an optional sub-unit of an organization
   (§6.5). A product enables branches by declaration or
@@ -150,7 +149,7 @@ Out of scope, owned elsewhere:
 | Registry derivation (catalog, events, sidebar) | ✓ | | |
 | Table definitions (`./drizzle`) | ✓ | migrations, DB, pool | |
 | Module/action/event declarations | core modules only | ✓ register module | |
-| System role definitions | seed-sync machinery | ✓ seed data | overrides (§11) |
+| System role definitions | seed-sync machinery | ✓ seed data (bucket 1) | override layer only (§11) |
 | Custom roles, assignments | machinery + guards | | ✓ per organization |
 | Plans, features, limits | port only | catalog seed | ✓ plans/entitlements |
 | Seed defaults on org creation | transaction + hook | ✓ `seedDefaults` data | |
@@ -338,9 +337,9 @@ impossible at the database level, not only in service
 code. This is the IDOR backstop (TN-SEC-2).
 
 TN-DAT-7: System role rows MUST NOT be edited through
-tenant-facing APIs. Admin overrides, if allowed (§14,
-sole open item), are separate data (§11), never mutation
-of the seeded row.
+tenant-facing APIs or admin screens. Variation is an
+override layer or cloned custom role (§11, D-0010),
+never mutation of the seeded row.
 
 ### 6.5 Optional branches — `tenant_branches`
 
@@ -614,23 +613,35 @@ leak cross-tenant existence (TN-SEC-4).
 
 ## 11. Admin configuration contract
 
-The pattern books proves, generalised: **shipped default
-in code + admin row overrides + graceful fallback that
-never blocks signup or login.**
+Global rule, not restated here:
+[`.agents/rules/35-configuration.md`](../../../.agents/rules/35-configuration.md)
++ D-0010 — classification test, seed-sync semantics,
+versioned admin configuration (immutable versions,
+rollback as new version, export/import add/override/
+replace with dry-run validation), grey-zone override
+layer, fallback never blocks signup. This section is
+only the tenant classification under that rule.
 
-TN-ADM-1: Each product's admin app MAY edit, as data:
-plans and their feature/limit grants (via entitlements),
-business applications/app types, platform settings, module
-overrides, and — sole open decision, §14 — system-role
-statement overrides. Assignment and plan screens present grants
-derived from the registry, never hand-typed keys.
+| Tenant data | Bucket |
+|---|---|
+| Modules, actions, permission keys, events, `access:mode`, member types | 1 code + seed sync (register module) |
+| System-role definitions | 1 code + seed sync; immutable definition, variation via override layer or cloned custom role |
+| Reserved codes, locale defaults | 1 seed data, product-declared |
+| Plans, feature/limit grants, business applications/app types, platform settings, module overrides | 2 admin configuration, versioned, import/export |
+| System-role override layer | 2 admin configuration over the seed; removing it restores the shipped default |
+| Organizations, memberships, invitations, custom roles, assignments, branch records | 3 org/user operational data |
 
-TN-ADM-2: Custom roles are tenant-admin data, gated by
-entitlement (`feature.custom_roles`), editable per plan.
-System roles remain code-defined and exact-synced
-(TN-SVC-6); if overrides are allowed they layer over the
-seed and survive re-sync, and removing an override restores
-the shipped default.
+TN-ADM-1: Admin screens present grants derived from the
+registry, never hand-typed keys; plans/features/limits
+are edited as versioned admin configuration per the
+global rule, via entitlements.
+
+TN-ADM-2: Custom roles are tenant-admin data (bucket 3),
+gated by entitlement (`feature.custom_roles`), editable
+per plan. System roles remain code-defined and
+exact-synced (TN-SVC-6); admin variation layers over the
+seed or clones to a custom role, never edits the
+seed-owned row (D-0010).
 
 TN-ADM-3: Invalid or missing admin data MUST degrade to
 the shipped default and log; it MUST NOT block organization
@@ -712,16 +723,7 @@ contract while product UI accepts email only (TN-DAT-5).
 | 11 | POS PIN | Out — product auth extension |
 | 12 | Org-structure | Out — departments are product tables; optional branches are the exception |
 | 14 | Invitation identifier | General identifier like books (email/phone/username) in contract/schema; frontend accepts email only first (TN-DAT-5) |
-
-**DECISION NEEDED (sole remaining item): system-role
-admin overrides** (§11) — may a product admin override
-system-role statements as layered data, or are system
-roles immutable except by code seed? Recommendation:
-immutable except by code seed — exact-sync would erase
-manual edits at deploy, so overrides create an illusion
-of control; a different role is a custom role. Not ruled
-on 2026-12-27 (Khaled's item 13 answered geo); Gate G0
-should close it.
+| 15 | System-role admin overrides | Ruled by D-0010 (Khaled, 2026-12-27): definition immutable except by code seed; variation via admin override layer or cloned custom role, never editing seed-owned rows (§11) |
 
 ## 15. Security invariants (summary)
 
@@ -731,7 +733,7 @@ assignment enforced in DB (TN-DAT-6). TN-SEC-3: Removal and
 unassignment are immediate. TN-SEC-4: Cross-tenant probing
 returns indistinguishable not-found/denied. TN-SEC-5:
 Escalation guard on every grant path, including admin
-overrides and seed sync. TN-SEC-6: Tokens hashed at rest,
+override layer, config import, and seed sync. TN-SEC-6: Tokens hashed at rest,
 secrets never enter the package, logs redact invitation
 tokens and recipient fields. TN-SEC-7: RLS fail-closed is
 an invariant, not a deployment option (TN-RLS-1/3): no

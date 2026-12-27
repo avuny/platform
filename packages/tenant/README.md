@@ -10,7 +10,7 @@ declared per product and configured from its admin app.
 
 **Docs-only.** §14 decisions ruled by Khaled 2026-12-27
 (one package, RLS MUST, branches optional, geo separate
-package; sole open item system-role admin overrides).
+package; system-role overrides closed by D-0010).
 No code until Khaled approves `docs/SPEC.md` (Gate G0) —
 he judges and verifies the structure first,
 because this package is the template for all reusable SaaS

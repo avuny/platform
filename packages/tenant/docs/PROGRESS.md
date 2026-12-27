@@ -4,7 +4,7 @@ Checkbox mirror of `IMPLEMENTATION-PLAN.md`. The plan says
 what and why; this file says what is done, with evidence.
 Spec: `SPEC.md`.
 
-Counts at last refresh: 32 checkboxes, 4 checked, 28 open.
+Counts at last refresh: 32 checkboxes, 5 checked, 27 open.
 Recount in any PR that adds or flips items.
 
 ## Status legend
@@ -44,8 +44,11 @@ this file records order, not deadlines.
   tenant_ prefix, branches optional, geo separate package,
   POS PIN out, org-structure out, general identifier
   (frontend email-only first) — applied throughout SPEC
-- [ ] Sole open decision: system-role admin overrides
-  (recommendation immutable/code-seed only) — close at G0
+- [x] System-role admin overrides closed by D-0010
+  (Khaled 2026-12-27): immutable definition, override
+  layer / cloned custom role; global rule
+  `.agents/rules/35-configuration.md` + D-0010 added,
+  SPEC §11 links to it
 - [ ] D-0007 amended (§14.1 one package supersedes
   tenancy+rbac split); #56/#57 folded or superseded
 
