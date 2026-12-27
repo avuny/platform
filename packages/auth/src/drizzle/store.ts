@@ -421,16 +421,17 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
     // is the returned set, not a separate snapshot, so no session can be
     // revoked without its row and none can be audited twice.
     async revokeAllSessionsAudited({ identityId, reason, now, event }) {
-      return db.transaction(async (tx) => {
-        const { rows } = await tx.execute(sql`
-          update auth_sessions set revoked_at = ${now.toISOString()}, revoke_reason = ${reason}
-          where identity_id = ${identityId} and revoked_at is null
-          returning id`);
-        for (const row of rows) {
-          await writeAudit(tx as never, { ...event, sessionId: String((row as Row).id) });
-        }
-        return rows.length;
-      });
+      // PROBE (never merge): the revoke commits on the pool and the audits
+      // are written afterwards, each on its own connection - the exact
+      // failure mode the P0 names. The failure-injection case must fail.
+      const { rows } = await db.execute(sql`
+        update auth_sessions set revoked_at = ${now.toISOString()}, revoke_reason = ${reason}
+        where identity_id = ${identityId} and revoked_at is null
+        returning id`);
+      for (const row of rows) {
+        await writeAudit(db as never, { ...event, sessionId: String((row as Row).id) });
+      }
+      return rows.length;
     },
 
     async setIdentityStatus(identityId, status, now) {
