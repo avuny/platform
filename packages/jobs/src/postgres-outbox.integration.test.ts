@@ -1,7 +1,12 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import { Pool } from "pg"
 import type { OutboxEventRecord } from "./port.js"
-import { createPostgresOutboxRelay, insertOutbox } from "./postgres-outbox.js"
+import {
+  createPostgresOutboxRelay,
+  insertOutbox,
+  OUTBOX_CRASH_EXHAUSTION_REASON,
+  OUTBOX_MAX_ATTEMPTS,
+} from "./postgres-outbox.js"
 
 // Integration proof against real Postgres (#140 slice 11B
 // acceptance: rollback leaves no event and no delivery, relay
@@ -262,6 +267,77 @@ withDatabase("postgres outbox against real Postgres", () => {
     expect(rows[0].published_at).toBeNull()
     const after = await failing.relayOnce({ now: at })
     expect(after.claimed).toBe(0)
+  })
+
+  it("sweeps a due attempts=8 pending row to dead; consumer never called", async () => {
+    // Seeded as the crash/hang path leaves it: 8 claims, no
+    // recorded outcome, lease expired. A second row at the cap
+    // whose lease has not expired must stay pending.
+    await pool.query(
+      `insert into jobs_outbox_events
+         (id, aggregate_type, aggregate_id, event_type, payload, idempotency_key,
+          status, attempts, next_attempt_at, created_at)
+       values (gen_random_uuid(), 'invoice', 'inv-1', 'invoice.issued', '{}'::jsonb,
+               'invoice.issued:inv-1', 'pending', $2, $1, $1),
+              (gen_random_uuid(), 'invoice', 'inv-2', 'invoice.issued', '{}'::jsonb,
+               'invoice.issued:inv-2', 'pending', $2, $1 + interval '60 seconds', $1)`,
+      [T0, OUTBOX_MAX_ATTEMPTS],
+    )
+    let delivered = 0
+    const result = await relay(async () => {
+      delivered += 1
+    }).relayOnce({ now: T0 })
+    expect(result).toEqual({ claimed: 0, published: 0, retried: 0, dead: 1 })
+    expect(delivered).toBe(0)
+    const { rows } = await pool.query(
+      "select aggregate_id, status, attempts, last_error from jobs_outbox_events order by aggregate_id",
+    )
+    expect(rows[0].status).toBe("dead")
+    expect(rows[0].attempts).toBe(OUTBOX_MAX_ATTEMPTS)
+    expect(rows[0].last_error).toBe(OUTBOX_CRASH_EXHAUSTION_REASON)
+    expect(rows[1].status).toBe("pending")
+    expect(rows[1].attempts).toBe(OUTBOX_MAX_ATTEMPTS)
+  })
+
+  it("crash-looping consumer is invoked exactly 8 times, then dead-letters", async () => {
+    await insertOutbox(pool, event(1), { now: () => T0 })
+    let invocations = 0
+    const consumer = async () => {
+      invocations += 1
+    }
+    // Every attempt crashes after delivery, before the outcome is
+    // recorded: the mark-published update is lost each time.
+    const crashingExecutor = {
+      async query(text: string, params?: readonly unknown[]) {
+        if (text.includes("status = 'published'")) {
+          throw new Error("relay crashed before mark-published")
+        }
+        return pool.query(text, params as unknown[])
+      },
+    }
+    const crashing = createPostgresOutboxRelay(crashingExecutor, consumer, {
+      now: () => T0,
+      random: () => 1,
+    })
+    let at = T0
+    for (let attempt = 1; attempt <= OUTBOX_MAX_ATTEMPTS; attempt++) {
+      await expect(crashing.relayOnce({ now: at })).rejects.toThrow(/crashed/)
+      expect(invocations).toBe(attempt)
+      at = new Date(at.getTime() + 61_000)
+    }
+    let rows = (await pool.query("select status, attempts from jobs_outbox_events")).rows
+    expect(rows[0].status).toBe("pending")
+    expect(rows[0].attempts).toBe(OUTBOX_MAX_ATTEMPTS)
+
+    // Lease expired after the 8th crash: the next relay sweeps it
+    // to dead instead of invoking the consumer a 9th time.
+    const result = await relay(consumer).relayOnce({ now: at })
+    expect(result).toEqual({ claimed: 0, published: 0, retried: 0, dead: 1 })
+    expect(invocations).toBe(OUTBOX_MAX_ATTEMPTS)
+    rows = (await pool.query("select status, attempts, last_error from jobs_outbox_events")).rows
+    expect(rows[0].status).toBe("dead")
+    expect(rows[0].attempts).toBe(OUTBOX_MAX_ATTEMPTS)
+    expect(rows[0].last_error).toBe(OUTBOX_CRASH_EXHAUSTION_REASON)
   })
 
   it("otp event type is refused at insert and dead-lettered undelivered if bypassed", async () => {

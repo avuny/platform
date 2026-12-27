@@ -26,7 +26,13 @@ delivers at-least-once, and marks `published_at` only after the
 consumer accepts; a crash between delivery and mark redelivers, so
 consumers must deduplicate on `idempotencyKey` and be safe to run
 twice. Consumer failure retries with internal-class job backoff;
-after 8 attempts the event is `dead`. `otp` event types are refused
+after 8 attempts the event is `dead` — including a consumer that
+crashes or hangs on every attempt, so no failure is ever recorded:
+each relay first sweeps due `pending` rows already at 8 attempts
+to `dead` (crash-exhaustion marker in `last_error`) instead of
+invoking the consumer a ninth time. A slow-but-alive eighth
+attempt still running past its lease is dead-lettered under it;
+raise the lease for slow consumers. `otp` event types are refused
 at insert and dead-lettered undelivered if a row bypasses the
 helper: OTP codes never enter the outbox. This is the server
 outbox; the client offline outbox in `packages/sync` is separate.

@@ -37,6 +37,14 @@ import { uuidv7 } from "./uuidv7.js"
 
 /** Dead-letter threshold for outbox delivery (#140 decision 9). */
 export const OUTBOX_MAX_ATTEMPTS = 8
+/**
+ * `last_error` marker when the relay dead-letters an event whose
+ * final attempt produced no recorded outcome: the consumer crashed
+ * or hung (or the outcome update was lost) on every attempt, so
+ * the failure path never ran. Mirrors slice 1's poison marker.
+ */
+export const OUTBOX_CRASH_EXHAUSTION_REASON =
+  "crash-exhausted: final attempt produced no recorded outcome (consumer crashed, hung, or outcome update lost)"
 /** Default relay batch, matching the job claim batch (decision 3). */
 export const DEFAULT_RELAY_BATCH_SIZE = 20
 /**
@@ -208,11 +216,35 @@ export function createPostgresOutboxRelay(
         "leaseSeconds",
       )
       const at = input.now ?? now()
+      // Dead-letter sweep before claim: a pending row already at
+      // the attempt cap whose lease has expired means the final
+      // attempt produced no recorded outcome — the consumer
+      // crashed or hung, or the outcome update was lost — so the
+      // failure path that dead-letters a throwing consumer never
+      // ran. Without this sweep such a row would be reclaimed and
+      // the consumer invoked without bound (decision 9: after 8
+      // attempts the event is dead). Tradeoff, named: a
+      // slow-but-alive final attempt still running past its lease
+      // is dead-lettered under it; its outcome update then matches
+      // no pending row, and the dedupe / operator-replay contract
+      // covers the effect. Raise the lease for slow consumers.
+      const { rows: swept } = await executor.query<{ id: string }>(
+        `update jobs_outbox_events
+         set status = 'dead', last_error = $3
+         where status = 'pending'
+           and attempts >= $2
+           and next_attempt_at <= $1
+         returning id`,
+        [at, OUTBOX_MAX_ATTEMPTS, OUTBOX_CRASH_EXHAUSTION_REASON],
+      )
       // Claim in one statement: SKIP LOCKED keeps concurrent relays
-      // disjoint, attempts increments at claim (so a crash-looping
-      // consumer still exhausts), and next_attempt_at doubles as
-      // the visibility lease — a crashed relay's rows are claimable
-      // again once it passes. Oldest first (created_at, id).
+      // disjoint, attempts increments at claim, and
+      // next_attempt_at doubles as the visibility lease — a crashed
+      // relay's rows are claimable again once it passes. The
+      // attempts cap in the claim predicate is the belt to the
+      // sweep's braces: the consumer is invoked at most
+      // OUTBOX_MAX_ATTEMPTS times however the row got there.
+      // Oldest first (created_at, id).
       const { rows: claimed } = await executor.query<OutboxRow>(
         `with claimed as (
            update jobs_outbox_events
@@ -221,6 +253,7 @@ export function createPostgresOutboxRelay(
            where id in (
              select id from jobs_outbox_events
              where status = 'pending' and next_attempt_at <= $1
+               and attempts < $4
              order by created_at, id
              limit $3
              for update skip locked
@@ -228,14 +261,14 @@ export function createPostgresOutboxRelay(
            returning *
          )
          select * from claimed order by created_at, id`,
-        [at, leaseSeconds, batchSize],
+        [at, leaseSeconds, batchSize, OUTBOX_MAX_ATTEMPTS],
       )
 
       const result: RelayOutboxResult = {
         claimed: claimed.length,
         published: 0,
         retried: 0,
-        dead: 0,
+        dead: swept.length,
       }
 
       for (const row of claimed) {
