@@ -413,6 +413,8 @@ withDatabase("drizzle store races against Postgres", () => {
       begin
         raise exception 'audit failure injected';
       end $$`);
+    await client.query(
+      "drop trigger if exists auth_audit_inject_failure on auth_audit_events");
     await client.query(`
       create trigger auth_audit_inject_failure before insert on auth_audit_events
       for each row when (new.metadata->>'inject_failure' = 'true')
@@ -463,6 +465,9 @@ withDatabase("drizzle store races against Postgres", () => {
 
     const holder = new Client({ connectionString: url });
     await holder.connect();
+    const holderPid = Number(
+      (await holder.query("select pg_backend_pid() as pid")).rows[0].pid,
+    );
     const revoke = () => store.revokeSessionAudited({
       identityId, sessionId, reason: "revoked_by_user",
       now: new Date("2026-12-27T00:00:00Z"),
@@ -478,8 +483,21 @@ withDatabase("drizzle store races against Postgres", () => {
       await holder.query("begin");
       await holder.query("select id from auth_sessions where id = $1 for update", [sessionId]);
 
+      // What makes a waiter count mean "blocked on this session": the
+      // table holds exactly one row, the target, and the holder is the
+      // only transaction holding a lock on it.
+      const rows = await client.query("select count(*)::int as n from auth_sessions");
+      expect(rows.rows[0].n).toBe(1);
+      const held = await client.query(
+        `select count(*)::int as n from pg_locks l
+          where l.pid = $1 and l.granted
+            and l.relation = 'auth_sessions'::regclass`,
+        [holderPid],
+      );
+      expect(held.rows[0].n).toBeGreaterThan(0);
+
       const calls = [revoke(), revoke()];
-      await expect(waitForRevokeLockWaiters(client, 2)).resolves.toBe(true);
+      await expect(waitForRevokeLockWaiters(client, holderPid, 2)).resolves.toBe(true);
 
       await holder.query("commit");
       const outcomes = await Promise.all(calls);
@@ -702,18 +720,29 @@ withDatabase("drizzle store races against Postgres", () => {
 // rather than importing the adapter's, so a field silently dropped from
 // the adapter's canonical string shows up as a mismatch instead of
 // agreeing with itself.
-// How many backends are inside the store's revoke UPDATE and waiting on a
-// row lock right now. A blocked statement keeps its own text in
-// pg_stat_activity, so this reads the contention from the server instead
-// of inferring it from two promises started together.
-async function waitForRevokeLockWaiters(client: Client, expected: number): Promise<boolean> {
+// How many backends are inside the store's revoke UPDATE and blocked by
+// this holder, right now. Two properties make the count mean something:
+// `pg_blocking_pids` must name the holder, so an unrelated blocked UPDATE
+// elsewhere in the database cannot supply a count; and the
+// caller has already asserted the table holds only the target row and the
+// holder holds its lock, so a backend blocked by the holder is blocked on
+// that session. A blocked statement keeps its own text in
+// pg_stat_activity, which is what identifies it as the revoke.
+async function waitForRevokeLockWaiters(
+  client: Client,
+  holderPid: number,
+  expected: number,
+): Promise<boolean> {
   const deadline = Date.now() + 5_000;
   while (Date.now() < deadline) {
     const { rows } = await client.query(
-      `select count(*)::int as n from pg_stat_activity
-        where datname = current_database()
-          and wait_event_type = 'Lock'
-          and query ilike '%update auth_sessions%'`,
+      `select count(*)::int as n from pg_stat_activity a
+        where a.datname = current_database()
+          and a.pid <> $1
+          and a.wait_event_type = 'Lock'
+          and $1 = any(pg_blocking_pids(a.pid))
+          and a.query ilike '%update auth_sessions%'`,
+      [holderPid],
     );
     if ((rows[0].n as number) >= expected) return true;
     await new Promise((resolve) => setTimeout(resolve, 25));
