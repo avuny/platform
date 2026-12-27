@@ -479,6 +479,7 @@ withDatabase("drizzle store races against Postgres", () => {
       },
     });
 
+    let calls: Array<Promise<"revoked" | "already" | "missing">> = [];
     try {
       await holder.query("begin");
       await holder.query("select id from auth_sessions where id = $1 for update", [sessionId]);
@@ -496,7 +497,7 @@ withDatabase("drizzle store races against Postgres", () => {
       );
       expect(held.rows[0].n).toBeGreaterThan(0);
 
-      const calls = [revoke(), revoke()];
+      calls = [revoke(), revoke()];
       await expect(waitForRevokeLockWaiters(client, holderPid, 2)).resolves.toBe(true);
 
       await holder.query("commit");
@@ -510,6 +511,11 @@ withDatabase("drizzle store races against Postgres", () => {
         "select revoked_at from auth_sessions where id = $1", [sessionId]);
       expect(row.rows[0].revoked_at).not.toBeNull();
     } finally {
+      // Release the lock and drain both calls even when an assertion above
+      // failed, so a red case cannot leave the pool holding connections and
+      // turn every later case in this file into a timeout.
+      await holder.query("rollback").catch(() => undefined);
+      await Promise.allSettled(calls);
       await holder.end();
     }
   });
@@ -720,14 +726,15 @@ withDatabase("drizzle store races against Postgres", () => {
 // rather than importing the adapter's, so a field silently dropped from
 // the adapter's canonical string shows up as a mismatch instead of
 // agreeing with itself.
-// How many backends are inside the store's revoke UPDATE and blocked by
-// this holder, right now. Two properties make the count mean something:
-// `pg_blocking_pids` must name the holder, so an unrelated blocked UPDATE
-// elsewhere in the database cannot supply a count; and the
-// caller has already asserted the table holds only the target row and the
-// holder holds its lock, so a backend blocked by the holder is blocked on
-// that session. A blocked statement keeps its own text in
-// pg_stat_activity, which is what identifies it as the revoke.
+// How many backends are inside the store's revoke UPDATE and blocked,
+// directly or through the lock queue, by this holder - right now. Three
+// properties make the count mean something. The statement text identifies
+// the revoke. `pg_blocking_pids` is walked transitively, because the
+// second waiter on one row queues behind the first waiter rather than
+// behind the holder, and naming only direct blockers would undercount.
+// And the caller has already asserted the table holds only the target row
+// and the holder holds its lock, so a backend that chains to the holder is
+// blocked on this session and not on some other UPDATE in the database.
 async function waitForRevokeLockWaiters(
   client: Client,
   holderPid: number,
@@ -736,12 +743,19 @@ async function waitForRevokeLockWaiters(
   const deadline = Date.now() + 5_000;
   while (Date.now() < deadline) {
     const { rows } = await client.query(
-      `select count(*)::int as n from pg_stat_activity a
-        where a.datname = current_database()
-          and a.pid <> $1
-          and a.wait_event_type = 'Lock'
-          and $1 = any(pg_blocking_pids(a.pid))
-          and a.query ilike '%update auth_sessions%'`,
+      `with recursive waiting as (
+         select a.pid
+           from pg_stat_activity a
+          where a.datname = current_database()
+            and a.pid <> $1
+            and a.wait_event_type = 'Lock'
+            and a.query ilike '%update auth_sessions%'
+       ), chain(waiter, blocker) as (
+         select w.pid, b from waiting w, unnest(pg_blocking_pids(w.pid)) as b
+         union
+         select c.waiter, b from chain c, unnest(pg_blocking_pids(c.blocker)) as b
+       )
+       select count(distinct c.waiter)::int as n from chain c where c.blocker = $1`,
       [holderPid],
     );
     if ((rows[0].n as number) >= expected) return true;
