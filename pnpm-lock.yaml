@@ -792,6 +792,9 @@ importers:
       '@avuny/logger':
         specifier: workspace:*
         version: link:../../../packages/logger
+      '@avuny/messaging':
+        specifier: workspace:*
+        version: link:../../../packages/messaging
       '@avuny/zod':
         specifier: workspace:*
         version: link:../../../packages/zod
@@ -801,9 +804,15 @@ importers:
       '@hono/zod-openapi':
         specifier: 'catalog:'
         version: 1.6.4(hono@4.13.27)(zod@4.6.7)
+      drizzle-orm:
+        specifier: 'catalog:'
+        version: 0.38.4(@neondatabase/serverless@0.10.4)(@opentelemetry/api@1.9.1)(@types/pg@8.23.1)(@types/react@19.3.4)(pg@8.23.1)(react@19.3.1)
       hono:
         specifier: 'catalog:'
         version: 4.13.27
+      pg:
+        specifier: 'catalog:'
+        version: 8.23.1
     devDependencies:
       '@avuny/tsconfig':
         specifier: workspace:*
@@ -814,15 +823,9 @@ importers:
       '@types/pg':
         specifier: 'catalog:'
         version: 8.23.1
-      drizzle-orm:
-        specifier: 'catalog:'
-        version: 0.38.4(@neondatabase/serverless@0.10.4)(@opentelemetry/api@1.9.1)(@types/pg@8.23.1)(@types/react@19.3.4)(pg@8.23.1)(react@19.3.1)
       eslint:
         specifier: 'catalog:'
         version: 9.39.5(jiti@2.7.0)(supports-color@8.1.1)
-      pg:
-        specifier: 'catalog:'
-        version: 8.23.1
       typescript:
         specifier: 'catalog:'
         version: 5.8.3

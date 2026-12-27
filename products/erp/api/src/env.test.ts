@@ -10,6 +10,13 @@ const validDev = {
   APP_ENV: "development",
   DATABASE_URL: "postgres://app:secret@localhost:5432/erp",
   MESSAGE_SENDER_MODE: "console",
+  ACCESS_TOKEN_SECRET: "dev-access-token-secret-0123456789abcdef",
+  ACCESS_TOKEN_KID: "dev-access-1",
+  IDENTIFIER_HMAC_SECRET: "dev-identifier-hmac-secret-0123456789",
+  KEY_VERSION: "1",
+  OTP_SECRET: "dev-otp-secret-0123456789abcdefghijklmnop",
+  PROOF_SECRET: "dev-proof-secret-0123456789abcdefghijklm",
+  PROOF_KID: "dev-proof-1",
 };
 
 const validProd = {
@@ -19,6 +26,13 @@ const validProd = {
   MESSAGE_SENDER_MODE: "live",
   RESEND_API_KEY: "re_live_example",
   EMAIL_FROM: "noreply@example.com",
+  ACCESS_TOKEN_SECRET: "prod-access-token-secret-0123456789abcdef",
+  ACCESS_TOKEN_KID: "prod-access-1",
+  IDENTIFIER_HMAC_SECRET: "prod-identifier-hmac-secret-0123456789",
+  KEY_VERSION: "1",
+  OTP_SECRET: "prod-otp-secret-0123456789abcdefghijklmnop",
+  PROOF_SECRET: "prod-proof-secret-0123456789abcdefghijklm",
+  PROOF_KID: "prod-proof-1",
 };
 
 describe("parseEnv", () => {
@@ -131,5 +145,38 @@ describe("parseEnv", () => {
     expect(error?.variables).toEqual(
       expect.arrayContaining(["APP_ENV", "DATABASE_URL", "MESSAGE_SENDER_MODE"]),
     );
+  });
+});
+
+describe("keyring secrets (#162 cure, delta 199 names)", () => {
+  it("exposes typed keys from validated config", () => {
+    const config = parseEnv(validProd);
+    expect(config.keys.accessTokenKid).toBe("prod-access-1");
+    expect(config.keys.keyVersion).toBe(1);
+    expect(config.keys.proofKid).toBe("prod-proof-1");
+  });
+
+  it("refuses a short or missing purpose secret, naming it", () => {
+    expect(() =>
+      parseEnv({ ...validProd, OTP_SECRET: "short" }),
+    ).toThrow(/OTP_SECRET/);
+    const env: Record<string, string | undefined> = { ...validProd };
+    delete env.PROOF_SECRET;
+    expect(() => parseEnv(env)).toThrow(/PROOF_SECRET/);
+  });
+
+  it("refuses reused purpose secrets", () => {
+    expect(() =>
+      parseEnv({ ...validProd, OTP_SECRET: validProd.PROOF_SECRET }),
+    ).toThrow(/OTP_SECRET must be distinct from PROOF_SECRET|PROOF_SECRET must be distinct/);
+  });
+
+  it("refuses placeholder secrets outside development/test", () => {
+    expect(() =>
+      parseEnv({
+        ...validProd,
+        ACCESS_TOKEN_SECRET: "changeme-changeme-changeme-changeme-1",
+      }),
+    ).toThrow(/ACCESS_TOKEN_SECRET/);
   });
 });

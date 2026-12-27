@@ -21,8 +21,13 @@ import { z } from "@avuny/zod";
  *   explicitly and passes typed config down. Consumers receive
  *   typed booleans, never raw env strings.
  *
- * Keyring secret names belong to programme Issue 6 and are not
- * invented here; they join this schema when that ruling lands.
+ * Keyring secret names are the books-shaped default confirmed by
+ * coordinator delta 199 (27 Dec 2026): ACCESS_TOKEN_SECRET/KID,
+ * IDENTIFIER_HMAC_SECRET + KEY_VERSION, OTP_SECRET,
+ * PROOF_SECRET/KID. Each secret is at least 32 characters, the four
+ * purpose secrets are pairwise distinct, and placeholder values are
+ * refused outside development/test (#136 decision 3). They arrive as
+ * Worker secrets, never wrangler vars.
  */
 
 export const APP_ENVS = ["development", "test", "staging", "production"] as const;
@@ -50,6 +55,11 @@ const postgresUrl = (name: string) =>
       { error: `${name} must be a postgres:// connection URL` },
     );
 
+const secret = (name: string) =>
+  z
+    .string({ error: `${name} is required` })
+    .min(32, { error: `${name} must be at least 32 characters` });
+
 const originList = z
   .string()
   .transform((value) =>
@@ -76,6 +86,16 @@ const envSchema = z
       error: `APP_ENV is required and must be one of ${APP_ENVS.join("|")}`,
     }),
     DATABASE_URL: postgresUrl("DATABASE_URL"),
+    ACCESS_TOKEN_SECRET: secret("ACCESS_TOKEN_SECRET"),
+    ACCESS_TOKEN_KID: z.string().min(1, { error: "ACCESS_TOKEN_KID is required" }),
+    IDENTIFIER_HMAC_SECRET: secret("IDENTIFIER_HMAC_SECRET"),
+    KEY_VERSION: z.coerce
+      .number({ error: "KEY_VERSION is required" })
+      .int({ error: "KEY_VERSION must be an integer" })
+      .min(1, { error: "KEY_VERSION must be at least 1" }),
+    OTP_SECRET: secret("OTP_SECRET"),
+    PROOF_SECRET: secret("PROOF_SECRET"),
+    PROOF_KID: z.string().min(1, { error: "PROOF_KID is required" }),
     ALLOWED_ORIGINS: originList.optional(),
     MESSAGE_SENDER_MODE: z.enum(["console", "live", "capture"], {
       error: "MESSAGE_SENDER_MODE is required (console|live|capture)",
@@ -97,6 +117,36 @@ const envSchema = z
     MIGRATION_CONFIRM: z.string().min(1).optional(),
   })
   .superRefine((env, ctx) => {
+    const purposeSecrets = [
+      ["ACCESS_TOKEN_SECRET", env.ACCESS_TOKEN_SECRET],
+      ["IDENTIFIER_HMAC_SECRET", env.IDENTIFIER_HMAC_SECRET],
+      ["OTP_SECRET", env.OTP_SECRET],
+      ["PROOF_SECRET", env.PROOF_SECRET],
+    ] as const;
+    const seen = new Map<string, string>();
+    for (const [name, value] of purposeSecrets) {
+      const prior = seen.get(value);
+      if (prior) {
+        ctx.addIssue({
+          code: "custom",
+          path: [name],
+          message: `${name} must be distinct from ${prior}`,
+        });
+      } else {
+        seen.set(value, name);
+      }
+      if (
+        env.APP_ENV !== "development" &&
+        env.APP_ENV !== "test" &&
+        (/^(stub|test|changeme)/i.test(value) || /^(.)\1+$/.test(value))
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          path: [name],
+          message: `${name} must not be a placeholder value`,
+        });
+      }
+    }
     if (env.APP_ENV !== "development" && !env.ALLOWED_ORIGINS?.length) {
       ctx.addIssue({
         code: "custom",
@@ -148,6 +198,15 @@ export interface ErpApiConfig {
   secureCookies: boolean;
   docsEnabled: boolean;
   trustedProxy: boolean;
+  keys: {
+    accessTokenKey: string;
+    accessTokenKid: string;
+    identifierHmacKey: string;
+    keyVersion: number;
+    otpSecret: string;
+    proofSecret: string;
+    proofKid: string;
+  };
 }
 
 /**
@@ -192,5 +251,14 @@ export function parseEnv(
     secureCookies: parsed.APP_ENV !== "development",
     docsEnabled: parsed.DOCS_ENABLED,
     trustedProxy: parsed.TRUSTED_PROXY,
+    keys: Object.freeze({
+      accessTokenKey: parsed.ACCESS_TOKEN_SECRET,
+      accessTokenKid: parsed.ACCESS_TOKEN_KID,
+      identifierHmacKey: parsed.IDENTIFIER_HMAC_SECRET,
+      keyVersion: parsed.KEY_VERSION,
+      otpSecret: parsed.OTP_SECRET,
+      proofSecret: parsed.PROOF_SECRET,
+      proofKid: parsed.PROOF_KID,
+    }),
   });
 }

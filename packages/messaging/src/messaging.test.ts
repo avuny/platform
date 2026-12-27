@@ -255,8 +255,13 @@ describe("console sender message hygiene (#162)", () => {
       expect(call.message).not.toContain(otp.to)
       expect(call.message).not.toContain("secret-token")
     }
-    // Structured fields still carry them for the dev console;
-    // logger redaction covers `code` (packages/logger).
-    expect(calls[0]?.fields).toMatchObject({ code: "123456", to: otp.to })
+    // Structured fields must not carry them either: the payload
+    // Pino emits is the leak surface (owner review, PR #175).
+    for (const call of calls) {
+      const payload = JSON.stringify(call.fields)
+      expect(payload).not.toContain("123456")
+      expect(payload).not.toContain(otp.to)
+      expect(payload).not.toContain("secret-token")
+    }
   })
 })

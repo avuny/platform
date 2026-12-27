@@ -13,38 +13,54 @@ import { silentMessageLogger } from "./port.js"
  * instead of imported (core has no dependencies). Named divergence
  * (issue #162): the OTP code, recipient and invitation link never
  * enter the log message string — redaction cannot touch message
- * strings — they ride structured fields only, under keys the
- * logger redacts (`code`). Never wire this outside development/
+ * strings — and they do not ride structured fields either (owner
+ * review on PR #175: the rendered payload is what Pino emits, so a
+ * structured `to`/`code`/`link` still leaks). Only a masked
+ * destination and the purpose/event are logged; a developer who
+ * needs the code uses capture mode. Never wire this outside development/
  * test — `resolveMessageSender` and the product env schema refuse
  * console mode there (books allowed it if explicitly set; a
  * code-logging sender in production is a leak).
  */
+const maskDestination = (to: string): string => {
+  const at = to.indexOf("@")
+  if (at > 0) return `${to[0]}***${to.slice(at)}`
+  return to.length > 2 ? `***${to.slice(-2)}` : "***"
+}
+
 export class ConsoleMessageSender implements MessageSender {
   constructor(private readonly logger: MessageLogger = silentMessageLogger) {}
 
   async sendOtp(input: SendOtpMessageInput): Promise<void> {
     this.logger.info(
       {
-        to: input.to,
+        destinationMasked: maskDestination(input.to),
         type: input.type,
-        code: input.code,
         purpose: input.purpose,
       },
-      "[DEV OTP SENDER] OTP code issued (see structured fields)"
+      "[DEV OTP SENDER] OTP code issued (capture mode reveals it)"
     )
   }
 
   async sendSecurityNotice(input: SendSecurityNoticeInput): Promise<void> {
     this.logger.info(
-      { to: input.to, type: input.type, event: input.event },
-      "[DEV SECURITY NOTICE] Security notice issued (see structured fields)"
+      {
+        destinationMasked: maskDestination(input.to),
+        type: input.type,
+        event: input.event,
+      },
+      "[DEV SECURITY NOTICE] Security notice issued"
     )
   }
 
   async sendInvitation(input: SendInvitationInput): Promise<void> {
     this.logger.info(
-      { to: input.to, type: input.type, orgName: input.orgName, link: input.link },
-      "[DEV INVITATION] Invitation issued (see structured fields)"
+      {
+        destinationMasked: maskDestination(input.to),
+        type: input.type,
+        orgName: input.orgName,
+      },
+      "[DEV INVITATION] Invitation issued (link withheld)"
     )
   }
 }

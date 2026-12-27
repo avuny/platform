@@ -29,6 +29,8 @@ for (const pkg of [
   "packages/contracts",
   "packages/i18n",
   "packages/auth",
+  "packages/messaging",
+  "products/erp/packages/db",
   "packages/logger",
   "packages/hono",
   "packages/api-client",
