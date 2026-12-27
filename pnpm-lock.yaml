@@ -828,6 +828,9 @@ importers:
       '@avuny/hono':
         specifier: workspace:*
         version: link:../../../packages/hono
+      '@avuny/jobs':
+        specifier: workspace:*
+        version: link:../../../packages/jobs
       '@avuny/logger':
         specifier: workspace:*
         version: link:../../../packages/logger

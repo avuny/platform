@@ -1,0 +1,186 @@
+import { describe, expect, it } from "vitest";
+import type { DispatcherMetrics, SqlExecutor } from "@avuny/jobs";
+import {
+  createErpDispatcher,
+  DISPATCHER_CRON,
+  DISPATCHER_INVOKE_PATH,
+  DISPATCHER_INVOKE_SECRET_HEADER,
+} from "./dispatcher-composition.js";
+
+// Unit proof for the 11C0 composition guards (#140 decision 7): the
+// invoke endpoint is fail-closed (unset secret = endpoint absent,
+// mismatched secret = 401, dispatcher never runs unauthenticated),
+// the cron entry ignores crons it does not own and propagates pass
+// failures, and the real wiring runs the dispatcher core against the
+// supplied executor. Claim/lease behaviour itself is proven against
+// real Postgres in @avuny/jobs; the spike measurements are in the PR.
+
+const metrics: DispatcherMetrics = {
+  scheduledEnqueued: 0,
+  scheduledDuplicates: 0,
+  leasesReclaimed: 0,
+  claimed: 0,
+  succeeded: 0,
+  retried: 0,
+  dead: 0,
+  unknownType: 0,
+  relay: null,
+};
+
+const executor: SqlExecutor = {
+  async query() {
+    return { rows: [] };
+  },
+};
+
+const invokeRequest = (secret?: string, method = "POST") =>
+  new Request(`https://erp.example.com${DISPATCHER_INVOKE_PATH}`, {
+    method,
+    headers: secret
+      ? { [DISPATCHER_INVOKE_SECRET_HEADER]: secret }
+      : undefined,
+  });
+
+describe("dispatcher invoke endpoint (fail-closed)", () => {
+  it("is absent when no secret is configured, whatever is presented", async () => {
+    let runs = 0;
+    const dispatcher = createErpDispatcher({
+      executor,
+      runOnceOverride: async () => {
+        runs += 1;
+        return metrics;
+      },
+    });
+    expect((await dispatcher.invoke(invokeRequest())).status).toBe(404);
+    expect(
+      (await dispatcher.invoke(invokeRequest("anything-at-all"))).status,
+    ).toBe(404);
+    expect(runs).toBe(0);
+  });
+
+  it("refuses missing and mismatched secrets without running", async () => {
+    let runs = 0;
+    const dispatcher = createErpDispatcher({
+      executor,
+      invokeSecret: "correct-secret-value-0123456789",
+      runOnceOverride: async () => {
+        runs += 1;
+        return metrics;
+      },
+    });
+    expect((await dispatcher.invoke(invokeRequest())).status).toBe(401);
+    expect(
+      (await dispatcher.invoke(invokeRequest("wrong-secret-value-012345678"))).status,
+    ).toBe(401);
+    expect(
+      (await dispatcher.invoke(invokeRequest("correct-secret-value-0123456789", "GET"))).status,
+    ).toBe(405);
+    expect(runs).toBe(0);
+  });
+
+  it("runs one pass and returns metrics for the correct secret", async () => {
+    let runs = 0;
+    const dispatcher = createErpDispatcher({
+      executor,
+      invokeSecret: "correct-secret-value-0123456789",
+      runOnceOverride: async () => {
+        runs += 1;
+        return { ...metrics, claimed: 3, succeeded: 3 };
+      },
+    });
+    const response = await dispatcher.invoke(
+      invokeRequest("correct-secret-value-0123456789"),
+    );
+    expect(response.status).toBe(200);
+    expect(runs).toBe(1);
+    const body = (await response.json()) as {
+      ok: boolean;
+      metrics: DispatcherMetrics;
+    };
+    expect(body.ok).toBe(true);
+    expect(body.metrics.claimed).toBe(3);
+  });
+
+  it("returns 500 without detail when the pass throws", async () => {
+    const dispatcher = createErpDispatcher({
+      executor,
+      invokeSecret: "correct-secret-value-0123456789",
+      runOnceOverride: async () => {
+        throw new Error("database unavailable at 10.0.0.1");
+      },
+    });
+    const response = await dispatcher.invoke(
+      invokeRequest("correct-secret-value-0123456789"),
+    );
+    expect(response.status).toBe(500);
+    expect(await response.text()).not.toContain("10.0.0.1");
+  });
+});
+
+describe("dispatcher cron entry", () => {
+  it("ignores crons it does not own", async () => {
+    let runs = 0;
+    const dispatcher = createErpDispatcher({
+      executor,
+      runOnceOverride: async () => {
+        runs += 1;
+        return metrics;
+      },
+    });
+    expect(await dispatcher.scheduled({ cron: "13 4 * * *" })).toBe(false);
+    expect(runs).toBe(0);
+  });
+
+  it("runs the pass on the minute cron", async () => {
+    let runs = 0;
+    const dispatcher = createErpDispatcher({
+      executor,
+      runOnceOverride: async () => {
+        runs += 1;
+        return metrics;
+      },
+    });
+    expect(DISPATCHER_CRON).toBe("* * * * *");
+    expect(await dispatcher.scheduled({ cron: DISPATCHER_CRON })).toBe(true);
+    expect(runs).toBe(1);
+  });
+
+  it("propagates a failed pass so the Workers outcome is a failure", async () => {
+    const dispatcher = createErpDispatcher({
+      executor,
+      runOnceOverride: async () => {
+        throw new Error("database unavailable");
+      },
+    });
+    await expect(
+      dispatcher.scheduled({ cron: DISPATCHER_CRON }),
+    ).rejects.toThrow("database unavailable");
+  });
+});
+
+describe("dispatcher wiring on the supplied executor", () => {
+  it("reclaims then claims batch 20 under a 60s lease", async () => {
+    const calls: { text: string; params: readonly unknown[] }[] = [];
+    const recording: SqlExecutor = {
+      async query(text, params = []) {
+        calls.push({ text, params });
+        return { rows: [] };
+      },
+    };
+    const dispatcher = createErpDispatcher({
+      executor: recording,
+      workerId: "worker-test",
+    });
+    const result = await dispatcher.runOnce(
+      new Date("2026-12-27T18:00:00Z"),
+    );
+    expect(result.claimed).toBe(0);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.text).toContain("lease_expires_at <=");
+    expect(calls[1]?.text).toContain("for update skip locked");
+    // workerId, now, leaseSeconds=60, batchSize=20 (decision 3).
+    expect(calls[1]?.params[0]).toBe("worker-test");
+    expect(calls[1]?.params[2]).toBe(60);
+    expect(calls[1]?.params[3]).toBe(20);
+  });
+});
