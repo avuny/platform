@@ -19,7 +19,9 @@ import {
   normalizeIdentifier,
   throttleIpKey,
 } from "./rules.js";
-import { AuthAuditEvent, type SessionPlatform } from "./types.js";
+import {
+  AuthAuditEvent, type SessionList, type SessionPlatform, type SessionSummary,
+} from "./types.js";
 
 export interface SignInInput {
   identifier: string;
@@ -36,6 +38,9 @@ export interface SessionTokens {
   accessTokenExpiresAt: string; // ISO, books TokensSchema shape
   refreshToken: string;
 }
+
+/** The session column is a uuid; a malformed id must never reach it. */
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const windowStart = (now: Date) => {
   const w = authPolicy.throttle.windowSeconds * 1000;
@@ -355,6 +360,116 @@ export function createAuthService(deps: AuthDeps) {
     return ok(true);
   }
 
-  return { signIn, refresh, signOut, signOutWithRefreshToken, requireAuth, suspendIdentity };
+  /**
+   * S3 account management: one page of the caller's own sessions, live
+   * ones first, with the calling session marked so a client can label
+   * "this device". The calling session is always on the page and
+   * `truncated` says whether more rows exist, so a run of newer dead
+   * sessions cannot hide a live one. Nothing about another identity is
+   * reachable: the list is keyed on the identity the access token
+   * resolved to, never on a parameter.
+   */
+  async function listSessions(
+    accessToken: string,
+    limit = 20,
+  ): Promise<AuthResult<SessionList>> {
+    const auth = await requireAuth(accessToken);
+    if (!auth.ok) return auth;
+    const page = await store.listSessions({
+      identityId: auth.data.identityId,
+      currentSessionId: auth.data.sessionId,
+      now: now(),
+      limit,
+    });
+    return ok({
+      sessions: page.sessions.map((session): SessionSummary => ({
+        id: session.id,
+        platform: session.platform,
+        createdAt: session.createdAt,
+        idleExpiresAt: session.idleExpiresAt,
+        absoluteExpiresAt: session.absoluteExpiresAt,
+        revokedAt: session.revokedAt,
+        current: session.id === auth.data.sessionId,
+      })),
+      truncated: page.truncated,
+    });
+  }
+
+  /**
+   * S3: revoke one of the caller's own sessions. A session id belonging
+   * to somebody else answers exactly as an unknown one does - the same
+   * UNAUTHENTICATED a missing token gets - so the endpoint cannot be
+   * used to probe which session ids exist. A malformed id is rejected
+   * before the store is touched: the column is a uuid, and letting a
+   * non-uuid reach Postgres would answer 500 instead of the same 401,
+   * which is the probe the rest of this handler exists to prevent.
+   *
+   * The revocation and its audit row are one store transaction, so a
+   * failed audit cannot leave a revocation with no evidence, and the
+   * audit is written only for the call that actually changed the row.
+   */
+  async function revokeSession(input: {
+    accessToken: string;
+    sessionId: string;
+    ip: string | null;
+    userAgent: string | null;
+    requestId?: string | null;
+  }): Promise<AuthResult<true>> {
+    const auth = await requireAuth(input.accessToken);
+    if (!auth.ok) return auth;
+    if (!UUID_PATTERN.test(input.sessionId)) return fail(AuthErrorCode.UNAUTHENTICATED);
+    const outcome = await store.revokeSessionAudited({
+      identityId: auth.data.identityId,
+      sessionId: input.sessionId,
+      reason: "revoked_by_user",
+      now: now(),
+      event: {
+        eventType: AuthAuditEvent.SIGN_OUT, outcome: "success",
+        subjectIdentityId: auth.data.identityId, sessionId: input.sessionId,
+        ipAddress: input.ip, userAgent: input.userAgent,
+        requestId: input.requestId ?? null, metadata: { scope: "one" },
+      },
+    });
+    // An unknown or foreign id is the same refusal as a bad token; an
+    // already-revoked session of the caller's is the idempotent success a
+    // repeated sign-out gets, with no second audit row.
+    if (outcome === "missing") return fail(AuthErrorCode.UNAUTHENTICATED);
+    return ok(true);
+  }
+
+  /**
+   * S3: sign out everywhere. Every live session of the calling identity
+   * is revoked, the calling one included, and the count is returned so
+   * the client can say how many were ended. The audit rows are written in
+   * the same transaction as the revocations, one per revoked session, so
+   * the audited set is exactly the revoked set however many sessions the
+   * identity has.
+   */
+  async function signOutAllSessions(input: {
+    accessToken: string;
+    ip: string | null;
+    userAgent: string | null;
+    requestId?: string | null;
+  }): Promise<AuthResult<{ revoked: number }>> {
+    const auth = await requireAuth(input.accessToken);
+    if (!auth.ok) return auth;
+    const revoked = await store.revokeAllSessionsAudited({
+      identityId: auth.data.identityId,
+      reason: "sign_out_all",
+      now: now(),
+      event: {
+        eventType: AuthAuditEvent.SIGN_OUT, outcome: "success",
+        subjectIdentityId: auth.data.identityId,
+        ipAddress: input.ip, userAgent: input.userAgent,
+        requestId: input.requestId ?? null, metadata: { scope: "all" },
+      },
+    });
+    return ok({ revoked });
+  }
+
+  return {
+    signIn, refresh, signOut, signOutWithRefreshToken, requireAuth, suspendIdentity,
+    listSessions, revokeSession, signOutAllSessions,
+  };
 }
 export type AuthService = ReturnType<typeof createAuthService>;

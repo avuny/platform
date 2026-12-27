@@ -26,11 +26,15 @@ import type {
 import type {
   GetMe200,
   GetMe401,
+  ListSessions200,
+  ListSessions401,
   RefreshToken200,
   RefreshToken401,
   RefreshToken403,
   RefreshToken422,
   RefreshTokenBody,
+  RevokeSession401,
+  RevokeSession403,
   SendOtp202,
   SendOtp422,
   SendOtp429,
@@ -43,6 +47,9 @@ import type {
   SignInBody,
   SignOut401,
   SignOut403,
+  SignOutAll200,
+  SignOutAll401,
+  SignOutAll403,
   SignUp201,
   SignUp400,
   SignUp401,
@@ -412,6 +419,319 @@ export const useSendOtp = <TError = SendOtp422 | SendOtp429,
         TContext
       > => {
       return useMutation(getSendOtpMutationOptions(options), queryClient);
+    }
+
+export type listSessionsResponse200 = {
+  data: ListSessions200
+  status: 200
+}
+
+export type listSessionsResponse401 = {
+  data: ListSessions401
+  status: 401
+}
+
+export type listSessionsResponseSuccess = (listSessionsResponse200) & {
+  headers: Headers;
+};
+export type listSessionsResponseError = (listSessionsResponse401) & {
+  headers: Headers;
+};
+
+export type listSessionsResponse = (listSessionsResponseSuccess | listSessionsResponseError)
+
+export const getListSessionsUrl = () => {
+
+
+
+
+  return `/auth/sessions`
+}
+
+/**
+ * @summary List the caller's sessions, live ones first
+ */
+export const listSessions = async ( options?: Parameters<typeof customInstance>[1]): Promise<listSessionsResponse> => {
+
+  return customInstance<listSessionsResponse>(getListSessionsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListSessionsQueryKey = () => {
+    const queryKey = [
+    `/auth/sessions`
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listSessions>>, ListSessions401>;
+    }
+
+
+export const getListSessionsQueryOptions = <TData = Awaited<ReturnType<typeof listSessions>>, TError = ListSessions401>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSessions>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListSessionsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listSessions>>> = ({ signal }) => listSessions({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listSessions>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSessions>>, TError> }
+}
+
+export type ListSessionsQueryResult = NonNullable<Awaited<ReturnType<typeof listSessions>>>
+export type ListSessionsQueryError = ListSessions401
+
+
+/** @summary List the caller's sessions, live ones first */
+export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>, TError = ListSessions401>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSessions>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listSessions>>,
+          TError,
+          Awaited<ReturnType<typeof listSessions>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSessions>>, TError> }
+/** @summary List the caller's sessions, live ones first */
+export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>, TError = ListSessions401>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSessions>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listSessions>>,
+          TError,
+          Awaited<ReturnType<typeof listSessions>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSessions>>, TError> }
+/** @summary List the caller's sessions, live ones first */
+export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>, TError = ListSessions401>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSessions>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSessions>>, TError> }
+/** @summary List the caller's sessions, live ones first */
+export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>, TError = ListSessions401>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSessions>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSessions>>, TError> } {
+
+  const queryOptions = getListSessionsQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSessions>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export type signOutAllResponse200 = {
+  data: SignOutAll200
+  status: 200
+}
+
+export type signOutAllResponse401 = {
+  data: SignOutAll401
+  status: 401
+}
+
+export type signOutAllResponse403 = {
+  data: SignOutAll403
+  status: 403
+}
+
+export type signOutAllResponseSuccess = (signOutAllResponse200) & {
+  headers: Headers;
+};
+export type signOutAllResponseError = (signOutAllResponse401 | signOutAllResponse403) & {
+  headers: Headers;
+};
+
+export type signOutAllResponse = (signOutAllResponseSuccess | signOutAllResponseError)
+
+export const getSignOutAllUrl = () => {
+
+
+
+
+  return `/auth/sessions/sign-out-all`
+}
+
+/**
+ * @summary Revoke every session of the caller, including this one
+ */
+export const signOutAll = async ( options?: Parameters<typeof customInstance>[1]): Promise<signOutAllResponse> => {
+
+  return customInstance<signOutAllResponse>(getSignOutAllUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getSignOutAllMutationKey = () => ['signOutAll'] as const;
+
+export const getSignOutAllMutationOptions = <TError = SignOutAll401 | SignOutAll403,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof signOutAll>>, TError,void, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof signOutAll>>, TError,void, TContext> => {
+
+const mutationKey = getSignOutAllMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof signOutAll>>, void> = () => {
+
+
+          return  signOutAll(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SignOutAllMutationResult = NonNullable<Awaited<ReturnType<typeof signOutAll>>>
+
+    export type SignOutAllMutationError = SignOutAll401 | SignOutAll403
+
+
+    /** @summary Revoke every session of the caller, including this one */
+export const useSignOutAll = <TError = SignOutAll401 | SignOutAll403,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof signOutAll>>, TError,void, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof signOutAll>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getSignOutAllMutationOptions(options), queryClient);
+    }
+
+export type revokeSessionResponse200 = {
+  data: boolean
+  status: 200
+}
+
+export type revokeSessionResponse401 = {
+  data: RevokeSession401
+  status: 401
+}
+
+export type revokeSessionResponse403 = {
+  data: RevokeSession403
+  status: 403
+}
+
+export type revokeSessionResponseSuccess = (revokeSessionResponse200) & {
+  headers: Headers;
+};
+export type revokeSessionResponseError = (revokeSessionResponse401 | revokeSessionResponse403) & {
+  headers: Headers;
+};
+
+export type revokeSessionResponse = (revokeSessionResponseSuccess | revokeSessionResponseError)
+
+export const getRevokeSessionUrl = (sessionId: string,) => {
+
+
+
+
+  return `/auth/sessions/${sessionId}`
+}
+
+/**
+ * @summary Revoke one of the caller's sessions
+ */
+export const revokeSession = async (sessionId: string, options?: Parameters<typeof customInstance>[1]): Promise<revokeSessionResponse> => {
+
+  return customInstance<revokeSessionResponse>(getRevokeSessionUrl(sessionId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getRevokeSessionMutationKey = () => ['revokeSession'] as const;
+
+export const getRevokeSessionMutationOptions = <TError = RevokeSession401 | RevokeSession403,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof revokeSession>>, TError,RevokeSessionMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof revokeSession>>, TError,RevokeSessionMutationVariables, TContext> => {
+
+const mutationKey = getRevokeSessionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof revokeSession>>, RevokeSessionMutationVariables> = (props) => {
+          const {sessionId} = props ?? {};
+
+          return  revokeSession(sessionId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RevokeSessionMutationResult = NonNullable<Awaited<ReturnType<typeof revokeSession>>>
+
+    export type RevokeSessionMutationError = RevokeSession401 | RevokeSession403
+    export type RevokeSessionMutationVariables = {sessionId: string}
+
+    /** @summary Revoke one of the caller's sessions */
+export const useRevokeSession = <TError = RevokeSession401 | RevokeSession403,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof revokeSession>>, TError,RevokeSessionMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof revokeSession>>,
+        TError,
+        RevokeSessionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRevokeSessionMutationOptions(options), queryClient);
     }
 
 export type signInResponse200 = {
