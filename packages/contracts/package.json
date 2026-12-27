@@ -21,6 +21,11 @@
       "types": "./dist/errors/index.d.ts",
       "import": "./dist/errors/index.js",
       "default": "./dist/errors/index.js"
+    },
+    "./role": {
+      "types": "./dist/role/index.d.ts",
+      "import": "./dist/role/index.js",
+      "default": "./dist/role/index.js"
     }
   },
   "scripts": {
