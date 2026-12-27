@@ -15,6 +15,7 @@
 #   CAPTURE_SYSTEM_IMAGE  sdkmanager image (default: system-images;android-34;default;x86_64)
 #   CAPTURE_BOOT_TIMEOUT  seconds to wait for boot (default: 240)
 #   CAPTURE_DEVICE_WAIT   seconds to wait for the device to register (default: 120)
+#   CAPTURE_MAESTRO_ROOT  where Maestro writes test output (default: ~/.maestro/tests)
 #
 # Artifacts (uploaded by the workflow, always):
 #   index.md              every cell with its locale, scheme and images
@@ -29,6 +30,10 @@
 #                         .png inside one counts as a capture.
 set -euo pipefail
 
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib/collect-screenshots.sh
+. "$HERE/lib/collect-screenshots.sh"
+
 ROOT="${GITHUB_WORKSPACE:-$(pwd)}"
 CONFIG="${CAPTURE_CONFIG:?CAPTURE_CONFIG is required}"
 ARTIFACTS="${CAPTURE_ARTIFACTS:-$ROOT/capture-artifacts}"
@@ -38,6 +43,7 @@ API_LEVEL="${CAPTURE_API_LEVEL:-34}"
 SYSTEM_IMAGE="${CAPTURE_SYSTEM_IMAGE:-system-images;android-${API_LEVEL};default;x86_64}"
 BOOT_TIMEOUT="${CAPTURE_BOOT_TIMEOUT:-240}"
 DEVICE_WAIT="${CAPTURE_DEVICE_WAIT:-120}"
+MAESTRO_ROOT="${CAPTURE_MAESTRO_ROOT:-$HOME/.maestro/tests}"
 EMULATOR_PORT="${CAPTURE_EMULATOR_PORT:-5554}"
 SERIAL="emulator-${EMULATOR_PORT}"
 
@@ -288,6 +294,10 @@ for cell_line in "${CELL_LINES[@]}"; do
     FAILED_CELLS+=("$cell")
     continue
   fi
+  # Snapshot before the flow: only a directory created by THIS invocation
+  # may contribute screenshots to this cell.
+  previous_maestro="$(latest_test_dir "$MAESTRO_ROOT")"
+
   cell_status=0
   if ! (
     cd "$ARTIFACTS/$cell"
@@ -305,11 +315,8 @@ for cell_line in "${CELL_LINES[@]}"; do
   # the index reported "no screenshots produced" for a cell that captured
   # fine (run 52172970152). Collect them into the cell, then keep the rest
   # of Maestro's output as diagnostics.
-  latest="$(ls -1dt "$HOME"/.maestro/tests/*/ 2>/dev/null | head -1 || true)"
-  if [ -n "$latest" ]; then
-    find "$latest" -type f -name '*.png' -path '*takeScreenshot*' \
-      -exec cp -f {} "$ARTIFACTS/$cell/" \; 2>/dev/null || true
-  fi
+  copy_cell_screenshots "$MAESTRO_ROOT" "$previous_maestro" "$ARTIFACTS/$cell" || true
+  latest="$(latest_test_dir "$MAESTRO_ROOT")"
 
   # Whatever the cell's outcome, record what the device actually showed.
   # Diagnostics go under diagnostics/, never into the cell's own directory:
@@ -321,7 +328,7 @@ for cell_line in "${CELL_LINES[@]}"; do
   adb -s "$SERIAL" shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 </dev/null || true
   adb -s "$SERIAL" pull /sdcard/ui.xml "$DIAG/ui.xml" > /dev/null 2>&1 </dev/null || true
   adb -s "$SERIAL" exec-out screencap -p > "$DIAG/screen.png" 2>/dev/null </dev/null || true
-  if [ -n "$latest" ]; then
+  if [ -n "$latest" ] && [ "$latest" != "$previous_maestro" ]; then
     cp -R "$latest". "$DIAG/maestro/" 2>/dev/null || true
   fi
 

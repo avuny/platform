@@ -78,11 +78,16 @@ const LanguageProvider = ({ children }: { children: ReactNode }) => {
     };
   }, []);
 
+  // Persist first, then change state. The state change is what makes the
+  // effect below call I18nManager.forceRTL, and a forced RTL flip restarts
+  // the activity on Android - if the write is still in flight when that
+  // happens the choice is lost and the next boot comes up in English again.
+  // The Arabic cells failed exactly that way (run 52176470337): the tap
+  // landed, the copy switched, and after the relaunch the app was English.
   const setLocale = useCallback((next: Locale) => {
-    setLocaleState(next);
-    void SecureStore.setItemAsync(languageStorageKey, next).catch(
-      () => undefined,
-    );
+    void SecureStore.setItemAsync(languageStorageKey, next)
+      .catch(() => undefined)
+      .then(() => setLocaleState(next));
   }, []);
 
   useEffect(() => {

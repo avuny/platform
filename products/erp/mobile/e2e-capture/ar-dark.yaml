@@ -7,6 +7,12 @@ appId: com.avuny.erp
     visible: "Sign in"
     timeout: 30000
 - tapOn: "العربية"
+# The copy switches live, before the reload: assert it here so a tap that
+# missed is a failure at the tap, not a mystery after the relaunch.
+- extendedWaitUntil:
+    visible: "تسجيل الدخول"
+    timeout: 15000
+- assertVisible: "تسجيل الدخول"
 - stopApp
 - launchApp
 - extendedWaitUntil:
