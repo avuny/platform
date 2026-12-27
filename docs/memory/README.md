@@ -24,7 +24,7 @@ index line with a date and a link cannot silently contradict.
 ## Files
 
 - `board.md` — dated snapshot of queue/roster state plus the
-  regeneration recipe. The live board (#6) always wins.
+  regeneration recipe. The live board (#226; #6 frozen) always wins.
 - `lanes.md` — who owns what now, next train per agent.
 - `decisions.md` — index of owner rulings with dates/sources.
 - `lessons.md` — what already burned us, newest first.
