@@ -406,7 +406,6 @@ export function createAuthService(deps: AuthDeps) {
   }): Promise<AuthResult<true>> {
     const auth = await requireAuth(input.accessToken);
     if (!auth.ok) return auth;
-    if (!UUID_PATTERN.test(input.sessionId)) return fail(AuthErrorCode.UNAUTHENTICATED);
     const outcome = await store.revokeSessionAudited({
       identityId: auth.data.identityId,
       sessionId: input.sessionId,
