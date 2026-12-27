@@ -99,12 +99,12 @@ cannot be found does not count.
   4h then escalate; a new head re-triggers it. Advisory only,
   and it substitutes for nothing. Home: the review skill
   file's external-review section.
-- 2026-12-26: sync docs scaffold merged (#180, `fc49769`) —
-  docs only, no implementation authorised; sync Gate B is
-  still Khaled's and unruled.
-- The Khaled queue is **not** restated here: it lives on #226
-  and moves every delta. (Corrected 21:05 EET 26 Dec: this
-  entry once froze it at delta 168; read the number on the board.)
+- 2026-12-26: sync docs scaffold merged (#180, `fc49769`), docs
+  only; sync Gate B stays Khaled's and unruled. The Khaled queue
+  lives on #226 and moves every delta; this file never restates
+  it (corrected 21:05 EET 26 Dec).
+- 2026-12-27: auth S1 (#10) closure evidence is the issue record
+  8111399021 (7/8 criteria met on dev `04956c5f`; books run NOT MET).
 
 ## Auth rulings D-AUTH-05..08 (2026-12-22)
 
