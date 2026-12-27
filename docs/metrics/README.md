@@ -1,8 +1,9 @@
 # Metrics
 
-**Status:** proposed with the operating-system plan; effective on owner
-approval (Phase 0). The dashboard workflow is Phase 4; these
-definitions land first so the workflow has a contract to implement.
+**Status:** approved by Khaled, decision 16, 2026-12-27 20:40 EET
+("I approve the OS"); effective on landing (merge order #256, #257
+before #255, then #258–#264). The dashboard workflow is Phase 4;
+these definitions land first so the workflow has a contract to implement.
 **Scope:** plan §11 — outcome, flow, quality, and cost metrics, plus
 coordinator audit metrics (digest accuracy, plan §3.4).
 
