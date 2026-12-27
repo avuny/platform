@@ -29,14 +29,15 @@ draft state rule.
   (DRAFT).
 - `builder.md` — one approved plan, one pull request.
 - `reviewer.md` — exact-head verdict; reviewer merges
-  under current practice.
+  under current practice, no auto-merge. DRAFT: verdict
+  only, merger executes (see `reviewer.md`).
 - `merger.md` — executes merge after gates pass;
-  event-driven exception seat (DRAFT).
+  event-driven exception seat (DRAFT, pending ruling).
 - Builder specialisations: `planner.md` (approved issue
   to plan), `documentation.md` (guidance in one home),
   `cleaner.md` (rotating assigned cleanup lane).
-- Owner role file (`owner.md`) is a separate pending
-  change; reserved decisions: `20-owner-only.md`.
+- `owner.md` — owner seat (DRAFT 2026-12-27, pending
+  Khaled ruling); reserved decisions: `20-owner-only.md`.
 - Automation is a roster row, not a role file: platform
   primitives and small bots, no judgement calls.
 
@@ -44,4 +45,5 @@ Pipeline labels (`ready` -> `planned` -> `building` ->
 `review`) are proposal-only until the labels are
 created and mapped to current lanes by a named ruling.
 There is no `needs-human` state and no auto-merge under
-current practice.
+current practice; draft merger/auto-merge wording above
+applies only on Khaled's ruling plus platform settings.

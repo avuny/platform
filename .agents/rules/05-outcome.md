@@ -50,9 +50,11 @@ means, no ceremony waits).
 
 ## Platform-native first (§2.3)
 
-Prefer platform primitives in this order: branch protection,
-required checks, CODEOWNERS, merge queue, labels, projects,
-issue templates, protected environments, auto-merge. Custom
+Prefer platform primitives in this exact order:
+1. branch protection; 2. required checks; 3. CODEOWNERS;
+4. merge queue; 5. labels; 6. projects/boards;
+7. issue templates; 8. environments with protection rules;
+9. CODEOWNERS-required review; 10. auto-merge. Custom
 bots only where the platform has no primitive, and then
 small, single-purpose and deletable.
 

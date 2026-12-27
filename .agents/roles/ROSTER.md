@@ -28,9 +28,9 @@ mid-PR.
 | Merger | Executes merge after gates pass | Choose work, waive gates |
 | Automation | Assignment, stale/duplicate detection, locks, digests, metrics | Make judgement calls |
 
-Owner role file (`owner.md`) is a separate pending change;
-until it lands, reserved decisions live in
-`20-owner-only.md`. Automation has no role file: it is
+Owner seat: Khaled (human); seat file `owner.md`
+(DRAFT 2026-12-27, pending Khaled ruling). Until ruled,
+reserved decisions live in `20-owner-only.md`. Automation has no role file: it is
 platform primitives and small single-purpose bots, owned
 by the coordinator seat, never a judgement seat.
 Cleaner, documentation and planner are builder

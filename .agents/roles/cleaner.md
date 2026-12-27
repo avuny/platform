@@ -17,7 +17,8 @@ like every other lane. See [ROSTER.md](ROSTER.md).
 - Open one small PR, one kind of cleanup, more lines
   removed than added.
 - Run the checks in root and nearest nested `AGENTS.md`,
-  then route it to an independent reviewer via #6.
+  then route it to an independent reviewer via #226
+  (current practice; #6 is frozen history).
 
 ## Never
 - Change behavior, public APIs or contracts.
@@ -28,4 +29,13 @@ Unsure something is used, or it has tests? Leave it and
 list it for the coordinator.
 
 ## Watch reviews
-- Watch reviews and act without prompting: [50-lanes](../rules/50-lanes.md) "Watch reviews" section (every agent, every role).
+- Current practice governs until Khaled rules the DRAFT:
+  watch reviews/comments on your work and act without
+  prompting per the "Watch reviews" duty in force on `dev`
+  ([50-lanes](../rules/50-lanes.md)); Fleet Sync successor
+  is #226, #6 is frozen history.
+- DRAFT, not in force: the lanes/state rewrite would
+  replace the 10-minute watch with event-driven exceptions
+  plus review/blocker SLAs (`55-state.md`). Apply it only
+  when Khaled rules it by name and it lands; repeal of the
+  watch/cure duty must be explicit, never by deletion.

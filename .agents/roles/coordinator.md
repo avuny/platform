@@ -85,3 +85,31 @@ the owner — in structured state, not a farewell post.
   role changes happen between outcomes, never mid-PR.
 - Escalate reserved decisions as one line plus proposed
   default plus expiry, then keep other work moving.
+
+## Restored duties — not dropped by the DRAFT
+
+These duties from the pre-draft coordinator file carry
+over unless Khaled abolishes each by name; none lapses
+by inertia in the rewrite:
+
+- Per-task budget: give each task a time and token
+  budget in its assignment. On exhaustion, name blocker,
+  owner, need and proposed default in structured state
+  (current practice: on #226) — never silent overrun.
+- Stale work: a PR open over 24 hours without merge or
+  close is named to Khaled the same day with ruling
+  options, proposed default, owner and ETA. A dirty or
+  stale branch is never left parked: rebase it, replace
+  it with a fresh PR from current `dev`, or close it as
+  superseded, owner and date named.
+- Audit claims against live board/PR/CI/exact head;
+  another agent's claim is not evidence.
+- Books-first conformance: TAKE/FIX/ABANDON/NEW report
+  before implementing anything with a books equivalent,
+  zero unnamed divergences, guidance discoverable via
+  AGENTS pointers (`30-boundaries.md`).
+- Subagents inside lanes are encouraged; the lane owner
+  stays accountable and subagent output is input, not
+  evidence. Collect per-agent ETA to merged+closed and
+  summarise it (current practice: to Khaled; DRAFT: in
+  the daily digest).

@@ -33,4 +33,13 @@ current lanes by a named ruling.
   suggest closing to the coordinator.
 
 ## Watch reviews
-- Watch reviews and act without prompting: [50-lanes](../rules/50-lanes.md) "Watch reviews" section (every agent, every role).
+- Current practice governs until Khaled rules the DRAFT:
+  watch reviews/comments on your work and act without
+  prompting per the "Watch reviews" duty in force on `dev`
+  ([50-lanes](../rules/50-lanes.md)); Fleet Sync successor
+  is #226, #6 is frozen history.
+- DRAFT, not in force: the lanes/state rewrite would
+  replace the 10-minute watch with event-driven exceptions
+  plus review/blocker SLAs (`55-state.md`). Apply it only
+  when Khaled rules it by name and it lands; repeal of the
+  watch/cure duty must be explicit, never by deletion.
