@@ -1,8 +1,9 @@
 # Lanes
 
-Status: DRAFT pending Khaled's approval. The repeals below are proposed, not in force: until Khaled
-rules and this lands, the cadence text on `dev` governs. Do not merge or apply this draft on silence
-or precedent.
+Status: Approved (decision 16, Khaled 2026-12-27 20:40 EET); effective on landing. The repeals
+below apply on landing: until this lands, the cadence text on `dev` governs; on landing, the
+repeals apply. Sibling parts effective when their PR lands (merge order #256, #257 before #255,
+then #258–#264). Do not apply this before landing on silence or precedent.
 
 ## Lane definition, seats and parking
 
@@ -68,18 +69,19 @@ A full queue stops intake. Stopping is the system working.
 - Press/hold: press only when all gates pass on the exact head; a hold is never silent — it names
   blocker, owner, proposed default and expiry in structured state. Current press/hold practice
   governs until the merge queue exists (deferred under D-0009, revisit 2027-01-20); gates plus merge
-  queue then replace press/hold decisions. No auto-merge until ruled and enabled as a setting.
+  queue then replace press/hold decisions. No auto-merge until separately ruled and enabled as a setting.
 
 ## Board successor and freeze
 
 - Current: Fleet Sync #226 is the successor board; #6 is frozen history. Check #226 before starting
-  or resuming work until Khaled rules the DRAFT state replacement.
+  or resuming work until the approved sibling state replacement (#255) lands; on its landing
+  structured state governs.
 - Freeze procedure: when a board freezes (comment limit or unusable), the coordinator opens the
   successor, posts the successor pointer on the old board and the carry-over (open blockers,
   decisions, assignments) on the successor; the old board becomes read-only history, never edited to
   carry live state again.
-- DRAFT, on Khaled's ruling only: structured state replaces the board as state home; a board then
-  carries reasoning only, never the only copy of status.
+- Approved (decision 16), effective when sibling PR #255 lands: structured state replaces the
+  board as state home; a board then carries reasoning only, never the only copy of status.
 
 ## Priority, dates, kill criteria
 
@@ -88,17 +90,17 @@ everything else (parked). Every outcome carries a date and a pre-agreed descope 
 outcome record: what is cut first, second, and what triggers kill. Missing a date triggers the
 ladder automatically; re-planning requires owner approval. Nothing is kept alive by sunk cost.
 
-## DRAFT repeals — pending Khaled
+## Approved repeals — effective on landing (decision 16)
 
-Proposed for repeal on approval, replaced by structured state, event-driven exceptions, and one
+Repealed on landing, replaced by structured state, event-driven exceptions, and one
 daily digest: "never idle on a gate" (owner ruling 2026-12-22) and prepping around every gate; "next
 train starts before the current issue closes"; status at least every 90 minutes, silence naming,
 lane reassignment for silence; the 10-minute watch/reaction cadence on Fleet Sync and open PRs,
 including the watch/cure duty itself (Khaled 2026-12-25) — repeal must name that duty, and
 review/blocker events still require action under their SLAs; reaction-shape status posts. Silence
-would then mean the system is flowing, never agent failure; liveness is proven by task state
+then means the system is flowing, never agent failure; liveness is proven by task state
 transitions and check results, not messages. Incident record for the old rule:
-`docs/memory/lessons.md` (2026-12-22) — history, not authority, once repealed.
+`docs/memory/lessons.md` (2026-12-22) — history, not authority, on landing.
 
 ## Commits, versions, review
 

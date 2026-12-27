@@ -50,7 +50,10 @@ path you will touch. Nearest wins; exceptions are written explicitly.
   merge; proof first, bump after, no tag/main/release without
   Khaled: `docs/versioning.md`
 - Review: `.agents/skills/review/SKILL.md` — sole binding home.
-- Fleet Sync #226 (#6 frozen history) governs until Khaled
-  approves the DRAFT cadence repeals in `.agents/rules/50-lanes.md`;
-  check #226 before starting/resuming work until then.
+- Fleet Sync #226 (#6 frozen history) governs until the
+  approved cadence repeals in `.agents/rules/50-lanes.md`
+  land (decision 16, Khaled 2026-12-27 20:40 EET); check
+  #226 before starting/resuming work until then; on
+  landing the repeals apply, and the sibling state part
+  is effective when #255 lands.
 - No CLAUDE.md anywhere; this file family is the single source.
