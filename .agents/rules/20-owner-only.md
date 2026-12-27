@@ -1,16 +1,20 @@
 # Owner-only areas
 
-> DRAFT expansion 2026-12-27, pending Khaled ruling — not
-> approved. The reserved list below restates existing
-> owner-only practice plus plan §4.2; additions bind only
-> on Khaled's ruling. Owner seat: `.agents/roles/owner.md`.
+> Approved expansion 2026-12-27 (decision 16, Khaled
+> 2026-12-27 20:40 EET); effective on landing. The
+> reserved list below restates existing owner-only
+> practice plus plan §4.2; additions bind on landing.
+> Existing practice governs until this lands; sibling
+> parts effective when their PR lands (merge order #256,
+> #257 before #255, then #258–#264). Owner seat:
+> `.agents/roles/owner.md`.
 
 Never decided or executed by an agent without the owner's
 explicit word for that exact change. Escalate in one line
 with a proposed default, then keep working on everything
 that does not depend on it.
 
-## Reserved decisions (§4.2, DRAFT)
+## Reserved decisions (§4.2, approved decision 16)
 
 - Business logic and product scope, including what outcome
   is in flight and its date.

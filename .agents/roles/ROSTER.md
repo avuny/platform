@@ -12,8 +12,9 @@ changes role.
 
 ## [Owner](owner.md)
 - Khaled (human) — outcome, scope, date, reserved
-  decisions (`20-owner-only.md`), kill/descope. DRAFT
-  role file 2026-12-27, pending Khaled ruling.
+  decisions (`20-owner-only.md`), kill/descope. Role file
+  approved 2026-12-27 (decision 16, Khaled 20:40 EET);
+  effective on landing.
 
 ## [Coordinator](coordinator.md)
 - avuny-agent-013

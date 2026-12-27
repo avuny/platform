@@ -29,7 +29,8 @@ path you will touch. Nearest wins; exceptions are written explicitly.
 
 ## Non-negotiables (details in rules)
 - Identity, evidence, owner-only areas: `.agents/rules/00-identity.md`,
-  `10-evidence.md`, `20-owner-only.md`; owner seat (DRAFT):
+  `10-evidence.md`, `20-owner-only.md`; owner seat
+  (approved, decision 16; effective on landing):
   `.agents/roles/owner.md`
 - Boundaries: products -> packages only, never product -> product;
   universal vs product-specific package homes, promotion at second need;

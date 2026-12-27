@@ -1,6 +1,10 @@
 # Owner
 
-> DRAFT 2026-12-27, pending Khaled ruling — not approved.
+> Approved 2026-12-27 (decision 16, Khaled 2026-12-27
+> 20:40 EET); effective on landing. Existing practice
+> governs until this lands; sibling parts effective when
+> their PR lands (merge order #256, #257 before #255,
+> then #258–#264).
 > Charter text from plan Appendix B. The reserved-decision
 > list lives once in `20-owner-only.md`; this file points
 > there and never copies it.
@@ -29,15 +33,17 @@ changes). Silence is never approval.
 - One daily digest: outcome, what became usable, blockers
   with owners, decisions needed. The owner reads one
   artefact per day, not a board. Digest schema and state
-  rules: `55-state.md` (DRAFT 2026-12-27, pending Khaled
-  ruling); until ruled, current board practice governs.
+  rules: `55-state.md` (approved, decision 16; effective
+  when sibling PR #255 lands); until then, current board
+  practice governs.
 - One decision queue: every reserved decision arrives as
   one line — question, proposed default, cost of delay,
   expiry. The owner answers approve, override or kill.
   Unanswered past expiry, a default applies only where
   the charter pre-authorises it; reserved matters never
   default by silence.
-- Decision SLA (DRAFT values, owner to rule exact):
+- Decision SLA (approved in principle, decision 16;
+  exact values open — owner to rule exact):
   24 hours for blocking decisions, 72 hours for
   non-blocking. Blocker age against SLA is measured and
   reported without blame; it is flow data.
@@ -65,8 +71,9 @@ changes). Silence is never approval.
 - Delegation is by written charter with an authority
   matrix, revocable at any time, and never includes
   reserved decisions. Coordinator charter:
-  `15-coordinator.md` (DRAFT 2026-12-27, pending Khaled
-  ruling); until ruled, existing fleet rules govern.
+  `15-coordinator.md` (approved, decision 16; effective
+  when sibling PR #255 lands); until then, existing fleet
+  rules govern.
 - Owner unavailable past the decision SLA: the current
   outcome proceeds to its next gate and stops there. No
   new outcome starts, no gate is waived.
