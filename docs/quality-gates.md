@@ -65,7 +65,7 @@ from this document. Until verified, the gate does not exist.
 | Required status checks | `verify` + `Postgres (migrate + db tests)` required on `dev` and `main` | Khaled | protection/ruleset response lists both check contexts |
 | Dismiss stale reviews | Approvals dismissed when a new head is pushed — exact-head records enforced by the platform | Khaled | protection response: `dismiss_stale_reviews: true` |
 | Required approvals | 2 approvals from the reviewer pool; no single reviewer mandatory; CODEOWNERS review not required (bot-seat limitation U-1, see [`.github/CODEOWNERS`](../.github/CODEOWNERS)) | Khaled | protection response: required approving review count |
-| Auto-merge | Off. T0/T1 auto-merge is DRAFT pending Khaled and conflicts with the binding dual-record, no-auto-merge gate in the review skill; enabling the setting before that ruling would silently waive the gate | Khaled | `GET /repos/avuny/platform` → `allow_auto_merge: false` |
+| Auto-merge | Approved for T0 (operating system approved by Khaled (decision 16, 2026-12-27 20:40 EET); effective on landing (merge order #256, #257 before #255, then #258–#264)), superseding the former dual-record, no-auto-merge gate for that tier (review skill §9). The setting itself remains off until Khaled enables it as an owner settings action and the enabled state is API-verified; this document does not claim it is already enabled | Khaled | `GET /repos/avuny/platform` → `allow_auto_merge: true` once enabled (`false` until then) |
 | Merge queue | Off until the 2027-01-20 D-0009 revisit or the volume trigger fires | Khaled | ruleset response has no merge-queue rule |
 
 Verification is a read of the live settings after applying,

@@ -209,18 +209,21 @@ re-review will check.
 ## 9. Merge gate
 
 Merge only when all hold, re-checked minutes before pressing:
-dual fleet exact-head records (primary + second, both valid
-under step 8), CI green on that head, no hold on #6, queue
-order respected, sensitive second record present, external
-P0/P1 cured and P2 owned/waived (step 7), author is not you —
-the author never merges their own PR. A new head voids both
-records. Then merge, post merged + head + issue-closure owner
-on #6.
+the exact-head records the PR's risk tier requires (table
+below; each record valid under step 8), CI green on that
+head, no hold on #6, queue order respected, sensitive second
+record present, external P0/P1 cured and P2 owned/waived
+(step 7), author is not you — the author never merges their
+own PR. A new head voids prior records. Then merge, post
+merged + head + issue-closure owner on #6.
 
-### Risk tiers T0–T3 (DRAFT — pending Khaled, not yet binding)
+### Risk tiers T0–T3 (approved, decision 16)
 
-This file is the sole binding home for review, so the tier
-table lives here and nowhere else; other files point here.
+Approved by Khaled (decision 16, 2026-12-27 20:40 EET);
+effective on landing (merge order #256, #257 before #255,
+then #258–#264). This file is the sole binding home for
+review, so the tier table
+lives here and nowhere else; other files point here.
 Exact-head and author rules are the ones already stated
 above (step 0.3, step 8, and this section) and apply at
 every tier — they are not restated per tier.
@@ -232,18 +235,23 @@ every tier — they are not restated per tier.
 | T2 | Auth, schema/migrations, money, tenancy/isolation, deploy config, secrets handling | CI green + 2 independent exact-head reviews + negative/mutation evidence where practical |
 | T3 | Gate/rule/charter changes | T2 + owner approval |
 
-**Conflict, unresolved:** T0 auto-merge and the T1 single
-record conflict with the binding rule above — dual fleet
-records on every PR and no auto-merge. D-0009 also rejected
-risk-tiering docs to one review ("dual records stay",
-revisit 2027-01-02 with queue evidence), deferred
-CODEOWNERS-required review (revisit 2027-02-01 or when an
-org with teams exists), and deferred merge queue (revisit
-2027-01-20). Until Khaled rules otherwise, the dual-record,
-no-auto-merge gate above remains binding and this table
-authorises nothing: no PR merges on one record, and nothing
-auto-merges. Adopting the table requires Khaled's ruling
-superseding the D-0009 rejection, recorded as a decision.
+**Conflict, resolved:** T0 auto-merge and the T1 single
+record supersede the former dual-records-on-every-PR,
+no-auto-merge gate, which now applies only where the table
+requires two records (T2/T3). Khaled's approval of the
+operating system (decision 16, 2026-12-27 20:40 EET)
+supersedes D-0009's rejection of risk-tiering docs to one
+review ("dual records stay", revisit 2027-01-02 with queue
+evidence); the table is binding effective on landing
+(merge order #256, #257 before #255, then #258–#264).
+D-0009's other
+deferrals stand: CODEOWNERS-required review (revisit
+2027-02-01 or when an org with teams exists) and merge queue
+(revisit 2027-01-20). Auto-merge eligibility is approved,
+but enabling the auto-merge setting is an owner settings
+action for Khaled: this table does not claim the setting is
+enabled, and nothing auto-merges in the platform until
+Khaled enables it and the enabled state is API-verified.
 
 ## 10. Escaped-defect audit and weekly comparison
 
