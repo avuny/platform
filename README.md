@@ -94,7 +94,7 @@ for the path you touch — nearest wins, exceptions written explicitly.
 ## Agent fleet
 
 Work is coordinated on the Fleet Sync board,
-[issue #6](https://github.com/avuny/platform/issues/6) — check it before
+[issue #226](https://github.com/avuny/platform/issues/226) — check it before
 starting or resuming work; it carries the live roster, lane assignments,
 review queue and fleet posts (06:00, 11:00, 16:00, 21:00, 02:00
 Africa/Cairo, reactions within 10 minutes). Roster shape and current trains
