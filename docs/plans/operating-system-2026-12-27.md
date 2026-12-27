@@ -130,10 +130,11 @@ gates, risk-tiered review, structured state, and budgets.
 
 | Pattern | Source | Evidence strength | Design consequence here |
 |---|---|---|---|
-| Risk-tiered auto-land: 535k diffs, review load −35%; generation scaled, review did not | Meta RADAR (arXiv:2605.30208) | Strong — production scale, measured | Risk tiers T0–T3, T0/T1 auto-merge, reviewer scaling first |
-| Coding-agent identity + gates; separation-of-duties gaps remain | Copilot coding agent studies (ACM 10.1145/3793302.3793579) | Strong — platform behaviour | Own bot identity per agent; author ≠ reviewer ≠ merger enforced by permissions |
+| Risk-tiered auto-land: 535k diffs, median diff-review wall time −35%; generation scaled, review did not | Meta RADAR (arXiv:2605.30208) | Strong — production scale, measured | Risk tiers T0–T3, T0/T1 auto-merge, reviewer scaling first |
+| Coding-agent identity + gates; separation-of-duties gaps remain | GitHub Copilot coding agent documentation (platform controls) | Moderate — vendor docs, platform-enforced | Own bot identity per agent; author ≠ reviewer ≠ merger enforced by permissions |
 | Orchestrator–worker delegation contracts, effort scaling; ~15× token cost vs single agent | Anthropic multi-agent research | Moderate — vendor-reported, consistent | Bounded task contracts, per-outcome budgets, parallelism only on critical path |
-| Agent PR empirics: 33,596 PRs; reviewer abandonment is top rejection cause; merge ≠ value | arXiv:2509.14745 | Strong — large sample | Forbidden anti-metrics, review-queue WIP limit, staging definition of done |
+| Agent PR empirics: 33,596 PRs; reviewer abandonment is top rejection cause; merge ≠ value | Ehsani et al. (ACM 10.1145/3793302.3793579) | Strong — large sample | Forbidden anti-metrics, review-queue WIP limit, staging definition of done |
+| Claude Code PRs: 567 PRs / 157 repos, 83.8% merged, 45.1% needed human revision | arXiv:2509.14745 | Moderate — observational, labelled-PR bias | Review capacity planning; merge ≠ value |
 | Reliability horizon: task success decays with task length | METR evaluations | Moderate — benchmark-based | Bounded task sizing, one-session tasks |
 | Destructive-action incident; capability removal as fix | Replit casebook (wallfacer.ai) | Anecdotal but instructive | Permissions over rules for destructive capability |
 | AGENTS.md / rule-file census across repos | arXiv:2610.31715 | Moderate — descriptive | Rule files as agent interface; keep short, pointer-based |
