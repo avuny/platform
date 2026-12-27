@@ -85,7 +85,12 @@ jobs:
       #     DATABASE_URL, so the verify job proves it skips and this job
       #     proves what it does.
       - name: Persisted auth flows through the erp/api app
-        run: pnpm --filter @avuny/erp-api test
+        run: |
+          # erp/api imports @avuny/hono/@avuny/logger/@avuny/messaging
+          # (#162), whose exports resolve to dist; build the closure
+          # first or vitest collection fails on a clean checkout.
+          pnpm exec turbo run build --filter=@avuny/erp-api
+          pnpm --filter @avuny/erp-api test
 
       # 2. The test project against that database. Its emptiness check stands
       #    down once a runner has recorded a migration, which is now the case.
