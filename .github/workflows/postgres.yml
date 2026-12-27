@@ -72,12 +72,13 @@ jobs:
       - name: Auth store races against the migrated database
         run: pnpm --filter @avuny/auth test
 
-      # 1b2. The jobs queue integration suite (#140 slice 1): SKIP
-      #     LOCKED claim, fencing, idempotent enqueue and retry
+      # 1b2. The jobs queue + outbox integration suites (#140 slices
+      #     1 + 11B): SKIP LOCKED claim, fencing, idempotent
+      #     enqueue/insert, outbox atomicity/redelivery and retry
       #     bounds against this database. Skips without DATABASE_URL,
       #     which is why it is green in the verify job and only proves
       #     anything here.
-      - name: Jobs queue races against Postgres
+      - name: Jobs queue + outbox races against Postgres
         run: pnpm --filter @avuny/jobs test
 
       # 1c. The persisted auth flow suite in erp/api: the real Hono app, the
@@ -85,7 +86,12 @@ jobs:
       #     DATABASE_URL, so the verify job proves it skips and this job
       #     proves what it does.
       - name: Persisted auth flows through the erp/api app
-        run: pnpm --filter @avuny/erp-api test
+        run: |
+          # erp/api imports @avuny/hono/@avuny/logger/@avuny/messaging
+          # (#162), whose exports resolve to dist; build the closure
+          # first or vitest collection fails on a clean checkout.
+          pnpm exec turbo run build --filter=@avuny/erp-api
+          pnpm --filter @avuny/erp-api test
 
       # 2. The test project against that database. Its emptiness check stands
       #    down once a runner has recorded a migration, which is now the case.

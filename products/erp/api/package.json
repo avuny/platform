@@ -28,18 +28,21 @@
   "dependencies": {
     "@avuny/auth": "workspace:*",
     "@avuny/erp-db": "workspace:*",
+    "@avuny/hono": "workspace:*",
+    "@avuny/logger": "workspace:*",
+    "@avuny/messaging": "workspace:*",
     "@avuny/zod": "workspace:*",
     "@hono/swagger-ui": "^0.5.3",
     "@hono/zod-openapi": "catalog:",
-    "hono": "catalog:"
+    "drizzle-orm": "catalog:",
+    "hono": "catalog:",
+    "pg": "catalog:"
   },
   "devDependencies": {
     "@avuny/tsconfig": "workspace:*",
     "@types/node": "catalog:",
     "@types/pg": "catalog:",
-    "drizzle-orm": "catalog:",
     "eslint": "catalog:",
-    "pg": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

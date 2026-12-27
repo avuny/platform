@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "avuny-erp-api",
+  "main": "src/index.ts",
+  // Implementation date (programme #136 decision 4), recorded in PR #175.
+  "compatibility_date": "2026-12-27",
+  // Named dependency: pg + drizzle-orm/node-postgres (auth stores are
+  // NodePgDatabase-typed). Removal condition: Neon/Hyperdrive client
+  // ruling replaces the Pool in src/index.ts.
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true }
+  // Non-secret vars only, and only once the operator names them:
+  // APP_ENV, MESSAGE_SENDER_MODE, LOG_LEVEL, DOCS_ENABLED,
+  // ALLOWED_ORIGINS. Until APP_ENV + ALLOWED_ORIGINS + the secrets
+  // below exist, parseEnv refuses startup — fail closed by design.
+  // Secrets (wrangler secret put, never vars, never git):
+  // DATABASE_URL, ACCESS_TOKEN_SECRET, ACCESS_TOKEN_KID,
+  // IDENTIFIER_HMAC_SECRET, KEY_VERSION, OTP_SECRET, PROOF_SECRET,
+  // PROOF_KID, RESEND_API_KEY, EMAIL_FROM.
+}

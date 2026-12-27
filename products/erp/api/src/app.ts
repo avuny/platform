@@ -11,6 +11,8 @@ import {
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import { swaggerUI } from "@hono/swagger-ui";
 import { z } from "@avuny/zod";
+import { requestLogger } from "@avuny/hono";
+import type { Logger } from "@avuny/logger";
 import { translateAuthError } from "./intl/auth-messages.js";
 
 // Composition root wiring (books apps/server cleaned: app factory
@@ -65,6 +67,24 @@ export interface ErpApiOtpSignUpDeps {
   now?: () => Date;
 }
 
+/**
+ * Validated-config booleans for the factory (issue #162 slice 7B,
+ * programme #136 decision 2): consumers receive typed booleans from
+ * `parseEnv`, never raw env strings. Fail-closed default: docs are
+ * NOT served unless the entry passes `docsEnabled: true` from
+ * validated config (`DOCS_ENABLED`, default false in the schema).
+ */
+export interface ErpApiAppOptions {
+  docsEnabled?: boolean;
+  /**
+   * Logger constructed by the entry AFTER parseEnv (level from
+   * validated config, #162). When present, requestLogger mounts
+   * first with this logger injected — never the import-time
+   * singleton. Absent in tests that do not assert logging.
+   */
+  logger?: Logger;
+}
+
 export interface ErpApiApp {
   app: OpenAPIHono;
   auth: AuthService;
@@ -77,9 +97,13 @@ export function createErpApiApp(
   authDeps: AuthDeps,
   routeOptions: Omit<AuthRoutesOptions, "translateError"> = {},
   otpSignUpDeps?: ErpApiOtpSignUpDeps,
+  options: ErpApiAppOptions = {},
 ): ErpApiApp {
   const auth = createAuthService(authDeps);
   const app = new OpenAPIHono();
+  if (options.logger) {
+    app.use("*", requestLogger(options.logger));
+  }
   app.route(
     "/",
     createAuthRoutes(auth, { translateError: translateAuthError, ...routeOptions }),
@@ -140,17 +164,22 @@ export function createErpApiApp(
   });
   app.get("/health", (c) => c.json({ ok: true }));
 
-  // OpenAPI docs (books pattern): document built once here, served
-  // as constant bytes; /docs is swagger UI over it.
-  const openApiDocument = JSON.stringify(
-    app.getOpenAPI31Document({
-      openapi: "3.1.0",
-      info: { title: "Avuny ERP API", version: "0.0.0" },
-    }),
-  );
-  app.get("/openapi.json", (c) =>
-    c.body(openApiDocument, 200, { "content-type": "application/json" }),
-  );
-  app.get("/docs", swaggerUI({ url: "/openapi.json" }));
+  // OpenAPI docs (books pattern), gated by validated config
+  // (#162 7B): served only when the entry passes docsEnabled from
+  // parseEnv (DOCS_ENABLED, default false). Ungated docs in every
+  // environment was the fail-open default #136 names. When enabled,
+  // the document is built once here and served as constant bytes.
+  if (options.docsEnabled) {
+    const openApiDocument = JSON.stringify(
+      app.getOpenAPI31Document({
+        openapi: "3.1.0",
+        info: { title: "Avuny ERP API", version: "0.0.0" },
+      }),
+    );
+    app.get("/openapi.json", (c) =>
+      c.body(openApiDocument, 200, { "content-type": "application/json" }),
+    );
+    app.get("/docs", swaggerUI({ url: "/openapi.json" }));
+  }
   return { app, auth, otp, signUp };
 }

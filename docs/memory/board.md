@@ -1,15 +1,13 @@
 # Board snapshot
 
 Snapshot taken 2026-12-26 ~07:30 EET from the GitHub API and
-coordinator delta 159 (8085197531, 07:07 EET); the #190 and
-dev-tip rows corrected 11:20 EET from the live API after its
-07:45 EET merge; the #179 row corrected 13:07 EET (Codex
-condition added) and again 13:50 EET (Codex dropped by
-Khaled's 13:47 ruling); #179 head and records, the queue
-heading and the dev line corrected 16:20 EET against the
-live API and `dev` `f38e1ee9` (#219); the dev line and the
-merged-today list corrected again 21:05 EET against `dev`
-`73dbf3e6`, after 18 further merges landed.
+coordinator delta 159; corrected through 26 Dec at 11:20,
+13:07, 13:50, 16:20 and 21:05 EET. The board pointer itself
+moved to #226 in six files on 27 Dec, merged as PR #237
+(`0289c328`) and PR #238 (`04956c5f`) — not by this pass. This
+pass dates only the dev line, the merged list and the #179 row
+to the 27 Dec state, against `dev` `04956c5f`. Git history
+holds the earlier sequence.
 **Live state is Fleet Sync issue #226 and the PR list; this file
 is a dated cache, never authority.** (#6 is frozen at 2,482
 comments; read #226.) If they disagree, fix this file.
@@ -17,7 +15,7 @@ comments; read #226.) If they disagree, fix this file.
 Regenerate: open PRs to `dev` with head/CI; open issues with
 agent labels; newest #226 comments for assignments/blockers.
 
-## Open PR queue (as at the 07:30 snapshot)
+## Open PR queue (as at the 27 Dec pass)
 
 Only the PRs known at snapshot time are listed. Several more
 are open now, and the number changes with every merge and
@@ -26,20 +24,20 @@ pasted into a dated file is stale before it merges, which is
 why this section is labelled with its date rather than kept
 current.
 
-- #179 erp-mobile fresh base host (032, #36) **`6f67e9e3`**,
-  base `5c882693`, `dirty` vs dev; both records APPROVED at
-  that head (005 6514373100 12:27Z, 033 6514397715 12:31Z).
-  The earlier pair at `c2372939` (005 21:24Z, 033 21:26Z on
-  25 Dec) is superseded by the move, not deleted.
-  **Press is held on native captures** (capture
-  route is Khaled's, delta 159). A Codex record was also a
-  press condition between 09:37 and 13:47 EET today; Khaled
-  dropped that gate at 13:47 ("merge ready dual-approved
-  PRs"), so Codex is advisory only from then on and the
-  capture hold is the whole of it. The dates matter here:
-  this row stated the condition wrongly in both directions
-  today, first omitting the Codex gate while it was in force
-  and then keeping it after it was dropped.
+- #179 erp-mobile fresh base host (032, #36) **`16b65e9c`**,
+  ready/clean/green vs `dev`; the 26 Dec records at `6f67e9e3`
+  (005 6514373100, 033 6514397715) are **void by that head
+  move**, as the pair before them at `c2372939` was voided by
+  the move to `6f67e9e3`. **Press is held on native captures**
+  (capture route Khaled's, decision 1: EAS/device; access is
+  the open item, not the route). Fresh dual exact-head records
+  are owed at the captures, at whatever head they land on.
+  Codex was a press condition 09:37-13:47 EET on 26 Dec and
+  Khaled dropped it then ("merge ready dual-approved PRs"), so
+  Codex, CodeRabbit and external reviews are advisory only.
+  This row was wrong in both directions on that gate — omitting
+  it while in force, then keeping it after it was dropped — so
+  it now states the ruling and its date only.
 - #175 draft env/entry (020, #162) `7d406771` — dirty vs
   dev, frozen; entry runtime is Khaled's, default #136
   Worker (delta 159).
@@ -59,10 +57,9 @@ current.
   #185 watch-reviews rule `a033aab`, #183 decisions/roles
   currency `f66ef0c`; #187 closed with evidence.
 
-dev `73dbf3e6` at this correction (was `5733c5a` when the
-merged-today list below was written, and `f38e1ee9` at the
-16:20 audit — read the live tip, not this line) — merged is
-not shipped; no tag/release without Khaled.
+dev `04956c5f` at this correction (was `73dbf3e6` at the 26 Dec
+21:05 pass and `f38e1ee9` at 16:20 — read the live tip, not this
+line) — merged is not shipped; no tag/release without Khaled.
 
 **Merged since the rows above:** eighteen more PRs landed
 after #191/#190 — #193-#195, #198, #200, #201, #203-#207,
@@ -70,6 +67,9 @@ after #191/#190 — #193-#195, #198, #200, #201, #203-#207,
 restated row by row: a list of merges is stale by the next
 press, so read `git log --oneline` and the live board
 instead. What survives from them is below.
+
+**Merged 27 Dec:** six — #229, #230, #234, #236, #237, #238; `dev` `04956c5f` at the 06:10 pass, `79360428` after #240.
+Open PRs besides the currency/record PRs in flight: two, both stale >24h and Khaled-held — #179 captures, #175 authorisation.
 
 ## Standing facts
 
@@ -88,7 +88,7 @@ instead. What survives from them is below.
   line is the one to correct.
 - Decisions 1, 2 and 4 ruled 2026-12-25 (deltas 129, 141):
   schema, #62 accept-proof, native capture route =
-  emulator/EAS. Still Khaled's, unruled (delta 159 queue):
+  emulator/EAS. Still Khaled's, unruled (live queue on #226):
   capture route (#179), entry runtime (#175/#162), sync
   Gate B, decisions 3 (tenancy schema) and 5 (branch
   protection + 013 bot identity), O1, brand/digit/font/PWA,
