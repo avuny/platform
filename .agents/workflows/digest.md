@@ -30,11 +30,15 @@ Next: <next action on the same outcome>
 "Usable" means staging-verified only; merged-but-unusable
 work is reported as none, never rounded up. Forbidden as
 progress, in the digest or anywhere: PR, commit, comment,
-reaction, or closure counts; agents active; lines of code.
+reaction, or closure counts; agents active; lines of
+code; slices per week; feature/plumbing ratios.
 
 ## Decision expiry check
 
-Before sending, every day:
+Flagged manual until automation exists: nothing surfaces
+expired decisions automatically (§9 automatic surfacing
+is not built). The coordinator performs this scan by
+hand before sending, every day:
 
 1. Scan the [decision queue](decision-queue.md) for items
    past expiry or expiring before the next digest; list

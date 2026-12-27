@@ -56,6 +56,10 @@ bundle alone, fix the bundle — do not blame the agent.
 - One task, one branch from `dev`, no force-push under
   review. Bounded diff: target ≤400 changed lines, hard
   review at 800; larger work is split, never assigned whole.
+  Flagged manual: no automated diff-size check exists;
+  the author checks the diff size before opening the PR
+  and the coordinator checks it at intake, until a check
+  is built and verified — do not claim platform enforcement.
 - Status is state transitions (issue/labels/checks), not
   periodic narration. Notifications fire on transitions
   that need action: review requested, gate failed, blocker

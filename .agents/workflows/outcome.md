@@ -34,7 +34,9 @@ The slice lead decomposes the outcome into tasks that are:
 
 - Independently reviewable, single-owner, dependency-ordered.
 - Bounded diff: target ≤400 changed lines, hard review
-  at 800.
+  at 800 (flagged manual: no automated diff-size check
+  exists; checked by hand at intake — see
+  [lane](lane.md) step 4).
 - Sized so a competent agent finishes in one session with
   verifiable evidence; larger work is split, never
   assigned whole.

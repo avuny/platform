@@ -42,8 +42,12 @@ Every reserved decision arrives as one line:
 - Gate overrides are recorded the same way, with reason
   and expiry — never silent.
 - Decisions with environmental assumptions (runtime,
-  driver, provider) carry review triggers; expired
-  decisions surface in the digest automatically.
+  driver, provider) carry review triggers. Flagged
+  manual: expired decisions do NOT surface automatically
+  yet — no such automation exists. Until it is built and
+  verified, the coordinator scans the register by hand in
+  the digest expiry check ([digest](digest.md)) and lists
+  every expired or trigger-fired decision there.
 - One home each: rules state what, decisions record why,
   specs define behaviour, plans sequence work. Link,
   never copy.
