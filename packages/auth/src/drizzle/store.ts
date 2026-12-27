@@ -381,6 +381,44 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
       return rows.length;
     },
 
+    // S3: revoke and audit in one transaction. The audit row is written
+    // for the row this transaction actually changed, so a failure rolls
+    // both back and a retry cannot audit the same revocation twice
+    // (plan 4.1, D-AUTH-02).
+    async revokeSessionAudited({ identityId, sessionId, reason, now, event }) {
+      return db.transaction(async (tx) => {
+        const { rows } = await tx.execute(sql`
+          update auth_sessions set revoked_at = ${now.toISOString()}, revoke_reason = ${reason}
+          where id = ${sessionId} and identity_id = ${identityId} and revoked_at is null
+          returning id`);
+        if (rows.length === 0) {
+          const existing = await tx.execute(sql`
+            select identity_id, revoked_at from auth_sessions where id = ${sessionId} limit 1`);
+          const row = existing.rows[0] as Row | undefined;
+          if (!row || String(row.identity_id) !== identityId) return "missing";
+          return "already";
+        }
+        await writeAudit(tx as never, event);
+        return "revoked";
+      });
+    },
+
+    // S3: the same for every live session of an identity. The audited set
+    // is the returned set, not a separate snapshot, so no session can be
+    // revoked without its row and none can be audited twice.
+    async revokeAllSessionsAudited({ identityId, reason, now, event }) {
+      return db.transaction(async (tx) => {
+        const { rows } = await tx.execute(sql`
+          update auth_sessions set revoked_at = ${now.toISOString()}, revoke_reason = ${reason}
+          where identity_id = ${identityId} and revoked_at is null
+          returning id`);
+        for (const row of rows) {
+          await writeAudit(tx as never, { ...event, sessionId: String((row as Row).id) });
+        }
+        return rows.length;
+      });
+    },
+
     async setIdentityStatus(identityId, status, now) {
       const { rows } = await db.execute(sql`
         update auth_identities set status = ${status},

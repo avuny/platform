@@ -186,6 +186,90 @@ describe("sign out everywhere (S3)", () => {
   });
 });
 
+describe("revocation audit (S3, external review 8106998266)", () => {
+  it("audits exactly the sessions sign-out-all revokes, with no cap on the audited set", async () => {
+    const { mem, service, signIn } = await setup();
+    const caller = await signIn();
+    // More live sessions than the old snapshot cap: the previous
+    // implementation audited a 1,000-row snapshot taken before the
+    // revoke, so sessions past it were revoked with no evidence at all.
+    const idleExpiresAt = new Date(Date.now() + 3_600_000);
+    const absoluteExpiresAt = new Date(Date.now() + 86_400_000);
+    for (let i = 0; i < 1_001; i += 1) {
+      await mem.store.createSession({
+        identityId: caller.identityId,
+        expectedSecurityVersion: 1,
+        platform: "web",
+        idleExpiresAt,
+        absoluteExpiresAt,
+        ip: null,
+        userAgent: null,
+        refreshTokenHash: `hash-${i}`,
+      });
+    }
+
+    const result = await service.signOutAllSessions({
+      accessToken: caller.accessToken, ip: null, userAgent: null,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    const audited = mem.audit.filter(
+      (event) => event.eventType === "auth.sign_out" &&
+        (event.metadata as { scope?: string } | undefined)?.scope === "all",
+    );
+    // 1,002 live sessions (the caller's own plus the seeded 1,001), and
+    // one audit row for each - the audited set is the revoked set.
+    expect(result.data.revoked).toBe(1_002);
+    expect(audited).toHaveLength(result.data.revoked);
+    expect(new Set(audited.map((event) => event.sessionId)).size).toBe(result.data.revoked);
+  });
+
+  it("writes exactly one audit row when two revokes of the same session race", async () => {
+    const { mem, service, signIn } = await setup();
+    const caller = await signIn();
+    const target = await signIn("mobile");
+
+    const [a, b] = await Promise.all([
+      service.revokeSession({
+        accessToken: caller.accessToken, sessionId: target.sessionId,
+        ip: null, userAgent: null,
+      }),
+      service.revokeSession({
+        accessToken: caller.accessToken, sessionId: target.sessionId,
+        ip: null, userAgent: null,
+      }),
+    ]);
+    expect(a.ok).toBe(true);
+    expect(b.ok).toBe(true);
+
+    const audited = mem.audit.filter(
+      (event) => event.eventType === "auth.sign_out" &&
+        (event.metadata as { scope?: string } | undefined)?.scope === "one" &&
+        event.sessionId === target.sessionId,
+    );
+    // Only the call that changed the row audits it; the loser writes
+    // nothing, so a double revoke cannot double-audit.
+    expect(audited).toHaveLength(1);
+  });
+
+  it("answers a malformed session id with the same 401 as an unknown one", async () => {
+    const { app, signIn } = await setup();
+    const caller = await signIn();
+    const headers = { authorization: `Bearer ${caller.accessToken}` };
+
+    const malformed = await app.request("/auth/sessions/not-a-uuid", { method: "DELETE", headers });
+    const unknown = await app.request(
+      "/auth/sessions/00000000-0000-7000-8000-000000000000",
+      { method: "DELETE", headers },
+    );
+    expect(malformed.status).toBe(401);
+    expect(unknown.status).toBe(401);
+    // Same body, not merely the same status: the two are indistinguishable.
+    expect(await malformed.json()).toEqual(await unknown.json());
+  });
+});
+
 describe("session routes (S3)", () => {
   it("serves the list, revokes one by id, and signs out everywhere over HTTP", async () => {
     const { app, signIn } = await setup();

@@ -465,6 +465,27 @@ withDatabase("erp/api auth flows against the migrated schema", () => {
     expect(pendingRows.rows[0].n).toBe(1);
   });
 
+  it("answers a malformed session id the same way as a valid unknown one", async () => {
+    // S3 external review 8106998266 P1: the session id is compared with a
+    // uuid column, so a non-uuid reached Postgres, raised an invalid-UUID
+    // error and answered 500 - a distinguishable answer that broke the
+    // anti-probe contract the handler was built around. Against the real
+    // schema it must be the same 401 an unknown valid uuid gets.
+    const signIn = await app.request("/auth/sign-in", json({ identifier, password }));
+    expect(signIn.status).toBe(200);
+    const { accessToken } = (await signIn.json()) as { accessToken: string };
+    const headers = { authorization: `Bearer ${accessToken}` };
+
+    const malformed = await app.request("/auth/sessions/not-a-uuid", { method: "DELETE", headers });
+    const unknown = await app.request(
+      "/auth/sessions/00000000-0000-7000-8000-000000000000",
+      { method: "DELETE", headers },
+    );
+    expect(malformed.status).toBe(401);
+    expect(unknown.status).toBe(401);
+    expect(await malformed.json()).toEqual(await unknown.json());
+  });
+
   it("refuses further verifies of a verified challenge without counting them", async () => {
     const fresh = "verified-refusal@example.com";
     const send = await app.request("/auth/send-otp", json({ identifier: fresh, purpose: "SIGN_UP" }));

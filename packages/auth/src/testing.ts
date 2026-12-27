@@ -153,6 +153,30 @@ export function createMemoryAuthStore(deps: {
       }
       return n;
     },
+    // S3: audit and revoke together. The audit rows are pushed before the
+    // revocation and a throwing sink aborts the whole call, which is the
+    // in-memory shape of the transaction the drizzle adapter runs.
+    async revokeSessionAudited({ identityId, sessionId, reason, now, event }) {
+      const session = sessions.get(sessionId);
+      if (!session || session.identityId !== identityId) return "missing";
+      if (session.revokedAt) return "already";
+      audit.push(event);
+      session.revokedAt = now;
+      session.revokeReason = reason;
+      return "revoked";
+    },
+    async revokeAllSessionsAudited({ identityId, reason, now, event }) {
+      const live = [...sessions.values()]
+        .filter((s) => s.identityId === identityId && !s.revokedAt);
+      for (const session of live) {
+        audit.push({ ...event, sessionId: session.id });
+      }
+      for (const session of live) {
+        session.revokedAt = now;
+        session.revokeReason = reason;
+      }
+      return live.length;
+    },
     async setIdentityStatus(identityId, status) {
       const i = identities.get(identityId);
       if (!i) return null;

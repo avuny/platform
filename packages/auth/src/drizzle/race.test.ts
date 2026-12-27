@@ -270,6 +270,51 @@ withDatabase("drizzle store races against Postgres", () => {
     expect(rows.every((row) => row.identityId === mine)).toBe(true);
   });
 
+  it("writes one audit row per revocation, in the same transaction", async () => {
+    // S3 external review 8106998266: the audit used to be written after
+    // the revoke, from a separate call, so a failure left a revoked
+    // session with no evidence and a retry could audit it twice. Here the
+    // first call revokes and audits; the second finds the row already
+    // revoked and writes nothing.
+    const store = createDrizzleAuthStore(db as never);
+    const identityId = await seedIdentity(client);
+    const sessionId = "44444444-4444-4444-8444-444444444444";
+    await client.query(
+      `insert into auth_sessions (
+         id, identity_id, platform, authenticated_at,
+         idle_expires_at, absolute_expires_at, created_at
+       ) values ($1, $2, 'web', now(), now() + interval '1 hour', now() + interval '1 day', now())`,
+      [sessionId, identityId],
+    );
+    const now = new Date("2026-12-27T00:00:00Z");
+    const event = {
+      eventType: "auth.sign_out", outcome: "success" as const,
+      subjectIdentityId: identityId, sessionId,
+      ipAddress: null, userAgent: null, requestId: null,
+      metadata: { scope: "one" },
+    };
+
+    const first = await store.revokeSessionAudited({
+      identityId, sessionId, reason: "revoked_by_user", now, event,
+    });
+    expect(first).toBe("revoked");
+    const second = await store.revokeSessionAudited({
+      identityId, sessionId, reason: "revoked_by_user", now, event,
+    });
+    expect(second).toBe("already");
+
+    const audits = await client.query(
+      "select count(*)::int as n from auth_audit_events where event_type = 'auth.sign_out'",
+    );
+    expect(audits.rows[0].n).toBe(1);
+    const revoked = await client.query(
+      "select revoked_at, revoke_reason from auth_sessions where id = $1",
+      [sessionId],
+    );
+    expect(revoked.rows[0].revoked_at).not.toBeNull();
+    expect(revoked.rows[0].revoke_reason).toBe("revoked_by_user");
+  });
+
   it("creates one account when two sign-ups race for the same identifier", async () => {
     const signUp = createDrizzleSignUpStore(db as never);
     const otp = createDrizzleOtpStore(db as never);

@@ -100,6 +100,35 @@ export interface AuthStore {
   retireRefreshToken(id: string, now: Date): Promise<boolean>;
   revokeSession(sessionId: string, reason: string, now: Date): Promise<void>;
   revokeAllSessions(identityId: string, reason: string, now: Date): Promise<number>;
+  /**
+   * S3: revoke one session of the identity and write its success-audit
+   * row in the same transaction, so a failed audit cannot leave a
+   * revocation with no evidence and a retry cannot audit the same
+   * revocation twice (plan 4.1, D-AUTH-02). `revoked` only for the call
+   * that changed the row, `already` when the caller's own session was
+   * already revoked, `missing` when the id is not a session of this
+   * identity - so the service can answer an unknown or foreign id with
+   * the same refusal without ever writing an audit row for it.
+   */
+  revokeSessionAudited(input: {
+    identityId: string;
+    sessionId: string;
+    reason: string;
+    now: Date;
+    event: AuditEventInput;
+  }): Promise<"revoked" | "already" | "missing">;
+  /**
+   * S3: revoke every live session of the identity and write one success
+   * audit row per revoked session in the same transaction. Returns the
+   * number of rows revoked, which is exactly the set audited - the audit
+   * is not written from a separate, capped snapshot.
+   */
+  revokeAllSessionsAudited(input: {
+    identityId: string;
+    reason: string;
+    now: Date;
+    event: Omit<AuditEventInput, "sessionId">;
+  }): Promise<number>;
   setIdentityStatus(
     identityId: string,
     status: Identity["status"],
