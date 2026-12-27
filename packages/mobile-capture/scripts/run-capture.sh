@@ -14,6 +14,7 @@
 #   CAPTURE_API_LEVEL     Android API level (default: 34)
 #   CAPTURE_SYSTEM_IMAGE  sdkmanager image (default: system-images;android-34;default;x86_64)
 #   CAPTURE_BOOT_TIMEOUT  seconds to wait for boot (default: 240)
+#   CAPTURE_DEVICE_WAIT   seconds to wait for the device to register (default: 120)
 #
 # Artifacts (uploaded by the workflow, always):
 #   index.md              every cell with its locale, scheme and images
@@ -32,6 +33,7 @@ AVD_NAME="${CAPTURE_AVD_NAME:-capture34}"
 API_LEVEL="${CAPTURE_API_LEVEL:-34}"
 SYSTEM_IMAGE="${CAPTURE_SYSTEM_IMAGE:-system-images;android-${API_LEVEL};default;x86_64}"
 BOOT_TIMEOUT="${CAPTURE_BOOT_TIMEOUT:-240}"
+DEVICE_WAIT="${CAPTURE_DEVICE_WAIT:-120}"
 EMULATOR_PORT="${CAPTURE_EMULATOR_PORT:-5554}"
 SERIAL="emulator-${EMULATOR_PORT}"
 
@@ -44,6 +46,10 @@ log() { printf '== %s\n' "$*"; }
 # The config is validated before anything expensive happens, and again by
 # the index step at the end, so a bad cell cannot masquerade as a bad run.
 node "$CLI" validate --config "$CONFIG"
+# The locale and scheme on each cell are config labels. The flow has to
+# assert that state on the device, or the index would print a claim the
+# run never checked. Fail here, before the build, not in the review.
+node "$CLI" verify-flows --config "$CONFIG"
 eval "$(node "$CLI" env --config "$CONFIG")"
 
 log "app: $CAP_APP ($CAP_APP_DIR) package: $CAP_PACKAGE_NAME"
@@ -57,9 +63,12 @@ export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/c
 # --- emulator prerequisites ------------------------------------------------
 # The hosted ubuntu image ships /dev/kvm but not a kvm group the runner
 # user belongs to; without read/write on it the x86_64 image runs under
-# pure software emulation and the boot times out. The r/w test is the real
-# gate - `emulator -accel-check` needs the emulator binary, which is
-# installed a few lines later.
+# pure software emulation and the boot times out.
+#
+# This gate proves the device node exists and the runner can use it. It
+# does NOT prove acceleration works: that needs `emulator -accel-check`,
+# which needs the emulator binary, so it runs right after the SDK install
+# below and before the AVD or the boot.
 log "check emulator prerequisites"
 {
   echo "== /dev/kvm =="
@@ -92,6 +101,16 @@ if [ ! -x "$ANDROID_HOME/emulator/emulator" ]; then
   exit 1
 fi
 
+# Permission on /dev/kvm is not acceleration. This is the check that fails
+# fast on a runner where the node is usable but KVM does not accelerate,
+# instead of spending the boot timeout to learn the same thing.
+log "acceleration check"
+if ! "$ANDROID_HOME/emulator/emulator" -accel-check > "$ARTIFACTS/accel-check.txt" 2>&1; then
+  echo "emulator -accel-check failed: this runner cannot accelerate the emulator" >&2
+  cat "$ARTIFACTS/accel-check.txt" >&2 || true
+  exit 1
+fi
+
 log "create AVD ${AVD_NAME}"
 echo no | avdmanager create avd --force -n "$AVD_NAME" --package "$SYSTEM_IMAGE" --device pixel_7 > "$ARTIFACTS/avd-create.log" 2>&1
 
@@ -116,7 +135,7 @@ if [ ! -d "$CAP_APP_DIR/android" ]; then
 fi
 
 log "assemble release APK"
-( cd "$CAP_APP_DIR/android" && ./gradlew --no-daemon assembleRelease )
+( cd "$CAP_APP_DIR/android" && ./gradlew --no-daemon "$CAP_GRADLE_TASK" )
 
 # The release block in the RN gradle template signs with the debug config, so
 # the expected name is app-release.apk; a project that overrides that emits
@@ -145,7 +164,24 @@ EMULATOR_PID=$!
 cleanup() { adb -s "$SERIAL" emu kill 2>/dev/null || true; kill "$EMULATOR_PID" 2>/dev/null || true; }
 trap cleanup EXIT
 
-adb wait-for-device
+# Bounded: a device that never registers (crashed emulator, bad AVD, image
+# mismatch) must cost a couple of minutes, not the whole job timeout. The
+# process check runs here too, so a dead emulator is reported as dead
+# rather than as a device that never appeared.
+log "wait for device $SERIAL"
+deadline=$(( $(date +%s) + DEVICE_WAIT ))
+until adb -s "$SERIAL" get-state 2>/dev/null | grep -q device; do
+  if [ "$(date +%s)" -ge "$deadline" ]; then
+    echo "device $SERIAL did not register within ${DEVICE_WAIT}s - see $ARTIFACTS/emulator.log" >&2
+    tail -40 "$ARTIFACTS/emulator.log" >&2 || true
+    exit 1
+  fi
+  if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
+    echo "emulator process exited before registering a device - see $ARTIFACTS/emulator.log" >&2
+    exit 1
+  fi
+  sleep 3
+done
 deadline=$(( $(date +%s) + BOOT_TIMEOUT ))
 until [ "$(adb -s "$SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; do
   if [ "$(date +%s)" -ge "$deadline" ]; then
@@ -173,6 +209,8 @@ adb -s "$SERIAL" install -r "$CAP_APK_PATH"
   echo "app: $CAP_APP ($CAP_APP_DIR)"
   echo "package: $CAP_PACKAGE_NAME"
   echo "apk: $CAP_APK_PATH"
+  echo "gradle task: $CAP_GRADLE_TASK"
+  echo "artifact: $CAP_ARTIFACT_NAME"
   echo "system image: $SYSTEM_IMAGE"
   echo "api level: $API_LEVEL"
   adb -s "$SERIAL" shell getprop ro.build.version.release || true

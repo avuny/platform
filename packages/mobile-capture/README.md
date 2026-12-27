@@ -19,6 +19,10 @@ The harness owns the emulator, the run, and the artifact layout:
 - `src/config.ts` — the config contract, validated before anything
   expensive runs. A capture set that silently drops Arabic or dark fails
   the config, not the review.
+- `src/flows.ts` — the flow contract. Each cell names the strings its flow
+  must assert on the device; `verify-flows` runs before the build, so a
+  cell whose flow never asserts its locale or scheme fails there instead
+  of producing a screenshot the index would mislabel.
 - `src/artifacts.ts` — one directory per cell plus `index.md` naming every
   image with its locale, scheme and flow.
 - `.github/workflows/mobile-capture.yml` — the reusable workflow
@@ -27,9 +31,10 @@ The harness owns the emulator, the run, and the artifact layout:
 The app supplies only:
 
 1. **A capture config** (`capture.config.json`) naming its app dir, package
-   id, APK path, build/prebuild commands, optional seed, and its cells.
-2. **One Maestro flow per cell** that reaches that cell's state and calls
-   `takeScreenshot`.
+   id, APK path, build/prebuild commands, optional gradle task and seed,
+   and its cells.
+2. **One Maestro flow per cell** that reaches that cell's state, asserts
+   the strings the cell declares in `expect`, and calls `takeScreenshot`.
 3. **Fixtures and a seed**, if reaching a cell needs data or a session.
 
 Nothing in the generic half names an app. If a file here mentions one app,
@@ -40,10 +45,12 @@ that is the bug.
 The whole reusability claim, as a checklist:
 
 - [ ] Add `capture.config.json` beside the app's `package.json` with
-      `app`, `appDir`, `packageName`, `apkPath`, `build`, `prebuild`.
+      `app`, `appDir`, `packageName`, `apkPath`, `build`, `prebuild`, and
+      `gradleTask` if the app's release task is not `assembleRelease`.
 - [ ] Add one flow per cell under `e2e-capture/`, named in the config, each
-      ending in `takeScreenshot`. Cells must cover `en`/`ar` × `light`/`dark`
-      — the config rejects anything less.
+      asserting the strings its cell declares in `expect` and ending in
+      `takeScreenshot`. Cells must cover `en`/`ar` x `light`/`dark` - the
+      config rejects anything less.
 - [ ] Make every cell reachable on the shipped head without seeded state,
       or add a `seed` command that creates what the cells need.
 - [ ] Add `android.package` to the app's `app.json` so prebuild has a
@@ -51,8 +58,11 @@ The whole reusability claim, as a checklist:
 - [ ] Add a caller workflow next to `erp-mobile-capture.yml`:
       `uses: ./.github/workflows/mobile-capture.yml` with `config:` pointing
       at that app's `capture.config.json`.
-- [ ] Name the new caller in the pull-request `paths:` filter so the job
-      runs on that app's changes.
+- [ ] Name the new caller in the pull-request `paths:` filter, **and
+      include `packages/mobile-capture/**` plus
+      `.github/workflows/mobile-capture.yml` and the caller itself**, so a
+      harness change re-runs that app's captures. Omitting those is the
+      trap: the app would never capture again after the harness moved.
 
 That is the whole adoption: one config, one flow per cell, one caller
 workflow. No edits inside this package.
@@ -61,9 +71,14 @@ workflow. No edits inside this package.
 
 ```bash
 pnpm --filter @avuny/mobile-capture build
-CAPTURE_CONFIG=products/<product>/mobile/capture.config.json \
+CAPTURE_CONFIG=<path to that app's capture.config.json> \
   bash packages/mobile-capture/scripts/run-capture.sh
 ```
+
+The config path is the app's own, for example the one this repository
+already has beside its first caller. The script takes it from
+`CAPTURE_CONFIG` and derives everything else from the config, which is why
+nothing here needs editing for a second app.
 
 Requires an Android SDK, an accelerated emulator (`/dev/kvm`), Java 17 and
 Maestro on `PATH`. The run leaves `capture-artifacts/` with the index, the
@@ -92,3 +107,9 @@ name the images inspected.
   substitution.
 - **No store credentials, no device.** The emulator path needs neither.
   TestFlight/Play uploads and real-device runs are a different job.
+- **The Android build is the app's.** The harness runs `gradleTask` in
+  `appDir/android` and installs the APK at `apkPath`; it does not fix an
+  app whose dependencies do not resolve or whose release task differs.
+- **What the KVM gate proves.** That `/dev/kvm` exists and the runner user
+  can use it. Acceleration is proved separately by `emulator
+  -accel-check`, which runs before the AVD is created.

@@ -10,10 +10,34 @@ const config: CaptureConfig = parseCaptureConfig({
   build: [],
   prebuild: [],
   cells: [
-    { name: "en-light", locale: "en", scheme: "light", flow: "e2e-capture/en-light.yaml" },
-    { name: "en-dark", locale: "en", scheme: "dark", flow: "e2e-capture/en-dark.yaml" },
-    { name: "ar-light", locale: "ar", scheme: "light", flow: "e2e-capture/ar-light.yaml" },
-    { name: "ar-dark", locale: "ar", scheme: "dark", flow: "e2e-capture/ar-dark.yaml" },
+    {
+      name: "en-light",
+      locale: "en",
+      scheme: "light",
+      flow: "e2e-capture/en-light.yaml",
+      expect: ["Sign in", "Theme: Light"],
+    },
+    {
+      name: "en-dark",
+      locale: "en",
+      scheme: "dark",
+      flow: "e2e-capture/en-dark.yaml",
+      expect: ["Sign in"],
+    },
+    {
+      name: "ar-light",
+      locale: "ar",
+      scheme: "light",
+      flow: "e2e-capture/ar-light.yaml",
+      expect: ["Sign in"],
+    },
+    {
+      name: "ar-dark",
+      locale: "ar",
+      scheme: "dark",
+      flow: "e2e-capture/ar-dark.yaml",
+      expect: ["Sign in"],
+    },
   ],
 });
 
@@ -41,6 +65,7 @@ describe("renderIndex", () => {
     expect(markdown).toContain("## ar-dark — ar, dark");
     expect(markdown).not.toContain("notes.txt");
     expect(markdown).toContain("2 cell(s), 2 screenshot(s)");
+    expect(markdown).toContain("Asserted on the device before capture: `Sign in`, `Theme: Light`");
   });
 
   it("says so when a cell produced nothing", () => {

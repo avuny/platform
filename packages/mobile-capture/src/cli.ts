@@ -15,10 +15,12 @@ import {
   type IndexFile,
 } from "./artifacts.js";
 import { CaptureConfigError, parseCaptureConfigJson, type CaptureConfig } from "./config.js";
+import { flowProblems } from "./flows.js";
 
 const usage = `mobile-capture — native capture harness
 
-  mobile-capture validate --config <path>
+  mobile-capture validate     --config <path>
+  mobile-capture verify-flows --config <path>
   mobile-capture env      --config <path>
   mobile-capture commands --config <path> --phase build|prebuild|seed
   mobile-capture cells    --config <path>
@@ -52,6 +54,29 @@ const main = (argv: readonly string[]): number => {
         );
         return 0;
       }
+      case "verify-flows": {
+        const config = load(argv);
+        const problems: string[] = [];
+        for (const cell of config.cells) {
+          const path = resolve(config.appDir, cell.flow);
+          let text: string;
+          try {
+            text = readFileSync(path, "utf8");
+          } catch {
+            problems.push(`${cell.name}: flow not found at ${config.appDir}/${cell.flow}`);
+            continue;
+          }
+          problems.push(...flowProblems(cell, text));
+        }
+        if (problems.length > 0) {
+          process.stderr.write(`${problems.join("\n")}\n`);
+          return 1;
+        }
+        process.stdout.write(
+          `ok: ${config.cells.length} cell(s) assert their locale and scheme on the device\n`,
+        );
+        return 0;
+      }
       case "env": {
         const config = load(argv);
         const lines = [
@@ -60,6 +85,7 @@ const main = (argv: readonly string[]): number => {
           `CAP_PACKAGE_NAME=${config.packageName}`,
           `CAP_APK_PATH=${config.apkPath}`,
           `CAP_ARTIFACT_NAME=${artifactName(config)}`,
+          `CAP_GRADLE_TASK=${config.gradleTask}`,
         ];
         process.stdout.write(`${lines.join("\n")}\n`);
         return 0;

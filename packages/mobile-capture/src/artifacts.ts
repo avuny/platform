@@ -40,6 +40,12 @@ export const renderIndex = (config: CaptureConfig, found: readonly IndexFile[]):
   lines.push("capture flow named beside it, on this run's head. Inspect them; a green run");
   lines.push("with no image named is not a review.");
   lines.push("");
+  lines.push(
+    "The locale and scheme on each cell are the config's labels. What the run checked is that",
+  );
+  lines.push("the flow asserted the strings listed for that cell on the device before it took the");
+  lines.push("screenshot: a flow that does not assert them fails the run before the build starts.");
+  lines.push("");
 
   let total = 0;
   for (const { cell, files } of found) {
@@ -48,6 +54,10 @@ export const renderIndex = (config: CaptureConfig, found: readonly IndexFile[]):
     lines.push(`## ${cell.name} — ${cell.locale}, ${cell.scheme}`);
     lines.push("");
     lines.push(`Flow: \`${cell.flow}\``);
+    lines.push("");
+    lines.push(
+      `Asserted on the device before capture: ${cell.expect.map((text) => `\`${text}\``).join(", ")}`,
+    );
     lines.push("");
     if (shots.length === 0) {
       lines.push("_No screenshots produced by this cell._");

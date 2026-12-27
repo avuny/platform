@@ -21,6 +21,14 @@ export interface CaptureCell {
   readonly scheme: CaptureScheme;
   /** Maestro flow path, relative to the app directory. */
   readonly flow: string;
+  /**
+   * Strings the flow must assert on the device before it takes the
+   * screenshot. This is what makes the locale and scheme labels mean
+   * something: the index prints them from the config, and the only thing
+   * that turns a label into a fact is the flow asserting that state on
+   * the running app.
+   */
+  readonly expect: readonly string[];
 }
 
 export interface CaptureConfig {
@@ -36,6 +44,8 @@ export interface CaptureConfig {
   readonly build: readonly string[];
   /** Commands run inside the app directory to produce the native project. */
   readonly prebuild: readonly string[];
+  /** Gradle task that builds the APK. Defaults to assembleRelease. */
+  readonly gradleTask: string;
   /** Optional command run once before the cells, with CAPTURE_ARTIFACTS set. */
   readonly seed?: string;
   /** The capture list. Order is the order the run drives them. */
@@ -106,6 +116,13 @@ export const parseCaptureConfig = (value: unknown): CaptureConfig => {
   const prebuild = asStringList(value.prebuild);
   if (prebuild === undefined) problems.push("prebuild: array of commands (may be empty)");
 
+  let gradleTask = "assembleRelease";
+  if (value.gradleTask !== undefined) {
+    const parsed = asString(value.gradleTask);
+    if (parsed === undefined) problems.push("gradleTask: must be a non-empty string when present");
+    else gradleTask = parsed;
+  }
+
   let seed: string | undefined;
   if (value.seed !== undefined) {
     seed = asString(value.seed);
@@ -145,12 +162,27 @@ export const parseCaptureConfig = (value: unknown): CaptureConfig => {
         problems.push(`${at}.flow: must be relative to the app dir with no '..'`);
       }
 
-      if (name !== undefined && locale !== undefined && scheme !== undefined && flow !== undefined) {
+      const expectStrings = asStringList(raw.expect);
+      if (expectStrings === undefined || expectStrings.length === 0) {
+        problems.push(
+          `${at}.expect: at least one string the flow asserts on the device (locale and scheme are labels until the flow proves them)`,
+        );
+      }
+
+      if (
+        name !== undefined &&
+        locale !== undefined &&
+        scheme !== undefined &&
+        flow !== undefined &&
+        expectStrings !== undefined &&
+        expectStrings.length > 0
+      ) {
         cells.push({
           name,
           locale: locale as CaptureLocale,
           scheme: scheme as CaptureScheme,
           flow,
+          expect: expectStrings,
         });
       }
     });
@@ -177,6 +209,7 @@ export const parseCaptureConfig = (value: unknown): CaptureConfig => {
     apkPath: apkPath as string,
     build: build as string[],
     prebuild: prebuild as string[],
+    gradleTask,
     ...(seed === undefined ? {} : { seed }),
     cells,
   };

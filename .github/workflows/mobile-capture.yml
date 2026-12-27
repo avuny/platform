@@ -14,7 +14,7 @@ on:
         required: true
         type: string
       artifact_name:
-        description: Artifact name override (default derived from the package id)
+        description: Artifact name override (default is the harness's name for the app's package id, read from the config)
         required: false
         type: string
         default: ""
@@ -81,11 +81,22 @@ jobs:
       - name: Run the capture
         run: bash packages/mobile-capture/scripts/run-capture.sh
 
+      # One owner for the artifact name: the harness derives it from the
+      # config's package id, and the upload reads it rather than inventing
+      # a second name. `mobile-capture-<run number>` told a reviewer nothing
+      # about which app the artifact belonged to.
+      - name: Resolve artifact name
+        if: always()
+        id: capture
+        run: |
+          name="$(node packages/mobile-capture/dist/cli.js env --config "$CAPTURE_CONFIG"             | sed -n 's/^CAP_ARTIFACT_NAME=//p')"
+          echo "name=${name:-mobile-capture-unknown}" >> "$GITHUB_OUTPUT"
+
       - name: Upload captures
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ inputs.artifact_name != '' && inputs.artifact_name || format('mobile-capture-{0}', github.run_number) }}
+          name: ${{ inputs.artifact_name != '' && inputs.artifact_name || steps.capture.outputs.name }}
           path: capture-artifacts/
           retention-days: 30
 

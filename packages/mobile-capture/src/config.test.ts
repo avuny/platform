@@ -9,10 +9,34 @@ const valid = {
   build: ["pnpm --filter @avuny/example-mobile... build"],
   prebuild: ["pnpm --filter @avuny/example-mobile exec expo prebuild --platform android --no-install"],
   cells: [
-    { name: "en-light", locale: "en", scheme: "light", flow: "e2e-capture/en-light.yaml" },
-    { name: "en-dark", locale: "en", scheme: "dark", flow: "e2e-capture/en-dark.yaml" },
-    { name: "ar-light", locale: "ar", scheme: "light", flow: "e2e-capture/ar-light.yaml" },
-    { name: "ar-dark", locale: "ar", scheme: "dark", flow: "e2e-capture/ar-dark.yaml" },
+    {
+      name: "en-light",
+      locale: "en",
+      scheme: "light",
+      flow: "e2e-capture/en-light.yaml",
+      expect: ["Sign in"],
+    },
+    {
+      name: "en-dark",
+      locale: "en",
+      scheme: "dark",
+      flow: "e2e-capture/en-dark.yaml",
+      expect: ["Sign in"],
+    },
+    {
+      name: "ar-light",
+      locale: "ar",
+      scheme: "light",
+      flow: "e2e-capture/ar-light.yaml",
+      expect: ["Sign in"],
+    },
+    {
+      name: "ar-dark",
+      locale: "ar",
+      scheme: "dark",
+      flow: "e2e-capture/ar-dark.yaml",
+      expect: ["Sign in"],
+    },
   ],
 };
 
@@ -32,6 +56,23 @@ describe("parseCaptureConfig", () => {
     expect(config.cells).toHaveLength(4);
     expect(config.packageName).toBe("com.example.app");
     expect(config.seed).toBeUndefined();
+  });
+
+  it("defaults the gradle task and keeps an override", () => {
+    expect(parseCaptureConfig(valid).gradleTask).toBe("assembleRelease");
+    expect(parseCaptureConfig({ ...valid, gradleTask: "assembleProductionRelease" }).gradleTask).toBe(
+      "assembleProductionRelease",
+    );
+  });
+
+  it("rejects a cell that asserts nothing, because its label would be unproven", () => {
+    const problems = problemsOf({
+      ...valid,
+      cells: valid.cells.map((cell, index) =>
+        index === 0 ? { ...cell, expect: [] } : cell,
+      ),
+    });
+    expect(problems.some((problem) => problem.startsWith("cells[0].expect:"))).toBe(true);
   });
 
   it("keeps an optional seed command", () => {
@@ -83,7 +124,9 @@ describe("parseCaptureConfig", () => {
   it("rejects an unknown locale and an empty cell list", () => {
     const problems = problemsOf({
       ...valid,
-      cells: [{ name: "fr-light", locale: "fr", scheme: "light", flow: "f.yaml" }],
+      cells: [
+        { name: "fr-light", locale: "fr", scheme: "light", flow: "f.yaml", expect: ["Hi"] },
+      ],
     });
     expect(problems).toContain("cells[0].locale: must be one of en, ar");
     expect(problemsOf({ ...valid, cells: [] })).toContain(
