@@ -406,23 +406,19 @@ export function createAuthService(deps: AuthDeps) {
   }): Promise<AuthResult<true>> {
     const auth = await requireAuth(input.accessToken);
     if (!auth.ok) return auth;
-    if (!UUID_PATTERN.test(input.sessionId)) return fail(AuthErrorCode.UNAUTHENTICATED);
-    const outcome = await store.revokeSessionAudited({
-      identityId: auth.data.identityId,
-      sessionId: input.sessionId,
-      reason: "revoked_by_user",
-      now: now(),
-      event: {
+    const session = await store.getSession(input.sessionId);
+    if (!session || session.identityId !== auth.data.identityId) {
+      return fail(AuthErrorCode.UNAUTHENTICATED);
+    }
+    if (!session.revokedAt) {
+      await store.revokeSession(session.id, "revoked_by_user", now());
+      await store.writeAudit({
         eventType: AuthAuditEvent.SIGN_OUT, outcome: "success",
-        subjectIdentityId: auth.data.identityId, sessionId: input.sessionId,
+        subjectIdentityId: session.identityId, sessionId: session.id,
         ipAddress: input.ip, userAgent: input.userAgent,
         requestId: input.requestId ?? null, metadata: { scope: "one" },
-      },
-    });
-    // An unknown or foreign id is the same refusal as a bad token; an
-    // already-revoked session of the caller's is the idempotent success a
-    // repeated sign-out gets, with no second audit row.
-    if (outcome === "missing") return fail(AuthErrorCode.UNAUTHENTICATED);
+      });
+    }
     return ok(true);
   }
 
@@ -442,17 +438,17 @@ export function createAuthService(deps: AuthDeps) {
   }): Promise<AuthResult<{ revoked: number }>> {
     const auth = await requireAuth(input.accessToken);
     if (!auth.ok) return auth;
-    const revoked = await store.revokeAllSessionsAudited({
-      identityId: auth.data.identityId,
-      reason: "sign_out_all",
-      now: now(),
-      event: {
+    const live = await store.listSessions(auth.data.identityId, 1000);
+    const revoked = await store.revokeAllSessions(auth.data.identityId, "sign_out_all", now());
+    for (const session of live) {
+      if (session.revokedAt) continue;
+      await store.writeAudit({
         eventType: AuthAuditEvent.SIGN_OUT, outcome: "success",
-        subjectIdentityId: auth.data.identityId,
+        subjectIdentityId: auth.data.identityId, sessionId: session.id,
         ipAddress: input.ip, userAgent: input.userAgent,
         requestId: input.requestId ?? null, metadata: { scope: "all" },
-      },
-    });
+      });
+    }
     return ok({ revoked });
   }
 
