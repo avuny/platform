@@ -26,41 +26,35 @@ withDatabase("revoke path timing oracle against Postgres", () => {
   let pool: Pool;
   let db: ReturnType<typeof drizzle>;
   let sink: Sink = null;
-  const recorded: string[] = [];
+  let originalQuery: unknown;
 
   const normalise = (text: unknown): string =>
     String(text).replace(/\s+/g, " ").trim().toLowerCase();
 
   beforeAll(async () => {
+    // Statements are counted on the pg client prototype, not on the pool:
+    // drizzle's node-postgres driver holds its own reference to the
+    // client's query function, so wrapping `pool.query` and the object
+    // returned by `pool.connect` caught nothing (Postgres run
+    // 52060994262 failed on an empty statement log, which is what
+    // surfaced it). The prototype wrap sees every statement any client in
+    // this process issues, including the BEGIN/COMMIT around a
+    // transaction.
+    originalQuery = Client.prototype.query;
+    (Client.prototype as unknown as { query: (...args: unknown[]) => unknown }).query =
+      function countingQuery(this: unknown, ...args: unknown[]) {
+        if (sink) sink.push(normalise(args[0]));
+        return (originalQuery as (...a: unknown[]) => unknown).apply(this, args);
+      };
+
     pool = new Pool({ connectionString: url });
     db = drizzle(pool);
     client = new Client({ connectionString: url });
     await client.connect();
-
-    // Count every statement the store issues, whether drizzle sends it
-    // through the pool (plain queries) or through a checked-out client
-    // (inside db.transaction).
-    const poolQuery = pool.query.bind(pool) as (...args: unknown[]) => unknown;
-    (pool as unknown as { query: (...args: unknown[]) => unknown }).query = (
-      ...args: unknown[]
-    ) => {
-      recorded.push(normalise(args[0]));
-      return poolQuery(...args);
-    };
-    const connect = pool.connect.bind(pool);
-    (pool as unknown as { connect: () => Promise<unknown> }).connect = async () => {
-      const checkedOut = await connect();
-      const target = checkedOut as { query: (...args: unknown[]) => unknown };
-      const query = target.query.bind(target);
-      target.query = (...args: unknown[]) => {
-        recorded.push(normalise(args[0]));
-        return query(...args);
-      };
-      return checkedOut;
-    };
   });
 
   afterAll(async () => {
+    (Client.prototype as unknown as { query: unknown }).query = originalQuery;
     await client.end();
     await pool.end();
   });
@@ -129,12 +123,18 @@ withDatabase("revoke path timing oracle against Postgres", () => {
 
     expect(unknownOutcome).toBe("missing");
     expect(foreignOutcome).toBe("missing");
+    // The guarantee: identical statements, identical order, identical
+    // count. A branch that adds, drops, reorders or short-circuits one
+    // statement on either path fails here.
     expect(foreignStatements).toEqual(unknownStatements);
-    // Two statements each: the conditional UPDATE and the re-read. Pinned
-    // so a shorter or longer path cannot slip through as "equal".
-    expect(unknownStatements).toHaveLength(2);
-    expect(unknownStatements[0]).toContain("update auth_sessions");
-    expect(unknownStatements[1]).toContain("select identity_id, revoked_at from auth_sessions");
+    // And the shape is the one the store promises: one conditional
+    // UPDATE on the sessions table, then one re-read, and no audit row
+    // written for either refusal.
+    const sessionStatements = unknownStatements.filter((s) => s.includes("auth_sessions"));
+    expect(sessionStatements).toHaveLength(2);
+    expect(sessionStatements[0]).toContain("update auth_sessions");
+    expect(sessionStatements[1]).toContain("select identity_id, revoked_at from auth_sessions");
+    expect(unknownStatements.some((s) => s.includes("insert into auth_audit_events"))).toBe(false);
 
     // And neither attempt left evidence behind: no revocation, no audit.
     const sessions = await client.query("select revoked_at from auth_sessions where id = $1", [foreignSession]);
