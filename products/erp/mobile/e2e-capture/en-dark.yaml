@@ -1,0 +1,10 @@
+# en / dark cell: two taps on the theme entry reach dark.
+appId: com.avuny.erp
+---
+- launchApp:
+    clearState: true
+- assertVisible: "Sign in"
+- tapOn: "Theme: System"
+- tapOn: "Theme: Light"
+- assertVisible: "Theme: Dark"
+- takeScreenshot: en-dark-01-sign-in

@@ -1,0 +1,64 @@
+import { describe, expect, it } from "vitest";
+import { artifactName, emptyCells, renderIndex } from "./artifacts.js";
+import { parseCaptureConfig, type CaptureConfig } from "./config.js";
+
+const config: CaptureConfig = parseCaptureConfig({
+  app: "@avuny/example-mobile",
+  appDir: "products/example/mobile",
+  packageName: "com.example.app",
+  apkPath: "products/example/mobile/app-release.apk",
+  build: [],
+  prebuild: [],
+  cells: [
+    { name: "en-light", locale: "en", scheme: "light", flow: "e2e-capture/en-light.yaml" },
+    { name: "en-dark", locale: "en", scheme: "dark", flow: "e2e-capture/en-dark.yaml" },
+    { name: "ar-light", locale: "ar", scheme: "light", flow: "e2e-capture/ar-light.yaml" },
+    { name: "ar-dark", locale: "ar", scheme: "dark", flow: "e2e-capture/ar-dark.yaml" },
+  ],
+});
+
+const cell = (name: string) => {
+  const found = config.cells.find((c) => c.name === name);
+  if (!found) throw new Error(`fixture is missing cell ${name}`);
+  return found;
+};
+
+describe("artifactName", () => {
+  it("derives a stable name from the package id", () => {
+    expect(artifactName(config)).toBe("mobile-capture-com-example-app");
+  });
+});
+
+describe("renderIndex", () => {
+  it("names every cell with its locale, scheme, flow and images", () => {
+    const markdown = renderIndex(config, [
+      { cell: cell("en-light"), files: ["sign-in.png", "notes.txt"] },
+      { cell: cell("ar-dark"), files: ["home.png"] },
+    ]);
+    expect(markdown).toContain("## en-light — en, light");
+    expect(markdown).toContain("Flow: `e2e-capture/en-light.yaml`");
+    expect(markdown).toContain("- [sign-in.png](en-light/sign-in.png)");
+    expect(markdown).toContain("## ar-dark — ar, dark");
+    expect(markdown).not.toContain("notes.txt");
+    expect(markdown).toContain("2 cell(s), 2 screenshot(s)");
+  });
+
+  it("says so when a cell produced nothing", () => {
+    const markdown = renderIndex(config, [
+      { cell: cell("en-light"), files: [] },
+      { cell: cell("ar-dark"), files: ["home.png"] },
+    ]);
+    expect(markdown).toContain("_No screenshots produced by this cell._");
+  });
+});
+
+describe("emptyCells", () => {
+  it("names the cells that produced no screenshot", () => {
+    expect(
+      emptyCells([
+        { cell: cell("en-light"), files: ["sign-in.png"] },
+        { cell: cell("ar-dark"), files: [] },
+      ]),
+    ).toEqual(["ar-dark"]);
+  });
+});

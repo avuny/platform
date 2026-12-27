@@ -1,0 +1,127 @@
+#!/usr/bin/env node
+// The CLI the workflow and the runner script talk to. It is deliberately
+// small and single-purpose: read the app's config, print what the shell
+// needs, and write the artifact index. No emulator work happens here —
+// that stays in scripts/run-capture.sh, where the device lives.
+
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import {
+  ARTIFACT_INDEX,
+  artifactName,
+  cellDir,
+  emptyCells,
+  renderIndex,
+  type IndexFile,
+} from "./artifacts.js";
+import { CaptureConfigError, parseCaptureConfigJson, type CaptureConfig } from "./config.js";
+
+const usage = `mobile-capture — native capture harness
+
+  mobile-capture validate --config <path>
+  mobile-capture env      --config <path>
+  mobile-capture commands --config <path> --phase build|prebuild|seed
+  mobile-capture cells    --config <path>
+  mobile-capture index    --config <path> --dir <artifact dir> [--allow-empty]
+`;
+
+const flag = (argv: readonly string[], name: string): string | undefined => {
+  const at = argv.indexOf(`--${name}`);
+  return at === -1 ? undefined : argv[at + 1];
+};
+
+const load = (argv: readonly string[]): CaptureConfig => {
+  const path = flag(argv, "config");
+  if (path === undefined) throw new Error("--config is required");
+  return parseCaptureConfigJson(readFileSync(resolve(path), "utf8"));
+};
+
+const main = (argv: readonly string[]): number => {
+  const command = argv[0];
+  if (command === undefined || command === "--help" || command === "-h") {
+    process.stdout.write(usage);
+    return 0;
+  }
+
+  try {
+    switch (command) {
+      case "validate": {
+        const config = load(argv);
+        process.stdout.write(
+          `ok: ${config.app} — ${config.cells.length} cell(s), ${config.appDir}\n`,
+        );
+        return 0;
+      }
+      case "env": {
+        const config = load(argv);
+        const lines = [
+          `CAP_APP=${config.app}`,
+          `CAP_APP_DIR=${config.appDir}`,
+          `CAP_PACKAGE_NAME=${config.packageName}`,
+          `CAP_APK_PATH=${config.apkPath}`,
+          `CAP_ARTIFACT_NAME=${artifactName(config)}`,
+        ];
+        process.stdout.write(`${lines.join("\n")}\n`);
+        return 0;
+      }
+      case "commands": {
+        const config = load(argv);
+        const phase = flag(argv, "phase");
+        let list: readonly string[] | undefined;
+        if (phase === "build") list = config.build;
+        else if (phase === "prebuild") list = config.prebuild;
+        else if (phase === "seed") list = config.seed === undefined ? [] : [config.seed];
+        if (list === undefined) throw new Error("--phase must be build, prebuild or seed");
+        process.stdout.write(list.map((entry) => `${entry}\n`).join(""));
+        return 0;
+      }
+      case "cells": {
+        const config = load(argv);
+        for (const cell of config.cells) {
+          process.stdout.write(`${cell.name}\t${cell.locale}\t${cell.scheme}\t${cell.flow}\n`);
+        }
+        return 0;
+      }
+      case "index": {
+        const config = load(argv);
+        const dir = flag(argv, "dir");
+        if (dir === undefined) throw new Error("--dir is required");
+        const root = resolve(dir);
+        const found: IndexFile[] = config.cells.map((cell) => {
+          const path = join(root, cellDir(cell));
+          let files: string[] = [];
+          try {
+            files = readdirSync(path);
+          } catch {
+            files = [];
+          }
+          return { cell, files };
+        });
+        const markdown = renderIndex(config, found);
+        mkdirSync(dirname(join(root, ARTIFACT_INDEX)), { recursive: true });
+        writeFileSync(join(root, ARTIFACT_INDEX), markdown, "utf8");
+        const empty = emptyCells(found);
+        if (empty.length > 0) {
+          process.stderr.write(
+            `no screenshots produced by: ${empty.join(", ")} — the run does not count as evidence\n`,
+          );
+          return argv.includes("--allow-empty") ? 0 : 1;
+        }
+        process.stdout.write(`index written: ${join(root, ARTIFACT_INDEX)}\n`);
+        return 0;
+      }
+      default:
+        process.stderr.write(`unknown command: ${command}\n${usage}`);
+        return 2;
+    }
+  } catch (error) {
+    if (error instanceof CaptureConfigError) {
+      process.stderr.write(`${error.message}\n`);
+      return 1;
+    }
+    process.stderr.write(`${(error as Error).message}\n`);
+    return 1;
+  }
+};
+
+process.exitCode = main(process.argv.slice(2));

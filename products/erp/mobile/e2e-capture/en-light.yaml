@@ -1,0 +1,12 @@
+# en / light cell. The sign-in shell is the only screen this host has
+# pre-auth, and it carries the language and theme entries (#36), so both
+# axes are reachable on the shipped head without seeded state.
+appId: com.avuny.erp
+---
+- launchApp:
+    clearState: true
+- assertVisible: "Sign in"
+# Theme cycles system -> light -> dark; one tap lands on light.
+- tapOn: "Theme: System"
+- assertVisible: "Theme: Light"
+- takeScreenshot: en-light-01-sign-in

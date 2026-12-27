@@ -1,0 +1,17 @@
+# ar / light cell. Arabic is persisted on the first tap and applied on the
+# next boot (I18nManager.forceRTL needs a reload), so the flow relaunches
+# rather than assuming the switch is live - the same rule the host states.
+appId: com.avuny.erp
+---
+- launchApp:
+    clearState: true
+- assertVisible: "Sign in"
+- tapOn: "العربية"
+- stopApp
+- launchApp
+- assertVisible: "تسجيل الدخول"
+# Theme label is Arabic now, and names the current mode.
+- tapOn:
+    text: "المظهر: .*"
+- assertVisible: "المظهر: فاتح"
+- takeScreenshot: ar-light-01-sign-in

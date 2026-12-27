@@ -1,0 +1,16 @@
+# ar / dark cell: Arabic, then two theme taps to reach dark.
+appId: com.avuny.erp
+---
+- launchApp:
+    clearState: true
+- assertVisible: "Sign in"
+- tapOn: "العربية"
+- stopApp
+- launchApp
+- assertVisible: "تسجيل الدخول"
+- tapOn:
+    text: "المظهر: .*"
+- tapOn:
+    text: "المظهر: .*"
+- assertVisible: "المظهر: داكن"
+- takeScreenshot: ar-dark-01-sign-in
