@@ -5,9 +5,17 @@ appId: com.avuny.erp
 ---
 - launchApp:
     clearState: true
+# A cold start after clearState re-extracts and re-runs the bundle; on a
+# loaded emulator that can take longer than a fixed short wait, and a timeout
+# here is indistinguishable from a real failure (run 52185122528: ar-light's
+# first assertion timed out at 30s, and the hierarchy captured moments later
+# showed the sign-in screen). Wait for the screen to settle, then for the
+# screen, with room to spare.
+- waitForAnimationToEnd:
+    timeout: 15000
 - extendedWaitUntil:
     visible: "Sign in"
-    timeout: 30000
+    timeout: 60000
 - tapOn: "العربية"
 # The copy switches live, before the reload: assert it here so a tap that
 # missed is a failure at the tap, not a mystery after the relaunch.
@@ -19,7 +27,7 @@ appId: com.avuny.erp
 - launchApp
 - extendedWaitUntil:
     visible: "تسجيل الدخول"
-    timeout: 30000
+    timeout: 60000
 - assertVisible: "تسجيل الدخول"
 # Theme label is Arabic now, and names the current mode.
 - tapOn:
