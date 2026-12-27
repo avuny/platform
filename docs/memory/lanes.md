@@ -1,8 +1,8 @@
 # Lanes
 
-Dated 2026-12-26. Live assignments are on Fleet Sync #226; this
-file is the roster shape and current trains at snapshot time
-(2026-12-26, 07:07 EET coordinator delta 159, 8085197531).
+Dated 2026-12-27 06:10 EET (was 2026-12-26 07:07 EET). Live
+assignments are on Fleet Sync #226; this file is the roster shape
+and current trains at that snapshot.
 Roster home is `.agents/roles/ROSTER.md`.
 
 ## Roster
@@ -44,52 +44,45 @@ Roster home is `.agents/roles/ROSTER.md`.
   ordinary PRs coordinator-routed (Khaled 2026-12-25,
   D-0009); roster home is `.agents/roles/ROSTER.md`.
 
-## Current trains (2026-12-26, 07:07 EET, delta 159;
-corrected 11:20 EET from the live API and delta 168; #179
-and #202 rows corrected 13:07 EET to name the Codex condition,
-and again 13:50 EET after Khaled dropped that gate at 13:47;
-train rows corrected 16:20 EET against the live API and the
-039 row again 16:31 EET after 025's exact-head review, #219)
+## Current trains (2026-12-27 06:10 EET, from the 06:00 fleet
+post's lane audit and the live API; rows rewritten in the 27 Dec
+currency pass — 26 Dec history lives in git, not here)
 
 Only trains verified at snapshot; every other lane's live
 assignment is on Fleet Sync #226, which wins over this file.
 
-- 005/025/033: reviewer queues; #190 merged `ec3e36a`
-  (07:45); #179 both APPROVED at **`6f67e9e3`** (005
-  6514373100, 033 6514397715), press held on native captures
-  (Khaled's capture route). The Codex record was a second
-  condition between 09:37 and 13:47 EET; Khaled dropped that
-  gate at 13:47, so Codex is advisory only.
-- 009: #202 closed 14:57 EET (PR #203 `f24cb87b`), #219
-  closed 17:58 EET (PR #221 `acfd841b`), both on merged-tree
-  evidence. Docs/memory currency (21:00 EET fleet post
-  8100849361) merged 22:15:06 EET, PR #224 `4a021955` ->
-  `090b4f0b`, verified on the merged tree. Current train:
-  pointer cure from the 27 Dec re-audit (six files still name
-  #6), PR by 06:00 EET. Gate: dual exact-head records plus
-  green CI; Codex advisory since Khaled's 13:47 ruling.
-- 011: PR #190 **merged `ec3e36a`** (07:45, non-author
-  press); #10/#11 stay open on the deployable entry leg
-  (#162/PR #175) — the persisted HTTP-over-Postgres leg is
-  proven in-repo, a running process is not.
+- 005/025/033: reviewer queues (#68/#40/#19); #179 `16b65e9c`
+  ready/clean/green, capture-held (decision 1), the `6f67e9e3`
+  records void by the head move, fresh dual records owed at the
+  captures. 27 Dec presses: 005 on #230/#236/#237/#238, 025 on
+  #234. Sampled re-review audits due 16:10 EET; Codex advisory.
+- 009: #202 and #219 closed 26 Dec on merged-tree evidence
+  (#203 `f24cb87b`, #221 `acfd841b`); #224 docs/memory currency
+  merged 22:15:06 EET; 27 Dec pointer cure #237 `0289c328` and
+  #238 `04956c5f`, both verified on the merged trees. Current
+  train: this currency slice, PR #239 (039 + 005), 27 Dec
+  state in `board.md` and this file. Gate: dual exact-head
+  records plus green CI; Codex advisory since Khaled's 13:47.
+- 011: #190 `ec3e36a` and #230 (auth S3 sessions) `17da700`
+  merged; #10 closure-evidence pack (8111399021) is the issue
+  record, indexed by PR #240 `7871487f` (033 + 005, merged);
+  #10 closure itself stays decision 7.
 - 013: coordination only; fleet posts, deltas, audits.
 - 020: #162 env/entry draft PR #175 `7d406771` dirty/frozen;
-  entry runtime Khaled's, default #136 Worker.
-- 024: #188 erp-contracts prep merged `e99b28e`; #53 stays
-  open for the remaining vertical-slice legs.
-- 030: #191 mobile-ui board audit merged `cf8d93c`; #65
-  stays open on the native-captures leg.
-- 032: #189 persisted sign-up rig prep merged `d075a7b`;
-  #83 stays open on persisted tier + native captures;
-  PR #179 at `6f67e9e3` press held on captures (Codex
-  advisory since the 13:47 ruling).
-- 039: #192 **closed** 07:00Z; #199 **closed** 12:58Z on
-  merged `8d2425a`; #210 **closed** 14:18Z on merged PR #212
-  (`f38e1ee9`); #211 **closed** 12:11Z as not planned. Live
-  lane **#197** alone, its remaining criterion the CodeRabbit
-  post-merge trigger proof, blocked on Khaled because
-  CodeRabbit skips bot-authored PRs. Assistant-reviewer
-  records as routed.
+  entry runtime Khaled's, decision 2 (authorisation).
+- 024: #188 merged `e99b28e`; #39 role-gated auth shell + EN/AR
+  RTL captures gated on decision 2; #53 behind #36.
+- 030: #191 `cf8d93c` merged; #65 Storybook board config +
+  web-rendered proof — build cure done locally, rebase onto
+  `04956c5f` owed, PR 16:10 / merged 21:10 EET (025 + 005).
+- 032: #189 merged `d075a7b`; #179 `16b65e9c` ready/clean/
+  green, capture-held on EAS access (decision 1); #83 mobile
+  leg follows the captures.
+- 039: #192, #199, #210, #211 all closed 26 Dec. Live lane
+  **#197** closure slice, PR 16:10 / merged+closed 21:10 EET
+  (025 + 005), conditional on decision 14 (documented blocker
+  evidence) or an eligible-author trigger; assistant-reviewer
+  records as routed, sampled audit due 16:10 EET.
 
 ## Lane rules
 
