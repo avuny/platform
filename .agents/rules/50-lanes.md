@@ -52,7 +52,8 @@ A full queue stops intake. Stopping is the system working.
 - Branch discipline: one task, one branch from the integration branch (`dev`), no force-push under
   review. Integration serialises through the merge queue once that platform setting is enabled; this
   rule states the discipline, the platform enforces it.
-- Ownership: CODEOWNERS maps every path to a seat; unowned paths are a defect in the repo, fixed at
+- Ownership: CODEOWNERS maps every path to an entry (a routing placeholder while bot seats
+  cannot be named owners, U-1); a path with no entry is a defect in the repo, fixed at
   intake. If your work merged, close your own issue with evidence linked. Merge is not done for an
   outcome; done is the named workflow completed on staging (evidence rules).
 
