@@ -1,4 +1,20 @@
 # Single-owner packages; product lanes own their product.
+#
+# Bot-seat limitation (U-1): fleet seats are GitHub App bots,
+# not users or teams, so a bot seat cannot be named as a code
+# owner here and cannot satisfy a CODEOWNERS-required review.
+# Every entry therefore names @avuny as the only nameable
+# owner. That entry is a routing placeholder, not a reviewer
+# assignment: review routing stays with the coordinator and
+# the review skill (.agents/skills/review/SKILL.md), and
+# CODEOWNERS-required review stays off until an org with
+# teams exists (D-0009, revisit 2027-02-01). Do not invent
+# teams or bot handles to fill this file.
+#
+# Path-ownership defect rule: every path in the repo maps to
+# an owning seat. An unowned path is a defect, fixed at
+# intake — a PR that adds a new top-level, package, or
+# product path adds its CODEOWNERS line in the same PR.
 packages/sync/ @avuny
 packages/ui-tokens/ @avuny
 packages/web-ui/ @avuny

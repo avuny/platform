@@ -217,6 +217,34 @@ the author never merges their own PR. A new head voids both
 records. Then merge, post merged + head + issue-closure owner
 on #6.
 
+### Risk tiers T0–T3 (DRAFT — pending Khaled, not yet binding)
+
+This file is the sole binding home for review, so the tier
+table lives here and nowhere else; other files point here.
+Exact-head and author rules are the ones already stated
+above (step 0.3, step 8, and this section) and apply at
+every tier — they are not restated per tier.
+
+| Tier | Change class | Gate |
+|---|---|---|
+| T0 | Docs, comments, generated files | CI green, auto-merge eligible |
+| T1 | Ordinary code, tests, UI | CI green + 1 independent exact-head review |
+| T2 | Auth, schema/migrations, money, tenancy/isolation, deploy config, secrets handling | CI green + 2 independent exact-head reviews + negative/mutation evidence where practical |
+| T3 | Gate/rule/charter changes | T2 + owner approval |
+
+**Conflict, unresolved:** T0 auto-merge and the T1 single
+record conflict with the binding rule above — dual fleet
+records on every PR and no auto-merge. D-0009 also rejected
+risk-tiering docs to one review ("dual records stay",
+revisit 2027-01-02 with queue evidence), deferred
+CODEOWNERS-required review (revisit 2027-02-01 or when an
+org with teams exists), and deferred merge queue (revisit
+2027-01-20). Until Khaled rules otherwise, the dual-record,
+no-auto-merge gate above remains binding and this table
+authorises nothing: no PR merges on one record, and nothing
+auto-merges. Adopting the table requires Khaled's ruling
+superseding the D-0009 rejection, recorded as a decision.
+
 ## 10. Escaped-defect audit and weekly comparison
 
 - Coordinator re-audits a random sample of merged PRs every day
