@@ -200,7 +200,7 @@ export function createPostgresJobQueue(
       const { rows } = await executor.query<JobRow>(
         `update jobs_jobs
          set status = case
-               when $4 or attempts >= max_attempts then 'dead' else 'pending' end,
+               when $4 or attempts >= max_attempts then 'dead'::jobs_job_status else 'pending'::jobs_job_status end,
              run_at = case
                when $4 or attempts >= max_attempts then run_at
                else $5::timestamptz
@@ -240,7 +240,7 @@ export function createPostgresJobQueue(
       // being reclaimed in a loop (poison handling, decision 4).
       const { rows } = await executor.query<{ id: string }>(
         `update jobs_jobs
-         set status = case when attempts >= max_attempts then 'dead' else 'pending' end,
+         set status = case when attempts >= max_attempts then 'dead'::jobs_job_status else 'pending'::jobs_job_status end,
              lease_owner = null, lease_expires_at = null,
              last_error = case
                when attempts >= max_attempts
