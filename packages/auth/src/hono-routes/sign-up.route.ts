@@ -22,9 +22,13 @@ import {
   authErrorHttpStatus,
   type AuthResult,
 } from "../errors.js";
-import { getClientIp, getClientPlatform, resolveClientPlatform } from "../hono.js";
 import { authPolicy } from "../rules.js";
-import type { SignUpService } from "./service.js";
+import type { SignUpService } from "../signup/service.js";
+import {
+  getClientIp,
+  getClientPlatform,
+  resolveClientPlatform,
+} from "./route-deps.js";
 
 // Sign-up route (plan 4.4, books apps/server auth/hono-routes/sign-up).
 // 201 with the session tokens, and the refresh token leaves by exactly
