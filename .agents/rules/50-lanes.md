@@ -1,27 +1,21 @@
 # Lanes
 
-Status: DRAFT pending Khaled's approval. The repeals below
-are proposed, not in force: until Khaled rules and this
-lands, the cadence text on `dev` governs. Do not merge or
-apply this draft on silence, relay, or precedent.
+Status: DRAFT pending Khaled's approval. The repeals below are proposed, not in force: until Khaled
+rules and this lands, the cadence text on `dev` governs. Do not merge or apply this draft on silence
+or precedent.
 
-## Seats and parking
+## Lane definition, seats and parking
 
-- Core seats: coordinator, slice lead, builders as the
-  outcome requires, reviewers, merger (event-driven).
-- Seats activate by WIP need, not by agent availability.
-  An agent without a task on the active outcome is parked:
-  no lanes, no reactions, no heartbeat obligations, no
-  speculative preparation.
-- Parking is reversible in one assignment. Parked agents
-  are an asset (fresh context, review capacity), not a
-  problem to solve with invented work. Idle is a valid,
-  honest state; nobody is assigned work to stay busy.
-- One agent holds one role per outcome. Role changes
-  happen between outcomes, never mid-PR.
-- Blocked is one line naming blocker, owner, need, and
-  proposed default, recorded in structured state.
-  Owner-only items escalate per `20-owner-only.md`.
+- A lane is a vertical feature (db + api + screen) in one product, or one package change with all
+  consumers green. Shared packages are single-owner; queue changes, never edit concurrently.
+- Core seats: coordinator, slice lead, builders as the outcome requires, reviewers, merger (event-
+  driven). Seats activate by WIP need, not agent availability. An agent without a task on the active
+  outcome is parked: no lanes, reactions, heartbeat obligations, or speculative preparation. Parking
+  is reversible in one assignment; parked agents are fresh context and review capacity, not a
+  problem to solve with invented work. Idle is a valid, honest state.
+- One agent holds one role per outcome; role changes happen between outcomes, never mid-PR. Blocked
+  is one line naming blocker, owner, need, and proposed default, in structured state. Owner-only
+  items escalate per `20-owner-only.md`.
 
 ## WIP limits
 
@@ -38,81 +32,79 @@ A full queue stops intake. Stopping is the system working.
 
 ## Pull assignment and expiry
 
-- Assignment is pull-based from the ready queue, matched
-  by capability tags, CODEOWNERS ownership, current load
-  (WIP limits above), and conflict locks below.
-  Automation proposes; the coordinator confirms exceptions.
-- Assignment records: task, agent identity, branch, lock
-  set, expected evidence, expiry. Expired assignments
-  return to the queue automatically; the context bundle
-  transfers with the task.
-- Pending decisions, not invented here: the capability-tag
-  vocabulary, and CODEOWNERS seat routing (GitHub Apps
-  cannot be CODEOWNERS). Until ruled, the coordinator
-  records tags and routing explicitly on the assignment.
+- Assignment is pull-based from the ready queue, matched by capability tags, CODEOWNERS ownership,
+  current load (WIP limits above), and conflict locks below. Automation proposes; coordinator
+  confirms exceptions.
+- Assignment records: task, agent identity, branch, lock set, expected evidence, expiry. Expired
+  assignments return to the queue automatically; the context bundle transfers with the task.
+- Pending decisions, not invented here: capability-tag vocabulary, and CODEOWNERS seat routing
+  (GitHub Apps cannot be CODEOWNERS). Until ruled, the coordinator records tags and routing on the
+  assignment.
 
 ## Locks, duplicates, branches
 
-- Shared-file locks: tasks declare shared surfaces
-  (rules, registries, generated files, root config,
-  lockfile). One active lock per surface; queueing is
-  visible in structured state. Lock-register storage is
-  undecided; until ruled, the assignment record carries
-  the lock set and is the register.
-- Duplicate detection: intake checks open PRs/issues and
-  recent merges for overlapping paths/titles before
-  assignment. A duplicate is an assignment failure, not
-  a reviewer catch.
-- Branch discipline: one task, one branch from the
-  integration branch (`dev`), no force-push under review.
-  Integration serialises through the merge queue once
-  that platform setting is enabled; this rule states the
-  discipline, the platform enforces it.
-- Ownership: CODEOWNERS maps every path to a seat;
-  unowned paths are a defect in the repo, fixed at intake.
-- If your work merged, close your own issue with evidence
-  linked. Merge is not done for an outcome; done is the
-  named workflow completed on staging (evidence rules).
+- Shared-file locks: tasks declare shared surfaces (rules, registries, generated files, root config,
+  lockfile). One active lock per surface; queueing is visible in structured state. Shared-package
+  changes queue behind the single owner the same way, never concurrent edits. Lock-register storage
+  is undecided; until ruled, the assignment record carries the lock set and is the register.
+- Duplicate detection: intake checks open PRs/issues and recent merges for overlapping paths/titles
+  before assignment. A duplicate is an assignment failure, not a reviewer catch.
+- Branch discipline: one task, one branch from the integration branch (`dev`), no force-push under
+  review. Integration serialises through the merge queue once that platform setting is enabled; this
+  rule states the discipline, the platform enforces it.
+- Ownership: CODEOWNERS maps every path to a seat; unowned paths are a defect in the repo, fixed at
+  intake. If your work merged, close your own issue with evidence linked. Merge is not done for an
+  outcome; done is the named workflow completed on staging (evidence rules).
+
+## Review routing, cover, press/hold
+
+- Routing: the coordinator routes each PR to independent reviewers by risk tier and CODEOWNERS
+  ownership, recording routing in structured state (seat routing is blocked on the CODEOWNERS/bot
+  limitation above, so the record names the seats until ruled).
+- Cover: every routed review names a cover reviewer. If the primary is unavailable past the review
+  SLA, cover takes the exact-head review without re-routing delay; cover is never the author, and
+  the record names who actually reviewed which head.
+- Press/hold: press only when all gates pass on the exact head; a hold is never silent — it names
+  blocker, owner, proposed default and expiry in structured state. Current press/hold practice
+  governs until the merge queue exists (deferred under D-0009, revisit 2027-01-20); gates plus merge
+  queue then replace press/hold decisions. No auto-merge until ruled and enabled as a setting.
+
+## Board successor and freeze
+
+- Current: Fleet Sync #226 is the successor board; #6 is frozen history. Check #226 before starting
+  or resuming work until Khaled rules the DRAFT state replacement.
+- Freeze procedure: when a board freezes (comment limit or unusable), the coordinator opens the
+  successor, posts the successor pointer on the old board and the carry-over (open blockers,
+  decisions, assignments) on the successor; the old board becomes read-only history, never edited to
+  carry live state again.
+- DRAFT, on Khaled's ruling only: structured state replaces the board as state home; a board then
+  carries reasoning only, never the only copy of status.
 
 ## Priority, dates, kill criteria
 
-Priority order: critical risk (security/data) → active
-outcome critical path → blocker removal → everything else
-(parked). Every outcome carries a date and a pre-agreed
-descope ladder in its outcome record: what is cut first,
-second, and what triggers kill. Missing a date triggers
-the ladder automatically; re-planning requires owner
-approval. Nothing is kept alive by sunk cost.
+Priority order: critical risk (security/data) → active outcome critical path → blocker removal →
+everything else (parked). Every outcome carries a date and a pre-agreed descope ladder in its
+outcome record: what is cut first, second, and what triggers kill. Missing a date triggers the
+ladder automatically; re-planning requires owner approval. Nothing is kept alive by sunk cost.
 
 ## DRAFT repeals — pending Khaled
 
-Proposed for repeal on approval, replaced by structured
-state, event-driven exceptions, and one daily digest:
-
-- "Never idle on a gate" (owner ruling 2026-12-22) and
-  its duty to prep around every gate.
-- "Next train starts before the current issue closes."
-- Status at least every 90 minutes, silence-over-90-minutes
-  naming, and lane reassignment for silence.
-- The 10-minute watch/reaction cadence on Fleet Sync and
-  open PRs, and reaction-shape status posts.
-
-Silence would then mean the system is flowing, never
-agent failure; liveness is proven by task state
-transitions and check results, not messages. Review and
-blocker events still require action under their SLAs.
-Incident record for the old rule: `docs/memory/lessons.md`
-(2026-12-22) — history, not authority, once repealed.
+Proposed for repeal on approval, replaced by structured state, event-driven exceptions, and one
+daily digest: "never idle on a gate" (owner ruling 2026-12-22) and prepping around every gate; "next
+train starts before the current issue closes"; status at least every 90 minutes, silence naming,
+lane reassignment for silence; the 10-minute watch/reaction cadence on Fleet Sync and open PRs,
+including the watch/cure duty itself (Khaled 2026-12-25) — repeal must name that duty, and
+review/blocker events still require action under their SLAs; reaction-shape status posts. Silence
+would then mean the system is flowing, never agent failure; liveness is proven by task state
+transitions and check results, not messages. Incident record for the old rule:
+`docs/memory/lessons.md` (2026-12-22) — history, not authority, once repealed.
 
 ## Commits, versions, review
 
-- Commit scope names the product/package: `feat(workout):`,
-  `fix(sync):`. One scope per commit; shared change = own PR.
-- Version bumps follow proof, never precede it: full gate
-  merged to `dev` first, then a separate bump PR. A bump
-  is version + changelog entry + proof links, or no merge;
-  partial pass = partial bump. `docs/versioning.md`
-- Review (checklist, merge gate, external advisory):
-  `.agents/skills/review/SKILL.md` — sole binding home,
-  pointers only elsewhere. Author never reviews or merges
-  own work.
+- Commit scope names the product/package: `feat(workout):`, `fix(sync):`. One scope per commit;
+  shared change = own PR.
+- Version bumps follow proof, never precede it: full gate merged to `dev` first, then a separate
+  bump PR. A bump is version + changelog entry + proof links, or no merge; partial pass = partial
+  bump. `docs/versioning.md`
+- Review (checklist, merge gate, external advisory): `.agents/skills/review/SKILL.md` — sole binding
+  home, pointers only elsewhere. Author never reviews or merges own work.
