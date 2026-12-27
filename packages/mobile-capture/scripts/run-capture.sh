@@ -270,8 +270,16 @@ fi
 # questions, not stop at the first. (The previous version exited on the
 # first Maestro failure, before its own diagnostics ran, so a failed cell
 # shipped an empty artifact.)
+# The cell list is read into an array first, and every command inside the
+# loop gets </dev/null. A `while read` loop fed by process substitution loses
+# the rest of its list the moment anything inside it reads stdin, which is
+# exactly what happened: en-light ran, passed, and the loop ended, so three
+# cells were never attempted (run 52172970152).
+mapfile -t CELL_LINES < <(node "$CLI" cells --config "$CONFIG")
+
 FAILED_CELLS=()
-while IFS=$'\t' read -r cell locale scheme flow; do
+for cell_line in "${CELL_LINES[@]}"; do
+  IFS=$'\t' read -r cell locale scheme flow <<< "$cell_line"
   [ -n "$cell" ] || continue
   log "cell $cell ($locale, $scheme): $flow"
   mkdir -p "$ARTIFACTS/$cell"
@@ -286,9 +294,21 @@ while IFS=$'\t' read -r cell locale scheme flow; do
     MAESTRO_CLI_NO_ANALYTICS=1 maestro test \
       -e CELL_NAME="$cell" -e CELL_LOCALE="$locale" -e CELL_SCHEME="$scheme" \
       --device "$SERIAL" \
-      "$ROOT/$CAP_APP_DIR/$flow"
+      "$ROOT/$CAP_APP_DIR/$flow" </dev/null
   ) 2>&1 | tee "$ARTIFACTS/maestro-$cell.log"; then
     cell_status=1
+  fi
+
+  # Maestro writes `takeScreenshot` output into its own test directory
+  # (~/.maestro/tests/<timestamp>/<flow>/takeScreenshot/), not into the
+  # working directory, so a passing flow left the cell directory empty and
+  # the index reported "no screenshots produced" for a cell that captured
+  # fine (run 52172970152). Collect them into the cell, then keep the rest
+  # of Maestro's output as diagnostics.
+  latest="$(ls -1dt "$HOME"/.maestro/tests/*/ 2>/dev/null | head -1 || true)"
+  if [ -n "$latest" ]; then
+    find "$latest" -type f -name '*.png' -path '*takeScreenshot*' \
+      -exec cp -f {} "$ARTIFACTS/$cell/" \; 2>/dev/null || true
   fi
 
   # Whatever the cell's outcome, record what the device actually showed.
@@ -298,10 +318,9 @@ while IFS=$'\t' read -r cell locale scheme flow; do
   # unfailable (run 52170278165 shipped exactly that mistake).
   DIAG="$ARTIFACTS/diagnostics/$cell"
   mkdir -p "$DIAG"
-  adb -s "$SERIAL" shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || true
-  adb -s "$SERIAL" pull /sdcard/ui.xml "$DIAG/ui.xml" > /dev/null 2>&1 || true
-  adb -s "$SERIAL" exec-out screencap -p > "$DIAG/screen.png" 2>/dev/null || true
-  latest="$(ls -1dt "$HOME"/.maestro/tests/*/ 2>/dev/null | head -1 || true)"
+  adb -s "$SERIAL" shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 </dev/null || true
+  adb -s "$SERIAL" pull /sdcard/ui.xml "$DIAG/ui.xml" > /dev/null 2>&1 </dev/null || true
+  adb -s "$SERIAL" exec-out screencap -p > "$DIAG/screen.png" 2>/dev/null </dev/null || true
   if [ -n "$latest" ]; then
     cp -R "$latest". "$DIAG/maestro/" 2>/dev/null || true
   fi
@@ -309,7 +328,7 @@ while IFS=$'\t' read -r cell locale scheme flow; do
   if [ "$cell_status" -ne 0 ]; then
     FAILED_CELLS+=("$cell")
   fi
-done < <(node "$CLI" cells --config "$CONFIG")
+done
 
 kill "$LOGCAT_PID" 2>/dev/null || true
 
