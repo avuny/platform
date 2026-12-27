@@ -1,10 +1,10 @@
-import { createRoute, OpenAPIHono, type Hook } from "@hono/zod-openapi";
+import { createOpenAPIRouter, validationErrorResponse } from "@avuny/hono";
+import { createRoute } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { z } from "@avuny/zod";
 import { getCookie } from "hono/cookie";
 import { bodyLimit } from "hono/body-limit";
 import {
-  apiValidationErrorSchema,
   authErrorSchema,
   refreshRequestSchema,
   sessionTokensSchema,
@@ -29,47 +29,16 @@ import type { SessionPlatform } from "./types.js";
 
 // Standalone auth routes (plan 5.1), Hono OpenAPI like books
 // apps/server (Khaled 2026-12-22): createRoute definitions with
-// operationId/tags/summary/request/responses on an OpenAPIHono
-// router, never plain hono. Named dependency: when @avuny/hono
-// migrates (issue #18), createOpenAPIRouter/handleResult replace
-// the local router + validation hook below, and the product api
-// adopts books' build-time generated OpenAPI document.
+// operationId/tags/summary/request/responses on the @avuny/hono
+// router (issue #174), never plain hono.
 // Cookie in, cookie out (plan 4.6). Client IP/platform/cookie
 // handling ported from books auth/shell/cookie.helper.ts (D-0005).
 
-// Books @avuny/hono validationHook shape: 422 VALIDATION_ERROR with
-// per-field issues. Local until @avuny/hono lands (issue #18).
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- books @avuny/hono Hook<any, any, any, any>
-export const authValidationHook: Hook<any, any, any, any> = (result, c) => {
-  if (result.success) return undefined;
-  return c.json(
-    {
-      success: false,
-      type: "validation",
-      code: "VALIDATION_ERROR",
-      message: "Invalid request data",
-      errors: result.error.issues.map((issue) => ({
-        path: issue.path.filter(
-          (key): key is string | number => typeof key !== "symbol",
-        ),
-        code: issue.code,
-        message: issue.message,
-      })),
-    },
-    422,
-  );
-};
 
 const errorResponse = (description: string) => ({
   description,
   content: { "application/json": { schema: authErrorSchema } },
 });
-const validationErrorResponse = {
-  422: {
-    description: "Validation error",
-    content: { "application/json": { schema: apiValidationErrorSchema } },
-  },
-} as const;
 
 const signInRoute = createRoute({
   method: "post",
@@ -309,7 +278,7 @@ export function createAuthRoutes(
     setRefreshTokenCookie(c, refreshToken, options);
   const clientIp = (c: Context) =>
     getClientIp((n) => c.req.header(n), options.nodeEnv) ?? null;
-  const app = new OpenAPIHono({ defaultHook: authValidationHook });
+  const app = createOpenAPIRouter();
   // Input limit (6B): an auth body is a few short fields, so anything
   // larger is refused before it is parsed. No new error code is invented
   // for this - the code set is books-verbatim - so the status carries the

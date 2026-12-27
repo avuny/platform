@@ -8,10 +8,10 @@ import {
   createAuthRoutes, createOtpRoutes, createSignUpRoutes,
   requireAuthFromHeader, type AuthRoutesOptions, type OtpRoutesOptions,
 } from "@avuny/auth/hono";
-import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
+import { createRoute, type OpenAPIHono } from "@hono/zod-openapi";
 import { swaggerUI } from "@hono/swagger-ui";
 import { z } from "@avuny/zod";
-import { requestLogger } from "@avuny/hono";
+import { createOpenAPIRouter, requestLogger } from "@avuny/hono";
 import type { Logger } from "@avuny/logger";
 import { translateAuthError } from "./intl/auth-messages.js";
 
@@ -19,11 +19,9 @@ import { translateAuthError } from "./intl/auth-messages.js";
 // separate from the server entry, modules mounted explicitly).
 // Hono OpenAPI like books (Khaled 2026-12-22): createRoute
 // definitions on OpenAPIHono, /openapi.json + /docs swagger UI.
-// Named dependency: @avuny/hono migration (issue #18) brings
-// createOpenAPIRouter/handleResult and books' build-time generated
-// OpenAPI document (constant bytes, never built per request in the
-// Worker, books #1641); until then the document is built once at
-// app creation and served as a constant string.
+// Router/validation from @avuny/hono (issue #174); the OpenAPI
+// document is built once at app creation and served as constant
+// bytes, never per request in the Worker (books #1641).
 // Auth errors carry code + stable message key; this api's intl
 // layer owns en/ar catalogues and fills `msg` per request locale.
 const meRoute = createRoute({
@@ -100,7 +98,7 @@ export function createErpApiApp(
   options: ErpApiAppOptions = {},
 ): ErpApiApp {
   const auth = createAuthService(authDeps);
-  const app = new OpenAPIHono();
+  const app = createOpenAPIRouter();
   if (options.logger) {
     app.use("*", requestLogger(options.logger));
   }

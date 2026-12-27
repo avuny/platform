@@ -43,6 +43,7 @@
     "clean:all": "pnpm clean:modules && pnpm clean:build"
   },
   "dependencies": {
+    "@avuny/hono": "workspace:*",
     "@avuny/zod": "workspace:*",
     "@hono/zod-openapi": "catalog:",
     "bcryptjs": "^3.0.3",
