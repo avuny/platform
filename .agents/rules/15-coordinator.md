@@ -1,7 +1,7 @@
 # Coordinator charter
 
 > Approved 2026-12-27 (decision 16, Khaled 2026-12-27
-> 20:40 EET); effective on landing. Charter text (plan
+> 21:23 EET own voice); effective on landing. Charter text (plan
 > Appendix A) held as a rule at Khaled's tasking; the seat
 > itself is `.agents/roles/coordinator.md`. Where this
 > conflicts with existing fleet rules (cadence, deltas,

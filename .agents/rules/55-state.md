@@ -1,11 +1,14 @@
 # State and communication
 
 > Approved 2026-12-27 (decision 16, Khaled 2026-12-27
-> 20:40 EET); effective on landing. The abolitions below
+> 21:23 EET own voice); effective on landing. The abolitions below
 > supersede cadence practice on landing; until this lands
 > existing fleet rules in `50-lanes.md` govern. Sibling
 > parts effective when their PR lands (#256, #257 before
-> #255, then #258–#264).
+> #255, then #258–#264). Interim: board duties in the
+> review skill/AGENTS govern until structured state
+> (labels/projects/settings) actually exists; abolitions
+> bite only then, never into a vacuum.
 
 ## Structured state over comments (§7.1)
 

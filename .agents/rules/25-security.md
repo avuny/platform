@@ -1,7 +1,7 @@
 # Security
 
 > Approved 2026-12-27 (decision 16, Khaled 2026-12-27
-> 20:40 EET); effective on landing. Existing practice
+> 21:23 EET own voice); effective on landing. Existing practice
 > governs until this lands; sibling parts effective when
 > their PR lands (#256, #257 before #255, then #258–#264).
 

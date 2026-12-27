@@ -8,9 +8,10 @@ the author's branch.
 Merge reconciliation: current practice governs until
 this lands — the independent reviewer merges after the
 gates pass and there is no auto-merge. On landing
-(approved, decision 16, Khaled 2026-12-27 20:40 EET):
-the reviewer gives the exact-head verdict only and a
-merger seat (`merger.md`) executes the merge; auto-merge
+(approved, decision 16, Khaled 2026-12-27 21:23 EET own voice):
+the reviewer gives the exact-head verdict; until a
+merge queue exists the independent reviewer still
+presses (merger seat is exception handler, `merger.md`); auto-merge
 for low tiers only if separately ruled and the platform
 setting is enabled (merge queue is deferred under
 D-0009, revisit 2027-01-20). Never merge on the wording

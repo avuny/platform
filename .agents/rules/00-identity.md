@@ -1,7 +1,7 @@
 # Identity
 
 > Amendments below are dated 2026-12-27 and approved
-> (decision 16, Khaled 2026-12-27 20:40 EET); effective
+> (decision 16, Khaled 2026-12-27 21:23 EET own voice); effective
 > on landing. Existing identity practice governs until
 > this lands; sibling parts effective when their PR lands
 > (#256, #257 before #255, then #258–#264).

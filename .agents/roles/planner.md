@@ -38,7 +38,7 @@ current lanes by a named ruling.
   prompting per the "Watch reviews" duty in force on `dev`
   ([50-lanes](../rules/50-lanes.md)); Fleet Sync successor
   is #226, #6 is frozen history.
-- Approved (decision 16, Khaled 2026-12-27 20:40 EET),
+- Approved (decision 16, Khaled 2026-12-27 21:23 EET own voice),
   effective on landing: the lanes/state rewrite replaces
   the 10-minute watch with event-driven exceptions plus
   review/blocker SLAs (`55-state.md`; sibling lanes part

@@ -6,7 +6,7 @@
 > demonstrably better, Khaled rules by name, and the old
 > rule is amended in the same PR.
 > Additions 2026-12-27 approved (decision 16, Khaled
-> 2026-12-27 20:40 EET); effective on landing (merge
+> 2026-12-27 21:23 EET own voice); effective on landing (merge
 > order #256, #257 before #255, then #258–#264; sibling
 > parts effective when their PR lands).
 
@@ -33,7 +33,8 @@ structured state governs.
 - `builder.md` — one approved plan, one pull request.
 - `reviewer.md` — exact-head verdict; until this lands
   the reviewer merges under current practice, no
-  auto-merge; on landing: verdict only, merger executes
+  auto-merge; on landing: verdict, reviewer presses
+  until a merge queue exists (merger = exceptions)
   (approved, decision 16; see `reviewer.md`).
 - `merger.md` — executes merge after gates pass;
   event-driven exception seat (approved, decision 16;

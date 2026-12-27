@@ -1,7 +1,7 @@
 # Evidence
 
 > Additions dated 2026-12-27 approved (decision 16,
-> Khaled 2026-12-27 20:40 EET); effective on landing.
+> Khaled 2026-12-27 21:23 EET own voice); effective on landing.
 > Existing evidence practice governs until this lands;
 > staging items bind only once staging exists. Sibling
 > parts effective when their PR lands (#256, #257 before
@@ -44,6 +44,8 @@
   T3 gate, rule and charter changes (owner approval).
 - The tier table and merge gate live in the review skill,
   the sole binding home; this rule only points there.
+  Interim: until #260 lands the tier table in the skill,
+  the skill's dual-record gate governs every PR.
   Author never reviews or merges own work at any tier.
 
 - Review (checklist, invalid-approval rule, verdict template,

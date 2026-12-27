@@ -1,7 +1,7 @@
 # Outcome
 
 > Approved 2026-12-27 (decision 16, Khaled 2026-12-27
-> 20:40 EET); effective on landing. Where this file
+> 21:23 EET own voice); effective on landing. Where this file
 > conflicts with existing fleet rules, the existing rules
 > govern until this lands; on landing this file governs.
 > Sibling parts effective when their PR lands (#256, #257

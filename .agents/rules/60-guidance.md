@@ -1,7 +1,7 @@
 # Guidance files
 
 > Additions dated 2026-12-27 approved (decision 16,
-> Khaled 2026-12-27 20:40 EET); effective on landing.
+> Khaled 2026-12-27 21:23 EET own voice); effective on landing.
 > Existing practice governs until this lands; sibling
 > parts effective when their PR lands (#256, #257 before
 > #255, then #258–#264).

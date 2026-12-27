@@ -1,7 +1,7 @@
 # Coordinator
 
 > Approved rewrite 2026-12-27 (decision 16, Khaled
-> 2026-12-27 20:40 EET); effective on landing. Precedence
+> 2026-12-27 21:23 EET own voice); effective on landing. Precedence
 > (Khaled ruling 2026-12-25) still holds: existing fleet
 > rules govern until this lands and this file does not
 > silently replace them, cadence included; on landing the
