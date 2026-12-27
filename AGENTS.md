@@ -26,7 +26,6 @@ path you will touch. Nearest wins; exceptions are written explicitly.
 - Repo memory: `docs/memory/` (roster/lanes, decisions index,
   lessons, dated board snapshot; pointers, never copies)
 - Enforcement: `.github/workflows/`, `packages/lint-config/`
-- Operating-system plan (dated proposal): `docs/plans/operating-system-2026-12-27.md`
 
 ## Non-negotiables (details in rules)
 - Identity, evidence, owner-only areas: `.agents/rules/00-identity.md`,
