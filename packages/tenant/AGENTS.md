@@ -1,0 +1,40 @@
+# packages/tenant
+
+Reusable SaaS tenant base: organization/tenant, membership,
+invitation, ownership, role-based permissions over a product
+module/permission registry. The template for all reusable
+SaaS packages; shape follows `packages/auth`.
+
+Docs-only until Gate G0: Khaled approves `docs/SPEC.md`.
+No code, no schema, no routes before that approval.
+
+Read first:
+
+- `docs/SPEC.md` — normative, TN-xxx-n requirement ids,
+  DECISION NEEDED list (naming/split is #1)
+- `docs/IMPLEMENTATION-PLAN.md` — books COPY/ENHANCE/FIX/
+  DELETE/ADD map pinned to books `a5915c8fb`, slices, gates
+- `docs/PROGRESS.md` — tracker; evidence rule inside
+- `docs/decisions/D-0007-saas-kernels-seeds.md` (repo root)
+  — tenancy + rbac kernels, register-module pattern
+- `packages/auth` — the shape template: factory service,
+  ports, contracts/drizzle/hono/testing exports
+
+Rules that bind here (pointers, not copies):
+
+- Root `AGENTS.md` and `.agents/rules/` — boundaries
+  (products → packages, never reverse), evidence, lanes.
+- D-0003 dist exports; D-0005 books-first, analyse before
+  inventing; D-0006 package defines tables, product owns
+  migrations; D-0007 registry + seed-sync semantics.
+- Contracts carry codes and message keys, never
+  translations. Kebab-case files. No classes, no DI
+  container: factories with injected ports, as auth.
+- Package reads no env and no secrets; the product
+  composition root injects pool, logger, delivery, limits.
+- Logic reusable, data per product: never hardcode a
+  product module, role, plan, or limit in this package.
+
+Single-owner package. Changes are their own PR with all
+consumers green; a kernel table change obliges a migration
+in every consumer (D-0006), named in the PR.
