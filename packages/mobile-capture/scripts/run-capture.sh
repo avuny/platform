@@ -111,8 +111,31 @@ if ! "$ANDROID_HOME/emulator/emulator" -accel-check > "$ARTIFACTS/accel-check.tx
   exit 1
 fi
 
+# Pin the AVD home. Newer cmdline-tools create the AVD under
+# $HOME/.config/.android when ANDROID_AVD_HOME is unset, while the
+# emulator looks in $ANDROID_AVD_HOME, $ANDROID_SDK_HOME/avd and
+# $HOME/.android/avd. That mismatch cost a full 15-minute run (run
+# 52164823569: "Unknown AVD name [capture34]" after the APK had built),
+# because creation succeeds somewhere the emulator never searches.
+export ANDROID_AVD_HOME="$HOME/.android/avd"
+mkdir -p "$ANDROID_AVD_HOME"
+
 log "create AVD ${AVD_NAME}"
-echo no | avdmanager create avd --force -n "$AVD_NAME" --package "$SYSTEM_IMAGE" --device pixel_7 > "$ARTIFACTS/avd-create.log" 2>&1
+echo no | avdmanager create avd --force -n "$AVD_NAME" --package "$SYSTEM_IMAGE" --device pixel_7 > "$ARTIFACTS/avd-create.log" 2>&1 || true
+if [ ! -f "$ANDROID_AVD_HOME/$AVD_NAME.ini" ]; then
+  echo "AVD $AVD_NAME was not created in $ANDROID_AVD_HOME - see $ARTIFACTS/avd-create.log" >&2
+  cat "$ARTIFACTS/avd-create.log" >&2 || true
+  exit 1
+fi
+# Hardware settings the boot depends on: a 2-core 4 GB device boots in a
+# couple of minutes on a hosted runner; the defaults can take longer than
+# the boot timeout.
+{
+  printf 'hw.cpu.ncore=2\n'
+  printf 'hw.ramSize=4096M\n'
+  printf 'hw.heapSize=512M\n'
+  printf 'disk.dataPartition.size=8192M\n'
+} >> "$ANDROID_AVD_HOME/$AVD_NAME.avd/config.ini"
 
 # --- build -----------------------------------------------------------------
 log "build (config phase: build)"
@@ -158,7 +181,7 @@ fi
 # --- device ----------------------------------------------------------------
 log "boot emulator"
 "$ANDROID_HOME/emulator/emulator" -avd "$AVD_NAME" -port "$EMULATOR_PORT" \
-  -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
+  -no-window -no-audio -no-boot-anim -no-snapshot -no-snapshot-save -gpu swiftshader_indirect \
   > "$ARTIFACTS/emulator.log" 2>&1 &
 EMULATOR_PID=$!
 cleanup() { adb -s "$SERIAL" emu kill 2>/dev/null || true; kill "$EMULATOR_PID" 2>/dev/null || true; }

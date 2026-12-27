@@ -48,9 +48,13 @@ The whole reusability claim, as a checklist:
       `app`, `appDir`, `packageName`, `apkPath`, `build`, `prebuild`, and
       `gradleTask` if the app's release task is not `assembleRelease`.
 - [ ] Add one flow per cell under `e2e-capture/`, named in the config, each
-      asserting the strings its cell declares in `expect` and ending in
-      `takeScreenshot`. Cells must cover `en`/`ar` x `light`/`dark` - the
-      config rejects anything less.
+      asserting the strings its cell declares in `expect` **above** its
+      `takeScreenshot` step. Cells must cover `en`/`ar` x `light`/`dark` -
+      the config rejects anything less.
+- [ ] Keep each capture flow self-contained: `verify-flows` rejects
+      `runFlow`, because a sub-flow's assertions would be invisible to the
+      checker and therefore unverified. Factoring shared steps out is fine
+      for other test flows, not for capture flows.
 - [ ] Make every cell reachable on the shipped head without seeded state,
       or add a `seed` command that creates what the cells need.
 - [ ] Add `android.package` to the app's `app.json` so prebuild has a
