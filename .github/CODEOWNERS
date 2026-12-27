@@ -11,8 +11,12 @@
 # teams exists (D-0009, revisit 2027-02-01). Do not invent
 # teams or bot handles to fill this file.
 #
-# Path-ownership defect rule: every path in the repo maps to
-# an owning seat. An unowned path is a defect, fixed at
+# Path-coverage defect rule: every path in the repo maps to
+# a CODEOWNERS entry. Today every entry is the @avuny
+# routing placeholder above, so coverage proves a path was
+# considered, not that a seat owns it; seat ownership is
+# recorded by the coordinator until seats are nameable
+# (U-1). A path with no entry is a defect, fixed at
 # intake — a PR that adds a new top-level, package, or
 # product path adds its CODEOWNERS line in the same PR.
 * @avuny
