@@ -44,45 +44,46 @@ Roster home is `.agents/roles/ROSTER.md`.
   ordinary PRs coordinator-routed (Khaled 2026-12-25,
   D-0009); roster home is `.agents/roles/ROSTER.md`.
 
-## Current trains (2026-12-27 06:10 EET, from the 06:00 fleet
-post's lane audit and the live API; rows rewritten in the 27 Dec
-currency pass — 26 Dec history lives in git, not here)
+## Current trains (2026-12-27 11:10 EET, from the 11:00 fleet
+post's lane audit and the live API; rows rewritten in the second
+27 Dec currency pass — earlier history lives in git, not here)
 
 Only trains verified at snapshot; every other lane's live
 assignment is on Fleet Sync #226, which wins over this file.
 
-- 005/025/033: reviewer queues (#68/#40/#19); #179 `16b65e9c`
-  ready/clean/green, capture-held (decision 1), the `6f67e9e3`
-  records void by the head move, fresh dual records owed at the
-  captures. 27 Dec presses: 005 on #230/#236/#237/#238, 025 on
-  #234. Sampled re-review audits due 16:10 EET; Codex advisory.
-- 009: #202 and #219 closed 26 Dec on merged-tree evidence
-  (#203 `f24cb87b`, #221 `acfd841b`); #224 docs/memory currency
-  merged 22:15:06 EET; 27 Dec pointer cure #237 `0289c328` and
-  #238 `04956c5f`, both verified on the merged trees. Current
-  train: this currency slice, PR #239 (039 + 005), 27 Dec
-  state in `board.md` and this file. Gate: dual exact-head
-  records plus green CI; Codex advisory since Khaled's 13:47.
-- 011: #190 `ec3e36a` and #230 (auth S3 sessions) `17da700`
-  merged; #10 closure-evidence pack (8111399021) is the issue
-  record, indexed by PR #240 `7871487f` (033 + 005, merged);
-  #10 closure itself stays decision 7.
+- 005/025/033: reviewer queues (#68/#40/#19); #179 `ec9250a9`
+  ready/clean/green, capture-held (decision 1), all earlier
+  records void by head moves, fresh dual records owed at the
+  captures. 27 Dec presses: 005 on #230/#236/#237/#238/#245/
+  #247, 025 on #234/#244, 033 on #175/#241/#243. Sampled
+  re-review audits due 16:10 EET; Codex and external advisory.
+- 009: #202 and #219 closed 26 Dec on merged-tree evidence;
+  #224, #237 `0289c328`, #238 `04956c5f` and #239 `0a94cb9c`
+  all merged and verified on their merged trees. Current train:
+  docs-currency re-audit against `e632cc46`, PR 16:10 /
+  merged+closed 21:10 EET (039 + 005). Gate: dual exact-head
+  records plus green CI; Codex and external review advisory.
+- 011: #190, #230 `17da700`, #240 `7871487f` and #247
+  `e632cc46` merged; #10 criterion 6 schema half proven, tally
+  6/8 corrected at 8115622955; #10 closure stays decision 7
+  (criterion 8 books run NOT MET).
 - 013: coordination only; fleet posts, deltas, audits.
-- 020: #162 env/entry draft PR #175 `7d406771` dirty/frozen;
-  entry runtime Khaled's, decision 2 (authorisation).
+- 020: #175 merged `3545a5a7`, #162 closed 08:54 EET; next
+  train #174, PR by 28 Dec ~08:55 EET (033 + 005).
 - 024: #188 merged `e99b28e`; #39 role-gated auth shell + EN/AR
   RTL captures gated on decision 2; #53 behind #36.
-- 030: #191 `cf8d93c` merged; #65 Storybook board config +
-  web-rendered proof — build cure done locally, rebase onto
-  `04956c5f` owed, PR 16:10 / merged 21:10 EET (025 + 005).
-- 032: #189 merged `d075a7b`; #179 `16b65e9c` ready/clean/
-  green, capture-held on EAS access (decision 1); #83 mobile
-  leg follows the captures.
-- 039: #192, #199, #210, #211 all closed 26 Dec. Live lane
-  **#197** closure slice, PR 16:10 / merged+closed 21:10 EET
-  (025 + 005), conditional on decision 14 (documented blocker
-  evidence) or an eligible-author trigger; assistant-reviewer
-  records as routed, sampled audit due 16:10 EET.
+- 030: #244 `5242afe7` merged 08:56 EET (005 + 025 records);
+  #65 stays open until remaining criteria or closure proof are
+  recorded — owed by 030, native criteria not claimed.
+- 032: #189 merged; #179 cure head `ec9250a9` clean/green,
+  capture-held on EAS access (decision 1); fresh dual 033 + 005
+  and a non-author press follow the captures; #83 mobile leg
+  after that.
+- 039: #192, #199, #210, #211 closed 26 Dec. Live lane **#197**
+  closure slice, PR 16:10 / merged+closed 21:10 EET (025 + 005),
+  conditional on decision 14 or an eligible-author trigger;
+  sampled-audit verdict due 16:10 EET, fed by 009's external-
+  review evidence (8112587712 + addendum 8112713495).
 
 ## Lane rules
 
