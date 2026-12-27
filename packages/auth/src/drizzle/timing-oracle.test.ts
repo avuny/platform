@@ -142,9 +142,10 @@ withDatabase("revoke path timing oracle against Postgres", () => {
   // a window where the identity can be truncated away before the session
   // lands. That window is what failed Postgres 52063856350 with a foreign
   // key violation on `auth_sessions`. One statement cannot be split by a
-  // concurrent truncate. The deeper fix - serial execution for the
-  // package's database files - changes how every test file in the package
-  // runs and is a named follow-up, not part of this PR.
+  // concurrent truncate, and `vitest.config.ts` now runs this package's
+  // files serially so there is no concurrent truncate to begin with; this
+  // seeding shape is belt and braces, and the row guard below is what makes
+  // a truncate show up as a clear failure rather than a confusing one.
   const seedIdentityWithSession = async (): Promise<{ identityId: string; sessionId: string }> => {
     const identityId = uuidv7();
     const sessionId = uuidv7();
