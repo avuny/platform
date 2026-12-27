@@ -1,9 +1,31 @@
 # Identity
 
+> Amendments below marked DRAFT are dated 2026-12-27 and
+> pending Khaled ruling — not approved. Existing identity
+> practice governs until he rules.
+
 - Every commit is authored as the agent's own `avuny-agent-NNN[bot]`
   identity, never the shared owner account (public repo: commit
   metadata must not publish personal email).
-- The PR opener matches the commit author, or carries an
-  identity-exception label applied by the coordinator bot.
+- Every seat — coordinator included — acts under its own bot
+  identity (its own GitHub App), never the owner's login and
+  never a shared token. Delegated voice is labelled as
+  delegation; an owner ruling is cited with the owner's own
+  message and timestamp, never paraphrased into existence.
+- The PR opener matches the commit author. DRAFT abolition:
+  the identity-exception label is abolished as routine — an
+  exception is a named defect with an owner and a fix date,
+  not a label the coordinator applies to keep work moving.
+  Until Khaled rules, the existing exception practice and
+  its label remain as they are.
+- Identity confusion is a defect class, not a clerical
+  error: posting, committing, reviewing or merging as
+  another seat or as the owner invalidates the action's
+  attribution. Any action not attributable to one seat did
+  not happen; re-do it under the correct identity and name
+  the confusion where the original action was recorded.
+- Least-privilege App permissions per seat; no seat holds a
+  credential that lets it act as another seat or waive its
+  own gate (see `25-security.md`).
 - Review records count only from bot logins; authors never approve
   their own PR; a new head voids earlier approval.
