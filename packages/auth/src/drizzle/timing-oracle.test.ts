@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Client, Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { createDrizzleAuthStore, uuidv7 } from "./store.js";
 
 // Timing-oracle proof for the S3 revoke path (#230 external review P2,
@@ -19,34 +20,36 @@ import { createDrizzleAuthStore, uuidv7 } from "./store.js";
 const url = process.env.DATABASE_URL;
 const withDatabase = url ? describe : describe.skip;
 
-type Sink = string[] | null;
-
 withDatabase("revoke path timing oracle against Postgres", () => {
   let client: Client;
   let pool: Pool;
   let db: ReturnType<typeof drizzle>;
-  let sink: Sink = null;
-  let originalQuery: unknown;
-
   const normalise = (text: unknown): string =>
     String(text).replace(/\s+/g, " ").trim().toLowerCase();
 
-  beforeAll(async () => {
-    // Statements are counted on the pg client prototype, not on the pool:
-    // drizzle's node-postgres driver holds its own reference to the
-    // client's query function, so wrapping `pool.query` and the object
-    // returned by `pool.connect` caught nothing (Postgres run
-    // 52060994262 failed on an empty statement log, which is what
-    // surfaced it). The prototype wrap sees every statement any client in
-    // this process issues, including the BEGIN/COMMIT around a
-    // transaction.
-    originalQuery = Client.prototype.query;
-    (Client.prototype as unknown as { query: (...args: unknown[]) => unknown }).query =
-      function countingQuery(this: unknown, ...args: unknown[]) {
-        if (sink) sink.push(normalise(args[0]));
-        return (originalQuery as (...a: unknown[]) => unknown).apply(this, args);
-      };
+  // Statements are recorded at the drizzle boundary, not at the pg client:
+  // two attempts to wrap the client (pool.query, then Client.prototype.query)
+  // caught nothing, because drizzle keeps its own reference to the driver's
+  // query function. Wrapping the object the store is handed is the boundary
+  // the store actually calls, and `PgDialect().sqlToQuery` turns the SQL
+  // object into the text the database would receive.
+  const dialect = new PgDialect();
+  const recordingDb = (log: string[]) => {
+    const wrap = (target: { execute: unknown; transaction: unknown }) => ({
+      execute: async (query: Parameters<PgDialect["sqlToQuery"]>[0], params?: unknown) => {
+        log.push(normalise(dialect.sqlToQuery(query).sql));
+        return (target.execute as (...a: unknown[]) => unknown).call(target, query, params);
+      },
+      transaction: async (fn: (tx: unknown) => unknown) =>
+        (target.transaction as (f: (tx: unknown) => unknown) => unknown).call(
+          target,
+          (tx: unknown) => fn(wrap(tx as { execute: unknown; transaction: unknown })),
+        ),
+    });
+    return wrap(db as unknown as { execute: unknown; transaction: unknown });
+  };
 
+  beforeAll(async () => {
     pool = new Pool({ connectionString: url });
     db = drizzle(pool);
     client = new Client({ connectionString: url });
@@ -54,7 +57,6 @@ withDatabase("revoke path timing oracle against Postgres", () => {
   });
 
   afterAll(async () => {
-    (Client.prototype as unknown as { query: unknown }).query = originalQuery;
     await client.end();
     await pool.end();
   });
@@ -105,21 +107,20 @@ withDatabase("revoke path timing oracle against Postgres", () => {
     // assertion is the statement sequence, so a branch that adds, drops,
     // reorders or short-circuits a statement on either path fails here
     // deterministically.
-    const store = createDrizzleAuthStore(db as never);
     const mine = await seedIdentity();
     const theirs = await seedIdentity();
     const foreignSession = uuidv7();
     await seedSession(theirs, foreignSession);
     const unknownSession = uuidv7();
 
-    sink = [];
-    const unknownOutcome = await revoke(store, mine, unknownSession);
-    const unknownStatements = [...sink];
-    sink = [];
-
-    const foreignOutcome = await revoke(store, mine, foreignSession);
-    const foreignStatements = [...sink];
-    sink = null;
+    const unknownStatements: string[] = [];
+    const unknownOutcome = await revoke(
+      createDrizzleAuthStore(recordingDb(unknownStatements) as never), mine, unknownSession,
+    );
+    const foreignStatements: string[] = [];
+    const foreignOutcome = await revoke(
+      createDrizzleAuthStore(recordingDb(foreignStatements) as never), mine, foreignSession,
+    );
 
     expect(unknownOutcome).toBe("missing");
     expect(foreignOutcome).toBe("missing");
