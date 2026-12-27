@@ -21,7 +21,7 @@ async function setup(options: SignUpRoutesOptions = {}) {
   const now = () => clock.at;
   const otp = createOtpService({ store: otpMem.store, keys, now });
   const service = createSignUpService({ store: signupMem.store, keys, now });
-  const app = createSignUpRoutes(service, options);
+  const app = createSignUpRoutes(service, { allowAnyOrigin: true, ...options });
 
   /** A proof the OTP service really issued, as a client would hold. */
   async function proofFor(identifier: string) {

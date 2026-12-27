@@ -38,7 +38,9 @@ function setup() {
       },
       now,
     },
-    {},
+    // The suite sends Origin headers; the Origin check is closed by
+    // default, so the harness configures the allowlist a deployment would.
+    { allowedOrigins: ["https://erp.example"] },
     {
       otpStore: otpMem.store,
       signUpStore: signUpMem.store,
@@ -241,14 +243,15 @@ describe("erp/api OTP + sign-up mount (in-memory proof)", () => {
     });
   });
 
-  it("mounted app serves exactly the seven auth paths in OpenAPI", async () => {
+  it("mounted app serves exactly the ten auth paths in OpenAPI", async () => {
     const { app } = setup();
     const doc = await app.request("/openapi.json");
     expect(doc.status).toBe(200);
     const body = await doc.json() as { paths: Record<string, unknown> };
     expect(Object.keys(body.paths).sort()).toEqual([
-      "/auth/me", "/auth/refresh", "/auth/send-otp", "/auth/sign-in",
-      "/auth/sign-out", "/auth/sign-up", "/auth/verify-otp",
+      "/auth/me", "/auth/refresh", "/auth/send-otp",
+      "/auth/sessions", "/auth/sessions/sign-out-all", "/auth/sessions/{sessionId}",
+      "/auth/sign-in", "/auth/sign-out", "/auth/sign-up", "/auth/verify-otp",
     ]);
   });
 });

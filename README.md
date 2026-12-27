@@ -81,7 +81,11 @@ for the path you touch — nearest wins, exceptions written explicitly.
 - Rules, one home each: `.agents/rules/` (identity, evidence, owner-only,
   boundaries, theme, lanes, guidance)
 - Procedures: `.agents/skills/` · Operating flow: `.agents/workflows/`
-- Decisions: `docs/decisions/` (one file per decision)
+- Decisions: `docs/decisions/INDEX.md` (one file per decision,
+  generated index)
+- Versioning/changelog/proof: `docs/versioning.md` (proof first,
+  bump after; changelog beside each bumped package, root index
+  only, proof links or the bump is rejected)
 - Books operating lessons — citable approvals, head voids, proofs that can fail, silent failures: `docs/books-operating-lessons.md`
 - Repo memory: `docs/memory/` (roster/lanes, decisions index, lessons)
 - Frontend pack — read before building: [`.agents/rules/70-frontend.md`](.agents/rules/70-frontend.md), [headless-features skill](.agents/skills/headless-features/SKILL.md), patterns [ui-layers](docs/patterns/ui-layers.md), [shared-hooks](docs/patterns/shared-hooks.md), [async-combobox](docs/patterns/async-combobox.md), [frontend decisions and standards](docs/frontend-standards.md)
@@ -90,7 +94,7 @@ for the path you touch — nearest wins, exceptions written explicitly.
 ## Agent fleet
 
 Work is coordinated on the Fleet Sync board,
-[issue #6](https://github.com/avuny/platform/issues/6) — check it before
+[issue #226](https://github.com/avuny/platform/issues/226) — check it before
 starting or resuming work; it carries the live roster, lane assignments,
 review queue and fleet posts (06:00, 11:00, 16:00, 21:00, 02:00
 Africa/Cairo, reactions within 10 minutes). Roster shape and current trains

@@ -25,13 +25,18 @@ export function createMemoryOtpStore() {
       const k = key(scope, keyHmac, ws);
       counters.set(k, Math.max(0, (counters.get(k) ?? 0) - 1));
     },
-    async lastChallengeAt(identifierHmac, purpose) {
-      const rows = [...challenges.values()]
-        .filter((c) => c.identifierHmac === identifierHmac && c.purpose === purpose)
-        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-      return rows[0]?.createdAt ?? null;
-    },
     async createChallenge(input) {
+      // Same decision the drizzle store makes under an advisory lock: this
+      // function is synchronous, so the cooldown check and the close-then-
+      // insert cannot interleave here.
+      if (input.cooldownSeconds > 0) {
+        const last = [...challenges.values()]
+          .filter((c) => c.identifierHmac === input.identifierHmac && c.purpose === input.purpose)
+          .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
+        if (last && input.now.getTime() - last.createdAt.getTime() < input.cooldownSeconds * 1000) {
+          return { kind: "too_soon", lastChallengeAt: last.createdAt } as const;
+        }
+      }
       // Close the pending one first, in the same step (the partial unique
       // index enforces this in Postgres; here it is the same synchronous
       // function).
@@ -57,7 +62,7 @@ export function createMemoryOtpStore() {
         createdAt: input.now,
       };
       challenges.set(row.id, row);
-      return { ...row };
+      return { kind: "created", challenge: { ...row } } as const;
     },
     async findChallenge(id) {
       const row = challenges.get(id);

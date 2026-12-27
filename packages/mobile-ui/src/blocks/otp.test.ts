@@ -126,8 +126,12 @@ describe("otp block logic", () => {
   it("is exported as ./blocks/* so hosts never import primitives", () => {
     const pkg = JSON.parse(
       readFileSync(join(__dirname, "../../package.json"), "utf8"),
-    ) as { exports: Record<string, string> };
-    expect(pkg.exports["./blocks/*"]).toBe("./src/blocks/*.tsx");
+    ) as { exports: Record<string, unknown> };
+    expect(pkg.exports["./blocks/*"]).toEqual({
+      types: "./dist/blocks/*.d.ts",
+      import: "./dist/blocks/*.js",
+      default: "./dist/blocks/*.js",
+    });
   });
 
   it("carries no i18n, API, auth or navigation imports", () => {

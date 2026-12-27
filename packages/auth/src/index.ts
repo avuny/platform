@@ -12,7 +12,9 @@ export {
   PBKDF2_ITERATIONS,
 } from "./crypto/password.js";
 export { createOtpService, type OtpService, type OtpKeys } from "./otp/service.js";
-export type { OtpStore, OtpChallengeRecord, OtpDelivery, OtpDeliveryInput } from "./otp/ports.js";
+export type {
+  OtpStore, OtpChallengeRecord, OtpDelivery, OtpDeliveryInput, CreateChallengeOutcome,
+} from "./otp/ports.js";
 export { otpPolicy } from "./otp/policy.js";
 export {
   createSignUpService,

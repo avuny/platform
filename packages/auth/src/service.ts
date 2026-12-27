@@ -9,7 +9,7 @@ import {
   hashRefreshToken,
   hmacHex,
   signAccessToken,
-  verifyAccessToken,
+  verifyAccessTokenWithKeys,
 } from "./crypto/tokens.js";
 import { AuthErrorCode, fail, ok, type AuthResult } from "./errors.js";
 import type { AuthDeps } from "./ports.js";
@@ -19,7 +19,9 @@ import {
   normalizeIdentifier,
   throttleIpKey,
 } from "./rules.js";
-import { AuthAuditEvent, type SessionPlatform } from "./types.js";
+import {
+  AuthAuditEvent, type SessionList, type SessionPlatform, type SessionSummary,
+} from "./types.js";
 
 export interface SignInInput {
   identifier: string;
@@ -36,6 +38,9 @@ export interface SessionTokens {
   accessTokenExpiresAt: string; // ISO, books TokensSchema shape
   refreshToken: string;
 }
+
+/** The session column is a uuid; a malformed id must never reach it. */
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const windowStart = (now: Date) => {
   const w = authPolicy.throttle.windowSeconds * 1000;
@@ -226,7 +231,7 @@ export function createAuthService(deps: AuthDeps) {
       const next = generateRefreshToken();
       const rotated = await store.rotateRefreshToken({
         presentedId: presented.id, newTokenHash: hashRefreshToken(next), now: at,
-        expect: "used",
+        expect: "used", idleExpiresAt: nextIdleExpiry(session, at),
       });
       // A concurrent rotation of this token won: reuse, and the session
       // goes with it (plan 4.3 rotation table).
@@ -236,11 +241,20 @@ export function createAuthService(deps: AuthDeps) {
     const next = generateRefreshToken();
     const rotated = await store.rotateRefreshToken({
       presentedId: presented.id, newTokenHash: hashRefreshToken(next), now: at,
-      expect: "current",
+      expect: "current", idleExpiresAt: nextIdleExpiry(session, at),
     });
     if (!rotated) return reuse();
     await store.touchLastActive(session.identityId, at).catch(() => undefined);
     return ok(await issueTokens(session.identityId, session.id, next));
+  }
+
+  // 6A: the idle window slides on refresh and never outlives the
+  // absolute one. Clamped here, once, so both adapters write the same
+  // value and the schema's idle <= absolute check can only ever catch a
+  // bug rather than a missing clamp.
+  function nextIdleExpiry(session: { absoluteExpiresAt: Date }, at: Date): Date {
+    const sliding = at.getTime() + authPolicy.sessionIdleTtlSeconds * 1000;
+    return new Date(Math.min(sliding, session.absoluteExpiresAt.getTime()));
   }
 
   async function findReplacement(parentId: string) {
@@ -270,6 +284,49 @@ export function createAuthService(deps: AuthDeps) {
     return ok(true);
   }
 
+  /**
+   * 6A: sign-out with the refresh token as the credential.
+   *
+   * The bearer path needs an unexpired access token, so fifteen minutes
+   * after sign-in a client cannot sign out at all: the cookie is deleted
+   * in the browser while the session and its refresh token stay live for
+   * the whole idle TTL. This path finds the session from the refresh
+   * token instead. It is idempotent and reveals nothing: an unknown or
+   * already-revoked token is a success, because the caller's intent is
+   * "end this session" and there is no session left to end.
+   */
+  async function signOutWithRefreshToken(input: {
+    refreshToken: string;
+    ip: string | null;
+    userAgent: string | null;
+    requestId?: string | null;
+  }): Promise<AuthResult<true>> {
+    const at = now();
+    const presented = await store.findRefreshToken(hashRefreshToken(input.refreshToken));
+    // Only a *current* token is a credential. A used or retired token is
+    // the artefact reuse detection exists for: if it could end the
+    // session, anyone who ever held one (a shared laptop, a logged proxy,
+    // a rotated-out cookie) could revoke the live session at any later
+    // time, and the audit row would call it a sign-out instead of reuse.
+    // An expired session is not signed out either - there is nothing left
+    // to end, and writing a sign_out success for it would be a lie.
+    // Every one of these is the same idempotent 200 as an unknown cookie,
+    // so the answer reveals nothing.
+    if (!presented || presented.usedAt || presented.retiredAt) return ok(true);
+    const session = await store.getSession(presented.sessionId);
+    if (!session || session.revokedAt) return ok(true);
+    if (at > session.idleExpiresAt || at > session.absoluteExpiresAt) return ok(true);
+    await store.revokeSession(session.id, "sign_out", at);
+    await store.writeAudit({
+      eventType: AuthAuditEvent.SIGN_OUT, outcome: "success",
+      subjectIdentityId: session.identityId, sessionId: session.id,
+      ipAddress: input.ip, userAgent: input.userAgent,
+      requestId: input.requestId ?? null,
+      metadata: { credential: "refresh_token" },
+    });
+    return ok(true);
+  }
+
   /** Session row checked on every request: revocation is immediate. */
   async function requireAuth(accessToken: string): Promise<
     AuthResult<{ identityId: string; sessionId: string }>
@@ -277,7 +334,7 @@ export function createAuthService(deps: AuthDeps) {
     // Books requireAuth: every failure is UNAUTHENTICATED 401 —
     // invalid token, inactive/revoked session, non-active user are
     // indistinguishable to the caller.
-    const claims = verifyAccessToken(keys.accessTokenKey, accessToken);
+    const claims = verifyAccessTokenWithKeys(keys, accessToken);
     if (!claims) return fail(AuthErrorCode.UNAUTHENTICATED);
     const session = await store.getSession(claims.sid);
     if (!session || session.identityId !== claims.sub || session.revokedAt) {
@@ -303,6 +360,116 @@ export function createAuthService(deps: AuthDeps) {
     return ok(true);
   }
 
-  return { signIn, refresh, signOut, requireAuth, suspendIdentity };
+  /**
+   * S3 account management: one page of the caller's own sessions, live
+   * ones first, with the calling session marked so a client can label
+   * "this device". The calling session is always on the page and
+   * `truncated` says whether more rows exist, so a run of newer dead
+   * sessions cannot hide a live one. Nothing about another identity is
+   * reachable: the list is keyed on the identity the access token
+   * resolved to, never on a parameter.
+   */
+  async function listSessions(
+    accessToken: string,
+    limit = 20,
+  ): Promise<AuthResult<SessionList>> {
+    const auth = await requireAuth(accessToken);
+    if (!auth.ok) return auth;
+    const page = await store.listSessions({
+      identityId: auth.data.identityId,
+      currentSessionId: auth.data.sessionId,
+      now: now(),
+      limit,
+    });
+    return ok({
+      sessions: page.sessions.map((session): SessionSummary => ({
+        id: session.id,
+        platform: session.platform,
+        createdAt: session.createdAt,
+        idleExpiresAt: session.idleExpiresAt,
+        absoluteExpiresAt: session.absoluteExpiresAt,
+        revokedAt: session.revokedAt,
+        current: session.id === auth.data.sessionId,
+      })),
+      truncated: page.truncated,
+    });
+  }
+
+  /**
+   * S3: revoke one of the caller's own sessions. A session id belonging
+   * to somebody else answers exactly as an unknown one does - the same
+   * UNAUTHENTICATED a missing token gets - so the endpoint cannot be
+   * used to probe which session ids exist. A malformed id is rejected
+   * before the store is touched: the column is a uuid, and letting a
+   * non-uuid reach Postgres would answer 500 instead of the same 401,
+   * which is the probe the rest of this handler exists to prevent.
+   *
+   * The revocation and its audit row are one store transaction, so a
+   * failed audit cannot leave a revocation with no evidence, and the
+   * audit is written only for the call that actually changed the row.
+   */
+  async function revokeSession(input: {
+    accessToken: string;
+    sessionId: string;
+    ip: string | null;
+    userAgent: string | null;
+    requestId?: string | null;
+  }): Promise<AuthResult<true>> {
+    const auth = await requireAuth(input.accessToken);
+    if (!auth.ok) return auth;
+    if (!UUID_PATTERN.test(input.sessionId)) return fail(AuthErrorCode.UNAUTHENTICATED);
+    const outcome = await store.revokeSessionAudited({
+      identityId: auth.data.identityId,
+      sessionId: input.sessionId,
+      reason: "revoked_by_user",
+      now: now(),
+      event: {
+        eventType: AuthAuditEvent.SIGN_OUT, outcome: "success",
+        subjectIdentityId: auth.data.identityId, sessionId: input.sessionId,
+        ipAddress: input.ip, userAgent: input.userAgent,
+        requestId: input.requestId ?? null, metadata: { scope: "one" },
+      },
+    });
+    // An unknown or foreign id is the same refusal as a bad token; an
+    // already-revoked session of the caller's is the idempotent success a
+    // repeated sign-out gets, with no second audit row.
+    if (outcome === "missing") return fail(AuthErrorCode.UNAUTHENTICATED);
+    return ok(true);
+  }
+
+  /**
+   * S3: sign out everywhere. Every live session of the calling identity
+   * is revoked, the calling one included, and the count is returned so
+   * the client can say how many were ended. The audit rows are written in
+   * the same transaction as the revocations, one per revoked session, so
+   * the audited set is exactly the revoked set however many sessions the
+   * identity has.
+   */
+  async function signOutAllSessions(input: {
+    accessToken: string;
+    ip: string | null;
+    userAgent: string | null;
+    requestId?: string | null;
+  }): Promise<AuthResult<{ revoked: number }>> {
+    const auth = await requireAuth(input.accessToken);
+    if (!auth.ok) return auth;
+    const revoked = await store.revokeAllSessionsAudited({
+      identityId: auth.data.identityId,
+      reason: "sign_out_all",
+      now: now(),
+      event: {
+        eventType: AuthAuditEvent.SIGN_OUT, outcome: "success",
+        subjectIdentityId: auth.data.identityId,
+        ipAddress: input.ip, userAgent: input.userAgent,
+        requestId: input.requestId ?? null, metadata: { scope: "all" },
+      },
+    });
+    return ok({ revoked });
+  }
+
+  return {
+    signIn, refresh, signOut, signOutWithRefreshToken, requireAuth, suspendIdentity,
+    listSessions, revokeSession, signOutAllSessions,
+  };
 }
 export type AuthService = ReturnType<typeof createAuthService>;

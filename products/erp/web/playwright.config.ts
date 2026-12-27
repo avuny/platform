@@ -1,6 +1,13 @@
 import { defineConfig, devices } from "@playwright/test";
 import { playwrightDefaults } from "@avuny/test-support";
 
+import {
+  apiHealthUrl,
+  apiOrigin,
+  assertLocalApi,
+  assertLocalWeb,
+} from "./e2e/support/env.js";
+
 // erp/web Playwright harness (issue #115), books-first from books
 // apps/web/playwright.config.ts. The proven numbers (timeouts,
 // retries, workers, trace/screenshot) come from the one shared home,
@@ -24,8 +31,28 @@ import { playwrightDefaults } from "@avuny/test-support";
 //   is #84 S4. Exact-head proof for this slice is the quoted local
 //   Playwright/axe run plus captures; CI still runs
 //   lint/typecheck/unit on the head.
+// Persisted tier (#83) is opt-in: TEST_DATABASE_URL (B2 venue) plus
+// ERP_API_E2E_COMMAND naming the API entry command (B3). Without
+// both, config and smoke tier are exactly as before and the
+// persisted spec skips with that named reason.
+const persisted = Boolean(
+  process.env.TEST_DATABASE_URL && process.env.ERP_API_E2E_COMMAND,
+);
 const port = 4173;
 const baseURL = process.env.ERP_WEB_E2E_URL ?? `http://localhost:${port}`;
+if (persisted) {
+  // The persisted tier creates real accounts; it must never point at
+  // a non-local API or a non-local web base URL (issue #83).
+  // ERP_WEB_E2E_URL overrides baseURL and disables webServer below,
+  // so it is guarded with the same local-only rule.
+  assertLocalApi(apiOrigin);
+  assertLocalWeb(baseURL);
+}
+const childEnv = Object.fromEntries(
+  Object.entries(process.env).filter(
+    (entry): entry is [string, string] => entry[1] !== undefined,
+  ),
+);
 const defaults = playwrightDefaults({ ci: Boolean(process.env.CI) });
 
 export default defineConfig({
@@ -44,12 +71,35 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"] },
     },
   ],
+  ...(persisted ? { globalSetup: "./e2e/global-setup.ts" } : {}),
   webServer: process.env.ERP_WEB_E2E_URL
     ? undefined
-    : {
-        command: `vite build && vite preview --port ${port} --strictPort`,
-        url: baseURL,
-        reuseExistingServer: !process.env.CI,
-        timeout: 120_000,
-      },
+    : [
+        ...(persisted
+          ? [
+              {
+                command: process.env.ERP_API_E2E_COMMAND as string,
+                url: apiHealthUrl,
+                reuseExistingServer: false,
+                timeout: 120_000,
+                env: {
+                  ...childEnv,
+                  NODE_ENV: "test",
+                },
+              },
+            ]
+          : []),
+        {
+          command: `vite build && vite preview --port ${port} --strictPort`,
+          url: baseURL,
+          reuseExistingServer: !process.env.CI,
+          timeout: 120_000,
+          env: persisted
+            ? {
+                ...childEnv,
+                ERP_API_ORIGIN: apiOrigin,
+              }
+            : childEnv,
+        },
+      ],
 });

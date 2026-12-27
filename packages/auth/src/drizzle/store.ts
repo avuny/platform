@@ -297,6 +297,29 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
       return rows[0] ? toSession(rows[0] as Row) : null;
     },
 
+    // S3: the identity's sessions, newest first. The cap is the caller's
+    // (service-side) so the store stays a plain adapter.
+    async listSessions({ identityId, currentSessionId, now, limit }) {
+      // #230 review B4: the caller's session first, then live before
+      // revoked/expired, then newest first with the id as a total-order
+      // tiebreaker. `count(*) over ()` makes `truncated` exact without a
+      // second round trip.
+      const { rows } = await db.execute(sql`
+        select *, count(*) over () as total_rows
+        from auth_sessions where identity_id = ${identityId}
+        order by
+          (id = ${currentSessionId}) desc,
+          (revoked_at is null and idle_expires_at > ${now} and absolute_expires_at > ${now}) desc,
+          created_at desc,
+          id desc
+        limit ${limit}`);
+      const total = rows.length === 0 ? 0 : Number((rows[0] as Row).total_rows ?? rows.length);
+      return {
+        sessions: rows.map((r) => toSession(r as Row)),
+        truncated: total > rows.length,
+      };
+    },
+
     async findRefreshToken(tokenHash) {
       const { rows } = await db.execute(sql`
         select * from auth_refresh_tokens where token_hash = ${tokenHash} limit 1`);
@@ -320,7 +343,7 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
     // only if it is still in the state the caller expected, and the
     // replacement is inserted in the same transaction. Null means the
     // caller lost the race, which the service reads as reuse.
-    async rotateRefreshToken({ presentedId, newTokenHash, now, expect }) {
+    async rotateRefreshToken({ presentedId, newTokenHash, now, expect, idleExpiresAt }) {
       return db.transaction(async (tx) => {
         const updated = expect === "current"
           ? await tx.execute(sql`
@@ -333,6 +356,15 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
               returning *`);
         const presented = updated.rows[0] as Row | undefined;
         if (!presented) return null;
+        // 6A sliding expiry, in the rotation's own transaction: the
+        // window moves only for the caller that won the rotation, and
+        // `least` keeps it inside the absolute expiry even if a caller
+        // ever passes an unclamped value (the schema check would refuse
+        // the write instead, which would lose the rotation).
+        await tx.execute(sql`
+          update auth_sessions
+          set idle_expires_at = least(${idleExpiresAt.toISOString()}::timestamptz, absolute_expires_at)
+          where id = ${String(presented.session_id)}`);
         const inserted = await tx.execute(sql`
           insert into auth_refresh_tokens (id, session_id, parent_id, token_hash)
           values (${uuidv7()}, ${String(presented.session_id)}, ${presentedId}, ${newTokenHash})
@@ -361,6 +393,55 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
         where identity_id = ${identityId} and revoked_at is null
         returning id`);
       return rows.length;
+    },
+
+    // S3: revoke and audit in one transaction. The audit row is written
+    // for the row this transaction actually changed, so a failure rolls
+    // both back and a retry cannot audit the same revocation twice
+    // (plan 4.1, D-AUTH-02).
+    //
+    // Guarantee (#230 review P2, cured by coordinator delta 210 and
+    // narrowed after external review 8112782109): an id that belongs to
+    // nobody and an id that belongs to another identity run the same
+    // statements in the same order inside the same transaction, and the
+    // API answers both with the same status, the same body bytes and the
+    // same Fetch-visible headers. That, and
+    // nothing more, is what `timing-oracle.test.ts` proves. It is not a
+    // claim that the database does equal work: the foreign re-read returns
+    // a row where the unknown one returns none, and lock waits, pool
+    // checkout and row materialisation are invisible to a statement log.
+    async revokeSessionAudited({ identityId, sessionId, reason, now, event }) {
+      return db.transaction(async (tx) => {
+        const { rows } = await tx.execute(sql`
+          update auth_sessions set revoked_at = ${now.toISOString()}, revoke_reason = ${reason}
+          where id = ${sessionId} and identity_id = ${identityId} and revoked_at is null
+          returning id`);
+        if (rows.length === 0) {
+          const existing = await tx.execute(sql`
+            select identity_id, revoked_at from auth_sessions where id = ${sessionId} limit 1`);
+          const row = existing.rows[0] as Row | undefined;
+          if (!row || String(row.identity_id) !== identityId) return "missing";
+          return "already";
+        }
+        await writeAudit(tx as never, event);
+        return "revoked";
+      });
+    },
+
+    // S3: the same for every live session of an identity. The audited set
+    // is the returned set, not a separate snapshot, so no session can be
+    // revoked without its row and none can be audited twice.
+    async revokeAllSessionsAudited({ identityId, reason, now, event }) {
+      return db.transaction(async (tx) => {
+        const { rows } = await tx.execute(sql`
+          update auth_sessions set revoked_at = ${now.toISOString()}, revoke_reason = ${reason}
+          where identity_id = ${identityId} and revoked_at is null
+          returning id`);
+        for (const row of rows) {
+          await writeAudit(tx as never, { ...event, sessionId: String((row as Row).id) });
+        }
+        return rows.length;
+      });
     },
 
     async setIdentityStatus(identityId, status, now) {
@@ -430,19 +511,32 @@ export function createDrizzleOtpStore(db: Db): OtpStore {
           and window_start = ${windowStart.toISOString()}`);
     },
 
-    async lastChallengeAt(identifierHmac, purpose) {
-      const { rows } = await db.execute(sql`
-        select created_at from auth_otp_challenges
-        where identifier_hmac = ${identifierHmac} and purpose = ${purpose}
-        order by created_at desc limit 1`);
-      return rows[0] ? date((rows[0] as Row).created_at) : null;
-    },
-
-    // One transaction: close the pending row for this identifier and
-    // purpose, then insert. The partial unique index makes a concurrent
-    // send fail instead of creating two pending challenges.
+    // One transaction: take the identifier-and-purpose lock, re-check the
+    // cooldown under it, close the pending row, insert. The lock is what
+    // makes the cooldown atomic (plan 4.4): two sends that arrive together
+    // are serialised, the loser sees the winner's row and answers
+    // `too_soon` exactly as a sequential second click does, and no insert
+    // can race into the partial unique index. No retry - a write is never
+    // re-attempted (plan 4.1), and books lets the concurrent race fail by
+    // design rather than re-running the insert.
     async createChallenge(input) {
       return db.transaction(async (tx) => {
+        // Advisory transaction lock, keyed on the identifier and purpose:
+        // released by the commit or rollback, so no lock can leak.
+        await tx.execute(sql`
+          select pg_advisory_xact_lock(hashtextextended(${"otp:" + input.identifierHmac + ":" + input.purpose}, 0))`);
+        if (input.cooldownSeconds > 0) {
+          const last = await tx.execute(sql`
+            select created_at from auth_otp_challenges
+            where identifier_hmac = ${input.identifierHmac} and purpose = ${input.purpose}
+            order by created_at desc limit 1`);
+          if (last.rows.length > 0) {
+            const lastAt = date((last.rows[0] as Row).created_at);
+            if (lastAt && input.now.getTime() - lastAt.getTime() < input.cooldownSeconds * 1000) {
+              return { kind: "too_soon", lastChallengeAt: lastAt } as const;
+            }
+          }
+        }
         await tx.execute(sql`
           update auth_otp_challenges set consumed_at = ${input.now.toISOString()}
           where identifier_hmac = ${input.identifierHmac} and purpose = ${input.purpose}
@@ -457,7 +551,7 @@ export function createDrizzleOtpStore(db: Db): OtpStore {
             ${input.maxAttempts}, ${input.expiresAt.toISOString()},
             ${input.now.toISOString()}
           ) returning *`);
-        return toChallenge(rows[0] as Row);
+        return { kind: "created", challenge: toChallenge(rows[0] as Row) } as const;
       });
     },
 
@@ -593,3 +687,4 @@ export function createDrizzleSignUpStore(db: Db): SignUpStore {
 }
 
 class DuplicateIdentifier extends Error {}
+

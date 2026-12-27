@@ -11,6 +11,8 @@ path you will touch. Nearest wins; exceptions are written explicitly.
 - Product-specific packages: `products/*/packages/*/AGENTS.md`
 - Rules (one home each): `.agents/rules/`
 - Procedures: `.agents/skills/` · Operating flow: `.agents/workflows/`
+- Roles: `.agents/roles/ROSTER.md` — find yourself, read your
+  role file + latest #6 delta + lane issue before each job
 - Decisions: `docs/decisions/INDEX.md` (one file per decision, generated index)
 - Auth: `docs/plans/auth-build-plan.md` + `docs/decisions/auth-divergence-log.md`
 - Books migration and operating lessons: `docs/books-migration-map.md`,
@@ -19,7 +21,8 @@ path you will touch. Nearest wins; exceptions are written explicitly.
 - Testing: `packages/test-support/AGENTS.md` + `README.md` (tier
   contract, advisory CI-tier step), `docs/decisions/D-0008-test-support-home.md` (#84)
 - Versioning/changelog/proof: `docs/versioning.md` (proof first,
-  bump after; root `CHANGELOG.md` is a link index only)
+  bump after; root `CHANGELOG.md` link index is created in
+  the first bump PR, entries live beside bumped packages)
 - Repo memory: `docs/memory/` (roster/lanes, decisions index,
   lessons, dated board snapshot; pointers, never copies)
 - Enforcement: `.github/workflows/`, `packages/lint-config/`
@@ -41,14 +44,13 @@ path you will touch. Nearest wins; exceptions are written explicitly.
   [shared-hooks](docs/patterns/shared-hooks.md),
   [async-combobox](docs/patterns/async-combobox.md),
   [frontend-standards](docs/frontend-standards.md).
-- One lane, finish-first, never merge your own PR; a gate
-  blocks one step, never the lane (never idle):
-  `.agents/rules/50-lanes.md`
+- One lane, finish-first; a gate blocks one step, never the
+  lane: `.agents/rules/50-lanes.md`
 - Version bump = version + changelog entry + proof links, or no
   merge; proof first, bump after, no tag/main/release without
   Khaled: `docs/versioning.md`
-- Reviewing: exact-head verdict evidence checklist, no
-  rubber-stamp approvals: `.agents/skills/review/SKILL.md`
-- Fleet Sync board: check issue #6 before starting/resuming work;
-  post per cadence/shape in `.agents/rules/50-lanes.md`.
+- Review: `.agents/skills/review/SKILL.md` — sole binding home.
+- Fleet Sync board: check issue #226 before starting/resuming work
+  (#6 is frozen history); post per cadence/shape in `.agents/rules/50-lanes.md`.
+- Watch reviews, act as a real agent, never wait to be prompted (every agent): `.agents/rules/50-lanes.md`.
 - No CLAUDE.md anywhere; this file family is the single source.

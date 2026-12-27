@@ -52,6 +52,22 @@ export interface AuthStore {
     refreshTokenHash: string;
   }): Promise<{ session: SessionRecord; refreshToken: RefreshTokenRecord } | null>;
   getSession(sessionId: string): Promise<SessionRecord | null>;
+  /**
+   * S3 account management: one page of the sessions an identity has.
+   * Revoked and expired rows are included - a client shows "signed out"
+   * entries - but live ones come first and `currentSessionId` is always
+   * on the page, so a run of newer dead rows cannot push a live session
+   * (the caller's own included) off the list. Within a group the order is
+   * `created_at desc, id desc`: a total order, so two reads of unchanged
+   * rows return the same page. `limit` is enforced by the store, and
+   * `truncated` reports that more rows exist than the page shows.
+   */
+  listSessions(input: {
+    identityId: string;
+    currentSessionId: string;
+    now: Date;
+    limit: number;
+  }): Promise<{ sessions: SessionRecord[]; truncated: boolean }>;
   findRefreshToken(tokenHash: string): Promise<RefreshTokenRecord | null>;
   getRefreshToken(id: string): Promise<RefreshTokenRecord | null>;
   /** The replacement issued for a token: Q3 lost-response grace needs it. */
@@ -74,6 +90,15 @@ export interface AuthStore {
     newTokenHash: string;
     now: Date;
     expect: "current" | "used";
+    /**
+     * The session's new idle expiry (6A sliding expiry). The service
+     * computes it, already clamped to the session's absolute expiry, and
+     * the adapter writes it in the same transaction as the rotation: a
+     * rotation that leaves idle_expires_at where it was turns a sliding
+     * window into a fixed one, and a user who refreshes every five
+     * minutes is still logged out 30 days after sign-in.
+     */
+    idleExpiresAt: Date;
   }): Promise<RefreshTokenRecord | null>;
   /**
    * Conditional retire: true only for the call that retired it, so a
@@ -84,6 +109,35 @@ export interface AuthStore {
   retireRefreshToken(id: string, now: Date): Promise<boolean>;
   revokeSession(sessionId: string, reason: string, now: Date): Promise<void>;
   revokeAllSessions(identityId: string, reason: string, now: Date): Promise<number>;
+  /**
+   * S3: revoke one session of the identity and write its success-audit
+   * row in the same transaction, so a failed audit cannot leave a
+   * revocation with no evidence and a retry cannot audit the same
+   * revocation twice (plan 4.1, D-AUTH-02). `revoked` only for the call
+   * that changed the row, `already` when the caller's own session was
+   * already revoked, `missing` when the id is not a session of this
+   * identity - so the service can answer an unknown or foreign id with
+   * the same refusal without ever writing an audit row for it.
+   */
+  revokeSessionAudited(input: {
+    identityId: string;
+    sessionId: string;
+    reason: string;
+    now: Date;
+    event: AuditEventInput;
+  }): Promise<"revoked" | "already" | "missing">;
+  /**
+   * S3: revoke every live session of the identity and write one success
+   * audit row per revoked session in the same transaction. Returns the
+   * number of rows revoked, which is exactly the set audited - the audit
+   * is not written from a separate, capped snapshot.
+   */
+  revokeAllSessionsAudited(input: {
+    identityId: string;
+    reason: string;
+    now: Date;
+    event: Omit<AuditEventInput, "sessionId">;
+  }): Promise<number>;
   setIdentityStatus(
     identityId: string,
     status: Identity["status"],
@@ -118,6 +172,15 @@ export interface AuthKeys {
   /** Access-token signing key; kid enables rotation (plan 4.6). */
   accessTokenKey: string;
   accessTokenKid: string;
+  /**
+   * 6A: the keys this service will verify, by kid. When set, a token is
+   * verified with the key its own kid names and a token whose kid is
+   * unknown is refused - that is what makes rotation possible without
+   * logging every session out. When unset, the single accessTokenKey is
+   * used and the kid header is not consulted, which is the pre-rotation
+   * behaviour.
+   */
+  accessTokenKeys?: Record<string, string>;
 }
 
 export interface AuthDeps {

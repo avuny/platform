@@ -2,6 +2,7 @@ import { createRoute, OpenAPIHono, type Hook } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { z } from "@avuny/zod";
 import { getCookie } from "hono/cookie";
+import { bodyLimit } from "hono/body-limit";
 import {
   apiValidationErrorSchema,
   authErrorSchema,
@@ -22,6 +23,7 @@ import {
   setRefreshTokenCookie,
   type RefreshCookieOptions,
 } from "./cookies.js";
+import { authPolicy } from "./rules.js";
 import type { AuthService, SessionTokens } from "./service.js";
 import type { SessionPlatform } from "./types.js";
 
@@ -124,6 +126,77 @@ const signOutRoute = createRoute({
     401: errorResponse("Authentication required"),
     // Plan 4.6: sign-out deletes the auth cookie, so an Origin outside
     // the allowlist is refused before the cookie is touched.
+    403: errorResponse("Origin not allowed"),
+  },
+});
+
+// S3 account management. The session list is a display surface: it
+// carries no refresh token and no hash, only what a client needs to
+// recognise a device and decide to end it.
+const sessionSummarySchema = z.object({
+  id: z.string(),
+  platform: z.string(),
+  createdAt: z.string(),
+  idleExpiresAt: z.string(),
+  absoluteExpiresAt: z.string(),
+  revokedAt: z.string().nullable(),
+  current: z.boolean(),
+});
+
+// #230 review B4: a page, not "all of them". `truncated` is the signal
+// that older rows exist, so a client can offer more instead of showing a
+// silently short list.
+const sessionListSchema = z.object({
+  sessions: z.array(sessionSummarySchema),
+  truncated: z.boolean(),
+});
+
+const listSessionsRoute = createRoute({
+  method: "get",
+  path: "/auth/sessions",
+  operationId: "listSessions",
+  tags: ["auth"],
+  summary: "List the caller's sessions, live ones first",
+  responses: {
+    200: {
+      description: "One page of the caller's sessions, the calling one included",
+      content: { "application/json": { schema: sessionListSchema } },
+    },
+    401: errorResponse("Authentication required"),
+  },
+});
+
+const revokeSessionRoute = createRoute({
+  method: "delete",
+  path: "/auth/sessions/{sessionId}",
+  operationId: "revokeSession",
+  tags: ["auth"],
+  summary: "Revoke one of the caller's sessions",
+  request: { params: z.object({ sessionId: z.string() }) },
+  responses: {
+    200: {
+      description: "Revoked (or already revoked)",
+      content: { "application/json": { schema: z.boolean() } },
+    },
+    401: errorResponse("Authentication required, or session not the caller's"),
+    403: errorResponse("Origin not allowed"),
+  },
+});
+
+const signOutAllRoute = createRoute({
+  method: "post",
+  path: "/auth/sessions/sign-out-all",
+  operationId: "signOutAll",
+  tags: ["auth"],
+  summary: "Revoke every session of the caller, including this one",
+  responses: {
+    200: {
+      description: "How many sessions were ended",
+      content: {
+        "application/json": { schema: z.object({ revoked: z.number().int() }) },
+      },
+    },
+    401: errorResponse("Authentication required"),
     403: errorResponse("Origin not allowed"),
   },
 });
@@ -237,9 +310,25 @@ export function createAuthRoutes(
   const clientIp = (c: Context) =>
     getClientIp((n) => c.req.header(n), options.nodeEnv) ?? null;
   const app = new OpenAPIHono({ defaultHook: authValidationHook });
+  // Input limit (6B): an auth body is a few short fields, so anything
+  // larger is refused before it is parsed. No new error code is invented
+  // for this - the code set is books-verbatim - so the status carries the
+  // meaning and the body keeps the shipped VALIDATION_ERROR code.
+  app.use(
+    bodyLimit({
+      maxSize: authPolicy.requestBodyMaxBytes,
+      onError: (c) =>
+        c.json(
+          errorBody(
+            AuthErrorCode.VALIDATION_ERROR,
+            c.req.header("accept-language") ?? null,
+          ),
+          413,
+        ),
+    }),
+  );
 
-  const originRefused = (c: Context) =>
-    requestOriginRefused(c, options.allowedOrigins);
+  const originRefused = (c: Context) => requestOriginRefused(c, options);
   const platformFor = (c: Context) =>
     resolveClientPlatform({
       claimed: getClientPlatform((n) => c.req.header(n)),
@@ -350,16 +439,96 @@ export function createAuthRoutes(
       service,
       c.req.header("authorization"),
     );
-    if (!auth.ok) return respondError(c, auth);
-    const result = await service.signOut({
-      sessionId: auth.data.sessionId,
+    // 6A: an access token expires in 15 minutes, and a client that can no
+    // longer sign out keeps a live session and a live refresh token while
+    // its cookie is deleted. The refresh cookie is the credential of last
+    // resort: it identifies the same session, it is the thing the browser
+    // still holds, and the Origin check above already ran. No credential
+    // at all is still a 401.
+    const cookieToken = getCookie(c, REFRESH_COOKIE);
+    if (!auth.ok && !cookieToken) return respondError(c, auth);
+    if (auth.ok) {
+      const result = await service.signOut({
+        sessionId: auth.data.sessionId,
+        ip: clientIp(c),
+        userAgent: c.req.header("user-agent") ?? null,
+        requestId: c.req.header("x-request-id") ?? null,
+      });
+      deleteRefreshTokenCookie(c, options);
+      if (!result.ok) return respondError(c, result);
+      return c.json(true, 200);
+    }
+    const byCookie = await service.signOutWithRefreshToken({
+      refreshToken: cookieToken as string,
       ip: clientIp(c),
       userAgent: c.req.header("user-agent") ?? null,
       requestId: c.req.header("x-request-id") ?? null,
     });
     deleteRefreshTokenCookie(c, options);
+    if (!byCookie.ok) return respondError(c, byCookie);
+    return c.json(true, 200);
+  });
+
+  app.openapi(listSessionsRoute, async (c) => {
+    const bearer = (c.req.header("authorization") ?? "").replace(/^Bearer /, "").trim();
+    const result = await service.listSessions(bearer);
+    if (!result.ok) return respondError(c, result);
+    return c.json({
+      sessions: result.data.sessions.map((session) => ({
+        id: session.id,
+        platform: session.platform,
+        createdAt: session.createdAt.toISOString(),
+        idleExpiresAt: session.idleExpiresAt.toISOString(),
+        absoluteExpiresAt: session.absoluteExpiresAt.toISOString(),
+        revokedAt: session.revokedAt ? session.revokedAt.toISOString() : null,
+        current: session.current,
+      })),
+      truncated: result.data.truncated,
+    }, 200);
+  });
+
+  app.openapi(revokeSessionRoute, async (c) => {
+    // A write that can end a session checks its Origin, like the writes
+    // that set or delete the refresh cookie.
+    if (originRefused(c)) {
+      return c.json(
+        errorBody(
+          AuthErrorCode.INVALID_CREDENTIALS,
+          c.req.header("accept-language") ?? null,
+        ),
+        403,
+      );
+    }
+    const result = await service.revokeSession({
+      accessToken: (c.req.header("authorization") ?? "").replace(/^Bearer /, "").trim(),
+      sessionId: c.req.valid("param").sessionId,
+      ip: clientIp(c),
+      userAgent: c.req.header("user-agent") ?? null,
+      requestId: c.req.header("x-request-id") ?? null,
+    });
     if (!result.ok) return respondError(c, result);
     return c.json(true, 200);
+  });
+
+  app.openapi(signOutAllRoute, async (c) => {
+    if (originRefused(c)) {
+      return c.json(
+        errorBody(
+          AuthErrorCode.INVALID_CREDENTIALS,
+          c.req.header("accept-language") ?? null,
+        ),
+        403,
+      );
+    }
+    const result = await service.signOutAllSessions({
+      accessToken: (c.req.header("authorization") ?? "").replace(/^Bearer /, "").trim(),
+      ip: clientIp(c),
+      userAgent: c.req.header("user-agent") ?? null,
+      requestId: c.req.header("x-request-id") ?? null,
+    });
+    if (!result.ok) return respondError(c, result);
+    deleteRefreshTokenCookie(c, options);
+    return c.json(result.data, 200);
   });
 
   return app;

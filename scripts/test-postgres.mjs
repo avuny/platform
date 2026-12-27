@@ -10,6 +10,10 @@ import { readdirSync } from "node:fs";
 
 const dir = "tests/postgres";
 
+if (!process.env.DATABASE_URL && process.env.REQUIRE_DB) {
+  console.error("postgres: REQUIRE_DB is set but DATABASE_URL is not - refusing to skip (#160)");
+  process.exit(1);
+}
 if (!process.env.DATABASE_URL) {
   console.log("postgres: SKIP - DATABASE_URL is not set, Postgres-backed tests skipped");
   process.exit(0);

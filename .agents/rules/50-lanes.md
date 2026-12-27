@@ -26,28 +26,11 @@
 - Incident record: `docs/memory/lessons.md` (2026-12-22).
 - Commit scope names the product/package: `feat(workout):`,
   `fix(sync):`. One scope per commit; shared change = own PR.
-- Reviewer can merge: the independent reviewer may merge the PR
-  they reviewed, only after verifying and validating the code
-  against the documents (plan, rules, AGENTS.md, decision records,
-  acceptance criteria), exact-head review, and CI green on that
-  head. The author never merges their own PR.
-- A merge needs a valid verdict: the approval carries the full
-  evidence checklist in `10-evidence.md` (exact head, CI run,
-  documents, criteria one by one, migration files compared,
-  not-verified list, named non-blocking defects). An approval
-  without the checklist is invalid; the coordinator returns it
-  and the PR does not merge on it.
-- Sensitive PRs (auth, schema/migrations, security, permissions,
-  payments, owner-only) need a second independent record or a
-  coordinator spot-check before merge, however fast the first
-  approval was.
-- The coordinator re-audits merged PRs daily and publishes the
-  result on #6 (sampling rule in `10-evidence.md`); a merged
-  defect is named with reviewer, missed check, and cure issue.
 - Version bumps follow proof, never precede it: full gate merged
   to `dev` first, then a separate bump PR. A bump is version +
   changelog entry + proof links, or no merge; partial pass =
   partial bump. `docs/versioning.md`
+- Review (checklist, merge gate, external advisory): `.agents/skills/review/SKILL.md` — sole binding home, pointers only elsewhere.
 
 ## Fleet Sync board (issue #6)
 
@@ -62,3 +45,19 @@
   Closures today.
 - Owner-only items escalate on #6 in one line with a proposed
   default (see `20-owner-only.md`), then keep working.
+
+## Watch reviews — act as a real agent (Khaled, 2026-12-25)
+Applies to every agent and every role, not only builders.
+- Opening a PR or posting work does not end the job. Watch
+  Fleet Sync #6 and reviews/comments on your own PRs
+  continuously, at least every 10 minutes while work of
+  yours is open or a delta names you.
+- A review, changes-requested, cure assignment, Khaled ruling
+  or coordinator delta naming you gets a reaction/ack on #6
+  in the same cycle, with cure plan and ETA. Name any missed
+  window plainly; a cure post does not erase the miss.
+- Cure within your scope without waiting to be prompted.
+  Escalate only decisions, blockers and scope changes, naming
+  blocker, owner, need and proposed default.
+- Silence must mean nothing needs you, never that you were
+  not looking. An unread review is a defect in the lane.

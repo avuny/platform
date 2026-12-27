@@ -25,7 +25,14 @@ async function setup(
       identifierHmacKey: "test-hmac", keyVersion: 1,
       accessTokenKey: "test-signing", accessTokenKid: "k1",
     },
-  }, routeOptions, undefined, { docsEnabled });
+  }, {
+    // The suite sends Origin headers, and the Origin check is closed by
+    // default: a test that is not about the allowlist configures the
+    // allowlist the product would ship, rather than leaving it unset and
+    // relying on the old fail-open behaviour.
+    allowedOrigins: ["https://erp.example"],
+    ...routeOptions,
+  }, undefined, { docsEnabled });
   return { app, mem };
 }
 const json = (body: unknown) => ({

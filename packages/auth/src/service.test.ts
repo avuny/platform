@@ -231,11 +231,11 @@ describe("refresh rotation is conditional (plan 4.3)", () => {
     expect(presented).not.toBeNull();
     const first = await mem.store.rotateRefreshToken({
       presentedId: presented!.id, newTokenHash: "hash-one", now: new Date(),
-      expect: "current",
+      expect: "current", idleExpiresAt: new Date(Date.now() + 60_000),
     });
     const second = await mem.store.rotateRefreshToken({
       presentedId: presented!.id, newTokenHash: "hash-two", now: new Date(),
-      expect: "current",
+      expect: "current", idleExpiresAt: new Date(Date.now() + 60_000),
     });
     expect(first).not.toBeNull();
     expect(second).toBeNull();
