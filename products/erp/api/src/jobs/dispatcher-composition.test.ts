@@ -1,5 +1,10 @@
-import { describe, expect, it } from "vitest";
-import type { DispatcherMetrics, SqlExecutor } from "@avuny/jobs";
+import { describe, expect, it, vi } from "vitest";
+import {
+  createJobRegistry,
+  defineJob,
+  type DispatcherMetrics,
+  type SqlExecutor,
+} from "@avuny/jobs";
 import {
   createErpDispatcher,
   DISPATCHER_CRON,
@@ -182,5 +187,83 @@ describe("dispatcher wiring on the supplied executor", () => {
     expect(calls[1]?.params[0]).toBe("worker-test");
     expect(calls[1]?.params[2]).toBe(60);
     expect(calls[1]?.params[3]).toBe(20);
+  });
+
+  // Mutation pin for the dual-record cure (#267): heartbeat failures
+  // must reach logger.error through createErpDispatcher's
+  // onHeartbeatError wiring. Deleting that wiring goes red here —
+  // the core callback alone does not prove the shipped composition.
+  it("logs heartbeat failures via onHeartbeatError wiring, no payload", async () => {
+    vi.useFakeTimers();
+    try {
+      const now = new Date("2026-12-27T18:00:00Z");
+      const row = {
+        id: "01900000-0000-7000-8000-000000000001",
+        type: "purge.jobs",
+        payload: { period: "2026-12-27", secret: "do-not-log-this" },
+        payload_version: 1,
+        status: "running",
+        run_at: now,
+        attempts: 1,
+        max_attempts: 5,
+        idempotency_key: "scheduled:purge.jobs:2026-12-27",
+        lease_owner: "worker-test",
+        lease_expires_at: new Date(now.getTime() + 60_000),
+        fencing_token: 1,
+        last_error: null,
+        created_at: now,
+        updated_at: now,
+        completed_at: null,
+      };
+      const failingHeartbeat: SqlExecutor = {
+        async query(text) {
+          if (text.includes("lease_expires_at <=")) return { rows: [] };
+          if (text.includes("for update skip locked"))
+            return { rows: [row] as never[] };
+          if (text.includes("returning id"))
+            throw new Error("connection reset");
+          return { rows: [{ ...row, status: "succeeded" }] as never[] };
+        },
+      };
+      let releaseHandler!: () => void;
+      const definition = defineJob({
+        type: "purge.jobs",
+        payloadVersion: 1,
+        retryClass: "internal",
+        timeoutMs: 120_000,
+        parsePayload: (payload) => payload as { period: string },
+        handler: () =>
+          new Promise<void>((resolve) => {
+            releaseHandler = resolve;
+          }),
+      });
+      const errors: { fields: Record<string, unknown>; message: string }[] =
+        [];
+      const dispatcher = createErpDispatcher({
+        executor: failingHeartbeat,
+        registry: createJobRegistry([definition]),
+        workerId: "worker-test",
+        logger: {
+          info: () => {},
+          error: (fields, message) => errors.push({ fields, message }),
+        },
+      });
+      const pass = dispatcher.runOnce(now);
+      // Let reclaim/claim/handler start, then fire the 20s heartbeat.
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(errors).toHaveLength(1);
+      expect(errors[0]?.fields).toMatchObject({
+        event: "jobs.dispatcher.heartbeat.failed",
+        jobId: row.id,
+        jobType: "purge.jobs",
+        error: "connection reset",
+      });
+      expect(JSON.stringify(errors)).not.toContain("do-not-log-this");
+      releaseHandler();
+      const result = await pass;
+      expect(result.succeeded).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

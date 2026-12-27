@@ -154,6 +154,21 @@ export function createErpDispatcher(
             { event: "jobs.dispatcher.pass", workerId, ...metrics },
             "jobs dispatcher pass",
           ),
+        // Heartbeat failures surface, never swallow (11C0): the lease
+        // may expire and the job be reclaimed mid-pass; fencing makes
+        // that a duplicate run, but ops must see it. Event + job id
+        // + error message only — never payload or secret.
+        onHeartbeatError: (job, error) =>
+          logger?.error(
+            {
+              event: "jobs.dispatcher.heartbeat.failed",
+              workerId,
+              jobId: job.id,
+              jobType: job.type,
+              error: error instanceof Error ? error.message : String(error),
+            },
+            "jobs dispatcher heartbeat failed",
+          ),
       }));
 
   return {
