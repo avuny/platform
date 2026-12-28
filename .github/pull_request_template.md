@@ -10,9 +10,7 @@ Slice: … enables …
 <!-- Tier definitions and gates: sole home is "Risk tiers
      T0-T3" in .agents/skills/review/SKILL.md §9 (landed with
      the OS train, #260 merged 28 Dec 2026). Point there; do
-     not copy tier text here. Classify every changed path;
-     the PR takes the highest tier any path earns, and the
-     reviewer/coordinator confirms it — doubt classifies up. -->
+     not copy tier text here. -->
 Tier: T?
 
 ## Exact head
