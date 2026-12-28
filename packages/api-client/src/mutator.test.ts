@@ -124,7 +124,13 @@ describe("createFetchMutator", () => {
     expect(parseRetryAfter("Monday, 28-Dec-76 08:00:00 GMT", now)).toBe(
       MAX_RETRY_AFTER_SECONDS,
     );
-    expect(parseRetryAfter("Monday, 28-Dec-76 08:00:01 GMT", now)).toBe(0);
+    // +1s reinterprets to 1976, whose 28 Dec is a Tuesday: the
+    // Tuesday token proves the pivot (past date clamps to 0), the
+    // Monday token contradicts the resolved year and is ignored.
+    expect(parseRetryAfter("Tuesday, 28-Dec-76 08:00:01 GMT", now)).toBe(0);
+    expect(
+      parseRetryAfter("Monday, 28-Dec-76 08:00:01 GMT", now),
+    ).toBeUndefined();
     // Weekday tokens are enumerated grammar, not any title-case word.
     expect(
       parseRetryAfter("Xyz, 28 Dec 2026 08:01:30 GMT", now),
@@ -133,6 +139,15 @@ describe("createFetchMutator", () => {
       parseRetryAfter("Funday, 28-Dec-26 08:01:30 GMT", now),
     ).toBeUndefined();
     expect(parseRetryAfter("Xyz Dec 28 08:01:30 2026", now)).toBeUndefined();
+    // A weekday contradicting the calendar date is invalid in all
+    // three forms (28 Dec 2026 is a Monday), not honoured.
+    expect(
+      parseRetryAfter("Tue, 28 Dec 2026 08:01:30 GMT", now),
+    ).toBeUndefined();
+    expect(
+      parseRetryAfter("Tuesday, 28-Dec-26 08:01:30 GMT", now),
+    ).toBeUndefined();
+    expect(parseRetryAfter("Tue Dec 28 08:01:30 2026", now)).toBeUndefined();
   });
 
   it("network failure is NETWORK_ERROR; abort passes through; 204 is undefined", async () => {

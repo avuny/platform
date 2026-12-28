@@ -95,12 +95,17 @@ const MONTHS: Record<string, number> = {
   Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5,
   Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11,
 };
-const WEEKDAY_SHORT = "(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)";
+const WEEKDAYS: Record<string, number> = {
+  Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6,
+  Sunday: 0, Monday: 1, Tuesday: 2, Wednesday: 3,
+  Thursday: 4, Friday: 5, Saturday: 6,
+};
+const WEEKDAY_SHORT = "(Mon|Tue|Wed|Thu|Fri|Sat|Sun)";
 const IMF_FIXDATE = new RegExp(
   `^${WEEKDAY_SHORT}, (\\d{2}) ([A-Z][a-z]{2}) (\\d{4}) (\\d{2}):(\\d{2}):(\\d{2}) GMT$`,
 );
 const RFC_850 =
-  /^(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (\d{2})-([A-Z][a-z]{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2}) GMT$/;
+  /^(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (\d{2})-([A-Z][a-z]{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2}) GMT$/;
 const ASCTIME = new RegExp(
   `^${WEEKDAY_SHORT} ([A-Z][a-z]{2}) ([ \\d]\\d) (\\d{2}):(\\d{2}):(\\d{2}) (\\d{4})$`,
 );
@@ -108,6 +113,7 @@ const ASCTIME = new RegExp(
 function utcMillis(
   year: number, monthName: string, day: number,
   hour: number, minute: number, second: number,
+  weekday?: string,
 ): number | undefined {
   const month = MONTHS[monthName];
   if (month === undefined) return undefined;
@@ -121,19 +127,25 @@ function utcMillis(
   ) {
     return undefined;
   }
+  // RFC 5322 §3.3 (via RFC 9110 §5.6.7): an included day-of-week
+  // must be the day implied by the date; a contradictory weekday
+  // makes the value invalid, not merely redundant.
+  if (weekday !== undefined && d.getUTCDay() !== WEEKDAYS[weekday]) {
+    return undefined;
+  }
   return at;
 }
 
 /** HTTP-date -> epoch ms (UTC), or undefined when invalid. */
 function parseHttpDate(value: string, now: number): number | undefined {
   let m = IMF_FIXDATE.exec(value);
-  if (m) return utcMillis(+m[3], m[2], +m[1], +m[4], +m[5], +m[6]);
+  if (m) return utcMillis(+m[4], m[3], +m[2], +m[5], +m[6], +m[7], m[1]);
   m = RFC_850.exec(value);
   if (m) {
     // RFC 9110: a two-digit year more than 50 years in the future is
     // the most recent past year with those digits.
-    let year = 2000 + +m[3];
-    const candidate = utcMillis(year, m[2], +m[1], +m[4], +m[5], +m[6]);
+    let year = 2000 + +m[4];
+    const candidate = utcMillis(year, m[3], +m[2], +m[5], +m[6], +m[7]);
     if (candidate === undefined) return undefined;
     // Calendar boundary, not an average-day duration: exactly 50
     // calendar years ahead stays in the future century.
@@ -144,10 +156,12 @@ function parseHttpDate(value: string, now: number): number | undefined {
       n.getUTCMilliseconds(),
     );
     if (candidate > limit) year -= 100;
-    return utcMillis(year, m[2], +m[1], +m[4], +m[5], +m[6]);
+    // Weekday is checked against the resolved year, not the
+    // future-century candidate the pivot may reinterpret.
+    return utcMillis(year, m[3], +m[2], +m[5], +m[6], +m[7], m[1]);
   }
   m = ASCTIME.exec(value);
-  if (m) return utcMillis(+m[6], m[1], +m[2], +m[3], +m[4], +m[5]);
+  if (m) return utcMillis(+m[7], m[2], +m[3], +m[4], +m[5], +m[6], m[1]);
   return undefined;
 }
 
