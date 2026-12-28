@@ -27,6 +27,7 @@ const fakeAdb = (delayPolls: number): { adb: string; dir: string } => {
     `#!/bin/sh
 counter_file="${dir}/polls"
 case "$*" in
+  *"resolve-activity"*) echo "com.example.app/.MainActivity" ;;
   *"am start"*) echo "TotalTime: 120" ;;
   *"uiautomator dump"*) : ;;
   *"cat /sdcard/ui-cold-start.xml"*)
@@ -184,5 +185,53 @@ describe("a measurement that cannot run still reaches the index", () => {
 
     expect(readUnmeasuredCells(unmeasuredFile)).toEqual(["en-light"]);
     expect(readFileSync(device, "utf8")).toContain("en-light measurement failed");
+  });
+});
+
+describe("a launch that does not report explains itself", () => {
+  const adbThatFailsToLaunch = (): string => {
+    const dir = mkdtempSync(join(tmpdir(), "cold-start-"));
+    const adb = join(dir, "adb");
+    writeFileSync(
+      adb,
+      `#!/bin/sh
+case "$*" in
+  *"resolve-activity"*) echo "com.example.app/.MainActivity" ;;
+  *"am start"*) echo "Error: Activity not started, unable to resolve Intent" >&2 ;;
+  *"cat /sdcard/ui-cold-start.xml"*) echo '<hierarchy></hierarchy>' ;;
+  *) : ;;
+esac
+`,
+    );
+    chmodSync(adb, 0o755);
+    return adb;
+  };
+
+  it("puts the device's own words in the device record", () => {
+    // The capture run at 4c4f526 recorded eight unmeasured numbers and no
+    // reason, because adb's stderr was discarded. A null has to explain
+    // itself or the next reader spends the same hour.
+    const dir = mkdtempSync(join(tmpdir(), "cold-start-"));
+    const device = join(dir, "device.txt");
+    writeFileSync(device, "");
+    const measurement = measureColdStart({
+      adb: adbThatFailsToLaunch(),
+      packageName: "com.example.app",
+      text: "Sign in",
+      pollMs: 0,
+      timeoutMs: 20,
+    });
+    expect(measurement.firstFrameMs).toBeNull();
+    const lines = coldStartLines("en-light", measurement);
+    expect(lines.join("\n")).toContain("launch said: Error: Activity not started");
+  });
+
+  it("resolves the launch component and still measures through it", () => {
+    const { adb } = fakeAdb(0);
+    const measurement = measureColdStart({
+      adb, packageName: "com.example.app", text: "Sign in", pollMs: 0, timeoutMs: 200,
+    });
+    expect(measurement.firstFrameMs).toBe(120);
+    expect(measurement.signInMs).not.toBeNull();
   });
 });

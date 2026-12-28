@@ -10,6 +10,16 @@
 // So both are recorded, labelled: time to first frame, and time until the
 // text the cell asserts is actually on the device. The pair tells a reader
 // whether a slow cell is slow to start or slow to hydrate.
+//
+// Observed on the capture runner (run 52265035357, ubuntu-latest, API 34,
+// x86_64): `am start -W -a MAIN -c LAUNCHER -p <package>` reported no
+// TotalTime at all, on every cell, with adb's stderr discarded at the time so
+// the reason was lost. The launch is now resolved explicitly through
+// `cmd package resolve-activity --brief` and started with `-n`, and whatever
+// the device says about the launch goes into device.txt when the number is
+// missing. If that still yields no TotalTime on this image, the line in
+// device.txt is the record of it - and the next app adopting this package
+// should read that line before assuming its own app is at fault.
 
 import { spawnSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
@@ -29,11 +39,33 @@ export interface ColdStartOptions {
 export interface ColdStartMeasurement {
   readonly firstFrameMs: number | null;
   readonly signInMs: number | null;
+  /** What the device said when it was launched, so a null can explain itself. */
+  readonly launchOutput?: string;
 }
 
+/**
+ * Run adb and keep stdout AND stderr. The stderr is the point: the first run
+ * of this measurement produced no TotalTime on the CI image, and with stderr
+ * discarded the artifact could not say why. A measurement that cannot report
+ * its own failure is the same silence in a different place.
+ */
 const run = (adb: string, args: readonly string[]): string => {
   const result = spawnSync(adb, [...args], { encoding: "utf8" });
-  return result.stdout ?? "";
+  return `${result.stdout ?? ""}${result.stderr ?? ""}`;
+};
+
+/**
+ * The launch component, resolved explicitly. `am start -W` needs an activity
+ * it can name to report timings; an implicit MAIN/LAUNCHER intent with -p was
+ * the shape that produced no TotalTime on the capture runner.
+ */
+const resolveComponent = (adb: string, packageName: string): string | undefined => {
+  const out = run(adb, ["shell", "cmd", "package", "resolve-activity", "--brief", packageName]);
+  return out
+    .split("\n")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.startsWith(`${packageName}/`))
+    .pop();
 };
 
 const sleep = (ms: number): void => {
@@ -49,15 +81,22 @@ export const measureColdStart = (options: ColdStartOptions): ColdStartMeasuremen
   const pollMs = options.pollMs ?? 500;
 
   run(options.adb, ["shell", "pm", "clear", options.packageName]);
+  const component = resolveComponent(options.adb, options.packageName);
   const startedAt = Date.now();
-  const started = run(options.adb, [
-    "shell", "am", "start", "-W",
-    "-a", "android.intent.action.MAIN",
-    "-c", "android.intent.category.LAUNCHER",
-    "-p", options.packageName,
-  ]);
+  const started = run(
+    options.adb,
+    component === undefined
+      ? [
+          "shell", "am", "start", "-W",
+          "-a", "android.intent.action.MAIN",
+          "-c", "android.intent.category.LAUNCHER",
+          "-p", options.packageName,
+        ]
+      : ["shell", "am", "start", "-W", "-n", component],
+  );
   const total = /TotalTime:\s*(\d+)/.exec(started);
   const firstFrameMs = total ? Number(total[1]) : null;
+  const launchOutput = started.replace(/\s+/g, " ").trim().slice(0, 240);
 
   let signInMs: number | null = null;
   while (options.text.length > 0) {
@@ -70,16 +109,22 @@ export const measureColdStart = (options: ColdStartOptions): ColdStartMeasuremen
     }
     sleep(pollMs);
   }
-  return { firstFrameMs, signInMs };
+  return { firstFrameMs, signInMs, launchOutput };
 };
 
 /** The two lines a reader sees, labelled so neither is read as the other. */
-export const coldStartLines = (cell: string, m: ColdStartMeasurement): string[] => [
-  `cold-start ${cell} first frame (am start -W TotalTime): ${m.firstFrameMs ?? "unmeasured"} ms`,
-  `cold-start ${cell} sign-in text on device (from launch, cleared data): ${
-    m.signInMs ?? "unmeasured"
-  } ms`,
-];
+export const coldStartLines = (cell: string, m: ColdStartMeasurement): string[] => {
+  const lines = [
+    `cold-start ${cell} first frame (am start -W TotalTime): ${m.firstFrameMs ?? "unmeasured"} ms`,
+    `cold-start ${cell} sign-in text on device (from launch, cleared data): ${
+      m.signInMs ?? "unmeasured"
+    } ms`,
+  ];
+  if (m.firstFrameMs === null && m.launchOutput !== undefined && m.launchOutput.length > 0) {
+    lines.push(`cold-start ${cell} launch said: ${m.launchOutput}`);
+  }
+  return lines;
+};
 
 /** File the runner and the index share: one unmeasured cell name per line. */
 export const UNMEASURED_CELLS_FILE = "unmeasured-cells.txt";
