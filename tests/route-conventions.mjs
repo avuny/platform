@@ -221,11 +221,30 @@ export function stripStrings(source) {
   return { code: out, strings }
 }
 
+/** Local names bound to `@avuny/zod` in this file, so an alias is not a hole. */
+export function zodLocalNames(code) {
+  const names = new Set(["z"])
+  for (const match of code.matchAll(/import\s+\{([^}]*)\}\s+from\s+["']@avuny\/zod["']/g)) {
+    for (const part of match[1].split(",")) {
+      const name = part.trim().split(/\s+as\s+/).pop()?.trim()
+      if (name) names.add(name)
+    }
+  }
+  for (const match of code.matchAll(/import\s+\*\s+as\s+([\w$]+)\s+from\s+["']@avuny\/zod["']/g)) {
+    names.add(match[1])
+  }
+  return names
+}
+
 const RULES = [
   {
     id: "inline-schema",
     why: "request/response schemas come from contracts; an inline z.object() hides a wire change inside a route file",
-    test: (code) => /z\.object\s*\(/.test(code),
+    // Aliases count: any local name bound to @avuny/zod, not just `z`.
+    test: (code, strings, ctx) =>
+      [...ctx.zodNames].some((name) =>
+        new RegExp(`\\b${name.replace(/[$]/g, "\\$&")}\\.object\\s*\\(`).test(code),
+      ),
   },
   {
     id: "raw-request-id",
@@ -238,12 +257,21 @@ const RULES = [
   {
     id: "route-use",
     why: "per-route middleware is declared in middleware:, never app.use()/router.use() on a shared app",
-    test: (code) => /^[ \t]*(app|router)\.use\s*\(/m.test(code),
+    // The receiver does not have to be named app/router: any `.use("/path", ...)`
+    // is per-route middleware on a shared instance, whatever the variable is.
+    test: (code, strings, ctx) =>
+      /^[ \t]*(app|router)\.use\s*\(/m.test(code) || /\.use\(\s*["'`]\//.test(ctx.withStrings),
   },
   {
     id: "request-id-helper",
     why: "a route that passes a request id takes it from getRequestId(c)",
-    test: (code) => /requestId/.test(code) && !/getRequestId\(\s*c\s*\)/.test(code),
+    // The helper call has to be the value itself, not a call elsewhere in the
+    // file: `requestId: getRequestId(c)` or `const requestId = getRequestId(c)`.
+    // A requestId that comes out of the request is a violation on its own.
+    test: (code) =>
+      (/requestId/.test(code) &&
+        !/requestId\s*[:=]\s*getRequestId\(\s*c\s*\)/.test(code)) ||
+      /c\.req\.[a-zA-Z]+\(\s*["']requestId["']/.test(code),
   },
 ]
 
@@ -317,8 +345,10 @@ export function checkRouteConventions({
       continue
     }
     const { code, strings } = stripStrings(stripComments(read(file)))
+    const withStrings = stripComments(read(file))
+    const ctx = { zodNames: zodLocalNames(withStrings), withStrings }
     for (const rule of RULES) {
-      if (rule.test(code, strings)) {
+      if (rule.test(code, strings, ctx)) {
         violations.push({ rule: rule.id, file, detail: rule.why })
       }
     }

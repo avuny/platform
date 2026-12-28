@@ -240,6 +240,45 @@ describe("strings are not code either", () => {
   })
 })
 
+describe("aliases and unrelated calls are not a pass", () => {
+  it("fails a requestId read from the request even when getRequestId(c) is called elsewhere", () => {
+    // The exact shape the gate used to defeat the rule.
+    const result = checkRouteConventions({
+      files: [fixture("conforming.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        read(file)
+          .replace("const requestId = getRequestId(c)", 'const requestId = c.req.query("requestId") ?? ""')
+          .replace("void requestId", "void requestId\n  void getRequestId(c)"),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("request-id-helper"))
+  })
+
+  it("fails an inline schema written through a zod alias", () => {
+    const result = checkRouteConventions({
+      files: [fixture("conforming.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        'import { z as schema } from "@avuny/zod"\n' +
+        read(file).replace("request: {},", 'request: { body: { content: { "application/json": { schema: schema.object({ a: schema.string() }) } } } },'),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("inline-schema"))
+  })
+
+  it("fails per-route middleware mounted through an aliased app", () => {
+    const result = checkRouteConventions({
+      files: [fixture("conforming.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        read(file).replace("export const handler", 'const shared = app\nshared.use("/auth/example", () => undefined)\n\nexport const handler'),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("route-use"))
+  })
+})
+
 describe("the CI wiring is pinned by a test", () => {
   const workflow = read(".github/workflows/ci.yml")
 
