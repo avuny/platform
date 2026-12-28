@@ -78,10 +78,27 @@ const TYPE_VALUE =
 export function stripCommentsAndTypes(source: string): string {
   let out = ""
   let quote: string | null = null
+  // Depth of `${ ... }` inside a template literal: code there is code, not
+  // text, so it is copied through rather than blanked.
+  let interpolation = 0
   let i = 0
   while (i < source.length) {
     const ch = source[i]
     const next = source[i + 1]
+    if (interpolation > 0) {
+      if (ch === "{") interpolation += 1
+      else if (ch === "}") interpolation -= 1
+      out += ch
+      i += 1
+      continue
+    }
+    if (quote === "`" && ch === "$" && next === "{") {
+      interpolation = 1
+      quote = null
+      out += ch + next
+      i += 2
+      continue
+    }
     if (quote) {
       if (ch === "\\") {
         out += "  "
@@ -124,7 +141,11 @@ export function stripCommentsAndTypes(source: string): string {
 /** Replace the body of every `interface X { ... }` / `type X = { ... }` with spaces. */
 function blankTypeBodies(source: string): string {
   const chars = [...source]
-  const declaration = /\b(?:interface|type)\s+[\w$]+[^{;]*\{/g
+  // `interface X {` may carry generics and `extends`, but never a `)`, a `;`
+  // or another brace before its body; `type X = {` is an alias to an object
+  // type. Both were loose enough to swallow the *next* block: a semicolon-free
+  // `type Label = string` followed by a function blanked the function body.
+  const declaration = /\binterface\s+[\w$]+[^;{}()]*\{|\btype\s+[\w$]+\s*=\s*\{/g
   for (const match of source.matchAll(declaration)) {
     const open = (match.index ?? 0) + match[0].length - 1
     let depth = 0
@@ -447,6 +468,41 @@ describe("no auth route reads the raw request-id header (#304)", () => {
       "  action: string",
       "}",
       'log.warn("requestId: " + id)',
+      "audit({ requestId: c.var.requestId ?? null })",
+    ].join("\n");
+    const values = requestIdValues(source);
+    expect(values.map((sink) => sink.value)).toEqual(["c.var.requestId ?? null"]);
+  });
+
+  it("finds a sink inside a template interpolation", () => {
+    // The interpolation is executable code: blanking the whole template erased
+    // it, so an unvalidated sink inside `${...}` was invisible.
+    const source = [
+      "const id = c.req.header(NAME)",
+      "log.info(`audit ${audit({ requestId: id })}`)",
+    ].join("\n");
+    const values = requestIdValues(source);
+    expect(values.map((sink) => sink.value)).toEqual(["id"]);
+  });
+
+  it("does not let a semicolon-free type alias swallow the next block", () => {
+    // `type Label = string` with no semicolon used to make the function's brace
+    // look like the type body's brace, blanking the function and its sink.
+    const source = [
+      "type Label = string",
+      "function record(raw: string) {",
+      "  audit({ requestId: raw })",
+      "}",
+    ].join("\n");
+    const values = requestIdValues(source);
+    expect(values.map((sink) => sink.value)).toEqual(["raw"]);
+  });
+
+  it("keeps a real sink that follows a nested object type", () => {
+    const source = [
+      "type Row = {",
+      "  meta: { requestId: AuditRequestId | null }",
+      "}",
       "audit({ requestId: c.var.requestId ?? null })",
     ].join("\n");
     const values = requestIdValues(source);
