@@ -1,8 +1,9 @@
 # Agentic Repository Operating System — plan of 2026-12-27
 
-**Status:** approved by Khaled, decision 16, 2026-12-27 20:40 EET
-("I approve the OS"); effective on landing (merge order #256, #257
-before #255, then #258–#264). Normative target-state design dated
+**Status:** approved by Khaled, own voice 2026-12-27 21:23 EET
+(decision 16, board #226 delta 237; the 20:40 EET relay is
+history, not the ruling of record); effective on OS landing
+(#255–#259 merged, #260–#264 in order). Normative target-state design dated
 2026-12-27; the Phase 0 gate is satisfied by decision 16. Each
 mechanism lands in its own home (rules, roles, workflows, runbooks,
 metrics, templates, platform settings) — this
@@ -150,8 +151,8 @@ voting, free-form agent negotiation, reputation markets.
 ## 15. Gap register
 
 Status as of 2026-12-27 against base `84020ab`, updated in the
-cure pass; status wording updated for decision 16 (2026-12-27
-20:40 EET, "I approve the OS"). "Open" rows close only when the home
+cure pass; status wording updated for decision 16 (Khaled own
+voice 2026-12-27 21:23 EET). "Open" rows close only when the home
 lands or the platform setting is verified via API — not when the
 intention is recorded. "Approved on branch" means the home text is
 approved by decision 16 and exists on the named sibling branch,
@@ -163,8 +164,8 @@ actions to apply and are not claimed applied.
 
 | Practice | Home | Owner | Status |
 |---|---|---|---|
-| Coordinator deltas / cure marks / reaction windows | Abolish; replaced by event-driven state + daily digest; record abolition in lanes rule | Coordinator | Approved on `bot-037/os-lanes` + `bot-037/os-rules-roles` (55-state), landing via their PRs — abolition approved by decision 16, 2026-12-27 20:40 EET, effective on landing |
-| Press/hold merge decisions | Quality gates + merge queue; record in lanes rule | Coordinator | Open — merge queue deferred by D-0009 to 2027-01-20; press/hold not yet recorded in lanes rule |
+| Coordinator deltas / cure marks / reaction windows | Abolish; replaced by event-driven state + daily digest; record abolition in lanes rule | Coordinator | Approved on `bot-037/os-lanes` + `bot-037/os-rules-roles` (55-state), landing via their PRs — abolition approved by decision 16 (own voice 21:23 EET), landed via #255/#257, effective on OS landing |
+| Press/hold merge decisions | Quality gates + merge queue; record in lanes rule | Coordinator | Recorded in landed `50-lanes.md` §Review routing, cover, press/hold (#257): press only when gates pass on exact head, hold names blocker/owner/default/expiry; replacement by gates + merge queue still open — merge queue deferred by D-0009 to 2027-01-20 |
 | Decision numbering and relay format | Decision register format in decisions README | Coordinator | Approved on `bot-037/os-decision`, landing via its PR, effective on landing |
 | Review routing and cover assignment | Risk tiers + CODEOWNERS; record in lanes rule | Coordinator | Approved on `bot-037/os-gates` (review skill §9, CODEOWNERS), landing via its PR, effective on landing; still blocked on U-1 and D-0009 |
 | Identity-exception labels | Abolish as routine; identity rule | Owner | Approved on `bot-037/os-rules-roles` (00-identity), landing via its PR, effective on landing |
@@ -198,10 +199,10 @@ actions to apply and are not claimed applied.
 
 | Phase | Deliverable | Gate |
 |---|---|---|
-| 0 | Owner approved this plan (decision 16, 2026-12-27 20:40 EET, "I approve the OS"); coordinator + owner charters adopted on landing | Satisfied by decision 16; effective on landing (merge order #256, #257 before #255, then #258–#264) |
+| 0 | Owner approved this plan (decision 16, Khaled own voice 2026-12-27 21:23 EET); coordinator + owner charters adopted on landing | Satisfied by decision 16; effective on OS landing (#255–#259 merged, #260–#264 in order) |
 | 1 | Branch protection + required checks + CODEOWNERS + dismiss-stale-reviews; bot identity per agent incl. coordinator | Platform settings verified via API |
 | 2 | Structured state: labels/projects state machine, decision register format, lock register, digest generation from API | Digest produced from API state alone |
-| 3 | Risk-tiered review + merge queue + T0/T1 auto-merge (only if Khaled supersedes D-0009 by name; merge queue deferred to 2027-01-20 revisit, auto-merge off until ruled); WIP limits in queue tooling | Review queue age measurable and bounded |
+| 3 | Risk-tiered review (decision 16 superseded D-0009 risk-tiering rejection; tiers land #260) + merge queue (deferred to 2027-01-20 revisit) + T0 auto-merge setting enablement (owner action, API-verified); WIP limits in queue tooling | Review queue age measurable and bounded |
 | 4 | Outcome intake template with date/kill criteria; cost budget per outcome; metrics dashboard | First outcome runs end-to-end under the system |
 | 5 | Staging environment + DoD evidence gate; weekly owner demo | Owner completes workflow on staging |
 | 6 | Automation additions by trigger only; quarterly rule review (§13.4) | Each addition passes the anti-over-engineering test in writing |
@@ -240,7 +241,7 @@ decision 16 and landing via their PRs, effective on landing.
   (roles README + ROSTER), merger gets its own file
   (`.agents/roles/merger.md`), slice lead its own file, owner its
   own file (`bot-037/os-owner`), automation is a roster row, not
-  a role file. Decision 16 (2026-12-27 20:40 EET) ratifies this.
+  a role file. Decision 16 (own voice 2026-12-27 21:23 EET) ratifies this.
 - **U-7 Unnamed people:** coordinator alternate, human successor,
   merger seat holder. The repo can hold names once the owner
   appoints; until then the roster has holes.
@@ -307,9 +308,9 @@ Added in the cure pass after the completeness re-review found no
 ledger artefact in the repo. This table is that artefact: **67
 rows**, one per plan section/register item, naming the sibling
 branch and file where the normative text lives. "Resolved on
-branch" means approved by decision 16 (2026-12-27 20:40 EET) on
-that branch, landing via its PR and effective on landing (merge
-order #256, #257 before #255, then #258–#264). Settings-only items
+branch" means approved by decision 16 (own voice 2026-12-27
+21:23 EET) on that branch, landing via its PR and effective on
+OS landing (#255–#259 merged, #260–#264 in order). Settings-only items
 remain owner actions to apply; no row below claims a platform
 setting is applied.
 
