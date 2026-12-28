@@ -216,6 +216,134 @@ describe("provider adapters (injected fetch)", () => {
   })
 })
 
+describe("provider timeout + sanitised errors (#277)", () => {
+  const secretBody =
+    "key=test-key token=test-token code=123456 link=https://app.example/?token=sekret"
+
+  it("resend: abort signal attached; failure body never reaches the error", async () => {
+    const okFetch = vi.fn(async () => new Response("{}", { status: 200 }))
+    const sender = new ResendEmailSender(
+      { apiKey: "test-key", from: "noreply@example.com" },
+      okFetch as unknown as typeof fetch
+    )
+    await sender.sendOtp(otp)
+    const [, init] = okFetch.mock.calls[0] as unknown as [string, RequestInit]
+    expect(init.signal).toBeInstanceOf(AbortSignal)
+
+    const failing = new ResendEmailSender(
+      { apiKey: "test-key", from: "noreply@example.com" },
+      vi.fn(
+        async () => new Response(secretBody, { status: 422 })
+      ) as unknown as typeof fetch
+    )
+    const error = await failing.sendOtp(otp).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(Error)
+    expect((error as Error).message).toBe("Resend email failed (422)")
+    expect((error as Error).message).not.toContain("sekret")
+    expect((error as Error).message).not.toContain("test-key")
+  })
+
+  it("whatsapp: failure body sanitised; fallback log carries no link", async () => {
+    const failing = new WhatsAppMessageSender(
+      {
+        accessToken: "test-token",
+        phoneNumberId: "123",
+        otpTemplateName: "otp_tpl",
+        apiVersion: "v23.0",
+        defaultLang: "en",
+      },
+      vi.fn(
+        async () => new Response(secretBody, { status: 401 })
+      ) as unknown as typeof fetch
+    )
+    const error = await failing
+      .sendOtp({ ...otp, type: "phone" })
+      .catch((e: unknown) => e)
+    expect((error as Error).message).toBe("WhatsApp request failed (401)")
+    expect((error as Error).message).not.toContain("test-token")
+
+    const warns: unknown[] = []
+    const unconfigured = new WhatsAppMessageSender(
+      {
+        accessToken: "",
+        phoneNumberId: "",
+        otpTemplateName: "",
+        apiVersion: "",
+        defaultLang: "en",
+      },
+      vi.fn(async () => new Response("{}", { status: 200 })) as unknown as typeof fetch,
+      { info: () => {}, debug: () => {}, warn: (...args: unknown[]) => { warns.push(args) } }
+    )
+    await unconfigured.sendInvitation({
+      to: "+201000000000",
+      type: "phone",
+      orgName: "Acme",
+      link: "https://app.example/?token=sekret",
+      expiresAt: new Date(),
+    })
+    expect(JSON.stringify(warns)).not.toContain("sekret")
+    expect(JSON.stringify(warns)).not.toContain("app.example")
+  })
+
+  it("hung provider rejects on timeout even if fetch ignores the signal", async () => {
+    let seenSignal: AbortSignal | undefined
+    const hanging = vi.fn((_url: string, init: RequestInit) => {
+      seenSignal = init.signal ?? undefined
+      return new Promise<Response>(() => {})
+    })
+    const sender = new ResendEmailSender(
+      { apiKey: "test-key", from: "noreply@example.com", timeoutMs: 5 },
+      hanging as unknown as typeof fetch
+    )
+    await expect(sender.sendOtp(otp)).rejects.toThrow(
+      "Resend request timed out after 5ms"
+    )
+    expect(seenSignal?.aborted).toBe(true)
+
+    const whatsapp = new WhatsAppMessageSender(
+      {
+        accessToken: "test-token",
+        phoneNumberId: "123",
+        otpTemplateName: "otp_tpl",
+        apiVersion: "v23.0",
+        defaultLang: "en",
+        timeoutMs: 5,
+      },
+      hanging as unknown as typeof fetch
+    )
+    await expect(
+      whatsapp.sendInvitation({
+        to: "+201000000000",
+        type: "phone",
+        orgName: "Acme",
+        link: "https://app.example/?token=sekret",
+        expiresAt: new Date(),
+      })
+    ).rejects.toThrow("WhatsApp request timed out after 5ms")
+  })
+
+  it("network failure and invalid timeout are sanitised", async () => {
+    const sender = new ResendEmailSender(
+      { apiKey: "test-key", from: "noreply@example.com" },
+      vi.fn(async () => {
+        throw new Error(`dial failed ${secretBody}`)
+      }) as unknown as typeof fetch
+    )
+    const error = await sender.sendOtp(otp).catch((e: unknown) => e)
+    expect((error as Error).message).toBe(
+      "Resend request failed: network error"
+    )
+
+    const invalid = new ResendEmailSender(
+      { apiKey: "test-key", from: "noreply@example.com", timeoutMs: 0 },
+      vi.fn(async () => new Response("{}", { status: 200 })) as unknown as typeof fetch
+    )
+    await expect(invalid.sendOtp(otp)).rejects.toThrow(
+      "Provider timeout must be a positive number of milliseconds"
+    )
+  })
+})
+
 describe("otpPurposeLabel (books spec ported)", () => {
   it("never returns a raw enum key", () => {
     for (const purpose of [

@@ -5,6 +5,7 @@ import type {
   SendOtpMessageInput,
 } from "./port.js"
 import { silentMessageLogger } from "./port.js"
+import { assertProviderOk, providerFetch } from "./provider-fetch.js"
 
 export interface WhatsAppConfig {
   accessToken: string
@@ -12,12 +13,8 @@ export interface WhatsAppConfig {
   otpTemplateName: string
   apiVersion: string
   defaultLang: string
-}
-
-async function assertOk(res: Response, provider: string): Promise<void> {
-  if (res.ok) return
-  const body = await res.text().catch(() => "")
-  throw new Error(`${provider} request failed (${res.status}): ${body}`)
+  /** Provider fetch timeout; defaults to DEFAULT_PROVIDER_TIMEOUT_MS. */
+  timeoutMs?: number
 }
 
 /**
@@ -43,7 +40,9 @@ export class WhatsAppMessageSender implements MessageSender {
       defaultLang,
     } = this.config
 
-    const res = await this.fetchFn(
+    const res = await providerFetch(
+      this.fetchFn,
+      "WhatsApp",
       `https://graph.facebook.com/${apiVersion}/${phoneNumberId}/messages`,
       {
         method: "POST",
@@ -72,9 +71,10 @@ export class WhatsAppMessageSender implements MessageSender {
             ],
           },
         }),
-      }
+      },
+      this.config.timeoutMs
     )
-    await assertOk(res, "WhatsApp")
+    assertProviderOk(res, "WhatsApp request failed")
   }
 
   async sendInvitation({ to, orgName, link }: SendInvitationInput): Promise<void> {
@@ -82,11 +82,13 @@ export class WhatsAppMessageSender implements MessageSender {
     if (!accessToken || !phoneNumberId) {
       this.logger.warn(
         { to, orgName },
-        `[WhatsApp DEV/FALLBACK] WhatsApp credentials not configured. Invitation link: ${link}`
+        "[WhatsApp DEV/FALLBACK] WhatsApp credentials not configured; invitation not sent."
       )
       return
     }
-    const res = await this.fetchFn(
+    const res = await providerFetch(
+      this.fetchFn,
+      "WhatsApp",
       `https://graph.facebook.com/${apiVersion || "v23.0"}/${phoneNumberId}/messages`,
       {
         method: "POST",
@@ -102,8 +104,9 @@ export class WhatsAppMessageSender implements MessageSender {
             body: `You have been invited to join ${orgName}. Click here to accept your invitation: ${link}`,
           },
         }),
-      }
+      },
+      this.config.timeoutMs
     )
-    await assertOk(res, "WhatsApp")
+    assertProviderOk(res, "WhatsApp request failed")
   }
 }
