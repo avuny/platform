@@ -160,6 +160,12 @@ describe("the 500 log line never carries the exception text (#136)", () => {
     const seen = JSON.stringify(calls)
     expect(seen).not.toContain(secret)
     expect(seen).toContain("request failed")
+    // The frames are still there, so a 500 can be diagnosed: the throw site is
+    // in the logged stack, and the message line above it is not.
+    expect(seen).toContain("at ")
+    // The header line ("Error: <message>") is dropped with the message in it;
+    // the name is still logged as its own field.
+    expect(seen).not.toContain("Error: ")
   })
 })
 
