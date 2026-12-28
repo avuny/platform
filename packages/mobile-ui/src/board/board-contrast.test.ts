@@ -68,7 +68,11 @@ function tokenColor(source: string, name: string): Oklch {
   // declaration, so reading the first could pass a failing palette.
   const matches = [
     ...stripComments(source).matchAll(
-      new RegExp(`--color-${name}:\\s*([^;]+);`, "g"),
+      // Whitespace before the colon is valid CSS and the cascade
+      // applies such a declaration (gate 8153176431, P1); a trailing
+      // declaration may also omit the semicolon. Match both or a
+      // later effective value evades duplicate detection.
+      new RegExp(`--color-${name}\\s*:\\s*([^;{}]+?)(?:;|$)`, "gm"),
     ),
   ];
   if (matches.length === 0) throw new Error(`missing --color-${name}`);
@@ -106,7 +110,11 @@ function contrast(one: Oklch, two: Oklch): number {
 }
 
 function foregroundRoles(source: string): string[] {
-  return [...stripComments(source).matchAll(/--color-([a-z0-9_-]*foreground):/g)]
+  return [
+    ...stripComments(source).matchAll(
+      /--color-([a-z0-9_-]*foreground)\s*:/g,
+    ),
+  ]
     .map((m) => m[1]!)
     .sort();
 }
@@ -163,6 +171,28 @@ describe("mobile-ui board host palette AA (issue #301)", () => {
       "@variant dark { --color-primary: oklch(0 0 0); }" +
       "@variant dark { --color-primary: oklch(1 0 0); }";
     expect(() => variantBlock("dark", source)).toThrow(/duplicate @variant/);
+  });
+
+  it("rejects a whitespace-before-colon duplicate token declaration", () => {
+    const block = variantBlock("dark");
+    const bypassed = `${block}\n--color-primary : oklch(1 0 0);`;
+    expect(() => tokenColor(bypassed, "primary")).toThrow(
+      /duplicate --color-primary/,
+    );
+  });
+
+  it("rejects a trailing duplicate token declaration without semicolon", () => {
+    const block = variantBlock("dark");
+    const bypassed = `${block}\n--color-primary: oklch(1 0 0)`;
+    expect(() => tokenColor(bypassed, "primary")).toThrow(
+      /duplicate --color-primary/,
+    );
+  });
+
+  it("completeness grammar includes whitespace-before-colon foreground roles", () => {
+    expect(
+      foregroundRoles("--color-surface-foreground : oklch(0 0 0);"),
+    ).toEqual(["surface-foreground"]);
   });
 
   it("completeness grammar includes digit/underscore foreground roles", () => {
