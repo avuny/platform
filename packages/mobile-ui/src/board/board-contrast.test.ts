@@ -70,9 +70,11 @@ function tokenColor(source: string, name: string): Oklch {
     ...stripComments(source).matchAll(
       // Whitespace before the colon is valid CSS and the cascade
       // applies such a declaration (gate 8153176431, P1); a trailing
-      // declaration may also omit the semicolon. Match both or a
+      // declaration may also omit the semicolon, including inside a
+      // nested at-rule block where it ends at the closing brace
+      // (gate 8155734481, P1). Match all three terminators or a
       // later effective value evades duplicate detection.
-      new RegExp(`--color-${name}\\s*:\\s*([^;{}]+?)(?:;|$)`, "gm"),
+      new RegExp(`--color-${name}\\s*:\\s*([^;{}]+?)(?:;|(?=\\})|$)`, "gm"),
     ),
   ];
   if (matches.length === 0) throw new Error(`missing --color-${name}`);
@@ -185,6 +187,18 @@ describe("mobile-ui board host palette AA (issue #301)", () => {
     const block = variantBlock("dark");
     const bypassed = `${block}\n--color-primary: oklch(1 0 0)`;
     expect(() => tokenColor(bypassed, "primary")).toThrow(
+      /duplicate --color-primary/,
+    );
+  });
+
+  it("rejects a semicolon-less duplicate inside a nested at-rule block", () => {
+    const source = [
+      "@variant dark {",
+      "  --color-primary: oklch(0.54 0.181 276);",
+      "  @media (min-width: 1px) { --color-primary : oklch(1 0 0) }",
+      "}",
+    ].join("\n");
+    expect(() => tokenColor(variantBlock("dark", source), "primary")).toThrow(
       /duplicate --color-primary/,
     );
   });
