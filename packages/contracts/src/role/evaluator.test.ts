@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest"
-import { evaluatePermission, evaluatePermissionKey } from "./evaluator.js"
+import {
+  evaluatePermission,
+  evaluatePermissionKey,
+  type PermissionEvaluatorStatement,
+} from "./evaluator.js"
 import type { PermissionStatementInput } from "./validator.js"
 
 const allow = (
@@ -136,6 +140,57 @@ describe("evaluatePermission (books evaluator characterisation)", () => {
     expect(evaluatePermission(collectionDeny, { resource: "warehouse", action: "update" })).toBe(
       false
     )
+  })
+  it("unrecognised effect fails closed, never allows (gate finding 1)", () => {
+    const garbage = (effect: string): PermissionEvaluatorStatement =>
+      ({ effect, resource: "role", action: "create" }) as PermissionEvaluatorStatement
+    for (const effect of ["DENY", "denied", "Allow", ""])
+      expect(evaluatePermission([garbage(effect)], { resource: "role", action: "create" })).toBe(
+        false
+      )
+    // A matching garbage-effect statement denies even beside a valid allow,
+    // in either order.
+    const mixed = [allow("role", "create"), garbage("DENY")]
+    expect(evaluatePermission(mixed, { resource: "role", action: "create" })).toBe(false)
+    expect(evaluatePermission([...mixed].reverse(), { resource: "role", action: "create" })).toBe(
+      false
+    )
+  })
+
+  it("empty-string resourceId is not a record id (gate finding 2)", () => {
+    // Statement scoped to "" matches nothing — not the collection, not a
+    // check scoped to "".
+    expect(evaluatePermission([allow("warehouse", "update", "")], {
+      resource: "warehouse",
+      action: "update",
+    })).toBe(false)
+    expect(
+      evaluatePermission([allow("warehouse", "update", "")], {
+        resource: "warehouse",
+        action: "update",
+        resourceId: "",
+      })
+    ).toBe(false)
+    // Check scoped to "" is a collection check: only a * statement satisfies.
+    expect(
+      evaluatePermission([allow("warehouse", "update")], {
+        resource: "warehouse",
+        action: "update",
+        resourceId: "",
+      })
+    ).toBe(true)
+    expect(
+      evaluatePermission([allow("warehouse", "update", "wh-1")], {
+        resource: "warehouse",
+        action: "update",
+        resourceId: "",
+      })
+    ).toBe(false)
+  })
+
+  it("deny on a different resource or action does not deny (gate finding 3)", () => {
+    const statements = [allow("role", "delete"), deny("mode", "delete"), deny("role", "create")]
+    expect(evaluatePermission(statements, { resource: "role", action: "delete" })).toBe(true)
   })
 })
 
