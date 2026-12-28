@@ -16,6 +16,7 @@ import {
 } from "./artifacts.js";
 import { CaptureConfigError, parseCaptureConfigJson, type CaptureConfig } from "./config.js";
 import { flowProblems } from "./flows.js";
+import { measureColdStart, recordColdStart } from "./cold-start.js";
 
 const usage = `mobile-capture — native capture harness
 
@@ -24,6 +25,8 @@ const usage = `mobile-capture — native capture harness
   mobile-capture env      --config <path>
   mobile-capture commands --config <path> --phase build|prebuild|seed
   mobile-capture cells    --config <path>
+  mobile-capture cold-start --package <id> --text "<asserted text>" --device-file <path>
+                          --cell <name> [--adb <path>] [--timeout-ms <n>]
   mobile-capture index    --config <path> --dir <artifact dir> [--failed <cell,cell>]
                           [--unmeasured <cell,cell>] [--allow-empty]
 `;
@@ -107,6 +110,25 @@ const main = (argv: readonly string[]): number => {
         for (const cell of config.cells) {
           process.stdout.write(`${cell.name}\t${cell.locale}\t${cell.scheme}\t${cell.flow}\n`);
         }
+        return 0;
+      }
+      case "cold-start": {
+        const packageName = flag(argv, "package");
+        const deviceFile = flag(argv, "device-file");
+        const cell = flag(argv, "cell");
+        if (packageName === undefined) throw new Error("--package is required");
+        if (deviceFile === undefined) throw new Error("--device-file is required");
+        if (cell === undefined) throw new Error("--cell is required");
+        const measurement = measureColdStart({
+          adb: flag(argv, "adb") ?? "adb",
+          packageName,
+          text: flag(argv, "text") ?? "",
+          timeoutMs: Number(flag(argv, "timeout-ms") ?? 60_000),
+        });
+        const measured = recordColdStart(deviceFile, cell, measurement);
+        process.stdout.write(
+          `${measured ? "measured" : "unmeasured"} first-frame=${measurement.firstFrameMs ?? "-"} sign-in=${measurement.signInMs ?? "-"}\n`,
+        );
         return 0;
       }
       case "index": {

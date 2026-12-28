@@ -335,22 +335,17 @@ for cell_line in "${CELL_LINES[@]}"; do
 
   # The sign-in ceiling is 60s and nothing recorded how long the app really
   # takes to come up, so a cold-start regression that doubled it would still
-  # pass green. Measure the launch the cell actually performs: its own
-  # launchApp clears the app's data and re-extracts the bundle, so the
-  # measurement clears the data too. A number from a warm launch would sit
-  # beside the cell looking like a guard while describing a launch the cell
-  # never ran.
-  adb -s "$SERIAL" shell pm clear "$CAP_PACKAGE_NAME" > /dev/null 2>&1 </dev/null || true
-  cold_start_ms="$(adb -s "$SERIAL" shell am start -W -a android.intent.action.MAIN \
-    -c android.intent.category.LAUNCHER -p "$CAP_PACKAGE_NAME" 2>/dev/null </dev/null \
-    | tr -d '\r' | awk -F': ' '/TotalTime/ {print $2; exit}')"
-  if [ -n "$cold_start_ms" ]; then
-    echo "cold-start $cell (data cleared, the launch the cell performs): ${cold_start_ms} ms" \
-      >> "$ARTIFACTS/device.txt"
-  else
+  # pass green. Measure the launch the cell actually performs - data cleared,
+  # as its own launchApp does - and measure it twice: `am start -W` stops at
+  # the first frame, which for this app is an empty root, and the cell waits
+  # for the sign-in text. Both numbers go in device.txt, labelled, because a
+  # single TotalTime would sit there looking like a guard while a hydration
+  # regression moved nothing.
+  if [ "$(node "$CLI" cold-start --package "$CAP_PACKAGE_NAME" --text "Sign in" \
+      --device-file "$ARTIFACTS/device.txt" --cell "$cell" --adb adb 2>/dev/null || echo unmeasured)" = \
+      "unmeasured" ]; then
     # An unmeasured cold start is a warning in the index, not a silent pass:
     # without the number the 60s ceiling is the only guard left for this cell.
-    echo "cold-start $cell: unmeasured" >> "$ARTIFACTS/device.txt"
     UNMEASURED_CELLS+=("$cell")
   fi
 
