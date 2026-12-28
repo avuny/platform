@@ -134,6 +134,35 @@ describe("createOnError", () => {
   })
 })
 
+describe("the 500 log line never carries the exception text (#136)", () => {
+  it("keeps a secret out of everything the logger receives", async () => {
+    const calls: unknown[][] = []
+    const logger = {
+      info: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn((...args: unknown[]) => {
+        calls.push(args)
+      }),
+      child: () => logger,
+    } as never
+    const secret = "otp-482913-super-secret"
+    const app = new Hono()
+    app.use(requestLogger(logger))
+    app.get("/", () => {
+      throw new Error(`provider rejected token=${secret}`)
+    })
+    app.onError(createOnError())
+    const res = await app.request("/")
+    expect(res.status).toBe(500)
+    expect(await res.json()).toMatchObject({ code: "SERVER_ERROR" })
+    // Nothing the logger saw - message argument or structured fields - may
+    // contain the exception text.
+    const seen = JSON.stringify(calls)
+    expect(seen).not.toContain(secret)
+    expect(seen).toContain("request failed")
+  })
+})
+
 describe("error bodies carry the request id (#136 criterion 6)", () => {
   it("a 404 through the real requestLogger carries the effective id", async () => {
     const app = new Hono()

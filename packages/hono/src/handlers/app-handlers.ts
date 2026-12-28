@@ -48,7 +48,21 @@ export const createNotFound = (): NotFoundHandler => (c) =>
  * a second parameter here would be a second way to log the same error.
  */
 export const createOnError = (): ErrorHandler => (err, c) => {
-  logHttpRequest({ c, level: "error", error: err, msg: err.message })
+  // The log message is a fixed string, never `err.message`. Redaction works on
+  // structured fields, not on the message argument, and a provider or OTP
+  // error can carry a token, a code or a recipient in its text (#136). What is
+  // logged about the error is the shape a reader can act on: its class and its
+  // code, both bounded values the code chose, not free text.
+  const code = (err as { code?: unknown }).code
+  logHttpRequest({
+    c,
+    level: "error",
+    msg: "request failed",
+    error: {
+      name: err instanceof Error ? err.name : "NonErrorThrown",
+      code: typeof code === "string" ? code : undefined,
+    },
+  })
   return c.json(
     {
       success: false,

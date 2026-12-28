@@ -267,7 +267,7 @@ export function requestIdSources(code) {
  * A sink is `requestId: <expr>` (object property) or `requestId,`/`requestId)`
  * as a shorthand argument. Values are trimmed of trailing punctuation.
  */
-export function requestIdSinks(code) {
+export function requestIdSinks(code, withStrings = code) {
   const sinks = []
   for (const match of code.matchAll(/\brequestId\s*:\s*([^,}\n]+)/g)) {
     sinks.push(match[1].trim())
@@ -275,8 +275,11 @@ export function requestIdSinks(code) {
   for (const match of code.matchAll(/\brequestId\s*[,)]/g)) {
     sinks.push("requestId")
   }
-  // A property assigned after the fact: `o.requestId = <expr>`.
-  for (const match of code.matchAll(/\.requestId\s*=\s*([^;\n]+)/g)) {
+  // A property assigned after the fact, in any assignment form and either
+  // notation: `o.requestId = <expr>`, `o.requestId ??= <expr>`, and
+  // `o["requestId"] = <expr>`. A fallback assignment to a property is what an
+  // author writes without reading the rule, so it is a sink like any other.
+  for (const match of withStrings.matchAll(/(?:\.[ \t]*requestId|\[\s*["']requestId["']\s*\])\s*(?:\?\?|\|\||&&|[+*/%&-])?=\s*([^;\n]+)/g)) {
     sinks.push(match[1].trim())
   }
   return sinks
@@ -337,7 +340,9 @@ const RULES = [
     test: (code, strings, ctx) => {
       if (/c\.req\.[a-zA-Z]+\(\s*["']requestId["']/.test(code)) return true
       const { safe, derived } = requestIdSources(code)
-      const sinks = requestIdSinks(code)
+      // Property sinks read the comment-stripped source with strings intact,
+      // because the bracket form `o["requestId"]` has its key inside a string.
+      const sinks = requestIdSinks(code, ctx.withStrings)
       const isSafeValue = (value) => {
         // The sink must carry the helper call itself or a bare name bound to
         // it. A composite expression is reported: `requestId ?? supplied`,

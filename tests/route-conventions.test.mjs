@@ -406,6 +406,20 @@ describe("every assignment form invalidates a safe name", () => {
     })
   }
 
+  for (const [label, body] of [
+    ["??= on the property", 'const o = { requestId: getRequestId(c) }\n  o.requestId ??= c.req.query("id")\n  audit(o)'],
+    ["||= on the property", 'const o = { requestId: getRequestId(c) }\n  o.requestId ||= c.req.query("id")\n  audit(o)'],
+    ["&&= on the property", 'const o = { requestId: getRequestId(c) }\n  o.requestId &&= c.req.query("id")\n  audit(o)'],
+    ["+= on the property", 'const o = { requestId: getRequestId(c) }\n  o.requestId += c.req.query("id")\n  audit(o)'],
+    ["bracket notation", 'const o = { requestId: getRequestId(c) }\n  o["requestId"] = c.req.query("id")\n  audit(o)'],
+  ]) {
+    it(`fails a requestId property mutated with ${label}`, () => {
+      const result = probe(body)
+      assert.equal(result.ok, false, label)
+      assert.ok(rules(result).includes("request-id-helper"), label)
+    })
+  }
+
   it("fails a requestId property mutated after the fact", () => {
     const result = probe('const o = { requestId: getRequestId(c) }\n  o.requestId = c.req.query("id")\n  audit(o)')
     assert.equal(result.ok, false)

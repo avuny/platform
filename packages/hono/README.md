@@ -60,3 +60,23 @@ where the helpers it names live.
   `"/auth/sessions/:sessionId"`, for the Hono registration of a route
   whose OpenAPI template uses braces.
 
+## Known limits of the route guard
+
+The guard (`tests/route-conventions.mjs`) catches the shape an author writes
+without reading the rule: an inline `z.object`, a status declared by hand, a
+missing or misplaced `...globalErrorResponses`, a raw `x-request-id` read, a
+shared `app.use`, and a `requestId` whose value did not come from
+`getRequestId(c)`.
+
+It is not a type checker, and it does not try to survive someone determined
+to get past it. Named limits, in the order they were found:
+
+- a value threaded through a function call (`audit(withId(supplied))`);
+- a name bound at runtime;
+- executable code inside a template literal's `${...}`;
+- nested destructuring (`[[rid]] = [[...]]`).
+
+The line is deliberate: **the guard catches the accidental shape, review
+catches the deliberate one.** An author who wants to defeat a source scanner
+can also edit the scanner or the allowlist, so the next escalation for the
+list above is a TypeScript AST pass with its own review, not another regex.
