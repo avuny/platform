@@ -257,3 +257,24 @@ describe("erp/api auth integration", () => {
     expect(res.headers.get("set-cookie")).toBeNull();
   });
 });
+
+// #310: the request logger used to mount only when a logger was
+// passed, so a host that omitted the option got no request id and no
+// logger child, silently. These two cases fail on that guard and pass
+// only when the mount is unconditional.
+describe("erp/api request logger (#310)", () => {
+  it("mounts with no logger passed: the response carries a request id", async () => {
+    const { app } = await setup({}, false);
+    const res = await app.request("/health");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-request-id")).toBeTruthy();
+  });
+
+  it("echoes an inbound request id instead of minting a new one", async () => {
+    const { app } = await setup({}, false);
+    const res = await app.request("/health", {
+      headers: { "x-request-id": "req-abc-123" },
+    });
+    expect(res.headers.get("x-request-id")).toBe("req-abc-123");
+  });
+});
