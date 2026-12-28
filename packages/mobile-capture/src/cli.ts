@@ -16,7 +16,13 @@ import {
 } from "./artifacts.js";
 import { CaptureConfigError, parseCaptureConfigJson, type CaptureConfig } from "./config.js";
 import { flowProblems } from "./flows.js";
-import { measureColdStart, recordColdStart } from "./cold-start.js";
+import {
+  coldStartTextFor,
+  measureColdStart,
+  readUnmeasuredCells,
+  recordColdStart,
+  UNMEASURED_CELLS_FILE,
+} from "./cold-start.js";
 
 const usage = `mobile-capture — native capture harness
 
@@ -113,19 +119,32 @@ const main = (argv: readonly string[]): number => {
         return 0;
       }
       case "cold-start": {
-        const packageName = flag(argv, "package");
+        const config = load(argv);
         const deviceFile = flag(argv, "device-file");
         const cell = flag(argv, "cell");
-        if (packageName === undefined) throw new Error("--package is required");
         if (deviceFile === undefined) throw new Error("--device-file is required");
         if (cell === undefined) throw new Error("--cell is required");
+        // The text comes from the config, never from a cell's expect: after
+        // pm clear the app comes up in its default locale, so an Arabic
+        // cell's own string is not on that screen.
+        const text = coldStartTextFor(config, flag(argv, "text"));
+        if (text.length === 0) {
+          throw new Error(
+            "coldStartText: set it in the config (or pass --text) to measure a cold start",
+          );
+        }
         const measurement = measureColdStart({
           adb: flag(argv, "adb") ?? "adb",
-          packageName,
-          text: flag(argv, "text") ?? "",
+          packageName: config.packageName,
+          text,
           timeoutMs: Number(flag(argv, "timeout-ms") ?? 60_000),
         });
-        const measured = recordColdStart(deviceFile, cell, measurement);
+        const measured = recordColdStart(
+          deviceFile,
+          cell,
+          measurement,
+          flag(argv, "unmeasured-file"),
+        );
         process.stdout.write(
           `${measured ? "measured" : "unmeasured"} first-frame=${measurement.firstFrameMs ?? "-"} sign-in=${measurement.signInMs ?? "-"}\n`,
         );
@@ -158,10 +177,15 @@ const main = (argv: readonly string[]): number => {
         // A cold start the runner could not measure is a warning in the
         // index: the ceiling is the only guard left for that cell, and a
         // silent pass would hide it.
-        const unmeasured = (flag(argv, "unmeasured") ?? "")
-          .split(",")
-          .map((name) => name.trim())
-          .filter((name) => name.length > 0);
+        // Read the shared file the runner's cold-start step writes, so an
+        // unmeasured launch cannot be lost between two string formats.
+        const unmeasured = [
+          ...(flag(argv, "unmeasured") ?? "")
+            .split(",")
+            .map((name) => name.trim())
+            .filter((name) => name.length > 0),
+          ...readUnmeasuredCells(join(root, UNMEASURED_CELLS_FILE)),
+        ].filter((name, index, all) => all.indexOf(name) === index);
         const markdown = renderIndex(config, found, { unmeasuredColdStart: unmeasured });
         mkdirSync(dirname(join(root, ARTIFACT_INDEX)), { recursive: true });
         writeFileSync(join(root, ARTIFACT_INDEX), markdown, "utf8");

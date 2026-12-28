@@ -48,6 +48,15 @@ export interface CaptureConfig {
   readonly gradleTask: string;
   /** Optional command run once before the cells, with CAPTURE_ARTIFACTS set. */
   readonly seed?: string;
+  /**
+   * The text the app shows on a launch with its data cleared - what the cold
+   * start is measured to. It belongs in the config rather than the runner or
+   * a cell's `expect`: after `pm clear` the app comes up in its default
+   * locale, so an Arabic cell's own expect string is not on that screen at
+   * all, and a hardcoded string in the reusable runner would name one app's
+   * screen in a script that is meant to know nothing about it.
+   */
+  readonly coldStartText?: string;
   /** The capture list. Order is the order the run drives them. */
   readonly cells: readonly CaptureCell[];
 }
@@ -129,6 +138,10 @@ export const parseCaptureConfig = (value: unknown): CaptureConfig => {
     if (seed === undefined) problems.push("seed: must be a non-empty string when present");
   }
 
+  const coldStartText = value.coldStartText === undefined ? undefined : asString(value.coldStartText);
+  if (value.coldStartText !== undefined && coldStartText === undefined) {
+    problems.push("coldStartText: must be a non-empty string when present");
+  }
   const cells: CaptureCell[] = [];
   if (!Array.isArray(value.cells) || value.cells.length === 0) {
     problems.push("cells: at least one cell is required");
@@ -211,6 +224,7 @@ export const parseCaptureConfig = (value: unknown): CaptureConfig => {
     prebuild: prebuild as string[],
     gradleTask,
     ...(seed === undefined ? {} : { seed }),
+    ...(coldStartText === undefined ? {} : { coldStartText }),
     cells,
   };
 };

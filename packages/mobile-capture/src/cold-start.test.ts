@@ -2,7 +2,15 @@ import { mkdtempSync, readFileSync, writeFileSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { coldStartLines, measureColdStart, recordColdStart } from "./cold-start.js";
+import {
+  coldStartLines,
+  coldStartTextFor,
+  measureColdStart,
+  readUnmeasuredCells,
+  recordColdStart,
+} from "./cold-start.js";
+import { renderIndex } from "./artifacts.js";
+import { parseCaptureConfig } from "./config.js";
 
 /**
  * A fake device: `am start -W` always reports the same first frame, and the
@@ -84,5 +92,62 @@ describe("cold start is measured twice", () => {
     const measured = recordColdStart(device, "en-light", { firstFrameMs: 120, signInMs: null });
     expect(measured).toBe(false);
     expect(readFileSync(device, "utf8")).toContain("en-light sign-in text on device");
+  });
+});
+
+describe("an unmeasured launch reaches the index warning", () => {
+  const config = parseCaptureConfig({
+    app: "@avuny/example-mobile",
+    appDir: "products/example/mobile",
+    packageName: "com.example.app",
+    apkPath: "products/example/mobile/app-release.apk",
+    build: [],
+    prebuild: [],
+    coldStartText: "Sign in",
+    cells: [
+      { name: "en-light", locale: "en", scheme: "light", flow: "e/en-light.yaml", expect: ["Sign in"] },
+      { name: "en-dark", locale: "en", scheme: "dark", flow: "e/en-dark.yaml", expect: ["Sign in"] },
+      { name: "ar-light", locale: "ar", scheme: "light", flow: "e/ar-light.yaml", expect: ["تسجيل الدخول"] },
+      { name: "ar-dark", locale: "ar", scheme: "dark", flow: "e/ar-dark.yaml", expect: ["تسجيل الدخول"] },
+    ],
+  });
+
+  it("records the cell in the shared file, and the index warns about it", () => {
+    // The whole wiring, end to end without a device: a launch where the text
+    // never appears must land in the shared file and produce the index
+    // warning. The previous version compared the command's entire output to
+    // the word "unmeasured", which could never match, so the warning could
+    // never fire in the case it was written for.
+    const dir = mkdtempSync(join(tmpdir(), "cold-start-"));
+    const device = join(dir, "device.txt");
+    const unmeasuredFile = join(dir, "unmeasured-cells.txt");
+    writeFileSync(device, "");
+
+    const { adb } = fakeAdb(100_000);
+    const measurement = measureColdStart({
+      adb, packageName: "com.example.app", text: "Sign in", pollMs: 0, timeoutMs: 50,
+    });
+    const measured = recordColdStart(device, "ar-light", measurement, unmeasuredFile);
+    expect(measured).toBe(false);
+
+    const unmeasured = readUnmeasuredCells(unmeasuredFile);
+    expect(unmeasured).toEqual(["ar-light"]);
+
+    const markdown = renderIndex(
+      config,
+      [{ cell: config.cells.find((c) => c.name === "ar-light")!, files: ["x.png"] }],
+      { unmeasuredColdStart: unmeasured },
+    );
+    expect(markdown).toContain("**Cold start not measured for: ar-light.**");
+  });
+
+  it("measures the config's cleared-launch text, not an Arabic cell's expect string", () => {
+    // After pm clear the app comes up in its default locale, so the Arabic
+    // cells' own expect strings are not on that screen: polling for them
+    // would run the full timeout and record a number that describes nothing.
+    const arabic = config.cells.find((c) => c.name === "ar-light")!;
+    expect(arabic.expect[0]).toBe("تسجيل الدخول");
+    expect(coldStartTextFor(config)).toBe("Sign in");
+    expect(coldStartTextFor(config, "Override")).toBe("Override");
   });
 });

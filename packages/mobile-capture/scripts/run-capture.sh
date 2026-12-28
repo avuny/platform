@@ -284,7 +284,6 @@ fi
 mapfile -t CELL_LINES < <(node "$CLI" cells --config "$CONFIG")
 
 FAILED_CELLS=()
-UNMEASURED_CELLS=()
 for cell_line in "${CELL_LINES[@]}"; do
   IFS=$'\t' read -r cell locale scheme flow <<< "$cell_line"
   [ -n "$cell" ] || continue
@@ -341,13 +340,13 @@ for cell_line in "${CELL_LINES[@]}"; do
   # for the sign-in text. Both numbers go in device.txt, labelled, because a
   # single TotalTime would sit there looking like a guard while a hydration
   # regression moved nothing.
-  if [ "$(node "$CLI" cold-start --package "$CAP_PACKAGE_NAME" --text "Sign in" \
-      --device-file "$ARTIFACTS/device.txt" --cell "$cell" --adb adb 2>/dev/null || echo unmeasured)" = \
-      "unmeasured" ]; then
-    # An unmeasured cold start is a warning in the index, not a silent pass:
-    # without the number the 60s ceiling is the only guard left for this cell.
-    UNMEASURED_CELLS+=("$cell")
-  fi
+  # No string comparison here: the command writes an unmeasured cell to the
+  # shared file the index reads. A comparison against the command's whole
+  # output could never match, so the warning this exists for could never fire.
+  node "$CLI" cold-start --config "$CONFIG" --cell "$cell" \
+    --device-file "$ARTIFACTS/device.txt" \
+    --unmeasured-file "$ARTIFACTS/unmeasured-cells.txt" --adb adb \
+    >> "$ARTIFACTS/cold-start.log" 2>&1 || true
 
   if [ "$cell_status" -ne 0 ]; then
     FAILED_CELLS+=("$cell")
@@ -364,12 +363,7 @@ failed_list=""
 if [ "${#FAILED_CELLS[@]}" -gt 0 ]; then
   failed_list="$(IFS=,; echo "${FAILED_CELLS[*]}")"
 fi
-unmeasured_list=""
-if [ "${#UNMEASURED_CELLS[@]}" -gt 0 ]; then
-  unmeasured_list="$(IFS=,; echo "${UNMEASURED_CELLS[*]}")"
-fi
-node "$CLI" index --config "$CONFIG" --dir "$ARTIFACTS" \
-  --failed "$failed_list" --unmeasured "$unmeasured_list" || index_status=1
+node "$CLI" index --config "$CONFIG" --dir "$ARTIFACTS" --failed "$failed_list" || index_status=1
 
 if [ "${#FAILED_CELLS[@]}" -gt 0 ]; then
   echo "cells that failed: ${FAILED_CELLS[*]} - see diagnostics/<cell>/ for what the device showed" >&2

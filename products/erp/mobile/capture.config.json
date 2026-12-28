@@ -9,6 +9,7 @@
   "prebuild": [
     "pnpm --filter @avuny/erp-mobile exec expo prebuild --platform android --no-install"
   ],
+  "coldStartText": "Sign in",
   "cells": [
     {
       "name": "en-light",

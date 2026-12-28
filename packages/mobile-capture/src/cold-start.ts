@@ -12,7 +12,8 @@
 // whether a slow cell is slow to start or slow to hydrate.
 
 import { spawnSync } from "node:child_process";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
+import type { CaptureConfig } from "./config.js";
 
 export interface ColdStartOptions {
   /** adb binary, injectable so a test can drive a fake device. */
@@ -80,12 +81,47 @@ export const coldStartLines = (cell: string, m: ColdStartMeasurement): string[] 
   } ms`,
 ];
 
-/** Append the measurement to the device record; returns true when measured. */
+/** File the runner and the index share: one unmeasured cell name per line. */
+export const UNMEASURED_CELLS_FILE = "unmeasured-cells.txt";
+
+/**
+ * Append the measurement to the device record, and record an unmeasured cell
+ * in the shared file. The file is the point: the index reads it directly, so
+ * no shell string comparison sits between an unmeasured launch and the
+ * warning that exists to surface it - a comparison of the whole output
+ * against the word "unmeasured" could never match, and the warning could
+ * never fire in the case it was written for.
+ */
 export const recordColdStart = (
   deviceFile: string,
   cell: string,
   measurement: ColdStartMeasurement,
+  unmeasuredFile?: string,
 ): boolean => {
   appendFileSync(deviceFile, coldStartLines(cell, measurement).join("\n") + "\n", "utf8");
+  if (measurement.signInMs === null && unmeasuredFile !== undefined) {
+    appendFileSync(unmeasuredFile, `${cell}\n`, "utf8");
+  }
   return measurement.signInMs !== null;
 };
+
+/** Read the shared unmeasured list; an absent file means nothing was unmeasured. */
+export const readUnmeasuredCells = (unmeasuredFile: string): string[] => {
+  try {
+    return readFileSync(unmeasuredFile, "utf8")
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0);
+  } catch {
+    return [];
+  }
+};
+
+/**
+ * The text a cleared launch is measured to. It comes from the config, not
+ * from a cell's own expect entry: after pm clear the app launches in its
+ * default locale, so the Arabic cells' expect strings are not on that screen
+ * and polling for them would time out by construction.
+ */
+export const coldStartTextFor = (config: CaptureConfig, override?: string): string =>
+  override ?? config.coldStartText ?? "";
