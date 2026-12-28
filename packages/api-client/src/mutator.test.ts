@@ -148,6 +148,22 @@ describe("createFetchMutator", () => {
       parseRetryAfter("Tuesday, 28-Dec-26 08:01:30 GMT", now),
     ).toBeUndefined();
     expect(parseRetryAfter("Tue Dec 28 08:01:30 2026", now)).toBeUndefined();
+    // Leap second 23:59:60 is valid (gate 8150199451): weekday/date
+    // validate against 28 Dec (Monday), instant is next midnight.
+    // 08:00 -> next midnight is 16h = 57,600s.
+    expect(parseRetryAfter("Mon, 28 Dec 2026 23:59:60 GMT", now)).toBe(
+      57_600,
+    );
+    expect(
+      parseRetryAfter("Tue, 28 Dec 2026 23:59:60 GMT", now),
+    ).toBeUndefined();
+    // :60 anywhere else is not a leap second and is ignored.
+    expect(
+      parseRetryAfter("Mon, 28 Dec 2026 08:00:60 GMT", now),
+    ).toBeUndefined();
+    expect(
+      parseRetryAfter("Mon, 28 Dec 2026 23:58:60 GMT", now),
+    ).toBeUndefined();
   });
 
   it("network failure is NETWORK_ERROR; abort passes through; 204 is undefined", async () => {

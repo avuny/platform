@@ -118,8 +118,15 @@ function utcMillis(
   const month = MONTHS[monthName];
   if (month === undefined) return undefined;
   if (hour > 23 || minute > 59 || second > 60) return undefined;
-  const at = Date.UTC(year, month, day, hour, minute, second);
-  const d = new Date(at);
+  // Leap second (RFC 9110 time-of-day allows 60 only at 23:59:60):
+  // validate the calendar date/weekday at 23:59:59, since the
+  // normalised instant is next-day 00:00:00 and would fail both.
+  const leap = second === 60;
+  if (leap && (hour !== 23 || minute !== 59)) return undefined;
+  const at =
+    Date.UTC(year, month, day, hour, minute, leap ? 59 : second) +
+    (leap ? 1000 : 0);
+  const d = new Date(leap ? at - 1000 : at);
   // Reject normalised impossible dates (e.g. 30 Feb -> 2 Mar).
   if (
     d.getUTCFullYear() !== year || d.getUTCMonth() !== month ||
