@@ -51,8 +51,11 @@ const CENSORED = "[redacted]"
 // key=value / key: value pairs for sensitive keys, "otp/code 123456"
 // phrasing, Bearer credentials, JWTs and email addresses. It is
 // applied to the log message and to serialised error message/stack.
+// The key may be bare, quoted (JSON text: {"token":"..."}) or
+// backslash-escaped quoted (JSON embedded in a message string);
+// the value may likewise be quoted or bare (gate F-2).
 const SENSITIVE_PAIR =
-  /\b(password|code|otp|token|accessToken|refreshToken|authorization|cookie|secret|identifier|email|phone|link|tokenEncrypted|hash|identifierHmac|to)(\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;}\]]+)/gi
+  /(\\?["']?)\b(password|code|otp|token|accessToken|refreshToken|authorization|cookie|secret|identifier|email|phone|link|tokenEncrypted|hash|identifierHmac|to)\1(\s*[:=]\s*)(\\?"[^"]*\\?"|"[^"]*"|'[^']*'|[^\s,;}\]]+)/gi
 const OTP_PHRASE = /\b(otp|code)(\s+is)?(\s+)(\d{4,8})\b/gi
 const BEARER = /\bBearer\s+[A-Za-z0-9._~+/=-]+/gi
 const JWT = /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g
@@ -60,7 +63,7 @@ const EMAIL = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g
 
 export function scrubSensitiveText(text: string): string {
   return text
-    .replace(SENSITIVE_PAIR, `$1$2${CENSORED}`)
+    .replace(SENSITIVE_PAIR, `$1$2$1$3${CENSORED}`)
     .replace(OTP_PHRASE, `$1$2$3${CENSORED}`)
     .replace(BEARER, `Bearer ${CENSORED}`)
     .replace(JWT, CENSORED)
@@ -83,9 +86,31 @@ export function scrubSensitiveText(text: string): string {
 // index-by-index from descriptors and Maps/Sets via intrinsic
 // iteration, so an accessor element or an overridden
 // Symbol.iterator/entries is never invoked (gate F-1).
+// Bounded projection: a sparse array of length 2^32-1 must not
+// expand into billions of log entries (gate F-3).
+const MAX_ARRAY_ITEMS = 1000
+
+// Fail-closed: projecting a hostile payload (e.g. a throwing
+// Proxy trap) must never throw out of the logger and mask the
+// caller's own error; the node projects to a marker instead.
 function deepRedact(value: unknown, seen: WeakMap<object, unknown>): unknown {
+  try {
+    return projectValue(value, seen)
+  } catch {
+    return "[unserialisable]"
+  }
+}
+
+function projectValue(
+  value: unknown,
+  seen: WeakMap<object, unknown>
+): unknown {
   if (value === null || typeof value !== "object") {
     if (typeof value === "bigint") return value.toString()
+    // Every projected string is scrubbed, not only message/stack:
+    // a secret pair under `msg` or any other field is still a
+    // secret in the log line (gate F-2).
+    if (typeof value === "string") return scrubSensitiveText(value)
     // Functions/symbols are dropped, never carried into the
     // projected object: a surviving toJSON would be invoked by
     // JSON encoding and could reintroduce unredacted data.
@@ -109,7 +134,8 @@ function deepRedact(value: unknown, seen: WeakMap<object, unknown>): unknown {
       lengthDescriptor && "value" in lengthDescriptor
         ? (lengthDescriptor.value as number)
         : 0
-    for (let index = 0; index < length; index += 1) {
+    const limit = Math.min(length, MAX_ARRAY_ITEMS)
+    for (let index = 0; index < limit; index += 1) {
       const descriptor = Object.getOwnPropertyDescriptor(
         value,
         String(index)
@@ -122,6 +148,7 @@ function deepRedact(value: unknown, seen: WeakMap<object, unknown>): unknown {
         out.push(deepRedact(descriptor.value, seen))
       }
     }
+    if (length > MAX_ARRAY_ITEMS) out.push("[truncated]")
     return out
   }
   if (value instanceof Error) return serialiseError(value, seen)
@@ -135,7 +162,7 @@ function deepRedact(value: unknown, seen: WeakMap<object, unknown>): unknown {
       // would invoke attacker-controlled toString/Symbol.toPrimitive
       // during logging (gate F-3).
       if (typeof key !== "string") continue
-      out[key] = SENSITIVE_KEYS.has(key.toLowerCase())
+      out[scrubSensitiveText(key)] = SENSITIVE_KEYS.has(key.toLowerCase())
         ? CENSORED
         : deepRedact(entry, seen)
     }
@@ -155,17 +182,13 @@ function deepRedact(value: unknown, seen: WeakMap<object, unknown>): unknown {
     Object.getOwnPropertyDescriptors(value)
   )) {
     if (!descriptor.enumerable) continue
+    const safeKey = scrubSensitiveText(key)
     if (SENSITIVE_KEYS.has(key.toLowerCase())) {
-      out[key] = CENSORED
+      out[safeKey] = CENSORED
     } else if (!("value" in descriptor)) {
-      out[key] = "[accessor]"
-    } else if (
-      (key === "message" || key === "stack") &&
-      typeof descriptor.value === "string"
-    ) {
-      out[key] = scrubSensitiveText(descriptor.value)
+      out[safeKey] = "[accessor]"
     } else {
-      out[key] = deepRedact(descriptor.value, seen)
+      out[safeKey] = deepRedact(descriptor.value, seen)
     }
   }
   return out
@@ -173,54 +196,149 @@ function deepRedact(value: unknown, seen: WeakMap<object, unknown>): unknown {
 
 // Both keys: create-log.ts logs under `error`, pino convention is
 // `err`; without the `error` serializer an Error serialises to {}
-// (#292, parent #136 decision 6). The standard serializer folds
-// the cause chain into message/stack and copies custom properties;
-// the result is deep-redacted and its message/stack scrubbed, so a
-// secret on the error, in a nested custom property, or inside the
-// message text does not reach the log line.
+// (#292, parent #136 decision 6). The projection is built from
+// descriptors only: the original Error is never handed to pino's
+// standard serializer, which reads enumerable properties (invoking
+// getters) and writes a marker onto the Error itself, so a hostile
+// or frozen Error could throw inside logging and mask the caller's
+// error (gate F-1). Message/stack/cause are read as data
+// descriptors (own, then prototype for name/message/stack);
+// accessor fields project to "[accessor]", never invoked. The
+// cause chain is folded into message/stack, cycle-bounded, and
+// custom properties are projected descriptor-only at any depth.
+function descriptorValue(
+  object: object,
+  key: string,
+  ownOnly: boolean
+): {
+  found: boolean
+  accessor?: boolean
+  value?: unknown
+  get?: () => unknown
+} {
+  let current: object | null = object
+  while (current !== null) {
+    const descriptor = Object.getOwnPropertyDescriptor(current, key)
+    if (descriptor) {
+      return "value" in descriptor
+        ? { found: true, value: descriptor.value }
+        : { found: true, accessor: true, get: descriptor.get }
+    }
+    if (ownOnly) break
+    current = Object.getPrototypeOf(current)
+  }
+  return { found: false }
+}
+
+// V8 installs `stack` as a lazy own accessor; that intrinsic
+// getter (identical across Error instances) is the only accessor
+// ever invoked, and only to materialise the stack string. Any
+// other stack/message accessor is hostile-shaped and projects to
+// "[accessor]" without running.
+const V8_STACK_GETTER = Object.getOwnPropertyDescriptor(
+  new Error("stack probe"),
+  "stack"
+)?.get
+
+function errorTextField(error: Error, key: "message" | "stack"): string | undefined {
+  const field = descriptorValue(error, key, false)
+  if (!field.found) return undefined
+  if (field.accessor) {
+    if (key === "stack" && field.get !== undefined && field.get === V8_STACK_GETTER) {
+      try {
+        const value = field.get.call(error)
+        return typeof value === "string"
+          ? scrubSensitiveText(value)
+          : undefined
+      } catch {
+        return "[accessor]"
+      }
+    }
+    return "[accessor]"
+  }
+  return typeof field.value === "string"
+    ? scrubSensitiveText(field.value)
+    : undefined
+}
+
 function serialiseError(
   error: unknown,
   seen: WeakMap<object, unknown> = new WeakMap()
+): unknown {
+  try {
+    return projectError(error, seen)
+  } catch {
+    return "[unserialisable]"
+  }
+}
+
+function projectError(
+  error: unknown,
+  seen: WeakMap<object, unknown>
 ): unknown {
   if (!(error instanceof Error)) {
     return deepRedact(error, seen)
   }
   if (seen.has(error)) return "[circular]"
-  const serialised = pino.stdSerializers.err(error) as Record<
-    string,
-    unknown
-  >
-  // Mark the original Error in the shared visited map before
-  // traversing its custom properties, so self/mutual Error cycles
-  // project to "[circular]" instead of recursing through the
-  // serializer indefinitely (gate F-1). Custom properties are
-  // projected from descriptors ourselves (getters never invoked,
-  // cycles explicit) rather than taken from the standard
-  // serializer's copy, which drops circular references silently
-  // and leaves nested error message/stack unscrubbed.
   const out: Record<string, unknown> = {}
   seen.set(error, out)
-  for (const field of ["type", "message", "stack"] as const) {
-    const value = serialised[field]
-    if (typeof value === "string") {
-      out[field] =
-        field === "type" ? value : scrubSensitiveText(value)
+  const name = descriptorValue(error, "name", false)
+  out.type =
+    name.found && !name.accessor && typeof name.value === "string"
+      ? scrubSensitiveText(name.value)
+      : "Error"
+  let message = errorTextField(error, "message")
+  let stack = errorTextField(error, "stack")
+  // Fold the cause chain (descriptor-only, bounded, cycle-safe).
+  const chain = new Set<object>([error])
+  let current: Error = error
+  for (let depth = 0; depth < 10; depth += 1) {
+    const cause = descriptorValue(current, "cause", true)
+    if (!cause.found) break
+    if (cause.accessor) {
+      message = `${message ?? ""}\nCaused by: [accessor]`
+      break
+    }
+    const value = cause.value
+    if (value instanceof Error) {
+      if (chain.has(value)) {
+        message = `${message ?? ""}\nCaused by: [circular]`
+        break
+      }
+      chain.add(value)
+      const causeMessage = errorTextField(value, "message")
+      if (causeMessage !== undefined) {
+        message = `${message ?? ""}\nCaused by: ${causeMessage}`
+      }
+      const causeStack = errorTextField(value, "stack")
+      if (causeStack !== undefined) {
+        stack = `${stack ?? ""}\nCaused by: ${causeStack}`
+      }
+      current = value
+    } else if (typeof value === "string" || typeof value === "number") {
+      message = `${message ?? ""}\nCaused by: ${scrubSensitiveText(String(value))}`
+      break
+    } else {
+      break
     }
   }
+  if (message !== undefined) out.message = message
+  if (stack !== undefined) out.stack = stack
   for (const [key, descriptor] of Object.entries(
     Object.getOwnPropertyDescriptors(error)
   )) {
     if (!descriptor.enumerable) continue
     if (key === "type" || key === "message" || key === "stack") continue
-    // The cause chain is folded into message/stack by the
-    // standard serializer; do not emit it a second time.
+    // The cause chain is folded into message/stack above; do not
+    // emit it a second time.
     if (key === "cause") continue
+    const safeKey = scrubSensitiveText(key)
     if (SENSITIVE_KEYS.has(key.toLowerCase())) {
-      out[key] = CENSORED
+      out[safeKey] = CENSORED
     } else if (!("value" in descriptor)) {
-      out[key] = "[accessor]"
+      out[safeKey] = "[accessor]"
     } else {
-      out[key] = deepRedact(descriptor.value, seen)
+      out[safeKey] = deepRedact(descriptor.value, seen)
     }
   }
   return out

@@ -243,3 +243,45 @@ describe("thrown status spoofing (#292 delta gate F-2)", () => {
     expect(childLog.warn).not.toHaveBeenCalled()
   })
 })
+
+describe("hostile Error propagation through real logger (#292 gate F-1)", () => {
+  it("logging a hostile Error never masks the downstream throw", async () => {
+    const { createLogger } = await import("@avuny/logger")
+    const lines: string[] = []
+    const realLogger = createLogger(
+      { level: "info" },
+      {
+        write(chunk: string) {
+          lines.push(chunk)
+        },
+      }
+    )
+    let invoked = false
+    const hostile = new Error("downstream token=prop-secret-1")
+    Object.defineProperty(hostile, "detail", {
+      enumerable: true,
+      get() {
+        invoked = true
+        throw new Error("getter boom")
+      },
+    })
+    const handler = requestLogger(realLogger)
+    const c = {
+      req: { header: () => undefined, method: "GET", path: "/" },
+      set: vi.fn(),
+      header: vi.fn(),
+      var: {},
+      res: { status: 200 },
+      error: undefined,
+    }
+    await expect(
+      handler(c as never, async () => {
+        throw hostile
+      })
+    ).rejects.toBe(hostile)
+    expect(invoked).toBe(false)
+    expect(lines).toHaveLength(1)
+    expect(lines.join("")).not.toContain("prop-secret-1")
+    expect(JSON.parse(lines[0]).status).toBe(500)
+  })
+})

@@ -438,3 +438,82 @@ describe("hostile collections (#292 gate F-1/F-4)", () => {
     expect(JSON.parse(lines[0]).bytes).toEqual({ "0": 1, "1": 2 })
   })
 })
+
+describe("hostile Error + quoted secrets + sparse arrays (#292 gate F-1/F-2/F-3)", () => {
+  function capture() {
+    const lines: string[] = []
+    const destination = {
+      write(chunk: string) {
+        lines.push(chunk)
+      },
+    }
+    const log = createLogger({ level: "info" }, destination)
+    return { lines, log }
+  }
+
+  it("never invokes Error accessors and survives a frozen Error", () => {
+    const { lines, log } = capture()
+    let invoked = false
+    const hostile = new Error("hostile token=err-secret-1")
+    Object.defineProperty(hostile, "detail", {
+      enumerable: true,
+      get() {
+        invoked = true
+        throw new Error("getter boom")
+      },
+    })
+    Object.defineProperty(hostile, "cause", {
+      enumerable: true,
+      get() {
+        invoked = true
+        throw new Error("cause getter boom")
+      },
+    })
+    const frozen = Object.freeze(new Error("frozen failure"))
+    expect(() => log.error({ error: hostile }, "hostile")).not.toThrow()
+    expect(() => log.error({ err: frozen }, "frozen")).not.toThrow()
+    expect(invoked).toBe(false)
+    const raw = lines.join("")
+    expect(raw).not.toContain("err-secret-1")
+    const entry = JSON.parse(lines[0])
+    expect(entry.error.detail).toBe("[accessor]")
+    expect(entry.error.message).toContain("Caused by: [accessor]")
+    expect(JSON.parse(lines[1]).err.message).toBe("frozen failure")
+  })
+
+  it("scrubs JSON-quoted secrets, structured msg and Error string props", () => {
+    const { lines, log } = capture()
+    const boom = Object.assign(
+      new Error('provider said {"token":"json-secret-1"}'),
+      { note: "retry with password=hunter2-secret" }
+    )
+    log.error(
+      { error: boom, msg: "token=msg-secret-1", nested: { msg: '{"otp":"123456"}' } },
+      'direct {"secret":"direct-secret-1"} and {\\"cookie\\":\\"escaped-secret-1\\"}'
+    )
+    const raw = lines.join("")
+    for (const secret of [
+      "json-secret-1",
+      "hunter2-secret",
+      "msg-secret-1",
+      "123456",
+      "direct-secret-1",
+      "escaped-secret-1",
+    ]) {
+      expect(raw).not.toContain(secret)
+    }
+    expect(raw).toContain("[redacted]")
+  })
+
+  it("bounds sparse-array projection with a truncation marker", () => {
+    const { lines, log } = capture()
+    const sparse: unknown[] = []
+    sparse.length = 1_000_000
+    sparse[0] = "kept"
+    expect(() => log.info({ sparse }, "sparse")).not.toThrow()
+    const entry = JSON.parse(lines[0])
+    expect(entry.sparse).toHaveLength(1001)
+    expect(entry.sparse[0]).toBe("kept")
+    expect(entry.sparse[1000]).toBe("[truncated]")
+  })
+})

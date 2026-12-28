@@ -22,13 +22,21 @@ never invoked), so a non-plain instance cannot bypass redaction.
 Circular graphs (including self/mutual Error cycles) project to
 `[circular]`; non-string Map keys are dropped, never coerced.
 Arrays project index-by-index from descriptors (accessor elements
-become `[accessor]`, never invoked) and Maps/Sets via intrinsic
-iteration, so overridden iterators never run. Log plain fields
+become `[accessor]`, never invoked; projection is capped at 1000
+items plus a `[truncated]` marker, so a huge sparse array cannot
+expand unbounded) and Maps/Sets via intrinsic iteration, so
+overridden iterators never run. Errors are projected from
+descriptors only — the original Error is never handed to pino's
+standard serializer — so hostile/frozen Errors cannot throw inside
+logging or mask the caller's error; the cause chain is folded into
+message/stack, cycle-bounded. Log plain fields
 rather than built-in instances (URL/RegExp project to `{}`;
-typed arrays project their numeric indices). Log messages and serialised error message/stack
-are scrubbed for recognisable secret shapes (sensitive
-key=value pairs, "otp/code 123456", Bearer credentials, JWTs,
-email addresses) as a fail-closed backstop; producers must still
+typed arrays project their numeric indices). Every projected
+string (log message, error message/stack, structured fields such
+as `msg`) is scrubbed for recognisable secret shapes (sensitive
+key=value pairs including JSON-quoted keys/values, "otp/code
+123456", Bearer credentials, JWTs, email addresses) as a
+fail-closed backstop; producers must still
 never put codes, tokens or recipients in message strings.
 
 Who may import: backend services and server entrypoints. This
