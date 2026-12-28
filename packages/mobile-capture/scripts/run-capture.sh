@@ -284,6 +284,7 @@ fi
 mapfile -t CELL_LINES < <(node "$CLI" cells --config "$CONFIG")
 
 FAILED_CELLS=()
+UNMEASURED_CELLS=()
 for cell_line in "${CELL_LINES[@]}"; do
   IFS=$'\t' read -r cell locale scheme flow <<< "$cell_line"
   [ -n "$cell" ] || continue
@@ -334,13 +335,24 @@ for cell_line in "${CELL_LINES[@]}"; do
 
   # The sign-in ceiling is 60s and nothing recorded how long the app really
   # takes to come up, so a cold-start regression that doubled it would still
-  # pass green. Measure the app's own launch and put the number in the
-  # artifact, where a reviewer sees it whether the run is red or green.
-  adb -s "$SERIAL" shell am force-stop "$CAP_PACKAGE_NAME" > /dev/null 2>&1 </dev/null || true
+  # pass green. Measure the launch the cell actually performs: its own
+  # launchApp clears the app's data and re-extracts the bundle, so the
+  # measurement clears the data too. A number from a warm launch would sit
+  # beside the cell looking like a guard while describing a launch the cell
+  # never ran.
+  adb -s "$SERIAL" shell pm clear "$CAP_PACKAGE_NAME" > /dev/null 2>&1 </dev/null || true
   cold_start_ms="$(adb -s "$SERIAL" shell am start -W -a android.intent.action.MAIN \
     -c android.intent.category.LAUNCHER -p "$CAP_PACKAGE_NAME" 2>/dev/null </dev/null \
     | tr -d '\r' | awk -F': ' '/TotalTime/ {print $2; exit}')"
-  echo "cold-start $cell: ${cold_start_ms:-unmeasured} ms" >> "$ARTIFACTS/device.txt"
+  if [ -n "$cold_start_ms" ]; then
+    echo "cold-start $cell (data cleared, the launch the cell performs): ${cold_start_ms} ms" \
+      >> "$ARTIFACTS/device.txt"
+  else
+    # An unmeasured cold start is a warning in the index, not a silent pass:
+    # without the number the 60s ceiling is the only guard left for this cell.
+    echo "cold-start $cell: unmeasured" >> "$ARTIFACTS/device.txt"
+    UNMEASURED_CELLS+=("$cell")
+  fi
 
   if [ "$cell_status" -ne 0 ]; then
     FAILED_CELLS+=("$cell")
@@ -357,7 +369,12 @@ failed_list=""
 if [ "${#FAILED_CELLS[@]}" -gt 0 ]; then
   failed_list="$(IFS=,; echo "${FAILED_CELLS[*]}")"
 fi
-node "$CLI" index --config "$CONFIG" --dir "$ARTIFACTS" --failed "$failed_list" || index_status=1
+unmeasured_list=""
+if [ "${#UNMEASURED_CELLS[@]}" -gt 0 ]; then
+  unmeasured_list="$(IFS=,; echo "${UNMEASURED_CELLS[*]}")"
+fi
+node "$CLI" index --config "$CONFIG" --dir "$ARTIFACTS" \
+  --failed "$failed_list" --unmeasured "$unmeasured_list" || index_status=1
 
 if [ "${#FAILED_CELLS[@]}" -gt 0 ]; then
   echo "cells that failed: ${FAILED_CELLS[*]} - see diagnostics/<cell>/ for what the device showed" >&2

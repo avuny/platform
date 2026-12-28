@@ -24,7 +24,8 @@ const usage = `mobile-capture — native capture harness
   mobile-capture env      --config <path>
   mobile-capture commands --config <path> --phase build|prebuild|seed
   mobile-capture cells    --config <path>
-  mobile-capture index    --config <path> --dir <artifact dir> [--failed <cell,cell>] [--allow-empty]
+  mobile-capture index    --config <path> --dir <artifact dir> [--failed <cell,cell>]
+                          [--unmeasured <cell,cell>] [--allow-empty]
 `;
 
 const flag = (argv: readonly string[], name: string): string | undefined => {
@@ -132,7 +133,14 @@ const main = (argv: readonly string[]): number => {
           }
           return { cell, files, failed: failed.has(cell.name) };
         });
-        const markdown = renderIndex(config, found);
+        // A cold start the runner could not measure is a warning in the
+        // index: the ceiling is the only guard left for that cell, and a
+        // silent pass would hide it.
+        const unmeasured = (flag(argv, "unmeasured") ?? "")
+          .split(",")
+          .map((name) => name.trim())
+          .filter((name) => name.length > 0);
+        const markdown = renderIndex(config, found, { unmeasuredColdStart: unmeasured });
         mkdirSync(dirname(join(root, ARTIFACT_INDEX)), { recursive: true });
         writeFileSync(join(root, ARTIFACT_INDEX), markdown, "utf8");
         const empty = emptyCells(found);

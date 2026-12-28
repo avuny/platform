@@ -47,7 +47,20 @@ const isScreenshot = (file: string): boolean =>
  * cell directory, so the index reports what the run actually produced
  * rather than what the config expected.
  */
-export const renderIndex = (config: CaptureConfig, found: readonly IndexFile[]): string => {
+export interface IndexOptions {
+  /**
+   * Cells whose cold start the runner could not measure. The ceiling is then
+   * the only guard for them, which has to be visible rather than a silent
+   * pass: a measurement that disappears quietly is not a guard.
+   */
+  readonly unmeasuredColdStart?: readonly string[];
+}
+
+export const renderIndex = (
+  config: CaptureConfig,
+  found: readonly IndexFile[],
+  options: IndexOptions = {},
+): string => {
   const lines: string[] = [];
   lines.push(`# Native captures — ${config.app}`);
   lines.push("");
@@ -69,6 +82,17 @@ export const renderIndex = (config: CaptureConfig, found: readonly IndexFile[]):
   lines.push("and they are left out of the capture count: a red run must not leave an index that");
   lines.push("reads green.");
   lines.push("");
+  const unmeasured = options.unmeasuredColdStart ?? [];
+  if (unmeasured.length > 0) {
+    lines.push(
+      `**Cold start not measured for: ${unmeasured.join(", ")}.** \`device.txt\` has no launch`,
+    );
+    lines.push(
+      "time for those cells, so the sign-in ceiling is the only guard left for them - treat a",
+    );
+    lines.push("green cell there as unmeasured, not as checked.");
+    lines.push("");
+  }
 
   let total = 0;
   let failedCells = 0;

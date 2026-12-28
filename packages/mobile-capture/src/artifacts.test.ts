@@ -66,6 +66,22 @@ describe("renderIndex", () => {
     expect(markdown).toContain("2 cell(s), 1 screenshot(s). 1 cell(s) failed");
   });
 
+  it("warns in the index when a cold start was not measured", () => {
+    // An unmeasured launch must not pass silently: without the number the
+    // ceiling is the only guard for that cell.
+    const markdown = renderIndex(
+      config,
+      [{ cell: cell("en-light"), files: ["sign-in.png"] }],
+      { unmeasuredColdStart: ["en-light"] },
+    );
+    expect(markdown).toContain("**Cold start not measured for: en-light.**");
+  });
+
+  it("says nothing about cold starts when every launch was measured", () => {
+    const markdown = renderIndex(config, [{ cell: cell("en-light"), files: ["sign-in.png"] }]);
+    expect(markdown).not.toContain("Cold start not measured");
+  });
+
   it("says nothing about failures when every cell passed", () => {
     const markdown = renderIndex(config, [{ cell: cell("en-light"), files: ["sign-in.png"] }]);
     // The legend explains the marker on every index; no cell may carry it.
