@@ -20,7 +20,8 @@ issue: [#280](https://github.com/avuny/platform/issues/280).
 - `reviews.auto_review.drafts: false`
 - `reviews.auto_review.base_branches: ["^dev$"]`
 - Path filters excluding lockfiles, generated files, snapshots,
-  `dist/`, and `coverage/`
+  `docs/decisions/INDEX.md`, `**/docs/captures/**`, `dist/`, and
+  `coverage/`
 
 The config landed in [PR #198](https://github.com/avuny/platform/pull/198), merged at exact head
 `e1959635f92fe63e127056bc7ac1bd400db20ed8` with merge commit
@@ -42,11 +43,11 @@ review":
 
 | Pull request | Head | CodeRabbit check | Recorded |
 |---|---|---|---|
-| [#194](https://github.com/avuny/platform/pull/194) | `692cf7e9618d036291939f50f454ca4fe9d0167f` | 160601491723 | [#197 comment 8092443991](https://github.com/avuny/platform/issues/197#issuecomment-8092443991) |
-| [#204](https://github.com/avuny/platform/pull/204) | `f9b32f013a9e89f182998e559d8850d414c038eb` | 160602417355 | [#197 comment 8092443991](https://github.com/avuny/platform/issues/197#issuecomment-8092443991) |
-| [#179](https://github.com/avuny/platform/pull/179) | `16b65e9c69d48917423e214f8b7f28076688a02b` | 160839118044 | [#197 comment 8105131208](https://github.com/avuny/platform/issues/197#issuecomment-8105131208) |
-| [#275](https://github.com/avuny/platform/pull/275) | `7b6d03039565aa790b0a1147e63bbc4f56d63a36` | 161583691476 | Verified live 2026-12-28; `verify` and Postgres checks succeeded at the same head |
-| [#282](https://github.com/avuny/platform/pull/282) | `4d91654286d3814f49088b07cac71b2ee5e03878` | 161591481483 | This runbook's own pull request; skip verified live 2026-12-28 |
+| [#194](https://github.com/avuny/platform/pull/194) | `692cf7e9618d036291939f50f454ca4fe9d0167f` | [160601491723](https://github.com/avuny/platform/runs/160601491723) | [#197 comment 8092443991](https://github.com/avuny/platform/issues/197#issuecomment-8092443991) |
+| [#204](https://github.com/avuny/platform/pull/204) | `f9b32f013a9e89f182998e559d8850d414c038eb` | [160602417355](https://github.com/avuny/platform/runs/160602417355) | [#197 comment 8092443991](https://github.com/avuny/platform/issues/197#issuecomment-8092443991) |
+| [#179](https://github.com/avuny/platform/pull/179) | `16b65e9c69d48917423e214f8b7f28076688a02b` | [160839118044](https://github.com/avuny/platform/runs/160839118044) | [#197 comment 8105131208](https://github.com/avuny/platform/issues/197#issuecomment-8105131208) |
+| [#275](https://github.com/avuny/platform/pull/275) | `7b6d03039565aa790b0a1147e63bbc4f56d63a36` | [161583691476](https://github.com/avuny/platform/runs/161583691476) | Verified live 2026-12-28; [verify](https://github.com/avuny/platform/actions/runs/52251529617/job/161583700377) and [Postgres](https://github.com/avuny/platform/actions/runs/52251529652/job/161583700569) checks succeeded at the same head |
+| [#282](https://github.com/avuny/platform/pull/282) | `4d91654286d3814f49088b07cac71b2ee5e03878` | [161591481483](https://github.com/avuny/platform/runs/161591481483) | This runbook's own pull request; skip verified live 2026-12-28 |
 
 The trigger therefore works; in this sampled set the seat did not
 review the bot-authored pull requests. That is the observed
