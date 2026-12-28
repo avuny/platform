@@ -129,20 +129,29 @@ interface ProjectionBudget {
   remaining: number
 }
 
-// Incremental own-enumerable descriptor enumeration (gate P2):
+// Bounded own-enumerable descriptor enumeration (gate P2):
 // Object.getOwnPropertyDescriptors materialises a descriptor for
-// every own property before any cap can apply, so a huge logged
-// object imposed unbounded synchronous work even though the
-// output was truncated. for...in yields enumerable string keys
-// one at a time; each is confirmed own and read via its single
-// descriptor, and enumeration stops as soon as the cap is
-// exceeded. Symbol and non-enumerable keys were already dropped
-// by the previous Object.entries path and stay dropped.
+// every own property before any cap can apply, and for...in is
+// no better against a hostile Proxy: the runtime checks each
+// own key's descriptor to decide enumerability, so thousands of
+// non-enumerable keys force a descriptor trap per key before
+// any enumerable key is yielded and the item cap is reached.
+// Reflect.ownKeys lists candidate keys without reading any
+// descriptor; at most MAX_CANDIDATE_KEYS candidates are then
+// examined (non-enumerable, symbol and skipped keys counting
+// toward that budget, so the descriptor-trap count is bounded
+// by it), each confirmed enumerable via its single descriptor
+// read, and enumeration stops with a truncation marker as soon
+// as either budget is exhausted. Symbol and non-enumerable
+// keys were already dropped by the previous Object.entries
+// path and stay dropped; inherited keys are never candidates.
 // Residual limitation, named: for a hostile Proxy the ownKeys
 // trap itself returns the full key list to the runtime before
 // iteration begins — no JS API enumerates own keys lazily — so
 // the bound covers descriptor materialisation and projection
 // work, not a Proxy trap's own allocation.
+const MAX_CANDIDATE_KEYS = MAX_COLLECTION_ITEMS * 2
+
 function ownEnumerableDescriptors(
   value: object,
   limit: number,
@@ -152,11 +161,11 @@ function ownEnumerableDescriptors(
   truncated: boolean
 } {
   const items: [string, PropertyDescriptor][] = []
-  for (const key in value) {
-    if (skip?.has(key)) continue
-    // An inherited enumerable key has no own descriptor, so this
-    // single read both filters inherited keys and supplies the
-    // value without invoking any getter.
+  let examined = 0
+  for (const key of Reflect.ownKeys(value)) {
+    if (examined >= MAX_CANDIDATE_KEYS) return { items, truncated: true }
+    examined += 1
+    if (typeof key !== "string" || skip?.has(key)) continue
     const descriptor = Object.getOwnPropertyDescriptor(value, key)
     if (!descriptor || !descriptor.enumerable) continue
     if (items.length >= limit) return { items, truncated: true }
@@ -433,7 +442,7 @@ function projectError(
   }
   if (message !== undefined) out.message = message
   if (stack !== undefined) out.stack = stack
-  // Same incremental, capped enumeration as plain objects
+  // Same bounded, capped enumeration as plain objects
   // (gate P2); the cause chain is folded into message/stack
   // above, so cause is skipped rather than emitted twice.
   const { items, truncated } = ownEnumerableDescriptors(

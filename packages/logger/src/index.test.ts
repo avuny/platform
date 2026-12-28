@@ -626,9 +626,8 @@ it("stops enumerating descriptors at the cap, not after the whole object", () =>
     // Work-bound proof (gate P2): a Proxy counts every
     // getOwnPropertyDescriptor trap. Eager
     // Object.getOwnPropertyDescriptors would fire it for all
-    // 5000 keys; incremental enumeration stops just past the
-    // 1000 cap (two reads per key: the for...in enumerability
-    // check plus the projection's own descriptor read).
+    // 5000 keys; bounded enumeration stops just past the
+    // 1000 cap (one descriptor read per candidate key).
     const target: Record<string, number> = {}
     for (let i = 0; i < 5000; i += 1) target[`k${i}`] = i
     let descriptorReads = 0
@@ -648,6 +647,53 @@ it("stops enumerating descriptors at the cap, not after the whole object", () =>
     expect(entry.counted["[truncated]"]).toBe(true)
     expect(entry.error["[truncated]"]).toBe(true)
     expect(Object.keys(entry.error).length).toBeLessThanOrEqual(1004)
+  })
+
+  it("bounds descriptor reads when non-enumerable keys come first", () => {
+    const { lines, log } = capture()
+    // Gate P2: for...in checks every own key's descriptor to
+    // decide enumerability, so 5000 non-enumerable keys ahead of
+    // the first enumerable one forced 5000 descriptor traps
+    // before the item cap could apply. Candidate keys examined
+    // are now capped (non-enumerable counting toward the
+    // budget) on both the object and Error paths, with a
+    // truncation marker when the budget is exhausted.
+    const target: Record<string, number> = {}
+    for (let i = 0; i < 5000; i += 1) {
+      Object.defineProperty(target, `hidden${i}`, { value: i })
+    }
+    target.visible = 1
+    let objectReads = 0
+    const counted = new Proxy(target, {
+      getOwnPropertyDescriptor(t, key) {
+        objectReads += 1
+        return Reflect.getOwnPropertyDescriptor(t, key)
+      },
+    })
+    const hostileError = new Error("hidden error") as Error &
+      Record<string, number>
+    for (let i = 0; i < 5000; i += 1) {
+      Object.defineProperty(hostileError, `hidden${i}`, { value: i })
+    }
+    hostileError.visible = 1
+    let errorReads = 0
+    const countedError = new Proxy(hostileError, {
+      getOwnPropertyDescriptor(t, key) {
+        errorReads += 1
+        return Reflect.getOwnPropertyDescriptor(t, key)
+      },
+    })
+    log.info({ counted, error: countedError }, "bounded candidates")
+    const entry = JSON.parse(lines[0])
+    expect(objectReads).toBeLessThanOrEqual(2000)
+    expect(entry.counted["[truncated]"]).toBe(true)
+    expect(entry.counted.visible).toBeUndefined()
+    // Error path adds only the fixed type/message/stack/cause
+    // descriptor reads on top of the same candidate budget.
+    expect(errorReads).toBeLessThanOrEqual(2010)
+    expect(entry.error["[truncated]"]).toBe(true)
+    expect(entry.error.visible).toBeUndefined()
+    expect(entry.error.message).toBe("hidden error")
   })
 
   it("never invokes conversion hooks for numeric format specifiers", () => {

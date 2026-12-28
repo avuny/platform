@@ -26,8 +26,10 @@ become `[accessor]`, never invoked) and Maps/Sets via intrinsic
 iteration, so overridden iterators never run. Projection is
 bounded: 1000 items per array/Map/Set/object/Error-custom-properties
 plus a `[truncated]` marker, a shared node budget and a depth cap,
-and object/Error enumeration itself stops at the cap (incremental
-descriptor reads, never a full descriptor map), so a huge sparse
+and object/Error enumeration itself is capped (at most 2000
+candidate keys examined, non-enumerable/symbol/skipped counting
+toward that budget, descriptor reads only within it, never a
+full descriptor map), so a huge sparse
 array or collection cannot expand unbounded. One named residual: a
 hostile Proxy's `ownKeys` trap returns its full key list to the
 runtime before iteration begins — no JS API enumerates own keys
