@@ -36,6 +36,11 @@ parts of the repo disagree. Read this first, then that.
 >   `products/erp/api/AGENTS.md`'s `src/modules/` now exists (#174).
 >   `products/erp/api/README.md` still calls the surface an empty placeholder,
 >   and the `packages/auth` line now reads 62 files and 10.4k lines.
+> - **Counts pinned 23:57 EET 28 Dec at `dev` `1ebf339b`**: 204 PRs opened (179
+>   merged to `dev`, 25 closed unmerged, 3 open), 195 branches, 48 open issues.
+>   The "200 PRs opened and 52 open issues" above is an earlier read the same
+>   day, kept because that block describes what had moved at delivery; the
+>   figures in "What platform is" are the 24 Dec ones and stay as written there.
 > - **Live state is #226**, not #6, which is frozen.
 
 
