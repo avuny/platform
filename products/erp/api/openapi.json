@@ -87,6 +87,191 @@
         ]
       }
     },
+    "/auth/password": {
+      "patch": {
+        "operationId": "changePassword",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "currentPassword": {
+                    "type": "string"
+                  },
+                  "newPassword": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "currentPassword",
+                  "newPassword"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "revoked": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "revoked"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Changed; other sessions revoked"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "INVALID_CREDENTIALS",
+                        "ACCOUNT_SUSPENDED",
+                        "TOO_MANY_ATTEMPTS",
+                        "REFRESH_TOKEN_INVALID",
+                        "REFRESH_TOKEN_REUSED",
+                        "SESSION_NOT_FOUND",
+                        "INVALID_CURRENT_PASSWORD",
+                        "WEAK_PASSWORD",
+                        "OTP_INVALID",
+                        "OTP_EXPIRED",
+                        "OTP_ATTEMPTS_EXCEEDED",
+                        "OTP_RESEND_TOO_SOON",
+                        "OTP_RATE_LIMITED",
+                        "OTP_DELIVERY_FAILED",
+                        "VERIFICATION_TOKEN_INVALID",
+                        "UNAUTHENTICATED",
+                        "VALIDATION_ERROR"
+                      ],
+                      "type": "string"
+                    },
+                    "messageKey": {
+                      "type": "string"
+                    },
+                    "msg": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "messageKey",
+                    "msg"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "INVALID_CREDENTIALS",
+                        "ACCOUNT_SUSPENDED",
+                        "TOO_MANY_ATTEMPTS",
+                        "REFRESH_TOKEN_INVALID",
+                        "REFRESH_TOKEN_REUSED",
+                        "SESSION_NOT_FOUND",
+                        "INVALID_CURRENT_PASSWORD",
+                        "WEAK_PASSWORD",
+                        "OTP_INVALID",
+                        "OTP_EXPIRED",
+                        "OTP_ATTEMPTS_EXCEEDED",
+                        "OTP_RESEND_TOO_SOON",
+                        "OTP_RATE_LIMITED",
+                        "OTP_DELIVERY_FAILED",
+                        "VERIFICATION_TOKEN_INVALID",
+                        "UNAUTHENTICATED",
+                        "VALIDATION_ERROR"
+                      ],
+                      "type": "string"
+                    },
+                    "messageKey": {
+                      "type": "string"
+                    },
+                    "msg": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "messageKey",
+                    "msg"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Current password wrong, or origin not allowed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "INVALID_CREDENTIALS",
+                        "ACCOUNT_SUSPENDED",
+                        "TOO_MANY_ATTEMPTS",
+                        "REFRESH_TOKEN_INVALID",
+                        "REFRESH_TOKEN_REUSED",
+                        "SESSION_NOT_FOUND",
+                        "INVALID_CURRENT_PASSWORD",
+                        "WEAK_PASSWORD",
+                        "OTP_INVALID",
+                        "OTP_EXPIRED",
+                        "OTP_ATTEMPTS_EXCEEDED",
+                        "OTP_RESEND_TOO_SOON",
+                        "OTP_RATE_LIMITED",
+                        "OTP_DELIVERY_FAILED",
+                        "VERIFICATION_TOKEN_INVALID",
+                        "UNAUTHENTICATED",
+                        "VALIDATION_ERROR"
+                      ],
+                      "type": "string"
+                    },
+                    "messageKey": {
+                      "type": "string"
+                    },
+                    "msg": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "messageKey",
+                    "msg"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Weak password"
+          }
+        },
+        "summary": "Change the caller's password and revoke the other sessions",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/auth/refresh": {
       "post": {
         "operationId": "refreshToken",
