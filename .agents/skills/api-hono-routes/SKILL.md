@@ -54,7 +54,9 @@ shape** (bare success body, `{error,messageKey,msg}` errors) because the
 envelope shape is an open owner decision - the success body is the bare
 route body today - and live routes keep working while it is open. The one line that changes if the envelope ruling goes to
 books' shape is marked `ENVELOPE-SWITCH`. The body schema stays inline in
-the route file until PR-5 gives it a contract; nothing else in the
+contracts from PR-5 onward - see the 200 line, which imports its response
+schema rather than inlining one, because the guard rejects an inline
+`z.object` in a route file. Nothing else in the
 example changes.
 
 ```ts
@@ -67,10 +69,10 @@ import {
   jsonOk,
 } from "@avuny/hono";
 import { globalErrorResponses } from "@avuny/utils";
-import { z } from "@avuny/zod";
 import {
   AuthErrorCode,
   changePasswordRequestSchema,
+  changePasswordResponseSchema,
 } from "../contracts.js";
 import type { AuthRouteDeps, AuthRouter } from "./route-deps.js";
 
@@ -91,7 +93,7 @@ export function registerChangePasswordRoute(app: AuthRouter, deps: AuthRouteDeps
       body: { content: { "application/json": { schema: changePasswordRequestSchema } } },
     },
     responses: {
-      200: jsonOk("Changed; other sessions revoked", z.object({ revoked: z.number().int() })),
+      200: jsonOk("Changed; other sessions revoked", changePasswordResponseSchema),
       401: jsonError("Authentication required", [AuthErrorCode.UNAUTHENTICATED]),
       403: jsonError("Current password wrong, or origin not allowed", [
         AuthErrorCode.INVALID_CURRENT_PASSWORD,
@@ -130,8 +132,12 @@ The lines that matter, against today's file:
   router-scoped `use`, and platform routes register on a shared app; a
   route file importing it is a sign someone is about to copy books'
   double registration.
-- Request and response schemas come from `../contracts.js`; the only
-  inline schema left is the 200 body, which gets a contract in PR-5.
+- Request and response schemas come from `../contracts.js`, both of them:
+  `changePasswordRequestSchema` exists today and
+  `changePasswordResponseSchema` is the contract PR-5 adds. A route that
+  cannot import its response schema yet stays on the guard's allowlist -
+  it does not inline a `z.object`, because the guard rejects that and the
+  example would then be a shape nobody could copy.
 - Every status lists its exact codes, so the generated client narrows
   per status.
 - `...globalErrorResponses` last, so 500 is always declared.
@@ -183,9 +189,9 @@ MIDDLEWARE
 
 SCHEMAS
 [ ] Request params, query and body schemas imported from ../contracts.js (or @avuny/contracts/<module>).
-[ ] Response schemas imported from contracts; the only inline schema allowed is a trivial
-    wrapper, and it gets a contract in the same PR.
-[ ] No z.object(...) declared inside a route file except the above.
+[ ] Response schemas imported from contracts. There is no inline exception: the
+    guard rejects `z.object(` anywhere in a route file, so a route whose contract
+    does not exist yet stays on the guard allowlist until the contract lands.
 [ ] Path params that are ids are z.string().uuid().
 
 RESPONSES
