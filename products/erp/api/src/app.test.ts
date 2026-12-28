@@ -284,28 +284,36 @@ describe("erp/api request logger (#310)", () => {
   // logger, so it cannot prove it either. This asserts the child the
   // middleware makes from the singleton when no option is passed, tied
   // to the id the response carries.
-  // Gate finding on #310: the child spy above proves the middleware
-  // builds a child, not that a handler can reach it. This runs a route
-  // after the middleware and reads the context it sets, so removing
-  // `c.set("logger", ...)` or `c.set("requestId", ...)` turns it red
-  // while the spy stays green.
-  it("hands the request-context logger and id to a downstream handler", async () => {
-    const { app } = await setup({}, false);
-    app.get("/__logger-probe", (c) => {
-      const ctx = c as unknown as { get(key: string): unknown };
-      return c.json({
-        hasLogger: Boolean(ctx.get("logger")),
-        requestId: ctx.get("requestId") ?? null,
+  // Gate findings on #310, twice cured: a spy on `logger.child` proves
+  // the middleware builds a child, not that a handler can reach it; and
+  // a truthiness check on the context value would still pass if the
+  // parent logger, or any other object, were installed instead. This
+  // runs a route after the middleware and asserts the object in the
+  // context IS the child built for this request, by identity.
+  it("installs the request-scoped child in the context, by identity", async () => {
+    const childSpy = vi.spyOn(logger, "child");
+    try {
+      const { app } = await setup({}, false);
+      app.get("/__logger-identity-probe", (c) => {
+        const ctx = c as unknown as { get(key: string): unknown };
+        const installed = ctx.get("logger");
+        const built = childSpy.mock.results.at(-1)?.value as unknown;
+        return c.json({
+          sameChild: installed === built,
+          requestId: ctx.get("requestId") ?? null,
+        });
       });
-    });
-    const res = await app.request("/__logger-probe");
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as {
-      hasLogger: boolean;
-      requestId: string | null;
-    };
-    expect(body.hasLogger).toBe(true);
-    expect(body.requestId).toBe(res.headers.get("x-request-id"));
+      const res = await app.request("/__logger-identity-probe");
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as {
+        sameChild: boolean;
+        requestId: string | null;
+      };
+      expect(body.sameChild).toBe(true);
+      expect(body.requestId).toBe(res.headers.get("x-request-id"));
+    } finally {
+      childSpy.mockRestore();
+    }
   });
 
   it("builds a request-context logger child from the default logger", async () => {
