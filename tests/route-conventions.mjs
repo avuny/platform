@@ -73,26 +73,109 @@ export function stripComments(source) {
   return out
 }
 
+/** The entries of the route's `responses: { ... }` map, at its top level. */
+export function responseEntries(source) {
+  const key = /\bresponses\s*:\s*\{/.exec(source)
+  if (!key) return null
+  const open = source.indexOf("{", key.index)
+  // Every bracket, not just braces: a comma inside jsonOk("a", schema) is
+  // not an entry separator.
+  const closers = { "{": "}", "(": ")", "[": "]" }
+  const stack = []
+  let quote = null
+  let start = open + 1
+  const entries = []
+  for (let i = open; i < source.length; i += 1) {
+    const ch = source[i]
+    if (quote) {
+      if (ch === "\\") i += 1
+      else if (ch === quote) quote = null
+      continue
+    }
+    if (ch === '"' || ch === "'" || ch === "`") {
+      quote = ch
+      continue
+    }
+    if (closers[ch]) {
+      stack.push(closers[ch])
+      continue
+    }
+    if (ch === "}" || ch === ")" || ch === "]") {
+      stack.pop()
+      if (stack.length === 0) {
+        entries.push(source.slice(start, i))
+        return entries
+      }
+      continue
+    }
+    if (ch === "," && stack.length === 1) {
+      entries.push(source.slice(start, i))
+      start = i + 1
+    }
+  }
+  return null
+}
+
+const HELPER = /^(jsonOk|jsonError)\s*\(/
+
+/**
+ * Structural rules: they read the responses map entry by entry, so a helper
+ * call for one status cannot stand in for another status declared by hand,
+ * and the global 500 spread has to be the last entry rather than present
+ * somewhere in the file.
+ */
+function checkResponses(source) {
+  const entries = responseEntries(source)
+  if (!entries) {
+    return [{ rule: "response-map", detail: "no responses: { ... } map found; the convention is declared per status" }]
+  }
+  const violations = []
+  const trimmed = entries.map((e) => e.trim()).filter((e) => e.length > 0)
+  trimmed.forEach((entry, index) => {
+    if (entry.startsWith("...")) {
+      const isLast = index === trimmed.length - 1
+      if (!isLast) {
+        violations.push({
+          rule: "global-errors-last",
+          detail: "...globalErrorResponses must be the last entry, after every declared status",
+        })
+      }
+      if (!/^\.\.\.globalErrorResponses\b/.test(entry)) {
+        violations.push({
+          rule: "global-errors",
+          detail: "500 is declared through ...globalErrorResponses, not another spread",
+        })
+      }
+      return
+    }
+    const match = /^(["']?)([\w-]+)\1\s*:([\s\S]*)$/.exec(entry)
+    if (!match) {
+      violations.push({ rule: "response-entry", detail: `unparsed response entry: ${entry.slice(0, 40)}` })
+      return
+    }
+    const status = match[2]
+    if (!HELPER.test(match[3].trim())) {
+      violations.push({
+        rule: "response-entry",
+        detail: `status ${status} is declared by hand; use jsonOk(description, schema) or jsonError(description, codes)`,
+      })
+    }
+  })
+  const hasSpread = trimmed.some((entry) => entry.startsWith("...globalErrorResponses"))
+  if (!hasSpread) {
+    violations.push({
+      rule: "global-errors",
+      detail: "500 is declared through ...globalErrorResponses, last, so it cannot be forgotten",
+    })
+  }
+  return violations
+}
+
 const RULES = [
   {
     id: "inline-schema",
     why: "request/response schemas come from contracts; an inline z.object() hides a wire change inside a route file",
     test: (source) => /z\.object\s*\(/.test(source),
-  },
-  {
-    id: "success-helper",
-    why: "success is declared with jsonOk(description, schema) so the envelope switch (P-1) stays in one place",
-    test: (source) => !/jsonOk\(\s*["']/.test(source),
-  },
-  {
-    id: "error-helper",
-    why: "each error status is declared with jsonError(description, [codes]) so the client narrows per status",
-    test: (source) => !/jsonError\(\s*["']/.test(source),
-  },
-  {
-    id: "global-errors",
-    why: "500 is declared through ...globalErrorResponses, last, so it cannot be forgotten",
-    test: (source) => !source.includes("...globalErrorResponses"),
   },
   {
     id: "raw-request-id",
@@ -185,6 +268,9 @@ export function checkRouteConventions({
       if (rule.test(source)) {
         violations.push({ rule: rule.id, file, detail: rule.why })
       }
+    }
+    for (const violation of checkResponses(source)) {
+      violations.push({ ...violation, file })
     }
   }
 

@@ -107,7 +107,51 @@ describe("the guard bites", () => {
   it("fails a hand-declared success response", () => {
     const result = run([fixture("missing-success-helper.route.ts")])
     assert.equal(result.ok, false)
-    assert.ok(rules(result).includes("success-helper"))
+    assert.ok(rules(result).includes("response-entry"))
+  })
+
+  it("fails a status declared by hand even when another status uses jsonError", () => {
+    // The bypass the external pass named: one helper call used to satisfy the
+    // whole file while a second status was declared by hand.
+    const result = checkRouteConventions({
+      files: [fixture("conforming.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        read(file).replace(
+          "401: jsonError(\"Missing or invalid session\", [\"INVALID_CREDENTIALS\"]),",
+          "401: { description: \"Missing or invalid session\" },",
+        ),
+    })
+    assert.equal(result.ok, false)
+    assert.deepEqual(rules(result), ["response-entry"])
+    assert.ok(result.violations[0].detail.includes("status 401"))
+  })
+
+  it("fails when the global 500 spread is present but not last", () => {
+    const result = checkRouteConventions({
+      files: [fixture("conforming.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        read(file).replace(
+          "    200: jsonOk(\"Other sessions revoked\", RevokeSessionsResponse),",
+          "    ...globalErrorResponses,\n    200: jsonOk(\"Other sessions revoked\", RevokeSessionsResponse),",
+        ),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("global-errors-last"))
+  })
+
+  it("fails when the global 500 spread appears only in a comment", () => {
+    const result = checkRouteConventions({
+      files: [fixture("conforming.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        read(file)
+          .replace("    ...globalErrorResponses,\n", "    // ...globalErrorResponses,\n")
+          .replace("401: jsonError", "// it used to end with ...globalErrorResponses\n    401: jsonError"),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("global-errors"))
   })
 
   it("fails a file that drops the global 500 declaration", () => {
@@ -139,7 +183,7 @@ describe("comments are not code", () => {
       read: (file) => read(file) + '\n// it was declared with jsonOk("OK", schema) before\n',
     })
     assert.equal(result.ok, false)
-    assert.ok(rules(result).includes("success-helper"))
+    assert.ok(rules(result).includes("response-entry"))
   })
 
   it("a URL inside a string does not hide a violation on the next line", () => {
