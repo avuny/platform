@@ -22,6 +22,12 @@
 //   the scan resolves literals, file-local constants and imported constants,
 //   not expressions;
 // - a header name assembled from request data.
+// Every fixture in this file has to be proven non-vacuous the same way: delete
+// the code path it covers, run the file, and watch it red - locally, before the
+// head is pushed. A fixture that asserts only "a hit exists" passes while the
+// call it names is missed, which has happened three times here; the proof is the
+// mutation, not the assertion.
+//
 // **The guard catches the accidental shape; review catches the deliberate
 // one.** An author who computes a header name to get past a source scan has
 // also written code no reviewer would accept, and adding expression
@@ -59,7 +65,16 @@ export function requestIdValues(source: string): Array<{ value: string }> {
 const TYPE_VALUE =
   /^(?:string|number|boolean|bigint|symbol|unknown|any|null|undefined|never|void|object|Date)\b|^(?:Record|Array|Readonly|Partial|Pick|Omit|Promise)\s*<|^\w+\[\]$/
 
-/** Drop comments, and the bodies of `interface`/`type` declarations. */
+/**
+ * Blank what is not code: comments, string and template contents, and the
+ * bodies of `interface`/`type` declarations.
+ *
+ * Blanking rather than marking is the point. A marker appended after the
+ * opening brace leaves the body in the source for the scanner to read, and a
+ * string left intact keeps its contents - so `requestId: RequestId`,
+ * `requestId: AuditRequestId | null` and `log.warn("requestId: " + id)` all
+ * became sinks and red CI on honest code.
+ */
 export function stripCommentsAndTypes(source: string): string {
   let out = ""
   let quote: string | null = null
@@ -69,12 +84,18 @@ export function stripCommentsAndTypes(source: string): string {
     const next = source[i + 1]
     if (quote) {
       if (ch === "\\") {
-        out += ch + (next ?? "")
+        out += "  "
         i += 2
         continue
       }
-      if (ch === quote) quote = null
-      out += ch
+      if (ch === quote) {
+        quote = null
+        out += ch
+        i += 1
+        continue
+      }
+      // Keep line structure so offsets and lines stay put; drop the contents.
+      out += ch === "\n" ? "\n" : " "
       i += 1
       continue
     }
@@ -97,9 +118,30 @@ export function stripCommentsAndTypes(source: string): string {
     out += ch
     i += 1
   }
-  // Blank the bodies of interface/type declarations: a member there is a type,
-  // not a value that reaches a sink.
-  return out.replace(/\b(?:interface|type)\s+[\w$]+[^{]*\{/g, (match) => `${match}\n/* type body */`)
+  return blankTypeBodies(out)
+}
+
+/** Replace the body of every `interface X { ... }` / `type X = { ... }` with spaces. */
+function blankTypeBodies(source: string): string {
+  const chars = [...source]
+  const declaration = /\b(?:interface|type)\s+[\w$]+[^{;]*\{/g
+  for (const match of source.matchAll(declaration)) {
+    const open = (match.index ?? 0) + match[0].length - 1
+    let depth = 0
+    for (let i = open; i < chars.length; i += 1) {
+      if (chars[i] === "{") depth += 1
+      else if (chars[i] === "}") {
+        depth -= 1
+        if (depth === 0) {
+          for (let j = open + 1; j < i; j += 1) {
+            if (chars[j] !== "\n") chars[j] = " "
+          }
+          break
+        }
+      }
+    }
+  }
+  return chars.join("")
 }
 
 /** A value that is the validated context id, optionally null-coalesced. */
@@ -401,9 +443,10 @@ describe("no auth route reads the raw request-id header (#304)", () => {
     const source = [
       "// audit({ requestId: rawHeader }) is what this replaced",
       "interface AuditRow {",
-      "  requestId: string",
+      "  requestId: AuditRequestId | null",
       "  action: string",
       "}",
+      'log.warn("requestId: " + id)',
       "audit({ requestId: c.var.requestId ?? null })",
     ].join("\n");
     const values = requestIdValues(source);
