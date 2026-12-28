@@ -221,6 +221,43 @@ export function stripStrings(source) {
   return { code: out, strings }
 }
 
+/**
+ * Names in this file that are known to hold the effective request id, and
+ * names known to hold something read off the request. The request-id rule
+ * needs both: a helper call somewhere in the file is not the same as the value
+ * that reaches a `requestId` field.
+ */
+export function requestIdSources(code) {
+  const safe = new Set()
+  const derived = new Set()
+  for (const match of code.matchAll(/(?:const|let|var)\s+([\w$]+)\s*=\s*getRequestId\(\s*c\s*\)/g)) {
+    safe.add(match[1])
+  }
+  for (const match of code.matchAll(/(?:const|let|var)\s+([\w$]+)\s*=\s*c\.req\.[a-zA-Z]+\s*\(/g)) {
+    derived.add(match[1])
+  }
+  for (const match of code.matchAll(/(?:const|let|var)\s+([\w$]+)\s*=\s*[\w$.]*req\.[a-zA-Z]+\s*\(/g)) {
+    derived.add(match[1])
+  }
+  return { safe, derived }
+}
+
+/**
+ * Every `requestId` sink in the file, with the expression handed to it.
+ * A sink is `requestId: <expr>` (object property) or `requestId,`/`requestId)`
+ * as a shorthand argument. Values are trimmed of trailing punctuation.
+ */
+export function requestIdSinks(code) {
+  const sinks = []
+  for (const match of code.matchAll(/\brequestId\s*:\s*([^,}\n]+)/g)) {
+    sinks.push(match[1].trim())
+  }
+  for (const match of code.matchAll(/\brequestId\s*[,)]/g)) {
+    sinks.push("requestId")
+  }
+  return sinks
+}
+
 /** Local names bound to `@avuny/zod` in this file, so an alias is not a hole. */
 export function zodLocalNames(code) {
   const names = new Set(["z"])
@@ -268,10 +305,31 @@ const RULES = [
     // The helper call has to be the value itself, not a call elsewhere in the
     // file: `requestId: getRequestId(c)` or `const requestId = getRequestId(c)`.
     // A requestId that comes out of the request is a violation on its own.
-    test: (code) =>
-      (/requestId/.test(code) &&
-        !/requestId\s*[:=]\s*getRequestId\(\s*c\s*\)/.test(code)) ||
-      /c\.req\.[a-zA-Z]+\(\s*["']requestId["']/.test(code),
+    // The value that reaches each `requestId` sink has to be the helper call
+    // or a name bound to it. A helper call elsewhere in the file is not
+    // enough: `const requestId = getRequestId(c)` plus
+    // `audit({ requestId: supplied })`, where supplied came out of the
+    // request, must fail.
+    test: (code, strings, ctx) => {
+      if (/c\.req\.[a-zA-Z]+\(\s*["']requestId["']/.test(code)) return true
+      const { safe, derived } = requestIdSources(code)
+      const sinks = requestIdSinks(code)
+      if (sinks.length === 0) {
+        return (
+          /requestId/.test(code) &&
+          !/(?:const|let|var)\s+requestId\s*=\s*getRequestId\(\s*c\s*\)/.test(code)
+        )
+      }
+      return sinks.some((value) => {
+        if (/^getRequestId\(\s*c\s*\)$/.test(value)) return false
+        const name = value.replace(/^[^\w$]+/, "").match(/^[\w$]+/)?.[0]
+        if (!name) return true
+        if (derived.has(name)) return true
+        if (safe.has(name)) return false
+        // Unknown provenance is reported rather than assumed safe.
+        return true
+      })
+    },
   },
 ]
 

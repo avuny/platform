@@ -279,6 +279,58 @@ describe("aliases and unrelated calls are not a pass", () => {
   })
 })
 
+describe("the request id must be the value that reaches the sink", () => {
+  const withSink = (source, sinkLine) =>
+    source.replace("void requestId", "void requestId\n" + sinkLine)
+
+  it("fails a requestId sink fed from a query param while the helper result is unused", () => {
+    const result = checkRouteConventions({
+      files: [fixture("conforming.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        withSink(
+          read(file),
+          'const supplied = c.req.query("id") ?? ""\n  audit({ requestId: supplied })',
+        ),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("request-id-helper"))
+  })
+
+  it("fails a requestId sink fed from a route param", () => {
+    const result = checkRouteConventions({
+      files: [fixture("conforming.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        withSink(
+          read(file),
+          'const supplied = c.req.param("id")\n  audit({ requestId: supplied })',
+        ),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("request-id-helper"))
+  })
+
+  it("fails a requestId sink whose value has unknown provenance", () => {
+    const result = checkRouteConventions({
+      files: [fixture("conforming.route.ts")],
+      allowlist: [],
+      read: (file) => withSink(read(file), "audit({ requestId: somethingElse })"),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("request-id-helper"))
+  })
+
+  it("passes a requestId sink fed from the helper result", () => {
+    const result = checkRouteConventions({
+      files: [fixture("conforming.route.ts")],
+      allowlist: [],
+      read: (file) => withSink(read(file), "audit({ requestId })"),
+    })
+    assert.deepEqual(result.violations, [])
+  })
+})
+
 describe("the CI wiring is pinned by a test", () => {
   const workflow = read(".github/workflows/ci.yml")
 
