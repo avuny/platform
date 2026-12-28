@@ -299,17 +299,25 @@ describe("erp/api request logger (#310)", () => {
         const installed = ctx.get("logger");
         const built = childSpy.mock.results.at(-1)?.value as unknown;
         return c.json({
-          sameChild: installed === built,
+          // `installed === built` alone is vacuous when nothing is
+          // mounted: both sides are undefined and it passes. The
+          // mutation run on #320 caught exactly that, so presence is
+          // asserted separately.
+          hasInstalled: installed !== undefined,
+          sameChild: installed !== undefined && installed === built,
           requestId: ctx.get("requestId") ?? null,
         });
       });
       const res = await app.request("/__logger-identity-probe");
       expect(res.status).toBe(200);
       const body = (await res.json()) as {
+        hasInstalled: boolean;
         sameChild: boolean;
         requestId: string | null;
       };
+      expect(body.hasInstalled).toBe(true);
       expect(body.sameChild).toBe(true);
+      expect(body.requestId).toBeTruthy();
       expect(body.requestId).toBe(res.headers.get("x-request-id"));
     } finally {
       childSpy.mockRestore();
