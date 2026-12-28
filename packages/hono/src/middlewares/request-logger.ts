@@ -110,7 +110,7 @@ export const requestLogger = (injected: Logger = logger) =>
         {
           status,
           durationMs: Math.round(performance.now() - start),
-          userId: c.var.user?.id,
+          identityId: c.var.user?.id,
           organizationId: c.var.organizationId,
           ...errorField,
         },

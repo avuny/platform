@@ -56,6 +56,26 @@ describe("requestLogger (#292)", () => {
     expect(childLog.error).not.toHaveBeenCalled()
   })
 
+  it("logs the identity as identityId, not userId (#136 \u00a76)", async () => {
+    const { childLog, injected } = fakeLogger()
+    const app = new Hono()
+    app.use(requestLogger(injected))
+    app.use(async (c, next) => {
+      c.set("user", { id: "identity-292" } as never)
+      await next()
+    })
+    app.get("/", (c) => c.text("ok"))
+
+    const res = await app.request("/")
+
+    expect(res.status).toBe(200)
+    const [fields] = childLog.info.mock.calls[0] as [
+      Record<string, unknown>,
+    ]
+    expect(fields.identityId).toBe("identity-292")
+    expect(fields).not.toHaveProperty("userId")
+  })
+
   it.each([
     ["oversized", "a".repeat(500)],
     ["unsafe characters", "bad id;drop"],

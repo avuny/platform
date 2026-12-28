@@ -76,9 +76,13 @@ export function scrubSensitiveText(text: string): string {
 // and toJSON are never invoked; accessor properties are replaced
 // with "[accessor]" rather than executed. Errors are serialised
 // and redacted here at any depth (pino would otherwise emit {}).
-// Dates project to their ISO string; other built-ins with no own
-// enumerable data properties (URL, RegExp, typed arrays) project
-// to {} — log plain fields, not built-in instances.
+// Dates project to their ISO string; built-ins with no own
+// enumerable data properties (URL, RegExp) project to {} — log
+// plain fields, not built-in instances. Typed arrays project
+// their numeric indices like plain objects. Arrays are projected
+// index-by-index from descriptors and Maps/Sets via intrinsic
+// iteration, so an accessor element or an overridden
+// Symbol.iterator/entries is never invoked (gate F-1).
 function deepRedact(value: unknown, seen: WeakMap<object, unknown>): unknown {
   if (value === null || typeof value !== "object") {
     if (typeof value === "bigint") return value.toString()
@@ -97,14 +101,36 @@ function deepRedact(value: unknown, seen: WeakMap<object, unknown>): unknown {
   if (Array.isArray(value)) {
     const out: unknown[] = []
     seen.set(value, out)
-    for (const item of value) out.push(deepRedact(item, seen))
+    // Descriptor-only: for...of would invoke an accessor element
+    // (and a custom Symbol.iterator) and copy its return value
+    // into the log unredacted (gate F-1).
+    const lengthDescriptor = Object.getOwnPropertyDescriptor(value, "length")
+    const length =
+      lengthDescriptor && "value" in lengthDescriptor
+        ? (lengthDescriptor.value as number)
+        : 0
+    for (let index = 0; index < length; index += 1) {
+      const descriptor = Object.getOwnPropertyDescriptor(
+        value,
+        String(index)
+      )
+      if (!descriptor) {
+        out.push(null)
+      } else if (!("value" in descriptor)) {
+        out.push("[accessor]")
+      } else {
+        out.push(deepRedact(descriptor.value, seen))
+      }
+    }
     return out
   }
   if (value instanceof Error) return serialiseError(value, seen)
   if (value instanceof Map) {
     const out: Record<string, unknown> = {}
     seen.set(value, out)
-    for (const [key, entry] of value) {
+    // Intrinsic iteration: an overridden entries/Symbol.iterator
+    // on a subclass instance must never run during logging.
+    for (const [key, entry] of Map.prototype.entries.call(value)) {
       // Non-string keys are dropped, never coerced: String(key)
       // would invoke attacker-controlled toString/Symbol.toPrimitive
       // during logging (gate F-3).
@@ -118,7 +144,9 @@ function deepRedact(value: unknown, seen: WeakMap<object, unknown>): unknown {
   if (value instanceof Set) {
     const out: unknown[] = []
     seen.set(value, out)
-    for (const item of value) out.push(deepRedact(item, seen))
+    for (const item of Set.prototype.values.call(value)) {
+      out.push(deepRedact(item, seen))
+    }
     return out
   }
   const out: Record<string, unknown> = {}

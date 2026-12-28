@@ -360,3 +360,81 @@ describe("circular Error graphs + hostile Map keys (#292 gate F-1/F-3)", () => {
     expect(entry.byKey).toEqual({ kept: "kept-value" })
   })
 })
+
+describe("hostile collections (#292 gate F-1/F-4)", () => {
+  function capture() {
+    const lines: string[] = []
+    const destination = {
+      write(chunk: string) {
+        lines.push(chunk)
+      },
+    }
+    const log = createLogger({ level: "info" }, destination)
+    return { lines, log }
+  }
+
+  it("never invokes an array-index accessor or custom iterator", () => {
+    const { lines, log } = capture()
+    let invoked = false
+    const hostile: unknown[] = ["kept"]
+    Object.defineProperty(hostile, "1", {
+      enumerable: true,
+      get() {
+        invoked = true
+        return "unlabelled-secret-value"
+      },
+    })
+    hostile.length = 2
+    Object.defineProperty(hostile, Symbol.iterator, {
+      value() {
+        invoked = true
+        throw new Error("iterator boom")
+      },
+    })
+    expect(() => log.info({ hostile }, "array")).not.toThrow()
+    expect(invoked).toBe(false)
+    expect(lines.join("")).not.toContain("unlabelled-secret-value")
+    expect(JSON.parse(lines[0]).hostile).toEqual(["kept", "[accessor]"])
+  })
+
+  it("traverses Maps/Sets intrinsically, ignoring iterator overrides", () => {
+    const { lines, log } = capture()
+    let invoked = false
+    class HostileMap extends Map<string, unknown> {
+      override entries(): MapIterator<[string, unknown]> {
+        invoked = true
+        throw new Error("entries boom")
+      }
+      override [Symbol.iterator](): MapIterator<[string, unknown]> {
+        invoked = true
+        throw new Error("iterator boom")
+      }
+    }
+    class HostileSet extends Set<unknown> {
+      override values(): SetIterator<unknown> {
+        invoked = true
+        throw new Error("values boom")
+      }
+      override [Symbol.iterator](): SetIterator<unknown> {
+        invoked = true
+        throw new Error("iterator boom")
+      }
+    }
+    const map = new HostileMap([["password", "map-secret"], ["kept", 1]])
+    const set = new HostileSet([{ token: "set-secret" }, "kept"])
+    expect(() => log.info({ map, set }, "collections")).not.toThrow()
+    expect(invoked).toBe(false)
+    const raw = lines.join("")
+    expect(raw).not.toContain("map-secret")
+    expect(raw).not.toContain("set-secret")
+    const entry = JSON.parse(lines[0])
+    expect(entry.map).toEqual({ password: "[redacted]", kept: 1 })
+    expect(entry.set).toEqual([{ token: "[redacted]" }, "kept"])
+  })
+
+  it("projects typed-array numeric indices (documented behaviour)", () => {
+    const { lines, log } = capture()
+    log.info({ bytes: new Uint8Array([1, 2]) }, "typed")
+    expect(JSON.parse(lines[0]).bytes).toEqual({ "0": 1, "1": 2 })
+  })
+})

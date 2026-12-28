@@ -25,7 +25,7 @@ export function logHttpRequest({
     {
       method: c.req.method,
       path: c.req.path, // full url dropped: query strings can leak tokens
-      userId: c.var.user?.id,
+      identityId: c.var.user?.id,
       organizationId: c.var.organizationId,
       errorCode,
       meta,

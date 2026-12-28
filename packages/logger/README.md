@@ -21,8 +21,11 @@ class instances, Maps and Sets are traversed like plain objects
 never invoked), so a non-plain instance cannot bypass redaction.
 Circular graphs (including self/mutual Error cycles) project to
 `[circular]`; non-string Map keys are dropped, never coerced.
-Log plain fields rather than built-in instances (URL, RegExp,
-typed arrays project to `{}`). Log messages and serialised error message/stack
+Arrays project index-by-index from descriptors (accessor elements
+become `[accessor]`, never invoked) and Maps/Sets via intrinsic
+iteration, so overridden iterators never run. Log plain fields
+rather than built-in instances (URL/RegExp project to `{}`;
+typed arrays project their numeric indices). Log messages and serialised error message/stack
 are scrubbed for recognisable secret shapes (sensitive
 key=value pairs, "otp/code 123456", Bearer credentials, JWTs,
 email addresses) as a fail-closed backstop; producers must still
