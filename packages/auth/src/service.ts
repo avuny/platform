@@ -492,23 +492,15 @@ export function createAuthService(deps: AuthDeps) {
     const auth = await requireAuth(input.accessToken);
     if (!auth.ok) return auth;
     const at = now();
-    // The current password is a credential check, so it is throttled and
-    // every failure is audited - the same reservation the sign-in path
-    // uses, keyed on the identity rather than on an identifier, because the
-    // caller is already authenticated and the thing being guessed is the
-    // account password. Without this a session holder had an unlimited,
-    // unlogged oracle: a weak new password was refused before the check, so
-    // even the failure audit was skipped.
-    const ws = windowStart(at);
-    const identityKey = hmacHex(keys.identifierHmacKey, `change-password:${auth.data.identityId}`);
-    const allowed = await store.reserveThrottle(
-      "identifier", identityKey, ws, authPolicy.throttle.identifierCap,
-    );
-    if (!allowed) return fail(AuthErrorCode.TOO_MANY_ATTEMPTS);
+    // The weak-password refusal comes first and costs nothing (D-AUTH-05):
+    // a weak new password is 422 whatever else is wrong, and it is not a
+    // guess at the current password, so it must not consume a throttle
+    // reservation. Reserved first, it did - five typos in the new password
+    // would lock the caller out of the endpoint, and the capped answer would
+    // be 429 for a request that never verified the current password at all.
+    // It is audited here rather than left silent.
     const weak = validatePassword(input.newPassword);
     if (!weak.ok) {
-      // The weak-password refusal happens before the check (D-AUTH-05), so
-      // it is audited here rather than left silent.
       await store.writeAudit({
         eventType: AuthAuditEvent.PASSWORD_CHANGED, outcome: "failure",
         subjectIdentityId: auth.data.identityId, sessionId: auth.data.sessionId,
@@ -516,6 +508,31 @@ export function createAuthService(deps: AuthDeps) {
         requestId: input.requestId ?? null, metadata: { reason: "weak_password" },
       });
       return weak;
+    }
+    // The current password is a credential check, so it is throttled and
+    // every refusal is audited - the same reservation the sign-in path
+    // uses, keyed on the identity rather than on an identifier, because the
+    // caller is already authenticated and the thing being guessed is the
+    // account password. Without this a session holder had an unlimited,
+    // unlogged oracle at one scrypt each.
+    const ws = windowStart(at);
+    const identityKey = hmacHex(keys.identifierHmacKey, `change-password:${auth.data.identityId}`);
+    const allowed = await store.reserveThrottle(
+      "identifier", identityKey, ws, authPolicy.throttle.identifierCap,
+    );
+    if (!allowed) {
+      // The capped refusal is audited as well. Sign-in does not audit its
+      // capped attempts - there the cap is the unauthenticated boundary -
+      // but this caller holds a live session, so a refusal that left no row
+      // would be the same silence the throttle was added to end. It costs
+      // one row per refused request, which the request rate bounds.
+      await store.writeAudit({
+        eventType: AuthAuditEvent.PASSWORD_CHANGED, outcome: "failure",
+        subjectIdentityId: auth.data.identityId, sessionId: auth.data.sessionId,
+        ipAddress: input.ip, userAgent: input.userAgent,
+        requestId: input.requestId ?? null, metadata: { reason: "throttled" },
+      });
+      return fail(AuthErrorCode.TOO_MANY_ATTEMPTS);
     }
     // The version is captured BEFORE the password check, which is the whole
     // point of it: plan 4.3 requires the write to be conditional on what was
