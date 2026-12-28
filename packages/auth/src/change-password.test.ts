@@ -126,3 +126,61 @@ describe("change password (S3 criterion 1)", () => {
     expect(newSignIn.ok).toBe(true);
   });
 });
+
+describe("change password races a concurrent change (service level)", () => {
+  it("refuses a change whose version moved between the read and the write", async () => {
+    // The version has to be captured before the password check. Read
+    // afterwards, this request adopts whatever version the concurrent
+    // writer left behind, its conditional bump matches, and it overwrites
+    // that writer's password - the interleaving review 005 found at the
+    // previous head.
+    //
+    // The bump below is done with setIdentityStatus(active), which raises
+    // security_version without revoking any session. That matters: a real
+    // concurrent change or reset also kills the caller's session, so the
+    // keep-session check would refuse first and the version guard would
+    // never be reached. This is the case the guard exists for - a version
+    // that moved while the caller's session stayed live.
+    const { mem, service } = await setup();
+    const caller = await signIn(service, "web");
+    const session = await mem.store.getSession(caller.sessionId);
+    expect(session).not.toBeNull();
+    const before = await mem.store.getPasswordHash(session!.identityId);
+    expect(before).not.toBeNull();
+
+    const racing = {
+      ...mem.store,
+      async getPasswordHash(identityId: string) {
+        await mem.store.setIdentityStatus(identityId, "active", new Date("2026-12-25T10:05:00Z"));
+        return before;
+      },
+    };
+    const racingService = createAuthService({
+      store: racing as typeof mem.store,
+      keys,
+      now: () => new Date("2026-12-25T10:05:00Z"),
+    });
+
+    const result = await racingService.changePassword({
+      accessToken: caller.accessToken,
+      currentPassword: password,
+      newPassword,
+      ip: null,
+      userAgent: null,
+    });
+
+    // Refused, and nothing written: the old password still signs in and
+    // the new one does not.
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toBe("INVALID_CURRENT_PASSWORD");
+    const oldSignIn = await service.signIn({
+      identifier, password, platform: "web", ip: null, userAgent: null,
+    });
+    expect(oldSignIn.ok).toBe(true);
+    const newSignIn = await service.signIn({
+      identifier, password: newPassword, platform: "web", ip: null, userAgent: null,
+    });
+    expect(newSignIn.ok).toBe(false);
+  });
+});

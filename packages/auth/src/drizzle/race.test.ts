@@ -825,9 +825,82 @@ withDatabase("drizzle store races against Postgres", () => {
     expect(outcomes.filter((o) => o === "version_conflict")).toHaveLength(1);
     const stored = await client.query(
       "select hash from auth_password_credentials where identity_id = $1", [identityId]);
-    const winner = outcomes.find((o) => o !== "version_conflict") as { hash?: string };
     expect(["hash-a", "hash-b"]).toContain(stored.rows[0].hash);
-    expect(winner).toBeDefined();
+    // Exactly one audit row, and the version moved exactly once: a second
+    // call at the original version must now lose, which is what "one
+    // winner" means at the row level rather than only at the return-value
+    // level.
+    const audited = await client.query(
+      "select count(*)::int as n from auth_audit_events where event_type = 'auth.password_changed'");
+    expect(audited.rows[0].n).toBe(1);
+    const version = await client.query(
+      "select security_version from auth_identities where id = $1", [identityId]);
+    expect(version.rows[0].security_version).toBe(2);
+  });
+
+  it("refuses the change when the identity is suspended or the caller's session is dead", async () => {
+    // The transaction re-checks what requireAuth cannot guarantee by the
+    // time it runs: the identity is still active, and the caller's own
+    // session is still live. Suspension does not bump the version, so
+    // without the status condition the version guard would let a suspended
+    // identity's password be changed.
+    const store = createDrizzleAuthStore(db as never);
+    const identityId = await seedIdentity(client);
+    await client.query(
+      `insert into auth_password_credentials (identity_id, hash, updated_at)
+       values ($1, 'old-hash', now())`,
+      [identityId],
+    );
+    const keepSessionId = uuidv7();
+    const otherSessionId = uuidv7();
+    for (const id of [keepSessionId, otherSessionId]) {
+      await client.query(
+        `insert into auth_sessions (
+           id, identity_id, platform, authenticated_at,
+           idle_expires_at, absolute_expires_at, created_at
+         ) values ($1, $2, 'web', now(), now() + interval '1 hour', now() + interval '1 day', now())`,
+        [id, identityId],
+      );
+    }
+    const event = {
+      eventType: "auth.password_changed", outcome: "success" as const,
+      subjectIdentityId: identityId, ipAddress: null, userAgent: null,
+      requestId: null,
+    };
+
+    // Suspended, version untouched: refused, nothing written.
+    await client.query(
+      "update auth_identities set status = 'suspended' where id = $1", [identityId]);
+    expect(await store.changePasswordRevokingOthers({
+      identityId, expectedSecurityVersion: 1, hash: "new-hash",
+      keepSessionId, now: new Date("2026-12-25T10:30:00Z"), event,
+    })).toBe("version_conflict");
+    const afterSuspend = await client.query(
+      "select hash from auth_password_credentials where identity_id = $1", [identityId]);
+    expect(afterSuspend.rows[0].hash).toBe("old-hash");
+
+    // Active again, but the caller's own session was revoked meanwhile.
+    await client.query(
+      "update auth_identities set status = 'active' where id = $1", [identityId]);
+    await client.query(
+      "update auth_sessions set revoked_at = now(), revoke_reason = 'sign_out' where id = $1",
+      [keepSessionId]);
+    expect(await store.changePasswordRevokingOthers({
+      identityId, expectedSecurityVersion: 1, hash: "new-hash",
+      keepSessionId, now: new Date("2026-12-25T10:31:00Z"), event,
+    })).toBe("session_dead");
+
+    // Nothing was written in either attempt.
+    const password = await client.query(
+      "select hash from auth_password_credentials where identity_id = $1", [identityId]);
+    expect(password.rows[0].hash).toBe("old-hash");
+    const audited = await client.query(
+      "select count(*)::int as n from auth_audit_events where event_type = 'auth.password_changed'");
+    expect(audited.rows[0].n).toBe(0);
+    const live = await client.query(
+      "select count(*)::int as n from auth_sessions where identity_id = $1 and revoked_at is null",
+      [identityId]);
+    expect(live.rows[0].n).toBe(1);
   });
 
   it("serialises concurrent audit appends into one linear chain", async () => {

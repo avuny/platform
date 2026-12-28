@@ -162,8 +162,16 @@ export interface AuthStore {
    * changes nothing, so two concurrent changes cannot both win and the
    * loser cannot revoke the winner's sessions.
    *
-   * The caller's own session survives: changing a password should not
-   * sign the person out of the device they are using.
+   * The same transaction re-checks two things the authorisation step
+   * cannot: that the identity is still active (suspension does not bump
+   * the version, so the version alone does not catch it) and that the
+   * caller's own session is still live and unexpired. Either failing
+   * writes nothing and returns "session_dead", so a request that raced a
+   * suspension or a sign-out-all cannot leave a password or an audit row
+   * behind for a caller who no longer exists.
+   *
+   * The caller's own session survives a successful change: changing a
+   * password should not sign the person out of the device they are using.
    */
   changePasswordRevokingOthers(input: {
     identityId: string;
@@ -172,7 +180,7 @@ export interface AuthStore {
     keepSessionId: string;
     now: Date;
     event: Omit<AuditEventInput, "sessionId">;
-  }): Promise<{ revoked: number } | "version_conflict">;
+  }): Promise<{ revoked: number } | "version_conflict" | "session_dead">;
   setIdentityStatus(
     identityId: string,
     status: Identity["status"],

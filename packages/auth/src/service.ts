@@ -493,6 +493,13 @@ export function createAuthService(deps: AuthDeps) {
     if (!auth.ok) return auth;
     const weak = validatePassword(input.newPassword);
     if (!weak.ok) return weak;
+    // The version is captured BEFORE the password check, which is the whole
+    // point of it: plan 4.3 requires the write to be conditional on what was
+    // read before the check. Reading it afterwards would let a reset that
+    // lands mid-request be adopted as this request's own version, and then
+    // overwritten by it.
+    const identity = await store.getIdentity(auth.data.identityId);
+    if (!identity) return fail(AuthErrorCode.UNAUTHENTICATED);
     const stored = await store.getPasswordHash(auth.data.identityId);
     const isMatch = stored
       ? await verify(input.currentPassword, stored)
@@ -507,8 +514,6 @@ export function createAuthService(deps: AuthDeps) {
       });
       return fail(AuthErrorCode.INVALID_CURRENT_PASSWORD);
     }
-    const identity = await store.getIdentity(auth.data.identityId);
-    if (!identity) return fail(AuthErrorCode.UNAUTHENTICATED);
     const outcome = await store.changePasswordRevokingOthers({
       identityId: auth.data.identityId,
       expectedSecurityVersion: identity.securityVersion,
@@ -522,9 +527,12 @@ export function createAuthService(deps: AuthDeps) {
         requestId: input.requestId ?? null,
       },
     });
-    // A version that moved under us means a reset or another change won:
-    // this request wrote nothing, so it is refused as a credential
-    // failure rather than reported as a success that did not happen.
+    // A version that moved under us means a reset, a suspension or another
+    // change won: this request wrote nothing, so it is refused as a
+    // credential failure rather than reported as a success that did not
+    // happen. A dead caller session is an authentication failure, because
+    // there is no longer a session to answer to.
+    if (outcome === "session_dead") return fail(AuthErrorCode.UNAUTHENTICATED);
     if (outcome === "version_conflict") {
       return fail(AuthErrorCode.INVALID_CURRENT_PASSWORD);
     }

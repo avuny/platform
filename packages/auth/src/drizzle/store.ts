@@ -501,9 +501,27 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
       identityId, expectedSecurityVersion, hash, keepSessionId, now, event,
     }) {
       return db.transaction(async (tx) => {
+        // The caller's session must still be live: if it was revoked (a
+        // sign-out-all, a suspension, another device) after the request
+        // was authorised, this request has no live caller to keep and must
+        // write nothing.
+        const keep = await tx.execute(sql`
+          select id from auth_sessions
+          where id = ${keepSessionId} and identity_id = ${identityId}
+            and revoked_at is null
+            and idle_expires_at > ${now.toISOString()}
+            and absolute_expires_at > ${now.toISOString()}
+          limit 1`);
+        if (keep.rows.length === 0) return "session_dead";
+        // The bump is conditional on the version the caller was authorised
+        // against AND on the identity still being active. Suspension does
+        // not bump the version, so without the status condition a change
+        // that raced a suspension would still write a password and a
+        // success audit row for a suspended identity.
         const bumped = await tx.execute(sql`
           update auth_identities set security_version = security_version + 1
           where id = ${identityId} and security_version = ${expectedSecurityVersion}
+            and status = 'active'
           returning security_version`);
         if (bumped.rows.length === 0) return "version_conflict";
         await tx.execute(sql`
@@ -526,7 +544,8 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
     },
 
     async setIdentityStatus(identityId, status, now) {
-      const { rows } = await db.execute(sql`        update auth_identities set status = ${status},
+      const { rows } = await db.execute(sql`
+        update auth_identities set status = ${status},
           deleted_at = case when ${status} = 'deleted' then ${now.toISOString()}::timestamptz else deleted_at end
         where id = ${identityId} returning *`);
       return rows[0] ? toIdentity(rows[0] as Row) : null;

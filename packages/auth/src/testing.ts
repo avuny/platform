@@ -218,8 +218,18 @@ export function createMemoryAuthStore(deps: {
     async changePasswordRevokingOthers({
       identityId, expectedSecurityVersion, hash, keepSessionId, now, event,
     }) {
+      const keep = sessions.get(keepSessionId);
+      if (
+        !keep || keep.identityId !== identityId || keep.revokedAt ||
+        keep.idleExpiresAt <= now || keep.absoluteExpiresAt <= now
+      ) {
+        return "session_dead";
+      }
       const identity = identities.get(identityId);
-      if (!identity || identity.securityVersion !== expectedSecurityVersion) {
+      if (
+        !identity || identity.securityVersion !== expectedSecurityVersion ||
+        identity.status !== "active"
+      ) {
         return "version_conflict";
       }
       identity.securityVersion += 1;
