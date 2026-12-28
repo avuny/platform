@@ -1,8 +1,10 @@
 # Coordinator handover workflow
 
-Status: approved — operating system approved by Khaled
-(decision 16, 2026-12-27 20:40 EET); effective on landing
-(merge order #256, #257 before #255, then #258–#264).
+Status: approved — decision 16, Khaled own voice
+2026-12-27 21:23 EET (coordinator delta 237, board #226;
+20:40 EET relay is history, not the ruling of record);
+effective on landing (merge order #256, #257, #255,
+then #258–#264).
 The coordinator acts under its own bot identity,
 never the owner's login; delegated voice is labelled as
 delegation, and owner rulings are cited with the owner's
@@ -35,9 +37,10 @@ chat), can state and verify against the API:
 3. Every blocker with owner, need, proposed default, and
    age against SLA.
 4. The [decision queue](decision-queue.md): each question,
-   default, cost of delay, expiry — and which decisions in
-   the register ([docs/decisions/INDEX.md](../../docs/decisions/INDEX.md))
-   have expiry/review triggers due.
+   default, cost of delay, expiry — and which per-decision
+   files in [docs/decisions/](../../docs/decisions/README.md)
+   (not the generated `INDEX.md`) have expiry/review
+   triggers due.
 5. The review queue with exact heads awaiting review, and
    the next action on the same outcome.
 6. A [digest](digest.md) regenerated from API state that

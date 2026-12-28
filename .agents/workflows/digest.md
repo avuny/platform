@@ -1,8 +1,10 @@
 # Daily digest workflow
 
-Status: approved — operating system approved by Khaled
-(decision 16, 2026-12-27 20:40 EET); effective on landing
-(merge order #256, #257 before #255, then #258–#264).
+Status: approved — decision 16, Khaled own voice
+2026-12-27 21:23 EET (coordinator delta 237, board #226;
+20:40 EET relay is history, not the ruling of record);
+effective on landing (merge order #256, #257, #255,
+then #258–#264).
 One digest per day is the owner's whole interface
 to flow: outcome, what became usable, blockers with
 owners, decisions needed. The owner reads one artefact
@@ -24,8 +26,10 @@ per day, not a board.
 Outcome: <capability> — <date> — <on track | at risk | blocked>
 Usable since yesterday: <staging-verified capabilities, or "none">
 Flow: WIP <n>, oldest PR <age>, blocker age <max>, review queue <n>
-Blocked: <item> — owner <seat> — needs <decision/action> — age
-Decisions needed: <one line each, default, expiry>
+Budget: cap <cap> — spend <metered spend, or "unmetered">
+Blocked: <item> — owner <seat> — needs <decision/action> — proposed default <default> — age
+Decisions needed: <one line each, default, cost of delay, expiry>
+Coordinator alternate: <named seat, or "HOLE — unnamed">
 Next: <next action on the same outcome>
 ```
 
@@ -45,9 +49,11 @@ hand before sending, every day:
 1. Scan the [decision queue](decision-queue.md) for items
    past expiry or expiring before the next digest; list
    them under "Decisions needed" with default and expiry.
-2. Scan the decision register
-   ([docs/decisions/INDEX.md](../../docs/decisions/INDEX.md))
-   for decisions whose expiry or review trigger has fired
+2. Scan the per-decision files in
+   [docs/decisions/](../../docs/decisions/README.md)
+   (not the generated `INDEX.md`, which carries no
+   expiry fields) for decisions whose expiry or review
+   trigger has fired
    (runtime, driver, provider assumptions); surface each
    as a decision needed, never let it lapse silently.
 3. Check blocker age against SLA and assignment expiry;
