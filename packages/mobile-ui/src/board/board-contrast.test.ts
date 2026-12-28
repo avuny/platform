@@ -73,7 +73,15 @@ function maskStringsAndComments(source: string): string {
   return out.join("");
 }
 
-function variantBlock(variant: "light" | "dark", source = css): string {
+interface VariantSpan {
+  /** Index just past the opening brace, in masked (= source) offsets. */
+  start: number;
+  /** Index of the matching closing brace. */
+  end: number;
+  content: string;
+}
+
+function variantSpan(variant: "light" | "dark", source = css): VariantSpan {
   const text = maskStringsAndComments(source);
   const anchored = new RegExp(`@variant ${variant}\\s*\\{`, "g");
   const found = [...text.matchAll(anchored)];
@@ -87,10 +95,47 @@ function variantBlock(variant: "light" | "dark", source = css): string {
     if (text[i] === "{") depth++;
     else if (text[i] === "}") {
       depth--;
-      if (depth === 0) return text.slice(open + 1, i);
+      if (depth === 0)
+        return { start: open + 1, end: i, content: text.slice(open + 1, i) };
     }
   }
   throw new Error(`unterminated @variant ${variant} block`);
+}
+
+function variantBlock(variant: "light" | "dark", source = css): string {
+  return variantSpan(variant, source).content;
+}
+
+/** Whole-file census (gate 8160716856, P1): extracting the two
+ *  @variant blocks is not the effective cascade — a later rule
+ *  outside those blocks (e.g. an unlayered `.dark { --color-primary:
+ *  ... }`) wins over the extracted value while the guard still
+ *  reads the good one. Fail closed instead: every --color-*
+ *  declaration in the file must live inside the light or dark
+ *  @variant scope, and no token may be declared twice within one
+ *  scope (guarded or not), so the extracted blocks are the only
+ *  declarations that can take effect. Masked text keeps source
+ *  offsets, so match indices compare directly against span bounds;
+ *  commented/string fakes are masked out before matching. */
+function assertColorTokenCensus(source = css): void {
+  const text = maskStringsAndComments(source);
+  const spans = [variantSpan("light", source), variantSpan("dark", source)];
+  const seen = new Map<string, number>();
+  for (const match of text.matchAll(/--color-([a-z0-9_-]+)\s*:/g)) {
+    const scope = spans.findIndex(
+      (span) => match.index >= span.start && match.index < span.end,
+    );
+    if (scope === -1)
+      throw new Error(
+        `--color-${match[1]} declaration outside @variant light/dark scopes in board.css`,
+      );
+    const key = `${scope}:${match[1]}`;
+    if (seen.has(key))
+      throw new Error(
+        `duplicate --color-${match[1]} declarations in board.css`,
+      );
+    seen.set(key, match.index);
+  }
 }
 
 interface Oklch {
@@ -188,6 +233,48 @@ describe("mobile-ui board host palette AA (issue #301)", () => {
     const guarded = [...new Set(PAIRS.map(([fg]) => fg))].sort();
     expect(onDisk).toEqual(guarded);
   });
+  it("census: no --color-* declaration lives outside the variant scopes", () => {
+    expect(() => assertColorTokenCensus()).not.toThrow();
+  });
+
+  it("census: rejects a later out-of-block cascade override", () => {
+    const bypassed = `${css}\n.dark { --color-primary: oklch(1 0 0); }\n`;
+    expect(() => assertColorTokenCensus(bypassed)).toThrow(
+      /--color-primary declaration outside @variant/,
+    );
+  });
+
+  it("census: rejects out-of-block declarations before the variants and in @theme", () => {
+    for (const bypassed of [
+      `:root { --color-primary : oklch(1 0 0); }\n${css}`,
+      `${css}\n@theme { --color-primary: oklch(1 0 0); }\n`,
+      `${css}\n@media (prefers-color-scheme: dark) { :root { --color-background: oklch(1 0 0) } }\n`,
+    ]) {
+      expect(() => assertColorTokenCensus(bypassed)).toThrow(
+        /declaration outside @variant/,
+      );
+    }
+  });
+
+  it("census: rejects a duplicate unguarded token inside one scope", () => {
+    const source = [
+      "@variant light { --color-border: oklch(0 0 0); }",
+      "@variant dark { --color-border: oklch(0 0 0); --color-border: oklch(1 0 0); }",
+    ].join("\n");
+    expect(() => assertColorTokenCensus(source)).toThrow(
+      /duplicate --color-border/,
+    );
+  });
+
+  it("census: ignores commented and string fakes outside the scopes", () => {
+    const source = [
+      "/* .dark { --color-primary: oklch(1 0 0); } */",
+      '@variant light { --note: "--color-primary: oklch(1 0 0);"; }',
+      "@variant dark { --color-primary: oklch(0 0 0); }",
+    ].join("\n");
+    expect(() => assertColorTokenCensus(source)).not.toThrow();
+  });
+
   it("rejects a later duplicate token declaration instead of reading the first", () => {
     const block = variantBlock("dark");
     const bypassed = `${block}\n--color-primary: oklch(1 0 0);`;
