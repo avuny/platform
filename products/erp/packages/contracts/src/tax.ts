@@ -108,8 +108,14 @@ export const TAX_STATUTORY_KINDS = [
   "STAMP",
 ] as const satisfies readonly TaxCodeKind[]
 
-/** Whether activating a code of this kind needs a human sign-off. */
+/**
+ * Whether activating a code of this kind needs a human sign-off.
+ * An unknown kind (stored-text drift) throws rather than failing
+ * open to "no sign-off required", matching `toTaxLineStatus`.
+ */
 export function taxKindRequiresSignoff(kind: TaxCodeKind): boolean {
+  if (!(TAX_CODE_KINDS as readonly string[]).includes(kind))
+    throw new Error(`unknown tax code kind: ${kind}`)
   return (TAX_STATUTORY_KINDS as readonly TaxCodeKind[]).includes(kind)
 }
 
@@ -277,18 +283,38 @@ export function validateTaxComponentRate(
 
 const TAX_DATE_RE = new RegExp(TAX_DATE_PATTERN)
 
+const TAX_DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+
 /**
- * Effective-range check: both dates `YYYY-MM-DD` (a malformed
- * date fails closed), `effectiveTo` null is open-ended, and an
- * end before the start is invalid. Equal start/end is allowed
- * (a single-day rate).
+ * A real calendar date in `YYYY-MM-DD` shape: month 01-12 and a
+ * day that exists in that month of that year (leap years
+ * included). Shape alone would accept `2026-13-01` or
+ * `2026-02-31`, which must fail closed for effective-dated rates.
+ */
+function isTaxCalendarDate(value: string): boolean {
+  if (!TAX_DATE_RE.test(value)) return false
+  const year = Number(value.slice(0, 4))
+  const month = Number(value.slice(5, 7))
+  const day = Number(value.slice(8, 10))
+  if (year < 1 || month < 1 || month > 12 || day < 1) return false
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)
+  const daysInMonth =
+    month === 2 && leap ? 29 : (TAX_DAYS_IN_MONTH[month - 1] ?? 0)
+  return day <= daysInMonth
+}
+
+/**
+ * Effective-range check: both dates real `YYYY-MM-DD` calendar
+ * dates (a malformed or impossible date fails closed),
+ * `effectiveTo` null is open-ended, and an end before the start
+ * is invalid. Equal start/end is allowed (a single-day rate).
  */
 export function isTaxEffectiveRangeValid(
   effectiveFrom: string,
   effectiveTo: string | null
 ): boolean {
-  if (!TAX_DATE_RE.test(effectiveFrom)) return false
+  if (!isTaxCalendarDate(effectiveFrom)) return false
   if (effectiveTo === null) return true
-  if (!TAX_DATE_RE.test(effectiveTo)) return false
+  if (!isTaxCalendarDate(effectiveTo)) return false
   return effectiveTo >= effectiveFrom
 }

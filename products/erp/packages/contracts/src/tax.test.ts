@@ -68,6 +68,12 @@ describe("taxKindRequiresSignoff", () => {
       expect(taxKindRequiresSignoff(kind)).toBe(true)
     expect(taxKindRequiresSignoff("OTHER")).toBe(false)
   })
+
+  it("unknown kind throws rather than failing open", () => {
+    expect(() => taxKindRequiresSignoff("VATX" as never)).toThrow(
+      "unknown tax code kind: VATX"
+    )
+  })
 })
 
 describe("validateTaxComponentRate", () => {
@@ -116,5 +122,15 @@ describe("isTaxEffectiveRangeValid", () => {
     expect(isTaxEffectiveRangeValid("2026/01/01", null)).toBe(false)
     expect(isTaxEffectiveRangeValid("2026-01-01", "soon")).toBe(false)
     expect(isTaxEffectiveRangeValid("", null)).toBe(false)
+  })
+
+  it("impossible calendar dates fail closed, leap day passes", () => {
+    expect(isTaxEffectiveRangeValid("2026-13-01", null)).toBe(false)
+    expect(isTaxEffectiveRangeValid("2026-02-31", null)).toBe(false)
+    expect(isTaxEffectiveRangeValid("0000-00-00", null)).toBe(false)
+    expect(isTaxEffectiveRangeValid("2026-04-31", null)).toBe(false)
+    expect(isTaxEffectiveRangeValid("2026-01-01", "2026-02-29")).toBe(false)
+    expect(isTaxEffectiveRangeValid("2028-02-29", null)).toBe(true)
+    expect(isTaxEffectiveRangeValid("2028-02-29", "2028-02-29")).toBe(true)
   })
 })
