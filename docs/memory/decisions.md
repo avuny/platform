@@ -98,9 +98,13 @@ cannot be found does not count.
 - 2026-12-27 00:27 EET: entry runtime ruled (same source) —
   Cloudflare Worker, books `apps/server` shape cleaned for
   Wrangler; #175 merged and #162 closed 27 Dec on it.
-- 2026-12-27: decision queue renumbered 1-16 in the 16:00
-  fleet post 8122126674 on #226; register #129 carries
+- 2026-12-27: decision queue renumbered 1-16 (16:00 fleet
+  post 8122126674 on #226), 17 added later; #129 carries
   pointers/status/owners only, silence is not approval.
+- 2026-12-27 21:23 EET: decision 16 ruled (Khaled, own
+  voice; #129 8128643499) — OS PRs #255–#264 released
+  and merged-all into dev 28 Dec (`e59ced7b`, delta 254
+  8138596045). Decision 17 stays unruled in live queue.
 
 ## Auth rulings D-AUTH-05..08 (2026-12-22)
 
