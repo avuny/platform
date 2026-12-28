@@ -1,8 +1,8 @@
 # Automation runbook
 
-**Status:** approved by Khaled, decision 16, 2026-12-27 20:40 EET
-("I approve the OS"); effective on landing (merge order #256, #257
-before #255, then #258–#264). Automations are added by trigger
+**Status:** approved by Khaled, own voice 2026-12-27 21:23 EET
+(decision 16; 20:40 EET relay is history); effective on OS
+landing (#255–#259 merged, #260–#264 in order). Automations are added by trigger
 only (Phase 6), never ahead of need.
 **Scope:** plan §10 — what is automated, on which primitive, and what
 trigger justifies adding it. Related runbooks:
@@ -30,11 +30,18 @@ in this order (plan §2.3):
 10. Auto-merge
 
 This order is a preference order for adoption, not an
-enablement schedule: D-0009 deferrals govern when items may
-switch on — CODEOWNERS-required review deferred to
-2027-02-01, merge queue deferred to revisit 2027-01-20,
-auto-merge off; plan T0/T1 only if Khaled supersedes D-0009
-by name.
+enablement schedule.
+
+**Gate position (one statement, all three runbooks):**
+decision 16 (Khaled own voice 2026-12-27 21:23 EET) already
+superseded D-0009's rejection of risk-tiering: T0 auto-merge
+eligible / T1 one record / T2–T3 two records (review skill
+§9, sole home) take effect on OS landing; until then dual
+records and no auto-merge remain binding. The auto-merge
+*setting* stays off until Khaled enables it and the enabled
+state is API-verified — eligibility is not enablement.
+D-0009 deferrals that stand: CODEOWNERS-required review
+2027-02-01, merge queue 2027-01-20.
 
 Custom bots are justified only where the platform has no primitive
 (assignment, stale detection, digest generation, duplicate detection)
@@ -46,8 +53,8 @@ and must be small, single-purpose, and deletable.
 |---|---|---|---|---|
 | 1 | Branch protection + required checks | Platform setting | Immediately, always | Not set: `dev`/`main` verified `protected: false` 27 Dec 2026 — see [branch protection](branch-protection.md) |
 | 2 | CODEOWNERS path-ownership record | Platform (`.github/CODEOWNERS`) | Immediately (record); required review deferred | File routes to @avuny as placeholder; CODEOWNERS-required review **off**, deferred by D-0009 to 2027-02-01 (bots cannot be CODEOWNERS, U-1) |
-| 3 | Merge queue + auto-merge T0/T1 | Platform setting | PR volume >5/day | Trigger already met (~21 merges/day, 21–27 Dec) **but deferred**: merge queue revisit 2027-01-20 and auto-merge off per D-0009; a met trigger does not override the deferral — enablement needs Khaled superseding D-0009 by name |
-| 4 | Labels state vocabulary | Platform setting | Immediately, within D-0009 | Assignees + project-board state machine rejected by D-0009 (bots cannot be assignees), revisit 2027-01-09; labels declarative home undecided (U-13) |
+| 3 | Merge queue + auto-merge T0/T1 | Platform setting | PR volume >5/day | Trigger already met (~21 merges/day, 21–27 Dec). Merge queue **deferred** to revisit 2027-01-20 (D-0009, stands). T0 auto-merge eligibility approved by decision 16 effective on OS landing; the auto-merge *setting* stays off until Khaled enables it + API-verified |
+| 4 | Labels state vocabulary | Platform setting | Immediately, within D-0009 | Assignees + project-board state machine rejected by D-0009 (bots cannot be assignees), revisit 2027-01-09; labels declarative home undecided (U-13); `blocked` and owner-decision labels already exist live |
 | 5 | Stale assignment/PR detection | Small bot / scheduled workflow | Assignment expiry exists | Parked until assignment records carry expiry |
 | 6 | Duplicate-work detection at intake | Bot on issue/PR open | First duplicate incident | Parked; manual intake check until trigger |
 | 7 | Shared-file lock register | Bot + label | First shared-file collision | Parked; register storage undecided (U-2) |

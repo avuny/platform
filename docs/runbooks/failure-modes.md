@@ -1,14 +1,25 @@
 # Failure modes and controls
 
-**Status:** approved by Khaled, decision 16, 2026-12-27 20:40 EET
-("I approve the OS"); effective on landing (merge order #256, #257
-before #255, then #258–#264). This runbook records the target
+**Status:** approved by Khaled, own voice 2026-12-27 21:23 EET
+(decision 16; 20:40 EET relay is history); effective on OS
+landing (#255–#259 merged, #260–#264 in order). This runbook records the target
 controls.
 **Scope:** the nine failure modes of the agentic operating system
 (plan §12.1–§12.9). Each entry names how the failure is **detected**
 (from structured state, never from narration) and the **control** that
 contains it. Related runbooks: [automation](automation.md),
 [branch protection](branch-protection.md).
+
+**Gate position (one statement, all three runbooks):**
+decision 16 (Khaled own voice 2026-12-27 21:23 EET) already
+superseded D-0009's rejection of risk-tiering: T0 auto-merge
+eligible / T1 one record / T2–T3 two records (review skill
+§9, sole home) take effect on OS landing; until then dual
+records and no auto-merge remain binding. The auto-merge
+*setting* stays off until Khaled enables it and the enabled
+state is API-verified — eligibility is not enablement.
+D-0009 deferrals that stand: CODEOWNERS-required review
+2027-02-01, merge queue 2027-01-20.
 
 Detection is machine-readable wherever possible: assignment expiry,
 queue age, check results, API state. A failure that only a comment
@@ -18,8 +29,13 @@ reveals is a state-design defect, fixed in the state design first.
 
 - **Detection:** assignment expiry passes, or no state transition
   (branch push, check run, review record, label change) within the
-  task's session budget.
-- **Control:** the task returns to the ready queue automatically; its
+  task's session budget. **Built vs parked:** assignment-expiry
+  auto-return is *parked* — assignment records do not yet carry
+  expiry and stale detection is parked in
+  [automation](automation.md) row 5 until they do; until then
+  detection is coordinator/board based and this control is
+  target state, not an existing mechanism.
+- **Control (target, on expiry existing):** the task returns to the ready queue automatically; its
   context bundle (issue, branch, evidence so far, lock set) transfers
   to the next assignee. No blame protocol, no apology artefacts.
   Repeated expiry on one task class triggers task-size recalibration
@@ -31,8 +47,9 @@ reveals is a state-design defect, fixed in the state design first.
 - **Detection:** review-queue age and count against reviewer seats
   (queue limit: ≤ 2× reviewer seats); oldest PR awaiting review age
   in the daily digest.
-- **Control:** risk-tiered review (T0 auto-merge eligible, T1 one
-  independent exact-head review, T2 two), WIP limit stops new PR
+- **Control:** risk-tiered review per the gate position above
+  (T0 auto-merge eligible, T1 one independent exact-head
+  review, T2/T3 two; review skill §9 sole home), WIP limit stops new PR
   intake when the queue is full, reviewer seats scale before builder
   seats. Generation is throttled to review capacity, never the
   reverse. Review records bind to exact head SHA; a new head voids
@@ -44,7 +61,8 @@ reveals is a state-design defect, fixed in the state design first.
   and digest accuracy (digest claims vs API state) trending up;
   span of control above 8 active seats.
 - **Control:** all state lives in structured homes (issues, labels,
-  projects, checks, registers), so a named alternate coordinator can
+  checks, registers — *not* projects: the assignee/project-board
+  state machine was rejected by D-0009, revisit 2027-01-09), so a named alternate coordinator can
   take over from state alone — if takeover needs comment history,
   the state design has failed and is fixed before anything else.
   Term is one outcome or 30 days, whichever ends first; rotation is
