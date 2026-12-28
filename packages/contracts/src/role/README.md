@@ -29,6 +29,10 @@ through its register module.
 
 ## Semantics worth knowing
 
+- Two statement defaults enlarge the grant, so state them explicitly at
+  call sites: a missing `effect` defaults to `allow`, and a missing
+  statement `resourceId` defaults to `*` (all records).
+
 - Absent or empty-string `resourceId` on a check is a collection check:
   only a `*` resourceId statement satisfies it. A present non-empty id is a
   record check: `*` or that exact record matches.
