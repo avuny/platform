@@ -524,8 +524,12 @@ export function createAuthService(deps: AuthDeps) {
       // The capped refusal is audited as well. Sign-in does not audit its
       // capped attempts - there the cap is the unauthenticated boundary -
       // but this caller holds a live session, so a refusal that left no row
-      // would be the same silence the throttle was added to end. It costs
-      // one row per refused request, which the request rate bounds.
+      // would be the same silence the throttle was added to end. One row is
+      // written per refused request and this route installs no limiter, so a
+      // session holder can write these rows at request rate: named here
+      // rather than claimed away. The weak-password refusal above has the
+      // same exposure for the same reason - it must not spend a guess, so it
+      // cannot sit behind the throttle.
       await store.writeAudit({
         eventType: AuthAuditEvent.PASSWORD_CHANGED, outcome: "failure",
         subjectIdentityId: auth.data.identityId, sessionId: auth.data.sessionId,
@@ -583,6 +587,12 @@ export function createAuthService(deps: AuthDeps) {
           reason: outcome === "session_dead" ? "session_dead" : "version_conflict",
         },
       });
+      // The current password was right; the request lost a race through no
+      // fault of the caller's input. Keeping the reservation would charge a
+      // correct password against a cap that exists for wrong ones, so a
+      // client retrying after a lost race would walk itself into 429 while
+      // typing the right password every time.
+      await store.releaseThrottle("identifier", identityKey, ws);
       return fail(AuthErrorCode.UNAUTHENTICATED);
     }
     // The attempt succeeded, so its reservation is given back: a correct

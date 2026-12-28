@@ -24,6 +24,7 @@ const keys = {
 const identifier = "change-password@example.com";
 const password = "correct-horse-9";
 const newPassword = "another-horse-9";
+const nextPassword = "third-horse-9";
 
 async function setup() {
   const mem = createMemoryAuthStore();
@@ -268,6 +269,50 @@ describe("the current password check is throttled and audited", () => {
         (event.metadata as { reason?: string } | undefined)?.reason === "weak_password",
     );
     expect(audited).toHaveLength(1);
+  });
+});
+
+describe("a correct password is not charged against the cap", () => {
+  it("gives the reservation back on success, so the next wrong attempt is 403", async () => {
+    // Four wrong attempts spend four of the five; a successful change gives
+    // its own reservation back, so the next wrong attempt is still 403. If
+    // the release is deleted the counter keeps climbing and this case walks
+    // into 429 with the right password in hand.
+    const { service } = await setup();
+    const signedIn = await signIn(service);
+
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const wrong = await service.changePassword({
+        accessToken: signedIn.accessToken,
+        currentPassword: "not-the-password",
+        newPassword,
+        ip: null,
+        userAgent: null,
+      });
+      expect(wrong.ok).toBe(false);
+      if (wrong.ok) return;
+      expect(wrong.error).toBe("INVALID_CURRENT_PASSWORD");
+    }
+
+    const changed = await service.changePassword({
+      accessToken: signedIn.accessToken,
+      currentPassword: password,
+      newPassword: nextPassword,
+      ip: null,
+      userAgent: null,
+    });
+    expect(changed.ok).toBe(true);
+
+    const afterSuccess = await service.changePassword({
+      accessToken: signedIn.accessToken,
+      currentPassword: "not-the-password",
+      newPassword: nextPassword,
+      ip: null,
+      userAgent: null,
+    });
+    expect(afterSuccess.ok).toBe(false);
+    if (afterSuccess.ok) return;
+    expect(afterSuccess.error).toBe("INVALID_CURRENT_PASSWORD");
   });
 });
 
