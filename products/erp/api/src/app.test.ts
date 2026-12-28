@@ -284,6 +284,30 @@ describe("erp/api request logger (#310)", () => {
   // logger, so it cannot prove it either. This asserts the child the
   // middleware makes from the singleton when no option is passed, tied
   // to the id the response carries.
+  // Gate finding on #310: the child spy above proves the middleware
+  // builds a child, not that a handler can reach it. This runs a route
+  // after the middleware and reads the context it sets, so removing
+  // `c.set("logger", ...)` or `c.set("requestId", ...)` turns it red
+  // while the spy stays green.
+  it("hands the request-context logger and id to a downstream handler", async () => {
+    const { app } = await setup({}, false);
+    app.get("/__logger-probe", (c) => {
+      const ctx = c as unknown as { get(key: string): unknown };
+      return c.json({
+        hasLogger: Boolean(ctx.get("logger")),
+        requestId: ctx.get("requestId") ?? null,
+      });
+    });
+    const res = await app.request("/__logger-probe");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      hasLogger: boolean;
+      requestId: string | null;
+    };
+    expect(body.hasLogger).toBe(true);
+    expect(body.requestId).toBe(res.headers.get("x-request-id"));
+  });
+
   it("builds a request-context logger child from the default logger", async () => {
     const childSpy = vi.spyOn(logger, "child");
     try {
