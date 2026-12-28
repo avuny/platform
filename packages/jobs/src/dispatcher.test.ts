@@ -211,7 +211,61 @@ describe("runDispatcherOnce", () => {
       defineJob({ ...purgeDefinition, timeoutMs: 11 * 60_000 }),
     ).toThrow(/timeoutMs/)
   })
+  it("heartbeats every claimed job while the batch runs sequentially (11C0)", async () => {
+    const ids = [1, 2, 3].map(
+      (n) => `01900000-0000-7000-8000-00000000000${n}`,
+    )
+    const fake = fakeQueue(ids.map((id) => job({ id })))
+    const heartbeated: string[] = []
+    fake.queue.heartbeat = async (input) => {
+      heartbeated.push(input.id)
+      return true
+    }
+    const slow = defineJob({
+      ...purgeDefinition,
+      handler: () =>
+        new Promise<void>((resolve) => setTimeout(resolve, 30)),
+    })
+    const metrics = await runDispatcherOnce({
+      queue: fake.queue,
+      registry: createJobRegistry([slow]),
+      workerId: "worker-1",
+      heartbeatMs: 5,
+      now: NOW,
+    })
+    expect(metrics.succeeded).toBe(3)
+    // Waiting jobs (2 and 3) were heartbeated before their handler
+    // ran, not only the running job: their leases cannot expire
+    // under the sequential batch.
+    for (const id of ids) expect(heartbeated).toContain(id)
+  })
+
+  it("surfaces heartbeat failures instead of swallowing them (11C0)", async () => {
+    const fake = fakeQueue([job()])
+    fake.queue.heartbeat = async () => {
+      throw new Error("connection reset")
+    }
+    const errors: string[] = []
+    const slow = defineJob({
+      ...purgeDefinition,
+      handler: () =>
+        new Promise<void>((resolve) => setTimeout(resolve, 20)),
+    })
+    const metrics = await runDispatcherOnce({
+      queue: fake.queue,
+      registry: createJobRegistry([slow]),
+      workerId: "worker-1",
+      heartbeatMs: 5,
+      now: NOW,
+      onHeartbeatError: (failed, error) =>
+        errors.push(`${failed.id}:${(error as Error).message}`),
+    })
+    expect(metrics.succeeded).toBe(1)
+    expect(errors.length).toBeGreaterThan(0)
+    expect(errors[0]).toContain("connection reset")
+  })
 })
+
 
 describe("retention purge", () => {
   it("deletes only jobs/outbox rows strictly older than each cutoff", async () => {

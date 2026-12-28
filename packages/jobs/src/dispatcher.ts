@@ -74,6 +74,14 @@ export interface RunDispatcherInput {
   now?: Date
   /** Structured counters per pass (decision 8 metrics, slice 11C). */
   onMetrics?: (metrics: DispatcherMetrics) => void
+  /**
+   * A heartbeat write failed: the lease may expire and the job be
+   * reclaimed while this pass still holds it; fencing rejects this
+   * pass's completion, so the effect is a duplicate run, never a
+   * lost or double-completed job. Surfaced, never swallowed silently
+   * (11C0 spike: heartbeat failure behaviour).
+   */
+  onHeartbeatError?: (job: JobRecord, error: unknown) => void
 }
 
 const pad = (value: number): string => String(value).padStart(2, "0")
@@ -125,16 +133,6 @@ async function runHandler(
     throw new PayloadValidationError(`payload validation: ${message}`)
   }
   const timeoutMs = definition.timeoutMs ?? DEFAULT_HANDLER_TIMEOUT_MS
-  const heartbeatMs = input.heartbeatMs ?? 20_000
-  let heartbeat: ReturnType<typeof setInterval> | undefined
-  if (heartbeatMs > 0 && timeoutMs > heartbeatMs) {
-    heartbeat = setInterval(() => {
-      void input.queue.heartbeat({
-        id: job.id,
-        fencingToken: job.fencingToken,
-      })
-    }, heartbeatMs)
-  }
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     await Promise.race([
@@ -153,7 +151,6 @@ async function runHandler(
     ])
   } finally {
     if (timer) clearTimeout(timer)
-    if (heartbeat) clearInterval(heartbeat)
   }
 }
 
@@ -197,7 +194,7 @@ export async function runDispatcherOnce(
 
   // (c) Claim and run one batch. Jobs run sequentially inside the
   // pass: batch 20 under a 60s lease is the shape the 11C0 spike
-  // must prove on Workers before any parallelism is added.
+  // measured (CPU/wall in that PR); parallelism is a later decision.
   const claimed = await input.queue.claim({
     workerId: input.workerId,
     batchSize: input.batchSize,
@@ -205,50 +202,78 @@ export async function runDispatcherOnce(
     now,
   })
   metrics.claimed = claimed.length
-  for (const job of claimed) {
-    const definition = input.registry.get(job.type)
-    if (!definition || definition.payloadVersion !== job.payloadVersion) {
-      // Unknown type/version dead-letters immediately with reason,
-      // never crashes the loop (decision 6).
-      metrics.unknownType += 1
-      const failed = await input.queue.fail({
-        id: job.id,
-        fencingToken: job.fencingToken,
-        error: !definition
-          ? `unknown job type: ${job.type}`
-          : `unknown payload version ${job.payloadVersion} for ${job.type} (registry has ${definition.payloadVersion})`,
-        retryClass: definition?.retryClass ?? "internal",
-        permanent: true,
-        now,
-      })
-      if (failed?.status === "dead") metrics.dead += 1
-      continue
+  // Heartbeat every claimed job, not only the one currently running
+  // (11C0 spike finding): the batch is claimed under one 60s lease
+  // and runs sequentially, so job N waits for N-1 handlers; a
+  // heartbeat covering only the running job lets waiting leases
+  // expire and the next pass reclaim jobs this pass is about to run.
+  const heartbeatMs = input.heartbeatMs ?? 20_000
+  const unsettled = new Set(claimed.map((job) => job.id))
+  let heartbeat: ReturnType<typeof setInterval> | undefined
+  if (heartbeatMs > 0 && claimed.length > 0) {
+    heartbeat = setInterval(() => {
+      for (const job of claimed) {
+        if (!unsettled.has(job.id)) continue
+        void input.queue
+          .heartbeat({
+            id: job.id,
+            fencingToken: job.fencingToken,
+            leaseSeconds: input.leaseSeconds,
+          })
+          .catch((error: unknown) => input.onHeartbeatError?.(job, error))
+      }
+    }, heartbeatMs)
+  }
+  try {
+    for (const job of claimed) {
+      const definition = input.registry.get(job.type)
+      if (!definition || definition.payloadVersion !== job.payloadVersion) {
+        // Unknown type/version dead-letters immediately with reason,
+        // never crashes the loop (decision 6).
+        metrics.unknownType += 1
+        const failed = await input.queue.fail({
+          id: job.id,
+          fencingToken: job.fencingToken,
+          error: !definition
+            ? `unknown job type: ${job.type}`
+            : `unknown payload version ${job.payloadVersion} for ${job.type} (registry has ${definition.payloadVersion})`,
+          retryClass: definition?.retryClass ?? "internal",
+          permanent: true,
+          now,
+        })
+        if (failed?.status === "dead") metrics.dead += 1
+        unsettled.delete(job.id)
+        continue
+      }
+      try {
+        await runHandler(input, definition, job)
+        const completed = await input.queue.complete({
+          id: job.id,
+          fencingToken: job.fencingToken,
+          now,
+        })
+        if (completed) metrics.succeeded += 1
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        // A payload-validation throw is permanent (decision 4); it
+        // surfaces from parsePayload before the handler runs. Handler
+        // and timeout failures retry per the definition's class.
+        const permanent = error instanceof PayloadValidationError
+        const failed = await input.queue.fail({
+          id: job.id,
+          fencingToken: job.fencingToken,
+          error: message,
+          retryClass: definition.retryClass,
+          permanent,
+          now,
+        })
+        if (failed?.status === "dead") metrics.dead += 1
+        else if (failed) metrics.retried += 1
+      }
+      unsettled.delete(job.id)
     }
-    try {
-      await runHandler(input, definition, job)
-      const completed = await input.queue.complete({
-        id: job.id,
-        fencingToken: job.fencingToken,
-        now,
-      })
-      if (completed) metrics.succeeded += 1
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      // A payload-validation throw is permanent (decision 4); it
-      // surfaces from parsePayload before the handler runs. Handler
-      // and timeout failures retry per the definition's class.
-      const permanent = error instanceof PayloadValidationError
-      const failed = await input.queue.fail({
-        id: job.id,
-        fencingToken: job.fencingToken,
-        error: message,
-        retryClass: definition.retryClass,
-        permanent,
-        now,
-      })
-      if (failed?.status === "dead") metrics.dead += 1
-      else if (failed) metrics.retried += 1
-    }
+  } finally {
+    if (heartbeat) clearInterval(heartbeat)
   }
 
   // (d) Relay the outbox (every minute per decision 8; the cadence

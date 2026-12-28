@@ -13,6 +13,11 @@ import {
 } from "@avuny/messaging";
 import { createErpApiApp, type ErpApiApp } from "./app.js";
 import { parseEnv, type ErpApiConfig } from "./env.js";
+import {
+  createErpDispatcher,
+  DISPATCHER_INVOKE_PATH,
+  type ErpDispatcher,
+} from "./jobs/dispatcher-composition.js";
 
 export {
   createErpApiApp,
@@ -20,6 +25,13 @@ export {
   type ErpApiAppOptions,
   type ErpApiOtpSignUpDeps,
 } from "./app.js";
+export {
+  createErpDispatcher,
+  DISPATCHER_CRON,
+  DISPATCHER_INVOKE_PATH,
+  DISPATCHER_INVOKE_SECRET_HEADER,
+  type ErpDispatcher,
+} from "./jobs/dispatcher-composition.js";
 export {
   parseEnv,
   EnvValidationError,
@@ -60,9 +72,20 @@ const refusingPhoneSender: MessageSender = {
   },
 };
 
+export interface WorkerComposition {
+  app: ErpApiApp;
+  dispatcher: ErpDispatcher;
+}
+
 export function createWorkerApp(
   env: Record<string, string | undefined>,
 ): ErpApiApp {
+  return createWorkerComposition(env).app;
+}
+
+export function createWorkerComposition(
+  env: Record<string, string | undefined>,
+): WorkerComposition {
   const config: ErpApiConfig = parseEnv(env);
   const logger = createLogger({
     level: config.logLevel,
@@ -90,7 +113,7 @@ export function createWorkerApp(
           }
         : undefined,
   });
-  return createErpApiApp(
+  const app = createErpApiApp(
     {
       store: createDrizzleAuthStore(db as never),
       keys: {
@@ -126,6 +149,16 @@ export function createWorkerApp(
     },
     { docsEnabled: config.docsEnabled, logger },
   );
+  // Jobs dispatcher on the same Pool (#140 slice 11C0): cron entry +
+  // authenticated internal invoke. Registry/scheduled/relay are
+  // empty until the first handlers, schedules and outbox consumer
+  // land in their own slices; the pass still reclaims and claims.
+  const dispatcher = createErpDispatcher({
+    executor: pool,
+    invokeSecret: config.dispatcherInvokeSecret,
+    logger,
+  });
+  return { app, dispatcher };
 }
 
 // One composition per isolate: Worker env bindings are stable for
@@ -133,7 +166,7 @@ export function createWorkerApp(
 // on invalid env — the refusal is the startup failure) and later
 // fetches reuse it. A failed build is not cached, so a fixed secret
 // recovers without a redeploy of code.
-let cached: ErpApiApp | undefined;
+let cached: WorkerComposition | undefined;
 
 export default {
   async fetch(
@@ -141,7 +174,23 @@ export default {
     env: Record<string, string | undefined>,
     ctx: { waitUntil(promise: Promise<unknown>): void },
   ): Promise<Response> {
-    cached ??= createWorkerApp(env);
-    return cached.app.fetch(request, env, ctx as never);
+    cached ??= createWorkerComposition(env);
+    // Internal dispatcher invoke (#140 decision 7): intercepted
+    // before the app so it never enters the OpenAPI surface; the
+    // composition authenticates fail-closed and only runs one pass.
+    if (new URL(request.url).pathname === DISPATCHER_INVOKE_PATH) {
+      return cached.dispatcher.invoke(request);
+    }
+    return cached.app.app.fetch(request, env, ctx as never);
+  },
+  // Workers Cron Trigger, minute cadence (wrangler.jsonc triggers;
+  // #140 decision 7). A failed pass throws so the invocation outcome
+  // is the alert signal; the next minute is the retry.
+  async scheduled(
+    controller: { cron: string },
+    env: Record<string, string | undefined>,
+  ): Promise<void> {
+    cached ??= createWorkerComposition(env);
+    await cached.dispatcher.scheduled(controller);
   },
 };
