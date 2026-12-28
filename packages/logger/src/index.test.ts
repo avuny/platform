@@ -279,3 +279,84 @@ describe("non-plain instance redaction (#292 delta gate F-1/F-3)", () => {
     expect(JSON.parse(lines[0]).msg).toContain("to=[redacted]")
   })
 })
+
+describe("circular Error graphs + hostile Map keys (#292 gate F-1/F-3)", () => {
+  function capture() {
+    const lines: string[] = []
+    const destination = {
+      write(chunk: string) {
+        lines.push(chunk)
+      },
+    }
+    const log = createLogger({ level: "info" }, destination)
+    return { lines, log }
+  }
+
+  it("projects a self-referential Error to [circular] without throwing", () => {
+    const { lines, log } = capture()
+    const boom = new Error("self cycle token=self-secret") as Error & {
+      self?: unknown
+    }
+    boom.self = boom
+    expect(() => log.error({ error: boom }, "self")).not.toThrow()
+    expect(() => log.error({ wrap: { error: boom } }, "nested")).not.toThrow()
+    expect(lines.join("")).not.toContain("self-secret")
+    const entry = JSON.parse(lines[0])
+    expect(entry.error.message).toContain("[redacted]")
+    // Nested (formatter path): the cycle projects explicitly.
+    const nested = JSON.parse(lines[1])
+    expect(nested.wrap.error.self).toBe("[circular]")
+  })
+
+  it("projects mutual Error cycles and cyclic causes bounded", () => {
+    const { lines, log } = capture()
+    const a = new Error("a failed") as Error & { other?: unknown; cause?: unknown }
+    const b = new Error("b failed token=mutual-secret") as Error & {
+      other?: unknown
+      cause?: unknown
+    }
+    a.other = b
+    b.other = a
+    a.cause = b
+    b.cause = a
+    expect(() => log.error({ err: a }, "mutual")).not.toThrow()
+    expect(() => log.error({ wrap: { err: a } }, "nested")).not.toThrow()
+    expect(lines.join("")).not.toContain("mutual-secret")
+    const nested = JSON.parse(lines[1])
+    expect(nested.wrap.err.other.other).toBe("[circular]")
+  })
+
+  it("never coerces non-string Map keys", () => {
+    const { lines, log } = capture()
+    let invoked = false
+    const hostileKey = {
+      toString() {
+        invoked = true
+        return "hostile-key-secret"
+      },
+    }
+    const throwingKey = {
+      [Symbol.toPrimitive]() {
+        invoked = true
+        throw new Error("coercion boom")
+      },
+    }
+    expect(() =>
+      log.info(
+        {
+          byKey: new Map<unknown, unknown>([
+            [hostileKey, "dropped-1"],
+            [throwingKey, "dropped-2"],
+            ["kept", "kept-value"],
+          ]),
+        },
+        "map keys"
+      )
+    ).not.toThrow()
+    expect(invoked).toBe(false)
+    const raw = lines.join("")
+    expect(raw).not.toContain("hostile-key-secret")
+    const entry = JSON.parse(lines[0])
+    expect(entry.byKey).toEqual({ kept: "kept-value" })
+  })
+})

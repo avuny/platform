@@ -100,13 +100,16 @@ function deepRedact(value: unknown, seen: WeakMap<object, unknown>): unknown {
     for (const item of value) out.push(deepRedact(item, seen))
     return out
   }
-  if (value instanceof Error) return serialiseError(value)
+  if (value instanceof Error) return serialiseError(value, seen)
   if (value instanceof Map) {
     const out: Record<string, unknown> = {}
     seen.set(value, out)
     for (const [key, entry] of value) {
-      const name = typeof key === "string" ? key : String(key)
-      out[name] = SENSITIVE_KEYS.has(name.toLowerCase())
+      // Non-string keys are dropped, never coerced: String(key)
+      // would invoke attacker-controlled toString/Symbol.toPrimitive
+      // during logging (gate F-3).
+      if (typeof key !== "string") continue
+      out[key] = SENSITIVE_KEYS.has(key.toLowerCase())
         ? CENSORED
         : deepRedact(entry, seen)
     }
@@ -128,6 +131,11 @@ function deepRedact(value: unknown, seen: WeakMap<object, unknown>): unknown {
       out[key] = CENSORED
     } else if (!("value" in descriptor)) {
       out[key] = "[accessor]"
+    } else if (
+      (key === "message" || key === "stack") &&
+      typeof descriptor.value === "string"
+    ) {
+      out[key] = scrubSensitiveText(descriptor.value)
     } else {
       out[key] = deepRedact(descriptor.value, seen)
     }
@@ -142,26 +150,52 @@ function deepRedact(value: unknown, seen: WeakMap<object, unknown>): unknown {
 // the result is deep-redacted and its message/stack scrubbed, so a
 // secret on the error, in a nested custom property, or inside the
 // message text does not reach the log line.
-function serialiseError(error: unknown): unknown {
+function serialiseError(
+  error: unknown,
+  seen: WeakMap<object, unknown> = new WeakMap()
+): unknown {
   if (!(error instanceof Error)) {
-    return deepRedact(error, new WeakMap())
+    return deepRedact(error, seen)
   }
+  if (seen.has(error)) return "[circular]"
   const serialised = pino.stdSerializers.err(error) as Record<
     string,
     unknown
   >
-  // stdSerializers.err returns a shaped object with a custom
-  // prototype; spread to plain so deepRedact traverses it.
-  const redacted = deepRedact({ ...serialised }, new WeakMap()) as Record<
-    string,
-    unknown
-  >
-  for (const field of ["message", "stack"] as const) {
-    if (typeof redacted[field] === "string") {
-      redacted[field] = scrubSensitiveText(redacted[field])
+  // Mark the original Error in the shared visited map before
+  // traversing its custom properties, so self/mutual Error cycles
+  // project to "[circular]" instead of recursing through the
+  // serializer indefinitely (gate F-1). Custom properties are
+  // projected from descriptors ourselves (getters never invoked,
+  // cycles explicit) rather than taken from the standard
+  // serializer's copy, which drops circular references silently
+  // and leaves nested error message/stack unscrubbed.
+  const out: Record<string, unknown> = {}
+  seen.set(error, out)
+  for (const field of ["type", "message", "stack"] as const) {
+    const value = serialised[field]
+    if (typeof value === "string") {
+      out[field] =
+        field === "type" ? value : scrubSensitiveText(value)
     }
   }
-  return redacted
+  for (const [key, descriptor] of Object.entries(
+    Object.getOwnPropertyDescriptors(error)
+  )) {
+    if (!descriptor.enumerable) continue
+    if (key === "type" || key === "message" || key === "stack") continue
+    // The cause chain is folded into message/stack by the
+    // standard serializer; do not emit it a second time.
+    if (key === "cause") continue
+    if (SENSITIVE_KEYS.has(key.toLowerCase())) {
+      out[key] = CENSORED
+    } else if (!("value" in descriptor)) {
+      out[key] = "[accessor]"
+    } else {
+      out[key] = deepRedact(descriptor.value, seen)
+    }
+  }
+  return out
 }
 
 const REDACT_PATHS = [

@@ -19,6 +19,8 @@ defence in depth. Payloads are projected to plain redacted data:
 class instances, Maps and Sets are traversed like plain objects
 (own enumerable data properties only; getters and `toJSON` are
 never invoked), so a non-plain instance cannot bypass redaction.
+Circular graphs (including self/mutual Error cycles) project to
+`[circular]`; non-string Map keys are dropped, never coerced.
 Log plain fields rather than built-in instances (URL, RegExp,
 typed arrays project to `{}`). Log messages and serialised error message/stack
 are scrubbed for recognisable secret shapes (sensitive
