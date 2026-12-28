@@ -332,6 +332,16 @@ for cell_line in "${CELL_LINES[@]}"; do
     cp -R "$latest". "$DIAG/maestro/" 2>/dev/null || true
   fi
 
+  # The sign-in ceiling is 60s and nothing recorded how long the app really
+  # takes to come up, so a cold-start regression that doubled it would still
+  # pass green. Measure the app's own launch and put the number in the
+  # artifact, where a reviewer sees it whether the run is red or green.
+  adb -s "$SERIAL" shell am force-stop "$CAP_PACKAGE_NAME" > /dev/null 2>&1 </dev/null || true
+  cold_start_ms="$(adb -s "$SERIAL" shell am start -W -a android.intent.action.MAIN \
+    -c android.intent.category.LAUNCHER -p "$CAP_PACKAGE_NAME" 2>/dev/null </dev/null \
+    | tr -d '\r' | awk -F': ' '/TotalTime/ {print $2; exit}')"
+  echo "cold-start $cell: ${cold_start_ms:-unmeasured} ms" >> "$ARTIFACTS/device.txt"
+
   if [ "$cell_status" -ne 0 ]; then
     FAILED_CELLS+=("$cell")
   fi
@@ -341,7 +351,13 @@ kill "$LOGCAT_PID" 2>/dev/null || true
 
 log "write artifact index"
 index_status=0
-node "$CLI" index --config "$CONFIG" --dir "$ARTIFACTS" || index_status=1
+# Hand the failed cells to the index: the run is red either way, but the
+# artifact must not describe a failed cell's images as captures.
+failed_list=""
+if [ "${#FAILED_CELLS[@]}" -gt 0 ]; then
+  failed_list="$(IFS=,; echo "${FAILED_CELLS[*]}")"
+fi
+node "$CLI" index --config "$CONFIG" --dir "$ARTIFACTS" --failed "$failed_list" || index_status=1
 
 if [ "${#FAILED_CELLS[@]}" -gt 0 ]; then
   echo "cells that failed: ${FAILED_CELLS[*]} - see diagnostics/<cell>/ for what the device showed" >&2

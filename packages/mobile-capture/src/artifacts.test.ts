@@ -54,6 +54,25 @@ describe("artifactName", () => {
 });
 
 describe("renderIndex", () => {
+  it("marks a failed cell and keeps its images out of the capture count", () => {
+    // The run exits red on its own, but the artifact is what a reviewer
+    // opens later: a failed cell's images must not read as captures.
+    const markdown = renderIndex(config, [
+      { cell: cell("en-light"), files: ["sign-in.png"] },
+      { cell: cell("ar-dark"), files: ["home.png"], failed: true },
+    ]);
+    expect(markdown).toContain("## ar-dark — ar, dark — **FLOW FAILED**");
+    expect(markdown).toContain("[home.png](ar-dark/home.png) — failure evidence");
+    expect(markdown).toContain("2 cell(s), 1 screenshot(s). 1 cell(s) failed");
+  });
+
+  it("says nothing about failures when every cell passed", () => {
+    const markdown = renderIndex(config, [{ cell: cell("en-light"), files: ["sign-in.png"] }]);
+    // The legend explains the marker on every index; no cell may carry it.
+    expect(markdown).not.toMatch(/^## .*FLOW FAILED/m);
+    expect(markdown).not.toContain("— failure evidence");
+  });
+
   it("names every cell with its locale, scheme, flow and images", () => {
     const markdown = renderIndex(config, [
       { cell: cell("en-light"), files: ["sign-in.png", "notes.txt"] },

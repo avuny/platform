@@ -22,6 +22,17 @@ describe("SecureStore keys", () => {
     expect(key).toMatch(SECURE_STORE_KEY);
   });
 
+  it("pins the literal key values, not only their shape", () => {
+    // The character rule alone does not catch a rename: erp-mobile.language
+    // and erp-mobile.locale both pass it, and a rename silently drops every
+    // stored locale, theme and session on upgrade. These strings are the
+    // stored contract, so they are pinned exactly.
+    expect(languageStorageKey).toBe("erp-mobile.language");
+    expect(themeStorageKey).toBe("erp-mobile.theme");
+    expect(accessTokenKey).toBe("erp-mobile.access-token");
+    expect(refreshTokenKey).toBe("erp-mobile.refresh-token");
+  });
+
   it("rejects the colon the keys used to carry", () => {
     expect("erp-mobile:language").not.toMatch(SECURE_STORE_KEY);
   });

@@ -24,7 +24,7 @@ const usage = `mobile-capture — native capture harness
   mobile-capture env      --config <path>
   mobile-capture commands --config <path> --phase build|prebuild|seed
   mobile-capture cells    --config <path>
-  mobile-capture index    --config <path> --dir <artifact dir> [--allow-empty]
+  mobile-capture index    --config <path> --dir <artifact dir> [--failed <cell,cell>] [--allow-empty]
 `;
 
 const flag = (argv: readonly string[], name: string): string | undefined => {
@@ -113,6 +113,15 @@ const main = (argv: readonly string[]): number => {
         const dir = flag(argv, "dir");
         if (dir === undefined) throw new Error("--dir is required");
         const root = resolve(dir);
+        // Cells whose flow failed, so the index can say so. The run exits red
+        // either way; the index is what a reviewer reads later, and it must
+        // not list a failed cell's images as captures.
+        const failed = new Set(
+          (flag(argv, "failed") ?? "")
+            .split(",")
+            .map((name) => name.trim())
+            .filter((name) => name.length > 0),
+        );
         const found: IndexFile[] = config.cells.map((cell) => {
           const path = join(root, cellDir(cell));
           let files: string[] = [];
@@ -121,7 +130,7 @@ const main = (argv: readonly string[]): number => {
           } catch {
             files = [];
           }
-          return { cell, files };
+          return { cell, files, failed: failed.has(cell.name) };
         });
         const markdown = renderIndex(config, found);
         mkdirSync(dirname(join(root, ARTIFACT_INDEX)), { recursive: true });

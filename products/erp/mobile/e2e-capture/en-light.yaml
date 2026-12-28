@@ -14,10 +14,11 @@ appId: com.avuny.erp
 # loaded emulator that can take longer than a fixed short wait, and a timeout
 # here is indistinguishable from a real failure (run 52185122528: ar-light's
 # first assertion timed out at 30s, and the hierarchy captured moments later
-# showed the sign-in screen). Wait for the screen to settle, then for the
-# screen, with room to spare.
-- waitForAnimationToEnd:
-    timeout: 15000
+# showed the sign-in screen). So the wait for the screen gets a 60s ceiling.
+# There is no settle step: Maestro's waitForAnimationToEnd succeeds when its
+# timeout is reached, so it could not fail and added nothing. The ceiling is
+# the only guard here, and the runner records the app's measured cold start
+# in device.txt so a regression shows up as a number, not as a flaky cell.
 - extendedWaitUntil:
     visible: "Sign in"
     timeout: 60000

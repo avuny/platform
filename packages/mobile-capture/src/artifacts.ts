@@ -29,6 +29,13 @@ export const artifactName = (config: CaptureConfig): string =>
 export interface IndexFile {
   readonly cell: CaptureCell;
   readonly files: readonly string[];
+  /**
+   * True when the cell's flow failed. The run exits red on its own, but the
+   * artifact outlives the run and is what a reviewer opens later: an index
+   * that lists a failed cell's images as captures makes a red run read green.
+   * The failure has to be in the index itself.
+   */
+  readonly failed?: boolean;
 }
 
 const isScreenshot = (file: string): boolean =>
@@ -56,12 +63,22 @@ export const renderIndex = (config: CaptureConfig, found: readonly IndexFile[]):
   lines.push("the flow asserted the strings listed for that cell on the device before it took the");
   lines.push("screenshot: a flow that does not assert them fails the run before the build starts.");
   lines.push("");
+  lines.push(
+    "A cell marked **FLOW FAILED** did not pass. Its images are failure evidence, not captures,",
+  );
+  lines.push("and they are left out of the capture count: a red run must not leave an index that");
+  lines.push("reads green.");
+  lines.push("");
 
   let total = 0;
-  for (const { cell, files } of found) {
+  let failedCells = 0;
+  for (const { cell, files, failed } of found) {
     const shots = files.filter(isScreenshot).sort();
-    total += shots.length;
-    lines.push(`## ${cell.name} — ${cell.locale}, ${cell.scheme}`);
+    if (failed === true) failedCells += 1;
+    else total += shots.length;
+    lines.push(
+      `## ${cell.name} — ${cell.locale}, ${cell.scheme}${failed === true ? " — **FLOW FAILED**" : ""}`,
+    );
     lines.push("");
     lines.push(`Flow: \`${cell.flow}\``);
     lines.push("");
@@ -69,18 +86,34 @@ export const renderIndex = (config: CaptureConfig, found: readonly IndexFile[]):
       `Asserted on the device before capture: ${cell.expect.map((text) => `\`${text}\``).join(", ")}`,
     );
     lines.push("");
+    if (failed === true) {
+      lines.push(
+        "_This cell's flow failed. The images below are what the device showed, kept as failure evidence; none of them is a capture._",
+      );
+      lines.push("");
+    }
     if (shots.length === 0) {
       lines.push("_No screenshots produced by this cell._");
     } else {
-      for (const file of shots) lines.push(`- [${file}](${cellPath(cell)}${file})`);
+      for (const file of shots) {
+        lines.push(
+          failed === true
+            ? `- [${file}](${cellPath(cell)}${file}) — failure evidence`
+            : `- [${file}](${cellPath(cell)}${file})`,
+        );
+      }
     }
     lines.push("");
   }
 
   lines.push("---");
   lines.push("");
+  const failedNote =
+    failedCells === 0
+      ? ""
+      : ` ${failedCells} cell(s) failed; their images are failure evidence, not captures.`;
   lines.push(
-    `${found.length} cell(s), ${total} screenshot(s). Missing cells are a config error, not a run result.`,
+    `${found.length} cell(s), ${total} screenshot(s).${failedNote} Missing cells are a config error, not a run result.`,
   );
   lines.push("");
   return lines.join("\n");
