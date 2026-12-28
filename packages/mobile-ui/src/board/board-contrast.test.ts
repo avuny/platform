@@ -6,9 +6,15 @@ import { describe, expect, it } from "vitest";
  * Issue #301 (parent #65, delta-262 slice): the Storybook board is
  * the first host of @avuny/mobile-ui and carries the platform board
  * palette in .storybook/board.css (@variant light/dark,
- * --color-<role>). Every text-bearing role pair must clear WCAG AA
- * (4.5:1) in both schemes, read from the real board values so a
- * palette move cannot drift past. Mirrors the web-ui guard
+ * --color-<role>). Scope, narrowed per 005 record 6528589743 and
+ * coordinator delta 267: this guard covers only the 9 guarded
+ * *-foreground token pairs below; each must clear WCAG AA (4.5:1)
+ * in both schemes, read from the real board values so a palette
+ * move cannot drift past. It does NOT cover component usage pairs
+ * that bypass the foreground tokens: button link `text-primary`
+ * (button.tsx) and destructive `text-white` on `bg-destructive`
+ * (button.tsx, badge.tsx) fail AA in dark today and are tracked
+ * in follow-up issue #306 — no "every text pair" claim is made. Mirrors the web-ui guard
  * (packages/web-ui/src/styles/board-contrast.test.ts, issue #35)
  * for the roles the mobile components use; success/warning/info
  * and sidebar roles have no mobile token yet, and the completeness
@@ -94,7 +100,7 @@ describe("mobile-ui board host palette AA (issue #301)", () => {
   it.each([
     ["light", variantBlock("light")],
     ["dark", variantBlock("dark")],
-  ])("every text pair clears 4.5:1 in %s", (_mode, source) => {
+  ])("every guarded foreground token pair clears 4.5:1 in %s", (_mode, source) => {
     for (const [fg, bg] of PAIRS) {
       const ratio = contrast(tokenColor(source, fg), tokenColor(source, bg));
       expect(ratio, `${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
