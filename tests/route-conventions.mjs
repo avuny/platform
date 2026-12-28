@@ -233,11 +233,23 @@ export function requestIdSources(code) {
   for (const match of code.matchAll(/(?:const|let|var)\s+([\w$]+)\s*=\s*getRequestId\(\s*c\s*\)/g)) {
     safe.add(match[1])
   }
-  for (const match of code.matchAll(/(?:const|let|var)\s+([\w$]+)\s*=\s*c\.req\.[a-zA-Z]+\s*\(/g)) {
+  for (const match of code.matchAll(/(?:const|let|var)?\s*([\w$]+)\s*=\s*[^=\n]*\breq\.[a-zA-Z]+\s*\(/g)) {
     derived.add(match[1])
   }
-  for (const match of code.matchAll(/(?:const|let|var)\s+([\w$]+)\s*=\s*[\w$.]*req\.[a-zA-Z]+\s*\(/g)) {
-    derived.add(match[1])
+  // A name is only safe while every assignment to it is the helper call. One
+  // reassignment from anywhere else - a query param, a route param, a local -
+  // takes it out of the safe set, because the value that reaches the sink is
+  // whatever was assigned last.
+  for (const name of [...safe]) {
+    const escaped = name.replace(/[$]/g, "\\$&")
+    const assignments = code.match(new RegExp(`\\b${escaped}\\s*=(?!=)`, "g"))?.length ?? 0
+    const helperAssignments = code.match(
+      new RegExp(`\\b${escaped}\\s*=\\s*getRequestId\\(\\s*c\\s*\\)`, "g"),
+    )?.length ?? 0
+    if (assignments > helperAssignments) {
+      safe.delete(name)
+      derived.add(name)
+    }
   }
   return { safe, derived }
 }
@@ -314,21 +326,24 @@ const RULES = [
       if (/c\.req\.[a-zA-Z]+\(\s*["']requestId["']/.test(code)) return true
       const { safe, derived } = requestIdSources(code)
       const sinks = requestIdSinks(code)
+      const isSafeValue = (value) => {
+        // The sink must carry the helper call itself or a bare name bound to
+        // it. A composite expression is reported: `requestId ?? supplied`,
+        // `supplied || requestId`, a ternary or a wrapping call can all put a
+        // request-derived value in the field while a safe name sits beside it.
+        const bare = value.replace(/[!\s]+$/, "").replace(/\s+as\s+[\w$.<>[\]]+$/, "")
+        if (/^getRequestId\(\s*c\s*\)$/.test(bare)) return true
+        if (!/^[\w$]+$/.test(bare)) return false
+        if (derived.has(bare)) return false
+        return safe.has(bare)
+      }
       if (sinks.length === 0) {
         return (
           /requestId/.test(code) &&
           !/(?:const|let|var)\s+requestId\s*=\s*getRequestId\(\s*c\s*\)/.test(code)
         )
       }
-      return sinks.some((value) => {
-        if (/^getRequestId\(\s*c\s*\)$/.test(value)) return false
-        const name = value.replace(/^[^\w$]+/, "").match(/^[\w$]+/)?.[0]
-        if (!name) return true
-        if (derived.has(name)) return true
-        if (safe.has(name)) return false
-        // Unknown provenance is reported rather than assumed safe.
-        return true
-      })
+      return sinks.some((value) => !isSafeValue(value))
     },
   },
 ]

@@ -19,7 +19,7 @@ describe("jsonError", () => {
   it("narrows the code enum to exactly the codes passed", () => {
     const response = jsonError("Weak password", ["WEAK_PASSWORD"])
     const schema = response.content["application/json"].schema
-    const body = (code: string) => ({ type: "domain", success: false, code, message: "m" })
+    const body = (code: string) => ({ error: code, messageKey: "auth.x", msg: "m" })
     expect(schema.safeParse(body("WEAK_PASSWORD")).success).toBe(true)
     // A code that belongs to another status must not be accepted here.
     expect(schema.safeParse(body("TOO_MANY_ATTEMPTS")).success).toBe(false)
@@ -30,7 +30,7 @@ describe("jsonError", () => {
       "INVALID_CURRENT_PASSWORD",
       "INVALID_CREDENTIALS",
     ]).content["application/json"].schema
-    const body = (code: string) => ({ type: "domain", success: false, code, message: "m" })
+    const body = (code: string) => ({ error: code, messageKey: "auth.x", msg: "m" })
     expect(schema.safeParse(body("INVALID_CURRENT_PASSWORD")).success).toBe(true)
     expect(schema.safeParse(body("INVALID_CREDENTIALS")).success).toBe(true)
     expect(schema.safeParse(body("WEAK_PASSWORD")).success).toBe(false)

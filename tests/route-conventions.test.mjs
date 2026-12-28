@@ -331,6 +331,58 @@ describe("the request id must be the value that reaches the sink", () => {
   })
 })
 
+describe("reassignment and composite sinks", () => {
+  const withBody = (source, body) =>
+    source.replace("void requestId", "void requestId\n" + body)
+
+  it("fails a safe name reassigned from the request", () => {
+    // 006's probe at 260613b: the declaration is safe, the reassignment is not.
+    const result = checkRouteConventions({
+      files: [fixture("conforming.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        withBody(
+          read(file),
+          'let rid = getRequestId(c)\n  rid = c.req.param("id")\n  audit({ requestId: rid })',
+        ),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("request-id-helper"))
+  })
+
+  it("fails a composite sink with a request-derived fallback", () => {
+    // 005's probe: `requestId ?? supplied` reads the request when the helper
+    // returns null, which is exactly when no middleware published an id.
+    const result = checkRouteConventions({
+      files: [fixture("conforming.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        withBody(
+          read(file),
+          'const supplied = c.req.query("id") ?? ""\n  audit({ requestId: requestId ?? supplied })',
+        ),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("request-id-helper"))
+  })
+
+  it("fails an or-fallback sink and a ternary sink", () => {
+    for (const sink of [
+      'audit({ requestId: supplied || requestId })',
+      'audit({ requestId: ok ? getRequestId(c) : supplied })',
+    ]) {
+      const result = checkRouteConventions({
+        files: [fixture("conforming.route.ts")],
+        allowlist: [],
+        read: (file) =>
+          withBody(read(file), 'const supplied = c.req.query("id") ?? ""\n  ' + sink),
+      })
+      assert.equal(result.ok, false, sink)
+      assert.ok(rules(result).includes("request-id-helper"), sink)
+    }
+  })
+})
+
 describe("the CI wiring is pinned by a test", () => {
   const workflow = read(".github/workflows/ci.yml")
 

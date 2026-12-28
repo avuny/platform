@@ -36,13 +36,14 @@ where the helpers it names live.
 - `successEnvelope(schema)` and `domainErrorEnvelope(codes)` are the
   single place the response envelope is decided. `successEnvelope` is
   identity today: it returns the schema it is given, because the success
-  body is still the bare route body. `domainErrorEnvelope` is not
-  identity: it builds the domain-error response schema through
-  `createDomainErrorResponseSchema(codes)`, so `{type: "domain",
-  success: false, code, message}` and the per-status code enum come from
-  one place. Whether the success body grows an envelope is parked as
-  decision P-1, and switching it is one edit here rather than an audit of
-  every route.
+  body is still the bare route body. `domainErrorEnvelope` builds the
+  error body the platform actually returns, `{error, messageKey, msg}`
+  (the shape `packages/auth` answers with and `respondError` builds),
+  with `error` narrowed to the codes that status can answer with. Books'
+  `{type, success, code, message}` is not declared anywhere: an
+  OpenAPI declaration that disagrees with the runtime body is worse than
+  no narrowing at all. The books shape arrives with the envelope ruling
+  (P-1), in that one function, and not before.
 - `getRequestId(c)` returns the id `requestLogger` published on the
   context (`c.set("requestId", ...)`, after validating the inbound
   header), and `null` when nothing published one. Never read the
