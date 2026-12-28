@@ -199,6 +199,65 @@ describe("comments are not code", () => {
   })
 })
 
+describe("strings are not code either", () => {
+  it("fails a route whose decoy string holds a fake responses map", () => {
+    // The bypass the second external pass named: the scanner used to find the
+    // first textual `responses: {` anywhere, including inside a string.
+    const decoy =
+      '\nconst example = \'responses: { 200: jsonOk("OK", S), ...globalErrorResponses }\'\n'
+    const result = checkRouteConventions({
+      files: [fixture("missing-success-helper.route.ts")],
+      allowlist: [],
+      read: (file) => decoy + read(file),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("response-entry"))
+  })
+
+  it("fails a route whose only getRequestId(c) is inside a string", () => {
+    const result = checkRouteConventions({
+      files: [fixture("conforming.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        read(file)
+          .replace("const requestId = getRequestId(c)", 'const note = "getRequestId(c)"\n  const requestId = c.get("requestId")')
+          .replace("void requestId", "void requestId\n  void note"),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("request-id-helper"))
+  })
+
+  it("fails a route whose decoy responses map is a template literal", () => {
+    const decoy =
+      '\nconst example = `responses: { 200: jsonOk("OK", S), ...globalErrorResponses }`\n'
+    const result = checkRouteConventions({
+      files: [fixture("missing-success-helper.route.ts")],
+      allowlist: [],
+      read: (file) => decoy + read(file),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("response-entry"))
+  })
+})
+
+describe("the CI wiring is pinned by a test", () => {
+  const workflow = read(".github/workflows/ci.yml")
+
+  it("the merge-blocking job runs the guard command", () => {
+    // Review skill section 12: the mutation is to remove the wiring, so the
+    // wiring itself has to be asserted somewhere a deletion turns red.
+    const verifyJob = workflow.slice(workflow.indexOf("  verify:"), workflow.indexOf("  postgres"))
+    assert.ok(
+      verifyJob.includes("run: pnpm check-route-conventions"),
+      "the verify job must run pnpm check-route-conventions",
+    )
+    assert.ok(
+      !/continue-on-error:\s*true/.test(verifyJob),
+      "the guard step must not be allowed to fail softly",
+    )
+  })
+})
+
 describe("the allowlist only shrinks", () => {
   it("fails when an entry is added that is not pre-convention debt", () => {
     const result = run([fixture("conforming.route.ts")], [

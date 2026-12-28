@@ -33,7 +33,7 @@ where the helpers it names live.
   an OpenAPI response object. `jsonError`'s `codes` is the domain-error
   enum for that status, so the generated client narrows per status
   instead of accepting every code everywhere.
-- `successEnvelope(schema)` and `domainErrorEnvelope(schema)` are the
+- `successEnvelope(schema)` and `domainErrorEnvelope(codes)` are the
   single place the response envelope is decided. `successEnvelope` is
   identity today: it returns the schema it is given, because the success
   body is still the bare route body. `domainErrorEnvelope` is not

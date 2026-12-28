@@ -171,26 +171,79 @@ function checkResponses(source) {
   return violations
 }
 
+/**
+ * Blank the contents of every string and template literal, keeping the quote
+ * characters and everything around them. `stripComments` leaves strings
+ * intact on purpose - a header name only appears inside one - so a rule that
+ * searches the whole source can be satisfied by a decoy string, or can find a
+ * fake `responses: { ... }` in a string before the real map. Rules that care
+ * about a literal (the request-id header name) read `strings` instead of the
+ * blanked source.
+ */
+export function stripStrings(source) {
+  const strings = []
+  let out = ""
+  let quote = null
+  let current = ""
+  let i = 0
+  while (i < source.length) {
+    const ch = source[i]
+    const next = source[i + 1]
+    if (quote) {
+      if (ch === "\\") {
+        current += next ?? ""
+        out += " "
+        i += 2
+        continue
+      }
+      if (ch === quote) {
+        quote = null
+        strings.push(current)
+        current = ""
+        out += ch
+        i += 1
+        continue
+      }
+      current += ch
+      out += " "
+      i += 1
+      continue
+    }
+    if (ch === '"' || ch === "'" || ch === "`") {
+      quote = ch
+      out += ch
+      i += 1
+      continue
+    }
+    out += ch
+    i += 1
+  }
+  return { code: out, strings }
+}
+
 const RULES = [
   {
     id: "inline-schema",
     why: "request/response schemas come from contracts; an inline z.object() hides a wire change inside a route file",
-    test: (source) => /z\.object\s*\(/.test(source),
+    test: (code) => /z\.object\s*\(/.test(code),
   },
   {
     id: "raw-request-id",
     why: "the request id comes from getRequestId(c); the raw header is unvalidated and disagrees with the log line",
-    test: (source) => /x-request-id/i.test(source),
+    // The header name only ever appears inside a string literal, so this rule
+    // reads the literals rather than the blanked source. A false positive
+    // here is the safe direction; a decoy cannot hide a real read.
+    test: (code, strings) => strings.some((literal) => /x-request-id/i.test(literal)),
   },
   {
     id: "route-use",
     why: "per-route middleware is declared in middleware:, never app.use()/router.use() on a shared app",
-    test: (source) => /^[ \t]*(app|router)\.use\s*\(/m.test(source),
+    test: (code) => /^[ \t]*(app|router)\.use\s*\(/m.test(code),
   },
   {
     id: "request-id-helper",
     why: "a route that passes a request id takes it from getRequestId(c)",
-    test: (source) => /requestId/.test(source) && !/getRequestId\(\s*c\s*\)/.test(source),
+    test: (code) => /requestId/.test(code) && !/getRequestId\(\s*c\s*\)/.test(code),
   },
 ]
 
@@ -263,13 +316,13 @@ export function checkRouteConventions({
       debt.push(file)
       continue
     }
-    const source = stripComments(read(file))
+    const { code, strings } = stripStrings(stripComments(read(file)))
     for (const rule of RULES) {
-      if (rule.test(source)) {
+      if (rule.test(code, strings)) {
         violations.push({ rule: rule.id, file, detail: rule.why })
       }
     }
-    for (const violation of checkResponses(source)) {
+    for (const violation of checkResponses(code)) {
       violations.push({ ...violation, file })
     }
   }
