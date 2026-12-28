@@ -16,6 +16,7 @@ path you will touch. Nearest wins; exceptions are written explicitly.
   #226 delta
 - Decisions: `docs/decisions/INDEX.md` (one file per decision, generated index)
 - Auth: `docs/plans/auth-build-plan.md` + `docs/decisions/auth-divergence-log.md`
+- API routes: `.agents/skills/api-hono-routes/SKILL.md` (route checklist + target shape; any `*.route.ts` PR names it)
 - Books migration/lessons: `docs/books-migration-map.md`, `docs/books-operating-lessons.md`, `docs/decisions/D-0007-saas-kernels-seeds.md`
 - Frontend migration/entitlements: `docs/patterns/frontend-migration.md`, `docs/plans/entitlements-kernel-prep.md`
 - Testing: `packages/test-support/AGENTS.md` + `README.md` (tier contract, advisory CI-tier step), `docs/decisions/D-0008-test-support-home.md` (#84)
