@@ -343,10 +343,17 @@ for cell_line in "${CELL_LINES[@]}"; do
   # No string comparison here: the command writes an unmeasured cell to the
   # shared file the index reads. A comparison against the command's whole
   # output could never match, so the warning this exists for could never fire.
-  node "$CLI" cold-start --config "$CONFIG" --cell "$cell" \
-    --device-file "$ARTIFACTS/device.txt" \
-    --unmeasured-file "$ARTIFACTS/unmeasured-cells.txt" --adb adb \
-    >> "$ARTIFACTS/cold-start.log" 2>&1 || true
+  if ! node "$CLI" cold-start --config "$CONFIG" --cell "$cell" \
+      --device-file "$ARTIFACTS/device.txt" \
+      --unmeasured-file "$ARTIFACTS/unmeasured-cells.txt" --adb adb \
+      >> "$ARTIFACTS/cold-start.log" 2>&1; then
+    # The command writes the cell to the unmeasured file itself before it
+    # throws; this is the second net for a failure it could not write for,
+    # such as node itself not starting. Either way the index must warn.
+    echo "cold-start $cell measurement failed: see cold-start.log" >> "$ARTIFACTS/device.txt"
+    grep -qx "$cell" "$ARTIFACTS/unmeasured-cells.txt" 2>/dev/null ||
+      echo "$cell" >> "$ARTIFACTS/unmeasured-cells.txt"
+  fi
 
   if [ "$cell_status" -ne 0 ]; then
     FAILED_CELLS+=("$cell")

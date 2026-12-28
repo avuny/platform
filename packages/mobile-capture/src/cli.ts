@@ -16,13 +16,7 @@ import {
 } from "./artifacts.js";
 import { CaptureConfigError, parseCaptureConfigJson, type CaptureConfig } from "./config.js";
 import { flowProblems } from "./flows.js";
-import {
-  coldStartTextFor,
-  measureColdStart,
-  readUnmeasuredCells,
-  recordColdStart,
-  UNMEASURED_CELLS_FILE,
-} from "./cold-start.js";
+import { readUnmeasuredCells, runColdStart, UNMEASURED_CELLS_FILE } from "./cold-start.js";
 
 const usage = `mobile-capture — native capture harness
 
@@ -122,31 +116,21 @@ const main = (argv: readonly string[]): number => {
         const config = load(argv);
         const deviceFile = flag(argv, "device-file");
         const cell = flag(argv, "cell");
+        const unmeasuredFile = flag(argv, "unmeasured-file");
         if (deviceFile === undefined) throw new Error("--device-file is required");
         if (cell === undefined) throw new Error("--cell is required");
-        // The text comes from the config, never from a cell's expect: after
-        // pm clear the app comes up in its default locale, so an Arabic
-        // cell's own string is not on that screen.
-        const text = coldStartTextFor(config, flag(argv, "text"));
-        if (text.length === 0) {
-          throw new Error(
-            "coldStartText: set it in the config (or pass --text) to measure a cold start",
-          );
-        }
-        const measurement = measureColdStart({
+        if (unmeasuredFile === undefined) throw new Error("--unmeasured-file is required");
+        const measurement = runColdStart({
+          config,
+          cell,
+          deviceFile,
+          unmeasuredFile,
           adb: flag(argv, "adb") ?? "adb",
-          packageName: config.packageName,
-          text,
+          textOverride: flag(argv, "text"),
           timeoutMs: Number(flag(argv, "timeout-ms") ?? 60_000),
         });
-        const measured = recordColdStart(
-          deviceFile,
-          cell,
-          measurement,
-          flag(argv, "unmeasured-file"),
-        );
         process.stdout.write(
-          `${measured ? "measured" : "unmeasured"} first-frame=${measurement.firstFrameMs ?? "-"} sign-in=${measurement.signInMs ?? "-"}\n`,
+          `${measurement.signInMs === null ? "unmeasured" : "measured"} first-frame=${measurement.firstFrameMs ?? "-"} sign-in=${measurement.signInMs ?? "-"}\n`,
         );
         return 0;
       }

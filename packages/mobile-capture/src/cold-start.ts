@@ -125,3 +125,56 @@ export const readUnmeasuredCells = (unmeasuredFile: string): string[] => {
  */
 export const coldStartTextFor = (config: CaptureConfig, override?: string): string =>
   override ?? config.coldStartText ?? "";
+
+/** Record a measurement that could not run at all - the same silence, one layer out. */
+export const recordColdStartFailure = (
+  deviceFile: string,
+  cell: string,
+  unmeasuredFile: string,
+  message: string,
+): void => {
+  appendFileSync(deviceFile, `cold-start ${cell} measurement failed: ${message}\n`, "utf8");
+  appendFileSync(unmeasuredFile, `${cell}\n`, "utf8");
+};
+
+export interface ColdStartCommandOptions {
+  readonly config: CaptureConfig;
+  readonly cell: string;
+  readonly deviceFile: string;
+  readonly unmeasuredFile: string;
+  readonly adb?: string;
+  readonly textOverride?: string;
+  readonly timeoutMs?: number;
+  readonly pollMs?: number;
+}
+
+/**
+ * The whole cold-start step. A measurement that cannot run - a config with no
+ * coldStartText, an adb that is not there - must leave the cell in the
+ * unmeasured file before it throws, because the index warning is the only
+ * thing that makes a missing number visible. Throwing with nothing written is
+ * the same silent pass the sentinel cure was about, one layer out.
+ */
+export const runColdStart = (options: ColdStartCommandOptions): ColdStartMeasurement => {
+  const text = coldStartTextFor(options.config, options.textOverride);
+  if (text.length === 0) {
+    recordColdStartFailure(
+      options.deviceFile,
+      options.cell,
+      options.unmeasuredFile,
+      "no coldStartText in the config",
+    );
+    throw new Error(
+      "coldStartText: set it in the config (or pass --text) to measure a cold start",
+    );
+  }
+  const measurement = measureColdStart({
+    adb: options.adb ?? "adb",
+    packageName: options.config.packageName,
+    text,
+    timeoutMs: options.timeoutMs ?? 60_000,
+    pollMs: options.pollMs ?? 500,
+  });
+  recordColdStart(options.deviceFile, options.cell, measurement, options.unmeasuredFile);
+  return measurement;
+};

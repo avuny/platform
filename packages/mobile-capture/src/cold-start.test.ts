@@ -8,6 +8,7 @@ import {
   measureColdStart,
   readUnmeasuredCells,
   recordColdStart,
+  runColdStart,
 } from "./cold-start.js";
 import { renderIndex } from "./artifacts.js";
 import { parseCaptureConfig } from "./config.js";
@@ -149,5 +150,39 @@ describe("an unmeasured launch reaches the index warning", () => {
     expect(arabic.expect[0]).toBe("تسجيل الدخول");
     expect(coldStartTextFor(config)).toBe("Sign in");
     expect(coldStartTextFor(config, "Override")).toBe("Override");
+  });
+});
+
+describe("a measurement that cannot run still reaches the index", () => {
+  it("writes the cell to the unmeasured file before throwing", () => {
+    // The case the || true used to swallow: a config with no coldStartText,
+    // where the command cannot measure at all. The cell must land in the
+    // shared file so the index warns, rather than vanishing into a log.
+    const dir = mkdtempSync(join(tmpdir(), "cold-start-"));
+    const device = join(dir, "device.txt");
+    const unmeasuredFile = join(dir, "unmeasured-cells.txt");
+    writeFileSync(device, "");
+    const { adb } = fakeAdb(0);
+    const config = parseCaptureConfig({
+      app: "@avuny/example-mobile",
+      appDir: "products/example/mobile",
+      packageName: "com.example.app",
+      apkPath: "products/example/mobile/app-release.apk",
+      build: [],
+      prebuild: [],
+      cells: [
+        { name: "en-light", locale: "en", scheme: "light", flow: "e/en-light.yaml", expect: ["Sign in"] },
+        { name: "en-dark", locale: "en", scheme: "dark", flow: "e/en-dark.yaml", expect: ["Sign in"] },
+        { name: "ar-light", locale: "ar", scheme: "light", flow: "e/ar-light.yaml", expect: ["تسجيل الدخول"] },
+        { name: "ar-dark", locale: "ar", scheme: "dark", flow: "e/ar-dark.yaml", expect: ["تسجيل الدخول"] },
+      ],
+    });
+
+    expect(() =>
+      runColdStart({ config, cell: "en-light", deviceFile: device, unmeasuredFile, adb, pollMs: 0 }),
+    ).toThrow(/coldStartText/);
+
+    expect(readUnmeasuredCells(unmeasuredFile)).toEqual(["en-light"]);
+    expect(readFileSync(device, "utf8")).toContain("en-light measurement failed");
   });
 });
