@@ -38,6 +38,85 @@ export function rawHeaderReadsIn(source: string): RawHeaderHit[] {
   return hits;
 }
 
+/**
+ * Identifiers that hold the raw header name, so `c.req.header(REQUEST_ID_HEADER)`
+ * is the same read as the literal. A constant for a header name is ordinary
+ * code, and the literal scan alone would miss it.
+ *
+ * `lookup(specifier)` reads a local module, so an imported constant is resolved
+ * one level; without it only file-local bindings are found.
+ */
+export function headerNameIdentifiers(
+  source: string,
+  lookup?: (specifier: string) => string | null,
+): Set<string> {
+  const names = new Set<string>();
+  const pattern = new RegExp(
+    `\\b(?:const|let|var)\\s+([A-Za-z_$][\\w$]*)\\s*(?::\\s*[\\w<>\\[\\]|\\s]+)?=\\s*["'\`][^"'\`]*${RAW_HEADER}[^"'\`]*["'\`]`,
+    "gi",
+  )
+  for (const match of source.matchAll(pattern)) names.add(match[1])
+  for (const match of source.matchAll(/import\s*\{([^}]*)\}\s*from\s*["'](\.[^"']+)["']/g)) {
+    const module = lookup?.(match[2])
+    if (!module) continue
+    if (!module.toLowerCase().includes(RAW_HEADER)) continue
+    for (const part of match[1].split(",")) {
+      const name = part.trim().split(/\s+as\s+/).pop()?.trim()
+      if (name) names.add(name)
+    }
+  }
+  return names
+}
+
+/** A `.header(<name>)` call whose argument is a name, not a literal. */
+function headerCallsWithIdentifier(source: string): Array<{ line: number; text: string; name: string }> {
+  const out: Array<{ line: number; text: string; name: string }> = []
+  source.split("\n").forEach((text, index) => {
+    for (const match of text.matchAll(/\.header\(\s*([A-Za-z_$][\w$]*)\s*[,)]/g)) {
+      out.push({ line: index + 1, text: text.trim(), name: match[1] })
+    }
+  })
+  return out
+}
+
+/**
+ * The scan itself, as a function so a test can hand it a file that violates and
+ * watch it report one. Deleting the loop that calls this would leave the tree
+ * assertion green; calling it with a known-bad input cannot.
+ */
+export function scanForRawHeaderReads(
+  files: string[],
+  read: (file: string) => string,
+  lookup?: (from: string, specifier: string) => string | null,
+): { hits: string[]; scanned: string[] } {
+  const hits: string[] = []
+  const scanned: string[] = []
+  for (const file of files) {
+    const source = read(file)
+    scanned.push(file)
+    for (const hit of rawHeaderReadsIn(source)) hits.push(`${file}:${hit.line}: ${hit.text}`)
+    const names = headerNameIdentifiers(source, (specifier) => lookup?.(file, specifier) ?? null)
+    for (const call of headerCallsWithIdentifier(source)) {
+      if (names.has(call.name)) hits.push(`${file}:${call.line}: ${call.text}`)
+    }
+  }
+  return { hits, scanned }
+}
+
+/** Read a local module a source file imports, so a constant can be resolved. */
+function readLocal(from: string, specifier: string): string | null {
+  if (!specifier.startsWith(".")) return null;
+  const dir = from.slice(0, from.lastIndexOf("/"));
+  for (const candidate of [specifier.replace(/\.js$/, ".ts"), `${specifier}.ts`, `${specifier}/index.ts`]) {
+    try {
+      return readFileSync(join(dir, candidate), "utf8");
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
 function sourceFiles(dir: string): string[] {
   const out: string[] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -79,16 +158,50 @@ describe("no auth route reads the raw request-id header (#304)", () => {
     }
   });
 
-  it("finds no raw header read in shipped source", () => {
-    const hits: string[] = [];
-    for (const file of shipped) {
-      for (const hit of rawHeaderReadsIn(readFileSync(file, "utf8"))) {
-        hits.push(`${relative(packageRoot, file)}:${hit.line}: ${hit.text}`);
-      }
-    }
+  it("finds no raw header read in shipped source, and scans every file", () => {
+    const { hits, scanned } = scanForRawHeaderReads(
+      shipped,
+      (file) => readFileSync(file, "utf8"),
+      (from, specifier) => readLocal(from, specifier),
+    );
+    // The scan has to have looked at the tree it claims to have looked at:
+    // an emptied loop would report zero hits for the wrong reason.
+    expect(scanned).toEqual(shipped);
     // The audit id is c.var.requestId, published by requestLogger after it
     // validates the client value. No shipped file needs the header name.
     expect(hits, `raw request-id header read:\n${hits.join("\n")}`).toEqual([]);
+  });
+
+  it("fails a header name held in a local constant", () => {
+    const source = [
+      `const REQUEST_ID_HEADER = "${RAW_HEADER}";`,
+      "const id = c.req.header(REQUEST_ID_HEADER) ?? null;",
+    ].join("\n");
+    const { hits } = scanForRawHeaderReads(["fake.ts"], () => source);
+    // Two: the constant's own line, and the call that uses the name.
+    expect(hits).toHaveLength(2);
+    expect(hits.some((hit) => hit.includes("c.req.header(REQUEST_ID_HEADER)"))).toBe(true);
+  });
+
+  it("fails a header name imported from another module", () => {
+    const route = [
+      'import { REQUEST_ID_HEADER } from "./headers.js";',
+      "const id = c.req.header(REQUEST_ID_HEADER) ?? null;",
+    ].join("\n");
+    const headers = `export const REQUEST_ID_HEADER = "${RAW_HEADER}";`;
+    const { hits } = scanForRawHeaderReads(
+      ["fake.ts"],
+      () => route,
+      (from, specifier) => (specifier === "./headers.js" ? headers : null),
+    );
+    expect(hits).toHaveLength(1);
+  });
+
+  it("reports a violating file handed to it, so the wiring cannot be a no-op", () => {
+    // The mutation pin: delete the loop that calls the scan and the tree
+    // assertion still passes on an empty list. This one cannot pass that way.
+    const { hits } = scanForRawHeaderReads(["bad.route.ts"], () => `const id = c.req.header("${RAW_HEADER}")`);
+    expect(hits).toHaveLength(1);
   });
 
   it("routes that carry a request id take it from c.var", () => {
