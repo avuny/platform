@@ -716,6 +716,45 @@ it("stops enumerating descriptors at the cap, not after the whole object", () =>
     expect(entry.error.message).toBe("hidden error")
   })
 
+  it("bounds descriptor work, not the eager own-key list (named residual)", () => {
+    const { lines, log } = capture()
+    // Gate F-1: Reflect.ownKeys returns the complete key array
+    // before the candidate cap applies — for a Proxy and for an
+    // ordinary object alike; no JS API enumerates own keys
+    // lazily. This test distinguishes the two bounds: the
+    // ownKeys list itself is O(N) (counted here, residual named
+    // in README/code), while descriptor reads and projected
+    // output stay capped.
+    const target: Record<string, number> = {}
+    for (let i = 0; i < 5000; i += 1) target[`k${i}`] = i
+    let ownKeysCalls = 0
+    let ownKeysReturned = 0
+    let descriptorReads = 0
+    const counted = new Proxy(target, {
+      ownKeys(t) {
+        ownKeysCalls += 1
+        const keys = Reflect.ownKeys(t)
+        ownKeysReturned = keys.length
+        return keys
+      },
+      getOwnPropertyDescriptor(t, key) {
+        descriptorReads += 1
+        return Reflect.getOwnPropertyDescriptor(t, key)
+      },
+    })
+    const ordinary: Record<string, number> = {}
+    for (let i = 0; i < 5000; i += 1) ordinary[`k${i}`] = i
+    log.info({ counted, ordinary }, "eager key list residual")
+    const entry = JSON.parse(lines[0])
+    expect(ownKeysCalls).toBe(1)
+    expect(ownKeysReturned).toBe(5000)
+    expect(descriptorReads).toBeLessThanOrEqual(2000)
+    expect(Object.keys(entry.counted)).toHaveLength(1001)
+    expect(entry.counted["[truncated]"]).toBe(true)
+    expect(Object.keys(entry.ordinary)).toHaveLength(1001)
+    expect(entry.ordinary["[truncated]"]).toBe(true)
+  })
+
   it("never invokes conversion hooks for numeric format specifiers", () => {
     const { lines, log } = capture()
     let invoked = false

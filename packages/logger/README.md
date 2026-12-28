@@ -30,11 +30,14 @@ and object/Error enumeration itself is capped (at most 2000
 candidate keys examined, non-enumerable/symbol/skipped counting
 toward that budget, descriptor reads only within it, never a
 full descriptor map), so a huge sparse
-array or collection cannot expand unbounded. One named residual: a
-hostile Proxy's `ownKeys` trap returns its full key list to the
-runtime before iteration begins — no JS API enumerates own keys
-lazily — so the bound covers descriptor/projection work, not that
-trap's own allocation. Errors are projected from
+array or collection cannot expand unbounded. One named residual:
+`Reflect.ownKeys` materialises the complete own-key array before
+iteration — for a hostile Proxy and equally for an ordinary object
+with N own keys — and no JS API enumerates own keys lazily, so the
+candidate cap bounds descriptor reads and projection work, not the
+initial O(N) key-list enumeration/allocation. Producers must bound
+payload size before logging; accepting that residual for arbitrary
+objects is an owner scope decision, not a hard bound claimed here. Errors are projected from
 descriptors only — the original Error is never handed to pino's
 standard serializer — so hostile/frozen Errors cannot throw inside
 logging or mask the caller's error; the cause chain is folded into

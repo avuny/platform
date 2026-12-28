@@ -145,11 +145,19 @@ interface ProjectionBudget {
 // as either budget is exhausted. Symbol and non-enumerable
 // keys were already dropped by the previous Object.entries
 // path and stay dropped; inherited keys are never candidates.
-// Residual limitation, named: for a hostile Proxy the ownKeys
-// trap itself returns the full key list to the runtime before
-// iteration begins — no JS API enumerates own keys lazily — so
-// the bound covers descriptor materialisation and projection
-// work, not a Proxy trap's own allocation.
+// Residual limitation, named: Reflect.ownKeys materialises the
+// complete own-key array before iteration begins — for a hostile
+// Proxy (its trap returns the full list) and equally for an
+// ordinary object with N own keys (the runtime builds an N-key
+// array). No JS API enumerates own keys lazily (Object.keys and
+// getOwnPropertyNames are likewise eager; for...in makes the
+// runtime check every own key's descriptor, the bypass above),
+// so the candidate cap bounds descriptor reads and projection
+// work, NOT the initial O(N) key-list enumeration/allocation.
+// Producers must bound payload size before logging; accepting
+// that residual for arbitrary objects is an owner scope decision
+// (escalated via the coordinator, PR #293 disposition), not a
+// hard resource bound this package claims.
 const MAX_CANDIDATE_KEYS = MAX_COLLECTION_ITEMS * 2
 
 function ownEnumerableDescriptors(
