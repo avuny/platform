@@ -461,8 +461,6 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
     // - it is not a sign-in method, so the rule does not reach it.
     async removeIdentifierGuarded({ identityId, identifierId, event }) {
       return db.transaction(async (tx) => {
-        await tx.execute(sql`
-          select pg_advisory_xact_lock(hashtextextended(${"identifier:" + identityId}, 0))`);
         const target = await tx.execute(sql`
           select verified_at from auth_identity_identifiers
           where id = ${identifierId} and identity_id = ${identityId} limit 1`);
