@@ -11,7 +11,9 @@ path you will touch. Nearest wins; exceptions are written explicitly.
 - Rules (one home each): `.agents/rules/`
 - Procedures: `.agents/skills/` · Operating flow: `.agents/workflows/`
 - Roles: `.agents/roles/ROSTER.md` — find yourself, read your
-  role file + lane issue (structured state) before each job
+  role file + lane issue before each job; interim until
+  structured state is enabled (55-state.md): also latest
+  #226 delta
 - Decisions: `docs/decisions/INDEX.md` (one file per decision, generated index)
 - Auth: `docs/plans/auth-build-plan.md` + `docs/decisions/auth-divergence-log.md`
 - Books migration/lessons: `docs/books-migration-map.md`, `docs/books-operating-lessons.md`, `docs/decisions/D-0007-saas-kernels-seeds.md`
@@ -26,6 +28,9 @@ path you will touch. Nearest wins; exceptions are written explicitly.
   `10-evidence.md`, `20-owner-only.md`; owner seat
   (approved, decision 16; effective on landing):
   `.agents/roles/owner.md`
+- Outcome, coordinator charter, security, state (approved
+  decision 16, 2026-12-27; effective on landing): `05-outcome.md`, `15-coordinator.md`,
+  `25-security.md`, `55-state.md` in `.agents/rules/`
 - Boundaries: products -> packages only, never product -> product;
   universal vs product-specific package homes, promotion at second need;
   migrate only books-used code, kebab-case filenames.
@@ -46,10 +51,7 @@ path you will touch. Nearest wins; exceptions are written explicitly.
   merge; proof first, bump after, no tag/main/release without
   Khaled: `docs/versioning.md`
 - Review: `.agents/skills/review/SKILL.md` — sole binding home.
-- Fleet Sync #226 (#6 frozen history) governs until the
-  approved cadence repeals in `.agents/rules/50-lanes.md`
-  land (decision 16, Khaled 2026-12-27 20:40 EET); check
-  #226 before starting/resuming work until then; on
-  landing the repeals apply, and the sibling state part
-  is effective when #255 lands.
+- Fleet Sync #226 (#6 frozen) governs interim until
+  structured state exists (`55-state.md`); decision 16,
+  Khaled own voice 2026-12-27 21:23 EET.
 - No CLAUDE.md anywhere; this file family is the single source.
