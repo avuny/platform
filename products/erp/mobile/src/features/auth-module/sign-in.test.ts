@@ -140,8 +140,8 @@ describe("session hydration + boot guard", () => {
   it("restores a stored session, hydrating the mutator cache", async () => {
     await saveSession({ accessToken: "access-9", refreshToken: "refresh-9" });
     await clearSession();
-    secureStore.set("erp-mobile:access-token", "access-9");
-    secureStore.set("erp-mobile:refresh-token", "refresh-9");
+    secureStore.set("erp-mobile.access-token", "access-9");
+    secureStore.set("erp-mobile.refresh-token", "refresh-9");
     expect(getCachedAccessToken()).toBeNull();
     await expect(hasSession()).resolves.toBe(true);
     expect(getCachedAccessToken()).toBe("access-9");

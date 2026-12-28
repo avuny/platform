@@ -1,6 +1,6 @@
 // Theme mode resolution. Values live in global.css; this module only
 // decides which palette applies. Same contract as erp/web.
-export const themeStorageKey = "erp-mobile:theme";
+export { themeStorageKey } from "./storage-keys";
 
 export type ThemeMode = "light" | "dark" | "system";
 export type ResolvedTheme = "light" | "dark";

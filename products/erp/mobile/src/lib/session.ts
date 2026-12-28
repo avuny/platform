@@ -6,8 +6,7 @@ import * as SecureStore from "expo-secure-store";
 // in-memory cache mirrors SecureStore: hydrated by
 // readAccessToken, updated on save/clear, never persisted
 // anywhere else.
-const accessTokenKey = "erp-mobile:access-token";
-const refreshTokenKey = "erp-mobile:refresh-token";
+import { accessTokenKey, refreshTokenKey } from "./storage-keys";
 
 export interface SessionTokens {
   accessToken: string;

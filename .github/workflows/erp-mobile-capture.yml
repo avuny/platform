@@ -1,0 +1,26 @@
+# erp/mobile native captures. The harness lives in packages/mobile-capture;
+# this file is the whole app-side wiring for the workflow.
+name: erp mobile captures
+
+on:
+  pull_request:
+    paths:
+      - "products/erp/mobile/**"
+      - "packages/mobile-capture/**"
+      - ".github/workflows/mobile-capture.yml"
+      - ".github/workflows/erp-mobile-capture.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: erp-mobile-captures-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  captures:
+    uses: ./.github/workflows/mobile-capture.yml
+    with:
+      config: products/erp/mobile/capture.config.json
+      head_sha: ${{ github.event.pull_request.head.sha || github.sha }}

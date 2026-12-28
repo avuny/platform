@@ -1,0 +1,40 @@
+# ar / light cell. Arabic is persisted on the first tap and applied on the
+# next boot (I18nManager.forceRTL needs a reload), so the flow relaunches
+# rather than assuming the switch is live - the same rule the host states.
+appId: com.avuny.erp
+---
+- launchApp:
+    clearState: true
+# A cold start after clearState re-extracts and re-runs the bundle; on a
+# loaded emulator that can take longer than a fixed short wait, and a timeout
+# here is indistinguishable from a real failure (run 52185122528: ar-light's
+# first assertion timed out at 30s, and the hierarchy captured moments later
+# showed the sign-in screen). So the wait for the screen gets a 60s ceiling.
+# There is no settle step: Maestro's waitForAnimationToEnd succeeds when its
+# timeout is reached, so it could not fail and added nothing. The ceiling is
+# the only guard here, and the runner records the app's measured cold start
+# in device.txt so a regression shows up as a number, not as a flaky cell.
+- extendedWaitUntil:
+    visible: "Sign in"
+    timeout: 60000
+- tapOn: "العربية"
+# The copy switches live, before the reload: assert it here so a tap that
+# missed is a failure at the tap, not a mystery after the relaunch.
+- extendedWaitUntil:
+    visible: "تسجيل الدخول"
+    timeout: 15000
+- assertVisible: "تسجيل الدخول"
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: "تسجيل الدخول"
+    timeout: 60000
+- assertVisible: "تسجيل الدخول"
+# Theme label is Arabic now, and names the current mode.
+- tapOn:
+    text: "المظهر: .*"
+- extendedWaitUntil:
+    visible: "المظهر: فاتح"
+    timeout: 10000
+- assertVisible: "المظهر: فاتح"
+- takeScreenshot: ar-light-01-sign-in

@@ -1,0 +1,155 @@
+// Flow contract: a cell's locale and scheme are config labels until the
+// flow asserts that state on the device *before* it takes the screenshot.
+// This module answers that question with line numbers, so a green run
+// cannot produce an "ar, dark" cell that is an English light screen, and
+// cannot claim an assertion that ran after the image was taken.
+//
+// Four limits are deliberate and are named in the README: assertions are
+// read from `assertVisible` blocks only (a string in a comment or a tap
+// does not count); a capture flow may not use `runFlow`, because a
+// sub-flow's assertions would be invisible to this checker and therefore
+// unverified; an assertion may not carry `optional: true` or an
+// interpolated `when:`, because Maestro lets both continue without stopping
+// the flow, so the step would prove nothing while the index claimed it had;
+// and an assertion nested inside a `repeat` or `while` block is NOT
+// detected here - it sits above the screenshot and looks unconditional, but
+// it may never run. That last one is a known gap, not a covered case.
+
+import type { CaptureCell } from "./config.js";
+
+export interface FlowLine {
+  readonly text: string;
+  readonly line: number;
+}
+
+const isComment = (line: string): boolean => /^\s*#/.test(line);
+// Anchored on the shapes that actually disable an assertion, not on the bare
+// words: UI copy legitimately contains "When: 10:00" or a label starting
+// "Optional:", and rejecting that would fail a correct flow for its text.
+const MODIFIER = /\b(optional\s*:\s*true|when\s*:\s*\$\{)/;
+
+const modifierName = (text: string): string =>
+  /optional\s*:\s*true/.test(text) ? "optional" : "when";
+const startsItem = (line: string): boolean => /^\s*-(\s|$)/.test(line);
+
+const splitLines = (flowText: string): string[] => flowText.split(/\r?\n/);
+
+/** 1-based line numbers of the steps that match a Maestro step name. */
+const stepLines = (flowText: string, step: string): number[] => {
+  const pattern = new RegExp(`^\\s*-\\s*${step}\\s*:`);
+  const out: number[] = [];
+  splitLines(flowText).forEach((line, index) => {
+    if (pattern.test(line)) out.push(index + 1);
+  });
+  return out;
+};
+
+export const takeScreenshotLines = (flowText: string): number[] =>
+  stepLines(flowText, "takeScreenshot");
+
+export const runFlowLines = (flowText: string): number[] => stepLines(flowText, "runFlow");
+
+/**
+ * Every `assertVisible` block with the line it starts on. A block is the
+ * item line plus the lines beneath it until the next item; comment-only
+ * lines are dropped, so a commented-out `text:` is not an assertion.
+ */
+export const assertions = (flowText: string): FlowLine[] => {
+  const lines = splitLines(flowText);
+  const out: FlowLine[] = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index] ?? "";
+    if (!/^\s*-\s*assertVisible\s*:/.test(line)) continue;
+    const block: string[] = [line];
+    for (let next = index + 1; next < lines.length; next += 1) {
+      const child = lines[next] ?? "";
+      if (startsItem(child)) break;
+      if (isComment(child)) continue;
+      block.push(child);
+    }
+    out.push({ text: block.join("\n"), line: index + 1 });
+  }
+  return out;
+};
+
+export interface FlowModifier {
+  /** The assertVisible block the modifier sits in. */
+  readonly blockLine: number;
+  /** The line the modifier appears on. */
+  readonly line: number;
+  /** `optional` or `when`. */
+  readonly modifier: string;
+}
+
+/**
+ * Modifiers that make an assertion unable to fail the flow. Maestro runs an
+ * `optional` step and continues if it fails, and a `when` step only runs
+ * conditionally, so either one turns the assertion into decoration while
+ * the index still says the state was asserted.
+ */
+export const assertionModifiers = (flowText: string): FlowModifier[] => {
+  const lines = splitLines(flowText);
+  const out: FlowModifier[] = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index] ?? "";
+    if (!/^\s*-\s*assertVisible\s*:/.test(line)) continue;
+    if (MODIFIER.test(line)) {
+      out.push({ blockLine: index + 1, line: index + 1, modifier: modifierName(line) });
+    }
+    for (let next = index + 1; next < lines.length; next += 1) {
+      const child = lines[next] ?? "";
+      if (startsItem(child)) break;
+      if (isComment(child)) continue;
+      if (MODIFIER.test(child)) {
+        out.push({ blockLine: index + 1, line: next + 1, modifier: modifierName(child) });
+      }
+    }
+  }
+  return out;
+};
+
+/**
+ * Problems with one flow: it must assert every string the cell claims, and
+ * it must do so above the `takeScreenshot` step that produces the cell's
+ * image. Messages carry both line numbers so the fix is a line, not a
+ * search.
+ */
+export const flowProblems = (cell: CaptureCell, flowText: string): string[] => {
+  const problems: string[] = [];
+  const shots = takeScreenshotLines(flowText);
+  const firstShot = shots[0];
+
+  if (firstShot === undefined) {
+    problems.push(`${cell.name}: ${cell.flow} has no takeScreenshot step - the cell captures nothing`);
+  }
+
+  const boundary = firstShot ?? Number.POSITIVE_INFINITY;
+  const blocks = assertions(flowText);
+
+  for (const needle of cell.expect) {
+    const hits = blocks.filter((block) => block.text.includes(needle));
+    if (hits.some((block) => block.line < boundary)) continue;
+    const late = hits[0];
+    problems.push(
+      late === undefined
+        ? `${cell.name}: ${cell.flow} never asserts "${needle}" - the cell's locale/scheme claim is unproven`
+        : `${cell.name}: ${cell.flow} asserts "${needle}" at line ${late.line}, after the takeScreenshot at line ${boundary} - the image is taken before that assertion runs`,
+    );
+  }
+
+  for (const line of runFlowLines(flowText)) {
+    problems.push(
+      `${cell.name}: ${cell.flow} uses runFlow at line ${line} - capture flows must be self-contained, because the checker does not resolve subflows and an assertion inside one would go unverified; inline the steps instead`,
+    );
+  }
+
+  for (const { blockLine, line, modifier } of assertionModifiers(flowText)) {
+    problems.push(
+      modifier === "optional"
+        ? `${cell.name}: ${cell.flow} marks the assertVisible at line ${blockLine} optional at line ${line} - an optional assertion continues after it fails, so it proves nothing; drop \`optional\``
+        : `${cell.name}: ${cell.flow} guards the assertVisible at line ${blockLine} with \`when\` at line ${line} - a conditional assertion may never run, so it proves nothing; assert it unconditionally`,
+    );
+  }
+
+  return problems;
+};

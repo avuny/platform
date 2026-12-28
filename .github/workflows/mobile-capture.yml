@@ -1,0 +1,121 @@
+# Reusable native capture workflow. An app adds a caller workflow that
+# passes its capture config; everything below is app-agnostic.
+#
+# Android only, deliberately: the emulator runs on ubuntu-latest with KVM.
+# iOS would need a macos-latest job with Xcode, which nothing in this repo
+# has yet.
+name: Mobile capture
+
+on:
+  workflow_call:
+    inputs:
+      config:
+        description: Repo-relative path to the app's capture config JSON
+        required: true
+        type: string
+      artifact_name:
+        description: Artifact name override (default is the harness's name for the app's package id, read from the config)
+        required: false
+        type: string
+        default: ""
+      head_sha:
+        description: Head commit under capture (the PR head, not the merge commit)
+        required: false
+        type: string
+        default: ""
+      timeout_minutes:
+        description: Job timeout; the emulator phase alone can take 35 minutes
+        required: false
+        type: number
+        default: 90
+
+permissions:
+  contents: read
+
+env:
+  TURBO_TELEMETRY_DISABLED: "1"
+  MAESTRO_VERSION: "2.13.0"
+  MAESTRO_DISABLE_UPDATE_CHECK: "true"
+  # expo prebuild refuses to run on a dirty tree in an interactive shell; CI
+  # is non-interactive but the flag makes the intent explicit.
+  EXPO_NO_GIT_STATUS: "1"
+  CAPTURE_CONFIG: ${{ inputs.config }}
+  CAPTURE_HEAD_SHA: ${{ inputs.head_sha }}
+
+jobs:
+  capture:
+    name: Capture (${{ inputs.config }})
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout_minutes }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      # Maestro and Gradle both need Java 17.
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build the harness
+        run: pnpm --filter @avuny/mobile-capture build
+
+      - name: Cache Maestro
+        uses: actions/cache@v4
+        with:
+          path: ~/.maestro
+          key: maestro-${{ runner.os }}-${{ env.MAESTRO_VERSION }}
+
+      - name: Install Maestro
+        run: |
+          if [ ! -x "$HOME/.maestro/bin/maestro" ]; then
+            curl -Ls "https://get.maestro.mobile.dev" | bash
+          fi
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+
+      # The emulator's own stderr is the only place a failed boot explains
+      # itself, so the runner script redirects it into the artifact
+      # directory rather than leaving it in the job log.
+      - name: Run the capture
+        run: bash packages/mobile-capture/scripts/run-capture.sh
+
+      # One owner for the artifact name: the harness derives it from the
+      # config's package id, and the upload reads it rather than inventing
+      # a second name. `mobile-capture-<run number>` told a reviewer nothing
+      # about which app the artifact belonged to.
+      - name: Resolve artifact name
+        if: always()
+        id: capture
+        run: |
+          name="$(node packages/mobile-capture/dist/cli.js env --config "$CAPTURE_CONFIG"             | sed -n 's/^CAP_ARTIFACT_NAME=//p')"
+          echo "name=${name:-mobile-capture-unknown}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload captures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact_name != '' && inputs.artifact_name || steps.capture.outputs.name }}
+          path: capture-artifacts/
+          retention-days: 30
+
+      - name: Summarize
+        if: always()
+        run: |
+          {
+            echo "### Native captures"
+            if [ -f capture-artifacts/index.md ]; then
+              echo ""
+              cat capture-artifacts/index.md
+            else
+              echo ""
+              echo "No index was written — the run did not reach the capture step."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
