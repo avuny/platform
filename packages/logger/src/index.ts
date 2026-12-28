@@ -1,4 +1,8 @@
-import pino, { type Logger, type LoggerOptions } from "pino"
+import pino, {
+  type DestinationStream,
+  type Logger,
+  type LoggerOptions,
+} from "pino"
 
 // Fail-closed (#162, programme #136 decision 2): an unset NODE_ENV
 // is NOT development. Permissive behaviour (pretty transport, debug
@@ -15,7 +19,13 @@ const baseOptions: LoggerOptions = {
   level,
   base: { service: process.env.SERVICE_NAME ?? "avuny-api", env },
   timestamp: pino.stdTimeFunctions.isoTime,
-  serializers: { err: pino.stdSerializers.err },
+  // Both keys: create-log.ts logs under `error`, pino convention is
+  // `err`; without the `error` serializer an Error serialises to {}
+  // (#292, parent #136).
+  serializers: {
+    err: pino.stdSerializers.err,
+    error: pino.stdSerializers.err,
+  },
   redact: {
     paths: [
       "req.headers.authorization",
@@ -40,6 +50,17 @@ const baseOptions: LoggerOptions = {
       "*.link",
       "*.email",
       "*.phone",
+      "*.*.password",
+      "*.*.token",
+      "*.*.accessToken",
+      "*.*.refreshToken",
+      "*.*.otp",
+      "*.*.code",
+      "*.*.identifier",
+      "*.*.to",
+      "*.*.link",
+      "*.*.email",
+      "*.*.phone",
     ],
     censor: "[redacted]",
   },
@@ -55,8 +76,13 @@ const baseOptions: LoggerOptions = {
   }),
 }
 
-export function createLogger(overrides: LoggerOptions = {}): Logger {
-  return pino({ ...baseOptions, ...overrides })
+export function createLogger(
+  overrides: LoggerOptions = {},
+  destination?: DestinationStream
+): Logger {
+  return destination
+    ? pino({ ...baseOptions, ...overrides }, destination)
+    : pino({ ...baseOptions, ...overrides })
 }
 
 export const logger = createLogger()
