@@ -1,12 +1,42 @@
 # D-0011 — Agentic operating system
 
-Date: 2026-12-27. Status: accepted — operating system
-approved by Khaled (decision 16, 2026-12-27 20:40 EET):
-"I approve the OS"; effective on landing (merge order
-#256, #257 before #255, then #258–#264). Source:
-coordinator-rule plan (agentic repository operating system,
-normative target-state design, approved by the owner),
-census of avuny/platform 21–27 Dec 2026.
+- **Question:** adopt the agentic operating system
+  (outcome gating, risk-tiered review, structured state,
+  decision register, staging definition of done) as the
+  platform's target state, superseding the cadence/dual-
+  record regime where named below?
+- **Options:** (a) adopt as designed, effective on landing
+  in declared order; (b) adopt piecemeal mechanism by
+  mechanism (slower, homes contradict each other meanwhile);
+  (c) do nothing — keep fleet-post cadence, dual records on
+  every PR, board-as-state (the census below is the cost).
+- **Ruling:** adopt (a). Each mechanism has exactly one
+  home (table below); repeals/conflicts ruled in
+  "Conflicts and repeals"; settings-only items remain owner
+  actions, not claimed applied.
+- **Ruler:** Khaled (owner-reserved: gate overrides,
+  coordinator charter).
+- **Date:** 2026-12-27 21:23 EET, Khaled own voice
+  (decision 16, board #226 delta 237, 8128534500). The
+  20:40 EET relay ("I approve the OS") is history, not the
+  ruling of record.
+- **Status:** accepted; effective on OS landing (the
+  #255–#264 train in declared order), not on this PR alone.
+- **Expiry / review trigger:** review at the D-0009
+  risk-tiering revisit (2027-01-02, queue evidence), the
+  merge-queue revisit (2027-01-20), and the CODEOWNERS
+  revisit (2027-02-01); earlier if staging (U-5) lands or
+  a mechanism's anti-over-engineering test fails.
+- **Supersedes:** D-0009 partially — only its rejection of
+  risk-tiering review to one record ("dual records stay")
+  and the no-auto-merge gate for T0. Every other D-0009
+  clause stands (see "Not repealed" below); D-0009 gains a
+  matching `Superseded-by:` line in this PR and its status
+  stays accepted for the clauses that stand.
+
+Source: coordinator-rule plan (agentic repository operating
+system, normative target-state design, approved by the
+owner), census of avuny/platform 21–27 Dec 2026.
 
 ## Context
 
@@ -20,7 +50,9 @@ narration does not scale, review depth must be risk-tiered,
 done must terminate at staging, and convention-only gates do
 not exist.
 
-Evidence corrected against `dev` at 84020ab, superseding the
+Evidence corrected against `dev` at 84020ab (the census
+base; the train has since landed #255–#259 on dev
+`c0e964a3`), superseding the
 plan's §1.1/Appendix C counts: the rule system on `dev` is
 8 files, 297 lines under `.agents/rules/` (not 9 files, 472
 lines), and landed decisions are D-0001…D-0009 (not
@@ -32,9 +64,9 @@ re-verified here.
 ## Decision summary
 
 Adopted: the operating system as target state, approved by
-Khaled (decision 16, 2026-12-27 20:40 EET), effective on
-landing (merge order #256, #257 before #255, then
-#258–#264): one global
+Khaled own voice 2026-12-27 21:23 EET (decision 16),
+effective on OS landing (#255–#259 merged; #260–#264
+remaining in order): one global
 outcome, pull assignment with WIP limits and parking,
 structured state over comments, event-driven exceptions with
 one daily digest, risk-tiered review, staging definition of
@@ -80,33 +112,45 @@ mechanism has exactly one home; homes link, never copy.
 | Decision register format, defaults, relay, expiry, supersedes | [`README.md`](README.md) in this directory |
 | This adoption record | this file |
 
-Sibling-branch homes above land on the named branches
-from base `84020ab`; until each merges, the path names are
-the agreed homes, not yet files on `dev`. This table is the
-complete home list — every rule, role, workflow, template,
-runbook, metrics, plan, and gate home for this operating
-system appears above.
+Landing status at this cure: #255–#259 homes are on `dev`
+(`c0e964a3`); #260–#264 homes are still on their named
+branches, so until each merges its path names are the
+agreed homes, not yet files on `dev`. This table is the
+complete home list for mechanisms this operating system
+creates or moves; pre-existing homes it does not move
+(rules `30-boundaries`, `40-theme`, `70-frontend`; roles
+builder/reviewer) stay where they are and are not rows.
 
-Merge order: `bot-037/os-owner` (#256) and
-`bot-037/os-lanes` (#257) merge before
-`bot-037/os-rules-roles` (#255) — #257 first because dev
-`50-lanes.md` still names frozen Fleet Sync #6 as the live
-board while #255's review skill names #226, so landing #255
-first would leave binding guidance contradicting itself; and
-the roster in #255
+Merge order (declared, not machine-enforced —
+guidance-check does not catch backtick path references):
+#256 and #257 before #255 (landed in that order; #257
+first because dev `50-lanes.md` named frozen Fleet Sync
+#6 while #255's review skill names #226, and #255's roster
 references `.agents/roles/owner.md`, which only #256
-supplies, so landing #255 first would leave that pointer
-dangling on `dev`. Guidance-check does not catch backtick
-path references, so this order is declared here, not
-machine-enforced. Then #258–#264 land. The operating system
-is effective on landing in that order.
+supplies), then #258, #259 (both merged), then #260–#264
+sequentially, each restacked over the new `dev` with fresh
+dual records. The operating system is effective on that
+landing completing, not on any single PR.
+
+Declared overlap/restack dependencies (second to land
+restacks over the first; fresh records on the new head):
+review skill `.agents/skills/review/SKILL.md` modified by
+#255 and #260; workflows index `.agents/workflows/README.md`
+by #255 and #258; `.agents/roles/ROSTER.md` by #255 and
+#256; root `AGENTS.md` by #255, #256 and #257. Draft #246
+(Gate G0, D-0010) also modifies `docs/decisions/INDEX.md`
+and carries U-14's `35-configuration.md`: #246 is not in
+this train and its landing is Khaled's Gate G0 call;
+whichever of #246 / this record lands second restacks,
+regenerates INDEX, and re-verifies D-0010/D-0011 numbering
+— neither may silently overwrite the other's index line.
 
 ## Conflicts and repeals
 
-Khaled's approval (decision 16, 2026-12-27 20:40 EET) rules
-on each conflict as follows; the repeals take effect on
-landing (merge order #256, #257 before #255, then
-#258–#264).
+Khaled's approval (decision 16, own voice 2026-12-27
+21:23 EET) rules on each conflict as follows; the repeals
+take effect on OS landing (#255–#259 merged, #260–#264
+remaining in order).
 
 - **Dual record / no auto-merge vs T0–T1.** Resolved by
   approval: the T0 auto-merge / T1 single-record tier table
@@ -154,8 +198,14 @@ calls: `docs/quality-gates.md` (sibling PR).
   required, no direct or force push, Khaled emergency bypass.
 - Required status checks: `verify` and
   `Postgres (migrate + db tests)`.
-- Dismiss stale reviews on new head; 2 approvals from the
-  reviewer pool, no single reviewer mandatory.
+- Dismiss stale reviews on new head. Required approvals:
+  mechanical floor **0 — do not set 2** (GitHub's count
+  cannot vary by tier; a flat 2 would make T0/T1
+  unmergeable and silently re-impose the superseded gate).
+  The review-skill §9 tier records are the gate; checklist
+  and verify calls in `docs/quality-gates.md` (#260). If
+  Khaled rules a mechanical 2, T0/T1 suspend pending that
+  ruling redefining them.
 - Auto-merge approved for T0, but the setting remains off
   until Khaled enables it as an owner settings action and
   the enabled state is API-verified; merge queue off until
@@ -231,7 +281,7 @@ the rest remain open.
   (revisit 2027-01-09). Without a declarative home the state
   vocabulary drifts from its checklist.
 - **U-14 — `35-configuration.md` dependency:** cited as
-  landed in the plan (os-plan), absent on base `84020ab`
+  landed in the plan (os-plan), absent on census base `84020ab` and on dev `c0e964a3`
   (PR #246 branch only, with D-0010). Land #246 first or
   re-home the seed-vs-admin configuration row.
 
@@ -240,12 +290,14 @@ Blocking for Phase 1–2: U-1, U-3, U-4, U-14.
 ## Consequences
 
 This record is accepted (approved by Khaled, decision 16,
-2026-12-27 20:40 EET). The sibling PRs land in the merge
-order above (#256, #257 before #255, then #258–#264); on
-landing the repeals above take effect as ruled.
-Settings enablement (branch protection, auto-merge) remains
-an owner settings action for Khaled, applied and
-API-verified separately; nothing here claims those settings
-are already enabled. Until landing every current rule —
-dual records, no auto-merge, cadence, board — remains
-binding exactly as written.
+own voice 2026-12-27 21:23 EET; 20:40 EET relay is
+history). #255–#259 have landed; #260–#264 land in the
+declared order, and on that OS landing completing the
+repeals above take effect as ruled. Settings enablement
+(branch protection, auto-merge) remains an owner settings
+action for Khaled, applied and API-verified separately;
+nothing here claims those settings are already enabled.
+Until OS landing completes every current rule — dual
+records where the tier table is not yet on `dev`, no
+auto-merge, cadence, board — remains binding exactly as
+written.
