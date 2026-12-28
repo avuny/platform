@@ -11,6 +11,26 @@ import {
   discoverRouteFiles,
 } from "./route-conventions.mjs"
 
+// Literal anchors, deliberately NOT derived from the guard: if the expected
+// debt set and the count were read from the guard module, one commit could
+// widen the guard's expectation, the allowlist and the test together and all
+// three would still agree. Here a new violating route means editing this file
+// too, and the number below is one a reviewer reads.
+const DEBT_COUNT = 11
+const DEBT_PATHS = [
+  "packages/auth/src/hono-routes/change-password.route.ts",
+  "packages/auth/src/hono-routes/list-sessions.route.ts",
+  "packages/auth/src/hono-routes/refresh.route.ts",
+  "packages/auth/src/hono-routes/revoke-session.route.ts",
+  "packages/auth/src/hono-routes/send-otp.route.ts",
+  "packages/auth/src/hono-routes/sign-in.route.ts",
+  "packages/auth/src/hono-routes/sign-out-all.route.ts",
+  "packages/auth/src/hono-routes/sign-out.route.ts",
+  "packages/auth/src/hono-routes/sign-up.route.ts",
+  "packages/auth/src/hono-routes/verify-otp.route.ts",
+  "products/erp/api/src/modules/auth/hono-routes/get-me.route.ts",
+]
+
 const root = process.cwd()
 const fixture = (name) => `tests/fixtures/route-conventions/${name}`
 const read = (file) => readFileSync(join(root, file), "utf8")
@@ -30,14 +50,18 @@ describe("discovery", () => {
 describe("the real tree", () => {
   it("passes with the allowlist, and the allowlist is exactly the pre-convention debt", () => {
     const allowlist = JSON.parse(readFileSync(join(root, ALLOWLIST_PATH), "utf8"))
-    assert.deepEqual([...allowlist].sort(), [...EXPECTED_DEBT].sort())
+    // The literal anchors first: the guard's own expectation, the allowlist
+    // file and this list must all still say eleven, the same eleven.
+    assert.equal(DEBT_PATHS.length, DEBT_COUNT)
+    assert.deepEqual([...EXPECTED_DEBT].sort(), [...DEBT_PATHS].sort())
+    assert.deepEqual([...allowlist].sort(), [...DEBT_PATHS].sort())
     const result = checkRouteConventions({
       files: discoverRouteFiles(root),
       allowlist,
       read,
     })
     assert.deepEqual(result.violations, [])
-    assert.equal(result.debt.length, 11)
+    assert.equal(result.debt.length, DEBT_COUNT)
   })
 
   it("fails a pre-convention route the moment its allowlist entry is removed", () => {
@@ -93,6 +117,41 @@ describe("the guard bites", () => {
       read: (file) => read(file).replace("...globalErrorResponses,", ""),
     })
     assert.ok(rules(result).includes("global-errors"))
+  })
+})
+
+describe("comments are not code", () => {
+  it("a comment mentioning requestId does not trip the request-id rule", () => {
+    const result = checkRouteConventions({
+      files: [fixture("conforming.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        read(file) +
+        '\n// the handler used to do c.req.header("x-request-id") and keep requestId\n',
+    })
+    assert.deepEqual(result.violations, [])
+  })
+
+  it("a comment mentioning jsonOk() does not satisfy the success-helper rule", () => {
+    const result = checkRouteConventions({
+      files: [fixture("missing-success-helper.route.ts")],
+      allowlist: [],
+      read: (file) => read(file) + '\n// it was declared with jsonOk("OK", schema) before\n',
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("success-helper"))
+  })
+
+  it("a URL inside a string does not hide a violation on the next line", () => {
+    const result = checkRouteConventions({
+      files: [fixture("conforming.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        read(file) +
+        '\nconst docs = "https://example.test//routes"\nconst raw = c.req.header("x-request-id")\n',
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("raw-request-id"))
   })
 })
 
