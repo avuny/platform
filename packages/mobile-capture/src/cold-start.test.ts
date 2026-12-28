@@ -26,6 +26,7 @@ const fakeAdb = (delayPolls: number): { adb: string; dir: string } => {
     adb,
     `#!/bin/sh
 counter_file="${dir}/polls"
+echo "$*" >> "${dir}/calls"
 case "$*" in
   *"resolve-activity"*) echo "com.example.app/.MainActivity" ;;
   *"am start"*) echo "TotalTime: 120" ;;
@@ -233,5 +234,51 @@ esac
     });
     expect(measurement.firstFrameMs).toBe(120);
     expect(measurement.signInMs).not.toBeNull();
+  });
+});
+
+describe("the launch shape is asserted, not assumed", () => {
+  it("starts the resolved component with -n", () => {
+    // The fake answers TotalTime for any command containing "am start", so a
+    // case that only checks the number passes whichever shape the code uses.
+    // This one reads the arguments the fake was called with, so dropping the
+    // -n branch - and falling back to the implicit intent that reported no
+    // TotalTime on the runner - fails here.
+    const { adb, dir } = fakeAdb(0);
+    measureColdStart({ adb, packageName: "com.example.app", text: "Sign in", pollMs: 0 });
+    const start = readFileSync(join(dir, "calls"), "utf8")
+      .split("\n")
+      .find((line) => line.includes("am start"));
+    expect(start).toBeDefined();
+    expect(start).toContain("-n com.example.app/.MainActivity");
+    expect(start).not.toContain("android.intent.action.MAIN");
+  });
+
+  it("takes the component out of a noisy --brief answer", () => {
+    // `cmd package resolve-activity --brief` is not guaranteed to answer with
+    // the component alone; the parse has to pick the right line.
+    const dir = mkdtempSync(join(tmpdir(), "cold-start-"));
+    const adb = join(dir, "adb");
+    writeFileSync(
+      adb,
+      `#!/bin/sh
+echo "$*" >> "${dir}/calls"
+case "$*" in
+  *"resolve-activity"*) printf 'priority=0 preferredOrder=0\ncom.example.app/.Launcher\n' ;;
+  *"am start"*) echo "TotalTime: 240" ;;
+  *"cat /sdcard/ui-cold-start.xml"*) echo '<hierarchy><node text="Sign in" /></hierarchy>' ;;
+  *) : ;;
+esac
+`,
+    );
+    chmodSync(adb, 0o755);
+    const measurement = measureColdStart({
+      adb, packageName: "com.example.app", text: "Sign in", pollMs: 0, timeoutMs: 200,
+    });
+    expect(measurement.firstFrameMs).toBe(240);
+    const start = readFileSync(join(dir, "calls"), "utf8")
+      .split("\n")
+      .find((line) => line.includes("am start"));
+    expect(start).toContain("-n com.example.app/.Launcher");
   });
 });
