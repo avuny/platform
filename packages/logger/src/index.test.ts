@@ -81,3 +81,101 @@ describe("error serialisation + redaction (#292, parent #136)", () => {
     expect(entry.error.message).toBe("with secrets");
   });
 });
+
+describe("any-depth redaction + text scrub (#292 gate cure, parent #136 §7)", () => {
+  function capture() {
+    const lines: string[] = []
+    const destination = {
+      write(chunk: string) {
+        lines.push(chunk)
+      },
+    }
+    const log = createLogger({ level: "info" }, destination)
+    return { lines, log }
+  }
+
+  const KEYS = [
+    "password",
+    "code",
+    "otp",
+    "token",
+    "accessToken",
+    "refreshToken",
+    "authorization",
+    "cookie",
+    "secret",
+    "identifier",
+    "email",
+    "phone",
+    "link",
+    "tokenEncrypted",
+    "hash",
+    "identifierHmac",
+  ] as const
+
+  it("redacts every §7 key at root, depth 1, 2 and 3+", () => {
+    const { lines, log } = capture()
+    const payload: Record<string, unknown> = {}
+    for (const key of KEYS) {
+      payload[key] = `root-${key}-secret`
+      payload[`wrap-${key}`] = {
+        [key]: `d1-${key}-secret`,
+        deeper: { [key]: `d2-${key}-secret`, deepest: { [key]: `d3-${key}-secret` } },
+      }
+    }
+    log.info(payload, "depths")
+    const raw = lines.join("")
+    for (const key of KEYS) {
+      for (const prefix of ["root", "d1", "d2", "d3"]) {
+        expect(raw).not.toContain(`${prefix}-${key}-secret`)
+      }
+    }
+    const entry = JSON.parse(lines[0])
+    expect(entry.accessToken).toBe("[redacted]")
+    expect(entry["wrap-token"].deeper.deepest.token).toBe("[redacted]")
+  })
+
+  it("redacts sensitive custom props nested on the error and its cause message", () => {
+    const { lines, log } = capture()
+    const cause = new Error("provider failed token=cause-secret-1")
+    const boom = Object.assign(new Error("outer failed"), {
+      cause,
+      detail: { nested: { deeper: { password: "err-pw-secret" } } },
+    })
+    log.error({ error: boom }, "cause chain")
+    const raw = lines.join("")
+    expect(raw).not.toContain("cause-secret-1")
+    expect(raw).not.toContain("err-pw-secret")
+    const entry = JSON.parse(lines[0])
+    expect(entry.error.detail.nested.deeper.password).toBe("[redacted]")
+    expect(entry.error.message).toContain("[redacted]")
+  })
+
+  it("scrubs secrets from error message/stack and from the log message", () => {
+    const { lines, log } = capture()
+    const jwt =
+      "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signaturepart"
+    const boom = new Error(
+      `send failed otp=987654 to user@example.com Bearer abc.def-123 ${jwt}`
+    )
+    log.error({ error: boom }, "otp is 456789 for user@example.com")
+    const raw = lines.join("")
+    for (const secret of ["987654", "456789", "user@example.com", "abc.def-123", jwt]) {
+      expect(raw).not.toContain(secret)
+    }
+    const entry = JSON.parse(lines[0])
+    expect(entry.msg).toContain("[redacted]")
+    expect(entry.error.stack).not.toContain("987654")
+  })
+
+  it("keeps non-sensitive fields and survives circular payloads", () => {
+    const { lines, log } = capture()
+    const payload: Record<string, unknown> = { requestId: "req-1", status: 200 }
+    payload.self = payload
+    log.info(payload, "circular")
+    const entry = JSON.parse(lines[0])
+    expect(entry.requestId).toBe("req-1")
+    expect(entry.status).toBe(200)
+    expect(entry.self).toBe("[circular]")
+  })
+})

@@ -7,8 +7,8 @@ import type { Logger } from "@avuny/logger"
 
 import { isValidRequestId, requestLogger } from "./request-logger.js"
 
-const UUID =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+const UUID_V7 =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 
 function fakeLogger() {
   const childLog = { info: vi.fn(), warn: vi.fn(), error: vi.fn() }
@@ -18,14 +18,16 @@ function fakeLogger() {
 
 describe("isValidRequestId", () => {
   it("accepts bounded safe ids and rejects the rest", () => {
+    // Parent #136 decision 6: ^[A-Za-z0-9._-]{1,64}$
     expect(isValidRequestId("req-123")).toBe(true)
-    expect(isValidRequestId("a".repeat(128))).toBe(true)
-    expect(isValidRequestId("a".repeat(129))).toBe(false)
+    expect(isValidRequestId("a".repeat(64))).toBe(true)
+    expect(isValidRequestId("a".repeat(65))).toBe(false)
     expect(isValidRequestId("")).toBe(false)
     expect(isValidRequestId(undefined)).toBe(false)
     expect(isValidRequestId("bad id with spaces")).toBe(false)
     expect(isValidRequestId("bad\r\nx-injected: 1")).toBe(false)
-    expect(isValidRequestId("-leading-dash")).toBe(false)
+    expect(isValidRequestId("caf\u00e9-id")).toBe(false)
+    expect(isValidRequestId("-leading-dash")).toBe(true)
   })
 })
 
@@ -70,7 +72,7 @@ describe("requestLogger (#292)", () => {
 
     const echoed = res.headers.get("x-request-id") ?? ""
     expect(echoed).not.toBe(bad)
-    expect(echoed).toMatch(UUID)
+    expect(echoed).toMatch(UUID_V7)
     expect(await res.json()).toEqual({ requestId: echoed })
   })
 
@@ -111,12 +113,83 @@ describe("requestLogger (#292)", () => {
 
     const res = await app.request("/")
 
+    // Parent #136 decision 6: 4xx warn (429 not in the info set).
     expect(res.status).toBe(429)
     expect(childLog.error).not.toHaveBeenCalled()
-    expect(childLog.info).toHaveBeenCalledOnce()
-    expect(childLog.info).toHaveBeenCalledWith(
+    expect(childLog.info).not.toHaveBeenCalled()
+    expect(childLog.warn).toHaveBeenCalledOnce()
+    expect(childLog.warn).toHaveBeenCalledWith(
       expect.objectContaining({ status: 429 }),
       "request completed"
     )
+  })
+})
+
+describe("completion levels + non-Error throws (#292 gate cure)", () => {
+  it.each([
+    [200, "info"],
+    [302, "info"],
+    [400, "warn"],
+    [401, "info"],
+    [403, "info"],
+    [404, "info"],
+    [422, "info"],
+    [429, "warn"],
+    [500, "error"],
+    [503, "error"],
+  ] as const)("status %i logs at %s", async (status, level) => {
+    const { childLog, injected } = fakeLogger()
+    const app = new Hono()
+    app.use(requestLogger(injected))
+    app.get("/", (c) => c.text("x", status))
+    const res = await app.request("/")
+    expect(res.status).toBe(status)
+    expect(childLog[level]).toHaveBeenCalledOnce()
+    expect(childLog[level]).toHaveBeenCalledWith(
+      expect.objectContaining({ status }),
+      "request completed"
+    )
+  })
+
+  // A throw out of next() itself (no Hono error handling between):
+  // didThrow tracking must log exactly one 500/error record even
+  // when the thrown value is undefined/null/a string, and the exact
+  // value must propagate.
+  it.each([
+    ["undefined", undefined, "undefined"],
+    ["null", null, "null"],
+    ["string", "boom-string", "string"],
+  ] as const)("throw %s logs one 500 error record and propagates", async (_n, value, thrownType) => {
+    const { childLog, injected } = fakeLogger()
+    const handler = requestLogger(injected)
+    const c = {
+      req: { header: () => undefined, method: "GET", path: "/" },
+      set: vi.fn(),
+      header: vi.fn(),
+      var: {},
+      res: { status: 200 },
+      error: undefined,
+    }
+    await expect(
+      handler(c as never, async () => {
+        throw value
+      })
+    ).rejects.toBe(value)
+    expect(childLog.error).toHaveBeenCalledOnce()
+    expect(childLog.error).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 500, error: { thrownType } }),
+      "request completed"
+    )
+    expect(childLog.info).not.toHaveBeenCalled()
+    expect(childLog.warn).not.toHaveBeenCalled()
+  })
+
+  it("generated ids are UUIDv7", async () => {
+    const { injected } = fakeLogger()
+    const app = new Hono()
+    app.use(requestLogger(injected))
+    app.get("/", (c) => c.json({ requestId: c.var.requestId }))
+    const res = await app.request("/")
+    expect(res.headers.get("x-request-id")).toMatch(UUID_V7)
   })
 })
