@@ -79,15 +79,35 @@ export function headerNameIdentifiers(
   return names
 }
 
-/** A `.header(<name>)` call whose argument is a name, not a literal. */
+/**
+ * A header read whose name is an identifier, in any of the forms ordinary code
+ * produces: `c.req.header(name)`, `c.req.header?.(name)`,
+ * `c.req.headers.get(name)`, `c.req.headers["get"](name)`, a line break
+ * between `.headers` and `.get`, and a local alias of `c.req.headers`
+ * (`const headers = c.req.headers; headers.get(name)`).
+ *
+ * The scan runs over the whole source rather than line by line, because a
+ * line-oriented matcher misses a call whose receiver and accessor sit on
+ * different lines - which is what a formatter produces, not what an evader
+ * writes.
+ */
 function headerCallsWithIdentifier(source: string): Array<{ line: number; text: string; name: string }> {
   const out: Array<{ line: number; text: string; name: string }> = []
-  source.split("\n").forEach((text, index) => {
-    // Both access forms: `c.req.header(name)` and `c.req.headers.get(name)`.
-    for (const match of text.matchAll(/\.(?:header|headers\.get)\(\s*([A-Za-z_$][\w$]*)\s*[,)]/g)) {
-      out.push({ line: index + 1, text: text.trim(), name: match[1] })
-    }
-  })
+  const lineOf = (index: number) => source.slice(0, index).split("\n").length
+  const aliases = new Set<string>()
+  for (const match of source.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*[A-Za-z_$][\w$]*\.req\.headers\b/g)) {
+    aliases.add(match[1])
+  }
+  const receivers = ["[A-Za-z_$][\\w$]*\\.req\\.headers", "[A-Za-z_$][\\w$]*\\.req"]
+  for (const alias of aliases) receivers.push(alias.replace(/[$]/g, "\\$&"))
+  const accessors = ["header", "get", "\\[\\s*[\"']get[\"']\\s*\\]"]
+  const pattern = new RegExp(
+    `(?:${receivers.join("|")})\\s*\\.?\\s*(?:${accessors.join("|")})\\s*\\??\\.?\\s*\\(\\s*([A-Za-z_$][\\w$]*)\\s*[,)]`,
+    "g",
+  )
+  for (const match of source.matchAll(pattern)) {
+    out.push({ line: lineOf(match.index ?? 0), text: match[0].trim(), name: match[1] })
+  }
   return out
 }
 
@@ -216,6 +236,23 @@ describe("no auth route reads the raw request-id header (#304)", () => {
     ].join("\n");
     const { hits } = scanForRawHeaderReads(["fake.ts"], () => source);
     expect(hits.some((hit) => hit.includes("c.req.headers.get(REQUEST_ID_HEADER)"))).toBe(true);
+  });
+
+  it("catches the ordinary spellings of the same read", () => {
+    // Each of these is what an author or a formatter writes, not an evasion.
+    const spellings = [
+      `const id = c.req.headers.get(REQUEST_ID_HEADER) ?? null;`,
+      `const id = c.req.header?.(REQUEST_ID_HEADER) ?? null;`,
+      `const id = c.req.headers["get"](REQUEST_ID_HEADER) ?? null;`,
+      "const id = c.req.headers\n  .get(REQUEST_ID_HEADER) ?? null;",
+      "const headers = c.req.headers;\nconst id = headers.get(REQUEST_ID_HEADER) ?? null;",
+    ];
+    for (const body of spellings) {
+      const source = [`const REQUEST_ID_HEADER = "${RAW_HEADER}";`, body].join("\n");
+      const { hits } = scanForRawHeaderReads(["fake.ts"], () => source);
+      expect(hits.length, body).toBeGreaterThan(1);
+      expect(hits.some((hit) => hit.includes("REQUEST_ID_HEADER")), body).toBe(true);
+    }
   });
 
   it("does not resolve a computed name, and that is the named limit", () => {
