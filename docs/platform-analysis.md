@@ -18,8 +18,11 @@ Dated 2026-12-24, at `dev` `61eadd81`. The map is
 >   `idle_expires_at = least(<new idle>, absolute_expires_at)` inside the
 >   rotation's own transaction (`packages/auth/src/drizzle/store.ts:366`) and the
 >   service passes `nextIdleExpiry(session, at)` (`service.ts:235,245`), so idle
->   slides on refresh, bounded by the absolute window. No test pins it that I
->   read.
+>   slides on refresh, bounded by the absolute window. `packages/auth/src/drizzle/race.test.ts`
+>   pins both halves of that: the slide on rotation and the clamp to the absolute
+>   expiry (the test named "moves the session's idle expiry on rotation, clamped to
+>   the absolute expiry", `race.test.ts:593-630`). An earlier draft of this block
+>   said no test pinned it; that was wrong.
 > - **§3.5 half moved.** `products/erp/api/src/modules/` now exists, with a
 >   registry (#174); `products/erp/api/README.md` still calls the surface an
 >   empty placeholder whose `global.css` lands there.

@@ -30,7 +30,7 @@ A pnpm/turbo monorepo (`package.json`, `pnpm-workspace.yaml`) with six apps and 
 | Package | Lines | Tests | Importers | Shape |
 |---|---|---|---|---|
 | `@avuny/contracts` | 63,404 | 18,693 | 1,995 files | Zod schemas, DTOs and pure rules for every ERP domain. Depends only on `@avuny/zod` (`packages/contracts/package.json`). Largest sub-trees: `platform-admin` 5,913, `accounting` 3,650, `tax` 3,233, `data-exchange` 2,882, `modules` 2,378, `role` 1,995. |
-| `@avuny/db` | 21,415 | 0 | 609 | Drizzle schema (190 files under `src/schema`), 131 SQL migrations under `drizzle/`, seeds, geo. |
+| `@avuny/db` | 21,415 | 0 | 609 | Drizzle schema (190 files under `src/schema`), 131 journaled migrations and 132 SQL files under `drizzle/` (the extra file is the standalone, unjournaled `rls/sync_rls.sql`), seeds, geo. |
 | `@avuny/entitlements` | 6,625 | 1,580 | 129 | The SaaS domain: resolver, snapshot recompute, subscription machine, lifecycle, plans, billing adapters. The only package that is a clean domain library. |
 | `@avuny/hono` | 1,356 | 568 | 789 | OpenAPI router factory, request logging, error envelope. Generic. |
 | `@avuny/utils` | 797 | 222 | 981 | Result type, cursors, error response builders. Generic. |

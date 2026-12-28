@@ -20,6 +20,12 @@ Map and analysis: [`platform-map.md`](../platform-map.md),
 >   narrower than "no store": it is now the criteria #10 still names.
 > - **The issue numbers in §4 have moved.** #51 (entitlements) is closed; #56,
 >   #57 and #58 are open. #83's bump gate still names erp web and erp mobile.
+> - **The migration count is reconciled rather than left open.** Books at
+>   `a5915c8f` has 131 journaled migrations (`packages/db/drizzle/meta/_journal.json`,
+>   idx 0-130) and 132 `.sql` files; the extra file is `rls/sync_rls.sql`, whose own
+>   header says it is not applied by any migration and not in the journal. The body
+>   now says 131 journaled migrations, and the four `CREATE TRIGGER` statements are
+>   counted over that set.
 > - **Everything else in §8 checked and still exists** at this head:
 >   `docs/books-migration-map.md` §SaaS kernels, `docs/plans/auth-build-plan.md`
 >   §5.4, `docs/frontend-standards.md` §7, `docs/versioning.md` §2 and
@@ -74,7 +80,9 @@ rule, comment or test says, so reusing it as-is would port the gap.
 - **Three schema comments promise triggers no migration creates.** Org code
   immutable (`organizations.ts:79`), member type immutable
   (`organizations.ts:164`), managed-only role assignment (`role.ts:127`). Across
-  all 132 migration files there are exactly four `CREATE TRIGGER` statements, all
+  the 131 journaled migrations (the tree holds 132 `.sql` files; the extra one is
+  the standalone, unjournaled `rls/sync_rls.sql`, which no migration applies)
+  there are exactly four `CREATE TRIGGER` statements, all
   on `platform_audit_events` (`0035:119-123`, `0036:3`, `0084:9`). All three
   invariants are application-enforced only. Port the tables and write the
   triggers, or delete the comments; a comment that claims a constraint is worse
@@ -224,7 +232,7 @@ subscription-sweep, provider-events, `billing/*`), `packages/contracts/src/role/
 `.agents/rules/60-rbac.md`, `apps/server/src/api/{access-gate,module-gate,feature-gates,routes}.ts` with their tests,
 `apps/server/src/api/modules/{role,admin,organization-user,organization-invitation,billing}`,
 `apps/platform-server/` (`platform-organization.service.ts`, `payment-webhook/webhook.routes.ts`),
-`packages/db/src/schema/{organization/organizations,access-control/role,user/users}.ts`, `packages/db/drizzle/` (132 migrations),
+`packages/db/src/schema/{organization/organizations,access-control/role,user/users}.ts`, `packages/db/drizzle/` (131 journaled migrations, 132 SQL files),
 `.github/workflows/deploy.yml`. Books `dev`: `module-gate.ts` (#2004).
 Platform `dev` `61eadd81`: `docs/books-migration-map.md` §SaaS kernels, `D-0006`, `D-0007`,
 `docs/plans/auth-build-plan.md` §5.4, `docs/frontend-standards.md` §7, `packages/auth/src/ports.ts`.
