@@ -5,10 +5,13 @@ import type {
   SendSecurityNoticeInput,
 } from "./port.js"
 import { otpPurposeLabel } from "./otp-purpose-label.js"
+import { assertProviderOk, providerFetch } from "./provider-fetch.js"
 
 export interface ResendConfig {
   apiKey: string
   from: string
+  /** Provider fetch timeout; defaults to DEFAULT_PROVIDER_TIMEOUT_MS. */
+  timeoutMs?: number
 }
 
 function escapeHtml(value: string): string {
@@ -96,22 +99,25 @@ export class ResendEmailSender implements MessageSender {
     subject: string
     html: string
   }): Promise<void> {
-    const res = await this.fetchFn("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${this.config.apiKey}`,
-        "Content-Type": "application/json",
+    const res = await providerFetch(
+      this.fetchFn,
+      "Resend",
+      "https://api.resend.com/emails",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${this.config.apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          from: this.config.from,
+          to: [msg.to],
+          subject: msg.subject,
+          html: msg.html,
+        }),
       },
-      body: JSON.stringify({
-        from: this.config.from,
-        to: [msg.to],
-        subject: msg.subject,
-        html: msg.html,
-      }),
-    })
-    if (!res.ok) {
-      const body = await res.text().catch(() => "")
-      throw new Error(`Resend email failed (${res.status}): ${body}`)
-    }
+      this.config.timeoutMs
+    )
+    assertProviderOk(res, "Resend email failed")
   }
 }

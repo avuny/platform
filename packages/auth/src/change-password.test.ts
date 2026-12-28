@@ -24,6 +24,7 @@ const keys = {
 const identifier = "change-password@example.com";
 const password = "correct-horse-9";
 const newPassword = "another-horse-9";
+const nextPassword = "third-horse-9";
 
 async function setup() {
   const mem = createMemoryAuthStore();
@@ -161,11 +162,90 @@ describe("the current password check is throttled and audited", () => {
     if (capped.ok) return;
     expect(capped.error).toBe("TOO_MANY_ATTEMPTS");
 
-    // Five failure audit rows, so an operator can see the attempts.
+    // Five failure audit rows, so an operator can see the attempts, and one
+    // more for the capped refusal itself: a throttled caller must not leave
+    // no trace at all.
     const failures = mem.audit.filter(
       (event) => event.eventType === "auth.password_changed" && event.outcome === "failure",
     );
     expect(failures.length).toBeGreaterThanOrEqual(5);
+    const throttled = failures.filter(
+      (event) => (event.metadata as { reason?: string } | undefined)?.reason === "throttled",
+    );
+    expect(throttled).toHaveLength(1);
+  });
+
+  it("does not spend the cap on a weak new password", async () => {
+    // A weak new password is refused before the current password is looked
+    // at, so it is not a guess and must not consume a reservation. Reserved
+    // before the weak check, five typos in the new password would lock the
+    // caller out and the capped answer would be 429 for a request that never
+    // verified anything.
+    const { mem, service } = await setup();
+    const signedIn = await signIn(service);
+
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const weak = await service.changePassword({
+        accessToken: signedIn.accessToken,
+        currentPassword: password,
+        newPassword: "short",
+        ip: null,
+        userAgent: null,
+      });
+      expect(weak.ok).toBe(false);
+      if (weak.ok) return;
+      expect(weak.error).toBe("WEAK_PASSWORD");
+    }
+
+    // The cap is untouched: a real guess is still a guess, not a refusal.
+    const wrong = await service.changePassword({
+      accessToken: signedIn.accessToken,
+      currentPassword: "not-the-password",
+      newPassword,
+      ip: null,
+      userAgent: null,
+    });
+    expect(wrong.ok).toBe(false);
+    if (wrong.ok) return;
+    expect(wrong.error).toBe("INVALID_CURRENT_PASSWORD");
+
+    // And once the cap is full, a weak new password still answers 422 rather
+    // than 429: D-AUTH-05 holds whatever else is wrong with the request.
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await service.changePassword({
+        accessToken: signedIn.accessToken,
+        currentPassword: "not-the-password",
+        newPassword,
+        ip: null,
+        userAgent: null,
+      });
+    }
+    const capped = await service.changePassword({
+      accessToken: signedIn.accessToken,
+      currentPassword: password,
+      newPassword,
+      ip: null,
+      userAgent: null,
+    });
+    expect(capped.ok).toBe(false);
+    if (capped.ok) return;
+    expect(capped.error).toBe("TOO_MANY_ATTEMPTS");
+
+    const weakAtCap = await service.changePassword({
+      accessToken: signedIn.accessToken,
+      currentPassword: password,
+      newPassword: "short",
+      ip: null,
+      userAgent: null,
+    });
+    expect(weakAtCap.ok).toBe(false);
+    if (weakAtCap.ok) return;
+    expect(weakAtCap.error).toBe("WEAK_PASSWORD");
+    const weakRefusals = mem.audit.filter(
+      (event) => event.eventType === "auth.password_changed" &&
+        (event.metadata as { reason?: string } | undefined)?.reason === "weak_password",
+    );
+    expect(weakRefusals.length).toBeGreaterThanOrEqual(6);
   });
 
   it("audits the weak-password refusal instead of answering it silently", async () => {
@@ -189,6 +269,50 @@ describe("the current password check is throttled and audited", () => {
         (event.metadata as { reason?: string } | undefined)?.reason === "weak_password",
     );
     expect(audited).toHaveLength(1);
+  });
+});
+
+describe("a correct password is not charged against the cap", () => {
+  it("gives the reservation back on success, so the next wrong attempt is 403", async () => {
+    // Four wrong attempts spend four of the five; a successful change gives
+    // its own reservation back, so the next wrong attempt is still 403. If
+    // the release is deleted the counter keeps climbing and this case walks
+    // into 429 with the right password in hand.
+    const { service } = await setup();
+    const signedIn = await signIn(service);
+
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const wrong = await service.changePassword({
+        accessToken: signedIn.accessToken,
+        currentPassword: "not-the-password",
+        newPassword,
+        ip: null,
+        userAgent: null,
+      });
+      expect(wrong.ok).toBe(false);
+      if (wrong.ok) return;
+      expect(wrong.error).toBe("INVALID_CURRENT_PASSWORD");
+    }
+
+    const changed = await service.changePassword({
+      accessToken: signedIn.accessToken,
+      currentPassword: password,
+      newPassword: nextPassword,
+      ip: null,
+      userAgent: null,
+    });
+    expect(changed.ok).toBe(true);
+
+    const afterSuccess = await service.changePassword({
+      accessToken: signedIn.accessToken,
+      currentPassword: "not-the-password",
+      newPassword: nextPassword,
+      ip: null,
+      userAgent: null,
+    });
+    expect(afterSuccess.ok).toBe(false);
+    if (afterSuccess.ok) return;
+    expect(afterSuccess.error).toBe("INVALID_CURRENT_PASSWORD");
   });
 });
 

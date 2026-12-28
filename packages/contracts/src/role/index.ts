@@ -1,6 +1,7 @@
 export * from "./catalogue.js"
 export * from "./constants.js"
 export * from "./errors.js"
+export * from "./evaluator.js"
 export * from "./permission-key.js"
 export * from "./schemas.js"
 export * from "./validator.js"
