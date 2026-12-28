@@ -89,13 +89,24 @@ export const requestLogger = (injected: Logger = logger) =>
       // status: an arbitrary thrown Error/object with a `status`
       // property must not spoof a 2xx/4xx record for an escaped
       // throw (that is a 500/error, #136 decision 6).
-      const thrownStatus =
-        failure instanceof HTTPException &&
-        Number.isInteger(failure.status) &&
-        failure.status >= 100 &&
-        failure.status <= 599
-          ? failure.status
-          : undefined
+      // Recognition must not throw: a hostile thrown Proxy's
+      // getPrototypeOf trap would otherwise escape this finally,
+      // mask the original throw and skip the completion log
+      // (gate P2). Unrecognised = 500 below.
+      let httpStatus: number | undefined
+      try {
+        if (
+          failure instanceof HTTPException &&
+          Number.isInteger(failure.status) &&
+          failure.status >= 100 &&
+          failure.status <= 599
+        ) {
+          httpStatus = failure.status
+        }
+      } catch {
+        httpStatus = undefined
+      }
+      const thrownStatus = httpStatus
       const status = didThrow ? (thrownStatus ?? 500) : c.res.status
       const errorField = !hasFailure
         ? {}

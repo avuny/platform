@@ -285,3 +285,42 @@ describe("hostile Error propagation through real logger (#292 gate F-1)", () => 
     expect(JSON.parse(lines[0]).status).toBe(500)
   })
 })
+
+describe("hostile thrown Proxy (#292 delta gate P2)", () => {
+  it("rethrows the exact Proxy and logs one 500 completion record", async () => {
+    const { createLogger } = await import("@avuny/logger")
+    const lines: string[] = []
+    const realLogger = createLogger(
+      { level: "info" },
+      {
+        write(chunk: string) {
+          lines.push(chunk)
+        },
+      }
+    )
+    const hostile = new Proxy(
+      {},
+      {
+        getPrototypeOf() {
+          throw new Error("trap")
+        },
+      }
+    )
+    const handler = requestLogger(realLogger)
+    const c = {
+      req: { header: () => undefined, method: "GET", path: "/" },
+      set: vi.fn(),
+      header: vi.fn(),
+      var: {},
+      res: { status: 200 },
+      error: undefined,
+    }
+    await expect(
+      handler(c as never, async () => {
+        throw hostile
+      })
+    ).rejects.toBe(hostile)
+    expect(lines).toHaveLength(1)
+    expect(JSON.parse(lines[0]).status).toBe(500)
+  })
+})

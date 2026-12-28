@@ -517,3 +517,57 @@ describe("hostile Error + quoted secrets + sparse arrays (#292 gate F-1/F-2/F-3)
     expect(entry.sparse[1000]).toBe("[truncated]")
   })
 })
+
+describe("format arguments + hostile Date (#292 delta gate P1/P2)", () => {
+  function capture() {
+    const lines: string[] = []
+    const destination = {
+      write(chunk: string) {
+        lines.push(chunk)
+      },
+    }
+    const log = createLogger({ level: "info" }, destination)
+    return { lines, log }
+  }
+
+  it("scrubs secrets assembled by %s interpolation, both signatures", () => {
+    const { lines, log } = capture()
+    log.info("verification code %s", "123456")
+    log.info({ attempt: 1 }, "token is %s for %s", "tok-format-1", "user@example.com")
+    log.info("payload %j", { token: "tok-format-2", ok: true })
+    log.info("count %d of %s", 3, "items")
+    const raw = lines.join("")
+    for (const secret of ["123456", "tok-format-1", "user@example.com", "tok-format-2"]) {
+      expect(raw).not.toContain(secret)
+    }
+    const entries = lines.map((l) => JSON.parse(l))
+    expect(entries[0].msg).toContain("[redacted]")
+    expect(entries[3].msg).toBe("count 3 of items")
+  })
+
+  it("never invokes customised Date methods/accessors", () => {
+    const { lines, log } = capture()
+    let invoked = false
+    const customised = new Date("2026-12-28T00:00:00.000Z")
+    Object.defineProperty(customised, "toISOString", {
+      value: () => "token=date-secret-1",
+    })
+    const accessor = new Date("2026-12-28T00:00:00.000Z")
+    Object.defineProperty(accessor, "getTime", {
+      get() {
+        invoked = true
+        throw new Error("date getter boom")
+      },
+    })
+    expect(() =>
+      log.info({ customised, accessor, plain: new Date("2026-12-28T01:02:03.000Z") }, "dates")
+    ).not.toThrow()
+    expect(invoked).toBe(false)
+    const raw = lines.join("")
+    expect(raw).not.toContain("date-secret-1")
+    const entry = JSON.parse(lines[0])
+    expect(entry.customised).toBe("2026-12-28T00:00:00.000Z")
+    expect(entry.accessor).toBe("2026-12-28T00:00:00.000Z")
+    expect(entry.plain).toBe("2026-12-28T01:02:03.000Z")
+  })
+})

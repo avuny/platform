@@ -35,9 +35,15 @@ typed arrays project their numeric indices). Every projected
 string (log message, error message/stack, structured fields such
 as `msg`) is scrubbed for recognisable secret shapes (sensitive
 key=value pairs including JSON-quoted keys/values, "otp/code
-123456", Bearer credentials, JWTs, email addresses) as a
-fail-closed backstop; producers must still
+123456", "token is <value>", Bearer credentials, JWTs, email
+addresses) as a fail-closed backstop; producers must still
 never put codes, tokens or recipients in message strings.
+`%s`-style format arguments are interpolated by the logger
+before scrubbing, so a secret split across the format string and
+its arguments is scrubbed in assembled form; object format
+arguments are projected through the same redaction. Dates
+project via Date intrinsics to their ISO string, so customised
+Date methods/accessors never run.
 
 Who may import: backend services and server entrypoints. This
 package imports no product code.

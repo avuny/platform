@@ -57,6 +57,12 @@ const CENSORED = "[redacted]"
 const SENSITIVE_PAIR =
   /(\\?["']?)\b(password|code|otp|token|accessToken|refreshToken|authorization|cookie|secret|identifier|email|phone|link|tokenEncrypted|hash|identifierHmac|to)\1(\s*[:=]\s*)(\\?"[^"]*\\?"|"[^"]*"|'[^']*'|[^\s,;}\]]+)/gi
 const OTP_PHRASE = /\b(otp|code)(\s+is)?(\s+)(\d{4,8})\b/gi
+// "token is <value>" phrasing (incl. assembled by %s format
+// arguments, gate P1): redact a following secret-shaped value
+// (contains a digit or token punctuation); plain words after
+// the noun ("token expired") are preserved.
+const SENSITIVE_PHRASE =
+  /\b(password|token|secret|authorization|cookie)(\s+is)?(\s+)((?=[^\s,;}\]]*(?:\d|[-_./+=]))[^\s,;}\]]+)/gi
 const BEARER = /\bBearer\s+[A-Za-z0-9._~+/=-]+/gi
 const JWT = /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g
 const EMAIL = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g
@@ -65,6 +71,7 @@ export function scrubSensitiveText(text: string): string {
   return text
     .replace(SENSITIVE_PAIR, `$1$2$1$3${CENSORED}`)
     .replace(OTP_PHRASE, `$1$2$3${CENSORED}`)
+    .replace(SENSITIVE_PHRASE, `$1$2$3${CENSORED}`)
     .replace(BEARER, `Bearer ${CENSORED}`)
     .replace(JWT, CENSORED)
     .replace(EMAIL, CENSORED)
@@ -120,7 +127,14 @@ function projectValue(
     return value
   }
   if (value instanceof Date) {
-    return Number.isNaN(value.getTime()) ? null : value.toISOString()
+    // Intrinsics only: an own toISOString/getTime (data or
+    // accessor) must never run or supply the projected string
+    // (gate P2). A fake Date without the internal slot throws
+    // here and projects to "[unserialisable]" via deepRedact.
+    const time = Date.prototype.getTime.call(value)
+    return Number.isNaN(time)
+      ? null
+      : scrubSensitiveText(Date.prototype.toISOString.call(value))
   }
   if (seen.has(value)) return "[circular]"
   if (Array.isArray(value)) {
@@ -350,6 +364,55 @@ const REDACT_PATHS = [
   ...SENSITIVE_KEY_NAMES.flatMap((key) => [key, `*.${key}`, `*.*.${key}`]),
 ]
 
+// Pino interpolates %s-style format arguments AFTER the
+// logMethod hook, so scrubbing each argument in isolation cannot
+// see the assembled secret ("verification code %s" + "123456"
+// only becomes a code once formatted — gate P1). Format here,
+// scrub the fully assembled message, and hand pino a single
+// message with no format arguments left to interpolate. Mirrors
+// quick-format-unescaped for the specifiers pino supports;
+// unconsumed arguments are dropped, as pino drops them. Object
+// arguments are projected through deepRedact first, so %j/%o/%O
+// (and %s of an object) cannot smuggle unredacted fields or
+// invoke toJSON/getters.
+function formatArgument(specifier: string, arg: unknown): string {
+  try {
+    switch (specifier) {
+      case "d":
+        return String(Number(arg))
+      case "i":
+        return String(Number.parseInt(String(arg), 10))
+      case "f":
+        return String(Number.parseFloat(String(arg)))
+      case "j":
+      case "o":
+      case "O":
+        return JSON.stringify(deepRedact(arg, new WeakMap())) ?? "undefined"
+      default:
+        if (arg !== null && typeof arg === "object") {
+          return JSON.stringify(deepRedact(arg, new WeakMap())) ?? "undefined"
+        }
+        if (typeof arg === "function" || typeof arg === "symbol") {
+          return `[${typeof arg}]`
+        }
+        return String(arg)
+    }
+  } catch {
+    return "[unserialisable]"
+  }
+}
+
+function formatMessage(message: string, args: unknown[]): string {
+  let index = 0
+  return message.replace(/%[%sdifjoO]/g, (match) => {
+    if (match === "%%") return "%"
+    if (index >= args.length) return match
+    const arg = args[index]
+    index += 1
+    return formatArgument(match[1], arg)
+  })
+}
+
 const baseOptions: LoggerOptions = {
   level,
   base: { service: process.env.SERVICE_NAME ?? "avuny-api", env },
@@ -363,10 +426,24 @@ const baseOptions: LoggerOptions = {
   },
   hooks: {
     logMethod(args, method) {
-      const scrubbed = args.map((arg) =>
-        typeof arg === "string" ? scrubSensitiveText(arg) : arg
-      )
-      method.apply(this, scrubbed as typeof args)
+      // Signatures: (msg, ...formatArgs) or
+      // (object, msg, ...formatArgs). Assemble + scrub the
+      // message here (gate P1); never leave format arguments
+      // for pino to interpolate after the scrub.
+      const [first, second, ...rest] = args as unknown[]
+      if (typeof first === "string") {
+        const message = scrubSensitiveText(
+          formatMessage(first, (args as unknown[]).slice(1))
+        )
+        method.apply(this, [message] as typeof args)
+        return
+      }
+      if (typeof second === "string") {
+        const message = scrubSensitiveText(formatMessage(second, rest))
+        method.apply(this, [first, message] as typeof args)
+        return
+      }
+      method.apply(this, args)
     },
   },
   redact: {
