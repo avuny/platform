@@ -78,6 +78,11 @@ to get past it. Named limits, in the order they were found:
 - a name bound at runtime;
 - executable code inside a template literal's `${...}`;
 - nested destructuring (`[[rid]] = [[...]]`);
+- a secret placed inside a `name` or `code` that is itself identifier-shaped:
+  the 500 handler logs only identifier-safe, length-capped values, which
+  keeps a newline or a blob out of the log line, but it cannot tell a
+  secret from a legitimate code - the exception *message* is the field
+  that is never logged at all;
 - the rare assignment operators (`^=`, `**=`, `<<=`, `>>=`, `>>>=`) and
   bitwise property assignment, which the sink scan does not enumerate -
   no author writes `rid ^= ...` on a request id by accident, and adding

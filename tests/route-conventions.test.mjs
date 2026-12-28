@@ -118,6 +118,15 @@ describe("the guard bites", () => {
     assert.ok(rules(result).includes("route-use"))
   })
 
+  it("validates the map inside createRoute, not the first responses map in the file", () => {
+    // An executable object with a valid-looking map above the route used to
+    // satisfy the guard for the whole file.
+    const result = run([fixture("decoy-responses.route.ts")])
+    assert.equal(result.ok, false)
+    assert.deepEqual(rules(result), ["response-entry"])
+    assert.ok(result.violations[0].detail.includes("status 200"))
+  })
+
   it("fails a hand-declared success response", () => {
     const result = run([fixture("missing-success-helper.route.ts")])
     assert.equal(result.ok, false)

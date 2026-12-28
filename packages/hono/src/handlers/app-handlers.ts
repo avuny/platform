@@ -61,14 +61,26 @@ export const createNotFound = (): NotFoundHandler => (c) =>
  * recipient. The frames below it carry file, line and function and never the
  * message, and they are what makes a 500 diagnosable at all.
  */
+/** An error class name that is safe to write to a structured log. */
+const SAFE_ERROR_NAME = /^[A-Za-z_$][\w$.:-]{0,63}$/
+
+/** A machine code that is safe to write to a structured log. */
+const SAFE_ERROR_CODE = /^[A-Za-z0-9_.:-]{0,63}$/
+
 const describeThrown = (err: unknown): { name: string; code?: string; stack?: string } => {
   if (err === null || (typeof err !== "object" && typeof err !== "function")) {
     return { name: "NonErrorThrown" }
   }
   try {
     const value = err as { name?: unknown; code?: unknown; stack?: unknown }
-    const name = typeof value.name === "string" ? value.name : "NonErrorThrown"
-    const code = typeof value.code === "string" ? value.code : undefined
+    // Bounded, identifier-safe values only: `name` and `code` are usually
+    // chosen by the code, but a thrown object can carry any string there, and
+    // an unbounded one is free text in a structured log - the same hole the
+    // message had. Anything else is logged as Unclassified.
+    const name =
+      typeof value.name === "string" && SAFE_ERROR_NAME.test(value.name) ? value.name : "Unclassified"
+    const code =
+      typeof value.code === "string" && SAFE_ERROR_CODE.test(value.code) ? value.code : undefined
     const raw = typeof value.stack === "string" ? value.stack : undefined
     const frames = raw
       ?.split("\n")

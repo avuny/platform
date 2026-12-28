@@ -225,6 +225,62 @@ describe("createOnError answers a JSON 500 whatever was thrown", () => {
   })
 })
 
+describe("the logged description is shape-bounded, never free text", () => {
+  // What this proves and what it does not: a name or code carrying a newline or
+  // a space - the shapes that break a log line or smuggle a blob in - is
+  // dropped. It cannot tell a secret from a legitimate code, and does not
+  // claim to; what is never logged at all is the exception message, which is
+  // where free text actually lives.
+  const capture = () => {
+    const calls: unknown[][] = []
+    const logger = {
+      info: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn((...args: unknown[]) => {
+        calls.push(args)
+      }),
+      child: () => logger,
+    } as never
+    return { calls, logger }
+  }
+
+  it("drops a name and a code that are not identifier-shaped", async () => {
+    const { calls, logger } = capture()
+    const secret = "sk-live-9f3a-secret"
+    const app = new Hono()
+    app.use(requestLogger(logger))
+    app.get("/", () => {
+      const err = new Error("boom")
+      err.name = `Evil ${secret}`
+      Object.assign(err, { code: `CODE ${secret}` })
+      throw err
+    })
+    app.onError(createOnError())
+    const res = await app.request("/")
+    expect(res.status).toBe(500)
+    const handlerRecord = JSON.stringify(calls.filter((args) => args[1] === "request failed"))
+    expect(handlerRecord).not.toContain(secret)
+    expect(handlerRecord).toContain("Unclassified")
+  })
+
+  it("keeps a real error name and code", async () => {
+    const { calls, logger } = capture()
+    const app = new Hono()
+    app.use(requestLogger(logger))
+    app.get("/", () => {
+      const err = new TypeError("boom")
+      Object.assign(err, { code: "E_PROVIDER_DOWN" })
+      throw err
+    })
+    app.onError(createOnError())
+    const res = await app.request("/")
+    expect(res.status).toBe(500)
+    const handlerRecord = JSON.stringify(calls.filter((args) => args[1] === "request failed"))
+    expect(handlerRecord).toContain("TypeError")
+    expect(handlerRecord).toContain("E_PROVIDER_DOWN")
+  })
+})
+
 describe("the 500 path records two lines, not one", () => {
   it("logs the app-level failure and the middleware completion through one logger", async () => {
     const calls: unknown[][] = []

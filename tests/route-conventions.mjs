@@ -73,11 +73,8 @@ export function stripComments(source) {
   return out
 }
 
-/** The entries of the route's `responses: { ... }` map, at its top level. */
-export function responseEntries(source) {
-  const key = /\bresponses\s*:\s*\{/.exec(source)
-  if (!key) return null
-  const open = source.indexOf("{", key.index)
+/** The entries of one `{ ... }` object starting at `open`, at its top level. */
+function entriesAt(source, open) {
   // Every bracket, not just braces: a comma inside jsonOk("a", schema) is
   // not an entry separator.
   const closers = { "{": "}", "(": ")", "[": "]" }
@@ -116,6 +113,55 @@ export function responseEntries(source) {
   return null
 }
 
+/** The text between the parentheses of the call whose `(` is at `open`. */
+function callArguments(source, open) {
+  let depth = 0
+  for (let i = open; i < source.length; i += 1) {
+    if (source[i] === "(") depth += 1
+    else if (source[i] === ")") {
+      depth -= 1
+      if (depth === 0) return source.slice(open + 1, i)
+    }
+  }
+  return null
+}
+
+/** The responses map of each `createRoute({...})` call, in file order. */
+export function createRouteResponses(source) {
+  const maps = []
+  for (const match of source.matchAll(/\bcreateRoute\s*\(/g)) {
+    const open = source.indexOf("(", match.index)
+    const args = open === -1 ? null : callArguments(source, open)
+    if (args === null) continue
+    const key = /\bresponses\s*:\s*\{/.exec(args)
+    if (!key) continue
+    const entries = entriesAt(args, args.indexOf("{", key.index))
+    if (entries) maps.push(entries)
+  }
+  return maps
+}
+
+/** The first `responses: { ... }` map anywhere in the file, for files without createRoute. */
+function firstResponsesEntries(source) {
+  const key = /\bresponses\s*:\s*\{/.exec(source)
+  if (!key) return null
+  return entriesAt(source, source.indexOf("{", key.index))
+}
+
+/**
+ * The entries of the route's `responses: { ... }` map.
+ *
+ * It is read from inside the `createRoute(...)` call, not from the first
+ * `responses:` in the file: an unrelated object with a valid-looking map
+ * placed above the route is executable code, not a decoy string, and the guard
+ * has to validate the map the route actually declares.
+ */
+export function responseEntries(source) {
+  const maps = createRouteResponses(source)
+  if (maps.length > 0) return maps[0]
+  return firstResponsesEntries(source)
+}
+
 const HELPER = /^(jsonOk|jsonError)\s*\(/
 
 /**
@@ -125,10 +171,22 @@ const HELPER = /^(jsonOk|jsonError)\s*\(/
  * somewhere in the file.
  */
 function checkResponses(source) {
-  const entries = responseEntries(source)
+  const maps = createRouteResponses(source)
+  if (maps.length > 0) {
+    return maps.flatMap((entries, index) =>
+      checkEntries(entries, maps.length > 1 ? ` in createRoute call ${index + 1}` : ""),
+    )
+  }
+  const entries = firstResponsesEntries(source)
   if (!entries) {
     return [{ rule: "response-map", detail: "no responses: { ... } map found; the convention is declared per status" }]
   }
+  return checkEntries(entries, "")
+}
+
+/** Every status entry of one responses map, and the global spread last. */
+function checkEntries(entries, where) {
+  const suffix = where ?? ""
   const violations = []
   const trimmed = entries.map((e) => e.trim()).filter((e) => e.length > 0)
   trimmed.forEach((entry, index) => {
@@ -137,27 +195,27 @@ function checkResponses(source) {
       if (!isLast) {
         violations.push({
           rule: "global-errors-last",
-          detail: "...globalErrorResponses must be the last entry, after every declared status",
+          detail: `...globalErrorResponses must be the last entry, after every declared status${suffix}`,
         })
       }
       if (!/^\.\.\.globalErrorResponses\b/.test(entry)) {
         violations.push({
           rule: "global-errors",
-          detail: "500 is declared through ...globalErrorResponses, not another spread",
+          detail: `500 is declared through ...globalErrorResponses, not another spread${suffix}`,
         })
       }
       return
     }
     const match = /^(["']?)([\w-]+)\1\s*:([\s\S]*)$/.exec(entry)
     if (!match) {
-      violations.push({ rule: "response-entry", detail: `unparsed response entry: ${entry.slice(0, 40)}` })
+      violations.push({ rule: "response-entry", detail: `unparsed response entry: ${entry.slice(0, 40)}${suffix}` })
       return
     }
     const status = match[2]
     if (!HELPER.test(match[3].trim())) {
       violations.push({
         rule: "response-entry",
-        detail: `status ${status} is declared by hand; use jsonOk(description, schema) or jsonError(description, codes)`,
+        detail: `status ${status} is declared by hand; use jsonOk(description, schema) or jsonError(description, codes)${suffix}`,
       })
     }
   })
@@ -165,7 +223,7 @@ function checkResponses(source) {
   if (!hasSpread) {
     violations.push({
       rule: "global-errors",
-      detail: "500 is declared through ...globalErrorResponses, last, so it cannot be forgotten",
+      detail: `500 is declared through ...globalErrorResponses, last, so it cannot be forgotten${suffix}`,
     })
   }
   return violations
