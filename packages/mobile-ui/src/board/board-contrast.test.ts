@@ -3,18 +3,20 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 /**
- * Issue #301 (parent #65, delta-262 slice): the Storybook board is
+ * Issues #301 + #306 (parent #65): the Storybook board is
  * the first host of @avuny/mobile-ui and carries the platform board
  * palette in .storybook/board.css (@variant light/dark,
  * --color-<role>). Scope, narrowed per 005 record 6528589743 and
  * coordinator delta 267: this guard covers only the 9 guarded
  * *-foreground token pairs below; each must clear WCAG AA (4.5:1)
  * in both schemes, read from the real board values so a palette
- * move cannot drift past. It does NOT cover component usage pairs
- * that bypass the foreground tokens: button link `text-primary`
- * (button.tsx) and destructive `text-white` on `bg-destructive`
- * (button.tsx, badge.tsx) fail AA in dark today and are tracked
- * in follow-up issue #306 — no "every text pair" claim is made. Mirrors the web-ui guard
+ * move cannot drift past. Issue #306 extends it to the component
+ * usage pairs that bypass the foreground tokens: button link
+ * `text-primary` on background/card, and the destructive label
+ * (now the guarded `text-destructive-foreground` token, no longer
+ * bypass `text-white`) — a source census below fails if either
+ * bypass returns. Still no "every text pair" claim beyond the
+ * pairs named here. Mirrors the web-ui guard
  * (packages/web-ui/src/styles/board-contrast.test.ts, issue #35)
  * for the roles the mobile components use; success/warning/info
  * and sidebar roles have no mobile token yet, and the completeness
@@ -214,7 +216,43 @@ const PAIRS: Array<[string, string]> = [
   ["destructive-foreground", "destructive"],
 ];
 
-describe("mobile-ui board host palette AA (issue #301)", () => {
+const USAGE_PAIRS: Array<[string, string]> = [
+  ["primary", "background"],
+  ["primary", "card"],
+  ["destructive-foreground", "destructive"],
+];
+
+describe("mobile-ui board host palette AA (issues #301, #306)", () => {
+  it.each([
+    ["light", variantBlock("light")],
+    ["dark", variantBlock("dark")],
+  ])("every guarded usage pair clears 4.5:1 in %s (#306)", (_mode, source) => {
+    for (const [fg, bg] of USAGE_PAIRS) {
+      const ratio = contrast(tokenColor(source, fg), tokenColor(source, bg));
+      expect(ratio, `${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("component census: no text-white bypass, destructive label is the guarded token (#306)", () => {
+    for (const file of ["button.tsx", "badge.tsx"]) {
+      const source = readFileSync(
+        join(__dirname, "..", "components", file),
+        "utf8",
+      );
+      expect(source, `${file} text-white bypass`).not.toMatch(/\btext-white\b/);
+      expect(source, `${file} destructive label token`).toMatch(
+        /destructive: 'text-destructive-foreground'/,
+      );
+    }
+    const button = readFileSync(
+      join(__dirname, "..", "components", "button.tsx"),
+      "utf8",
+    );
+    expect(button, "link variant stays the guarded text-primary pair").toMatch(
+      /\btext-primary\b/,
+    );
+  });
+
   it.each([
     ["light", variantBlock("light")],
     ["dark", variantBlock("dark")],
