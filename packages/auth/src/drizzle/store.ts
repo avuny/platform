@@ -514,10 +514,11 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
           limit 1`);
         if (keep.rows.length === 0) return "session_dead";
         // The bump is conditional on the version the caller was authorised
-        // against AND on the identity still being active. Suspension does
-        // not bump the version, so without the status condition a change
-        // that raced a suspension would still write a password and a
-        // success audit row for a suspended identity.
+        // against AND on the identity still being active. Suspension moves
+        // the version too (setIdentityStatus), so the version alone would
+        // catch that race; the status condition stays as the second,
+        // independent check, because a status written by any other path
+        // would not move it.
         const bumped = await tx.execute(sql`
           update auth_identities set security_version = security_version + 1
           where id = ${identityId} and security_version = ${expectedSecurityVersion}
@@ -543,9 +544,17 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
       });
     },
 
+    // The version moves with the status, which is the invariant the twin
+    // already held and this store did not: plan 4.3 lists suspension and
+    // deletion alongside a reset as things that invalidate a credential
+    // decision taken before them. Without the bump a suspension only
+    // stopped a password change through the separate status condition, so
+    // the two mechanisms could disagree - and the twin, which bumped, could
+    // not catch the store's condition being removed. One mechanism now.
     async setIdentityStatus(identityId, status, now) {
       const { rows } = await db.execute(sql`
         update auth_identities set status = ${status},
+          security_version = security_version + 1,
           deleted_at = case when ${status} = 'deleted' then ${now.toISOString()}::timestamptz else deleted_at end
         where id = ${identityId} returning *`);
       return rows[0] ? toIdentity(rows[0] as Row) : null;

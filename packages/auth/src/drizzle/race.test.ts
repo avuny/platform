@@ -799,13 +799,20 @@ withDatabase("drizzle store races against Postgres", () => {
       [identityId],
     );
     const sessionId = uuidv7();
-    await client.query(
-      `insert into auth_sessions (
-         id, identity_id, platform, authenticated_at,
-         idle_expires_at, absolute_expires_at, created_at
-       ) values ($1, $2, 'web', now(), now() + interval '1 hour', now() + interval '1 day', now())`,
-      [sessionId, identityId],
-    );
+    // A second session, so the revocation half of "the loser writes
+    // nothing" is actually exercised: with only the caller's session
+    // seeded, the revocation statement updates no rows whichever way the
+    // race goes.
+    const otherSessionId = uuidv7();
+    for (const id of [sessionId, otherSessionId]) {
+      await client.query(
+        `insert into auth_sessions (
+           id, identity_id, platform, authenticated_at,
+           idle_expires_at, absolute_expires_at, created_at
+         ) values ($1, $2, 'web', now(), now() + interval '1 hour', now() + interval '1 day', now())`,
+        [id, identityId],
+      );
+    }
     const event = {
       eventType: "auth.password_changed", outcome: "success" as const,
       subjectIdentityId: identityId, ipAddress: null, userAgent: null,
@@ -836,6 +843,13 @@ withDatabase("drizzle store races against Postgres", () => {
     const version = await client.query(
       "select security_version from auth_identities where id = $1", [identityId]);
     expect(version.rows[0].security_version).toBe(2);
+    // Exactly one revocation: the winner revoked the other session, the
+    // loser revoked nothing.
+    const revoked = await client.query(
+      "select id from auth_sessions where identity_id = $1 and revoked_at is not null",
+      [identityId]);
+    expect(revoked.rows).toHaveLength(1);
+    expect(String(revoked.rows[0].id)).toBe(otherSessionId);
   });
 
   it("refuses the change when the identity is suspended or the caller's session is dead", async () => {
@@ -901,6 +915,51 @@ withDatabase("drizzle store races against Postgres", () => {
       "select count(*)::int as n from auth_sessions where identity_id = $1 and revoked_at is null",
       [identityId]);
     expect(live.rows[0].n).toBe(1);
+  });
+
+  it("moves the security version when the identity's status changes", async () => {
+    // The twin already did this and the store did not, which meant a
+    // service test that suspended through the twin was passing on the
+    // version guard while production refused on the separate status
+    // condition. This case pins the store's half: suspending through
+    // setIdentityStatus moves the version, so a password change holding
+    // the pre-suspension version is refused by the version alone.
+    const store = createDrizzleAuthStore(db as never);
+    const identityId = await seedIdentity(client);
+    await client.query(
+      `insert into auth_password_credentials (identity_id, hash, updated_at)
+       values ($1, 'old-hash', now())`,
+      [identityId],
+    );
+    const keepSessionId = uuidv7();
+    await client.query(
+      `insert into auth_sessions (
+         id, identity_id, platform, authenticated_at,
+         idle_expires_at, absolute_expires_at, created_at
+       ) values ($1, $2, 'web', now(), now() + interval '1 hour', now() + interval '1 day', now())`,
+      [keepSessionId, identityId],
+    );
+
+    const suspended = await store.setIdentityStatus(
+      identityId, "suspended", new Date("2026-12-25T10:40:00Z"));
+    expect(suspended?.securityVersion).toBe(2);
+
+    expect(await store.changePasswordRevokingOthers({
+      identityId,
+      expectedSecurityVersion: 1,
+      hash: "new-hash",
+      keepSessionId,
+      now: new Date("2026-12-25T10:41:00Z"),
+      event: {
+        eventType: "auth.password_changed", outcome: "success",
+        subjectIdentityId: identityId, ipAddress: null, userAgent: null,
+        requestId: null,
+      },
+    })).toBe("version_conflict");
+
+    const password = await client.query(
+      "select hash from auth_password_credentials where identity_id = $1", [identityId]);
+    expect(password.rows[0].hash).toBe("old-hash");
   });
 
   it("serialises concurrent audit appends into one linear chain", async () => {

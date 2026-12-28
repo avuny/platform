@@ -127,6 +127,71 @@ describe("change password (S3 criterion 1)", () => {
   });
 });
 
+describe("the current password check is throttled and audited", () => {
+  it("caps repeated wrong current passwords and audits each attempt", async () => {
+    // Before this the check was neither capped nor always logged: a weak
+    // new password was refused before the check, so even the failure audit
+    // was skipped, and a strong one allowed unlimited guesses at one scrypt
+    // each.
+    const { mem, service } = await setup();
+    const signedIn = await signIn(service);
+
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const wrong = await service.changePassword({
+        accessToken: signedIn.accessToken,
+        currentPassword: "not-the-password",
+        newPassword,
+        ip: null,
+        userAgent: null,
+      });
+      expect(wrong.ok).toBe(false);
+      if (wrong.ok) return;
+      expect(wrong.error).toBe("INVALID_CURRENT_PASSWORD");
+    }
+
+    // The next attempt is refused before any password is verified.
+    const capped = await service.changePassword({
+      accessToken: signedIn.accessToken,
+      currentPassword: password,
+      newPassword,
+      ip: null,
+      userAgent: null,
+    });
+    expect(capped.ok).toBe(false);
+    if (capped.ok) return;
+    expect(capped.error).toBe("TOO_MANY_ATTEMPTS");
+
+    // Five failure audit rows, so an operator can see the attempts.
+    const failures = mem.audit.filter(
+      (event) => event.eventType === "auth.password_changed" && event.outcome === "failure",
+    );
+    expect(failures.length).toBeGreaterThanOrEqual(5);
+  });
+
+  it("audits the weak-password refusal instead of answering it silently", async () => {
+    const { mem, service } = await setup();
+    const signedIn = await signIn(service);
+
+    const weak = await service.changePassword({
+      accessToken: signedIn.accessToken,
+      currentPassword: password,
+      newPassword: "short",
+      ip: null,
+      userAgent: null,
+    });
+    expect(weak.ok).toBe(false);
+    if (weak.ok) return;
+    expect(weak.error).toBe("WEAK_PASSWORD");
+
+    const audited = mem.audit.filter(
+      (event) => event.eventType === "auth.password_changed" &&
+        event.outcome === "failure" &&
+        (event.metadata as { reason?: string } | undefined)?.reason === "weak_password",
+    );
+    expect(audited).toHaveLength(1);
+  });
+});
+
 describe("change password races a concurrent change (service level)", () => {
   it("refuses a change whose version moved between the read and the write", async () => {
     // The version has to be captured before the password check. Read
@@ -173,7 +238,7 @@ describe("change password races a concurrent change (service level)", () => {
     // the new one does not.
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.error).toBe("INVALID_CURRENT_PASSWORD");
+    expect(result.error).toBe("UNAUTHENTICATED");
     const oldSignIn = await service.signIn({
       identifier, password, platform: "web", ip: null, userAgent: null,
     });

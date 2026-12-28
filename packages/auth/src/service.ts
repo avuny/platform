@@ -491,8 +491,32 @@ export function createAuthService(deps: AuthDeps) {
   }): Promise<AuthResult<{ revoked: number }>> {
     const auth = await requireAuth(input.accessToken);
     if (!auth.ok) return auth;
+    const at = now();
+    // The current password is a credential check, so it is throttled and
+    // every failure is audited - the same reservation the sign-in path
+    // uses, keyed on the identity rather than on an identifier, because the
+    // caller is already authenticated and the thing being guessed is the
+    // account password. Without this a session holder had an unlimited,
+    // unlogged oracle: a weak new password was refused before the check, so
+    // even the failure audit was skipped.
+    const ws = windowStart(at);
+    const identityKey = hmacHex(keys.identifierHmacKey, `change-password:${auth.data.identityId}`);
+    const allowed = await store.reserveThrottle(
+      "identifier", identityKey, ws, authPolicy.throttle.identifierCap,
+    );
+    if (!allowed) return fail(AuthErrorCode.TOO_MANY_ATTEMPTS);
     const weak = validatePassword(input.newPassword);
-    if (!weak.ok) return weak;
+    if (!weak.ok) {
+      // The weak-password refusal happens before the check (D-AUTH-05), so
+      // it is audited here rather than left silent.
+      await store.writeAudit({
+        eventType: AuthAuditEvent.PASSWORD_CHANGED, outcome: "failure",
+        subjectIdentityId: auth.data.identityId, sessionId: auth.data.sessionId,
+        ipAddress: input.ip, userAgent: input.userAgent,
+        requestId: input.requestId ?? null, metadata: { reason: "weak_password" },
+      });
+      return weak;
+    }
     // The version is captured BEFORE the password check, which is the whole
     // point of it: plan 4.3 requires the write to be conditional on what was
     // read before the check. Reading it afterwards would let a reset that
@@ -519,7 +543,7 @@ export function createAuthService(deps: AuthDeps) {
       expectedSecurityVersion: identity.securityVersion,
       hash: await hashPassword(input.newPassword),
       keepSessionId: auth.data.sessionId,
-      now: now(),
+      now: at,
       event: {
         eventType: AuthAuditEvent.PASSWORD_CHANGED, outcome: "success",
         subjectIdentityId: auth.data.identityId,
@@ -527,15 +551,26 @@ export function createAuthService(deps: AuthDeps) {
         requestId: input.requestId ?? null,
       },
     });
-    // A version that moved under us means a reset, a suspension or another
-    // change won: this request wrote nothing, so it is refused as a
-    // credential failure rather than reported as a success that did not
-    // happen. A dead caller session is an authentication failure, because
-    // there is no longer a session to answer to.
-    if (outcome === "session_dead") return fail(AuthErrorCode.UNAUTHENTICATED);
-    if (outcome === "version_conflict") {
-      return fail(AuthErrorCode.INVALID_CURRENT_PASSWORD);
+    // A lost race is audited and answered honestly. 403
+    // INVALID_CURRENT_PASSWORD would tell a caller who typed the right
+    // password that it was wrong and leave an operator unable to see that
+    // the change lost; 401 says what happened - the credential this request
+    // was authorised against is no longer current, so sign in again.
+    if (outcome === "session_dead" || outcome === "version_conflict") {
+      await store.writeAudit({
+        eventType: AuthAuditEvent.PASSWORD_CHANGED, outcome: "failure",
+        subjectIdentityId: auth.data.identityId, sessionId: auth.data.sessionId,
+        ipAddress: input.ip, userAgent: input.userAgent,
+        requestId: input.requestId ?? null,
+        metadata: {
+          reason: outcome === "session_dead" ? "session_dead" : "version_conflict",
+        },
+      });
+      return fail(AuthErrorCode.UNAUTHENTICATED);
     }
+    // The attempt succeeded, so its reservation is given back: a correct
+    // password must not count against a cap that exists for wrong ones.
+    await store.releaseThrottle("identifier", identityKey, ws);
     return ok(outcome);
   }
 

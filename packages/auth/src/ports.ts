@@ -163,12 +163,12 @@ export interface AuthStore {
    * loser cannot revoke the winner's sessions.
    *
    * The same transaction re-checks two things the authorisation step
-   * cannot: that the identity is still active (suspension does not bump
-   * the version, so the version alone does not catch it) and that the
-   * caller's own session is still live and unexpired. Either failing
-   * writes nothing and returns "session_dead", so a request that raced a
-   * suspension or a sign-out-all cannot leave a password or an audit row
-   * behind for a caller who no longer exists.
+   * cannot: that the caller's own session is still live and unexpired
+   * ("session_dead") and that the identity is still active (folded into
+   * the conditional bump, so an inactive identity answers
+   * "version_conflict"). Either failing writes nothing, so a request that
+   * raced a suspension or a sign-out-all cannot leave a password or an
+   * audit row behind for a caller who no longer exists.
    *
    * The caller's own session survives a successful change: changing a
    * password should not sign the person out of the device they are using.
