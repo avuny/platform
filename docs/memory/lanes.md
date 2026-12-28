@@ -1,6 +1,6 @@
 # Lanes
 
-Dated 2026-12-27 06:10 EET (was 2026-12-26 07:07 EET). Live
+Dated 2026-12-27 21:10 EET (was 16:10 EET). Live
 assignments are on Fleet Sync #226; this file is the roster shape
 and current trains at that snapshot.
 Roster home is `.agents/roles/ROSTER.md`.
@@ -54,14 +54,21 @@ assignment is on Fleet Sync #226, which wins over this file.
 - 005/025/033: reviewer queues (#68/#40/#19); #179 `ec9250a9`
   ready/clean/green, capture-held (decision 1), all earlier
   records void by head moves, fresh dual records owed at the
-  captures. 27 Dec presses, read from `merged_by`: 005 on
-  #230/#236/#237/#238/#239/#240/#245/#247, 025 on #234/#244,
-  033 on #229/#175/#241/#243. Sampled re-review audits 16:10.
+  captures. 27 Dec presses, read from `merged_by` per PR:
+  005 on #230/#236/#237/#238/#239/#240/#245/#247/#248/#249/
+  #250/#254/#265, 025 on #234/#244, 033 on #229/#175/#241/
+  #243/#251/#252/#253/#266/#267 — twenty-four presses for
+  twenty-four merges. `dev` red at `6f3e1fb6`, green at
+  `84020ab6` (#254) and at `35c11653` (#267) now. #255-#264
+  are ready but held with no review seats until decision 16 is
+  confirmed in Khaled's own voice; the 20:42 undraft rested on
+  a board post quoting him, and a relay is not his voice.
 - 009: #202 and #219 closed 26 Dec on merged-tree evidence;
-  #224, #237 `0289c328`, #238 `04956c5f` and #239 `0a94cb9c`
+  #224, #237 `0289c328`, #238 `04956c5f`, #239 `0a94cb9c`,
+  #248 `dcbff25f` and #265 `046e82c4` (press 005, 16:21:38)
   all merged and verified on their merged trees. Current train:
-  docs-currency re-audit against `e632cc46`, PR **#248 open**
-  at `62c5e60e`, merged+closed target 21:10 EET (039 + 005).
+  fourth docs-currency pass against live `dev` `35c11653`, PR
+  28 Dec 02:10 EET, merged+closed same cycle (039 + 005).
   Gate: dual exact-head records plus green CI; Codex advisory.
 - 011: #190, #230 `17da700`, #240 `7871487f` and #247
   `e632cc46` merged; #10 criterion 6 schema half proven, tally
