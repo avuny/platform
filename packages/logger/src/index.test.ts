@@ -621,6 +621,26 @@ describe("phone recipients + projection budget + numeric coercion (#292 delta ga
     expect(entry.bigObject["[truncated]"]).toBe(true)
   })
 
+  it("bounds Map iteration when non-string keys come first", () => {
+    const { lines, log } = capture()
+    // Gate P2: counting only projected string keys let a Map of
+    // arbitrarily many non-string keys iterate unbounded. Every
+    // entry examined now counts toward the candidate budget, so
+    // iteration stops with a truncation marker and a string key
+    // past the budget is never visited or projected.
+    const hostile = new Map<unknown, unknown>()
+    hostile.set("early", 1)
+    for (let i = 0; i < 5000; i += 1) hostile.set({ i }, i)
+    hostile.set("late", 2)
+    log.info({ hostile }, "bounded map candidates")
+    const entry = JSON.parse(lines[0])
+    expect(entry.hostile.early).toBe(1)
+    expect(entry.hostile["[truncated]"]).toBe(true)
+    expect(entry.hostile.late).toBeUndefined()
+    expect(Object.keys(entry.hostile)).toHaveLength(2)
+    expect(lines[0]).not.toContain("late")
+  })
+
 it("stops enumerating descriptors at the cap, not after the whole object", () => {
     const { lines, log } = capture()
     // Work-bound proof (gate P2): a Proxy counts every

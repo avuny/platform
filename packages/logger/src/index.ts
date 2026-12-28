@@ -260,7 +260,17 @@ function projectValue(
     // Intrinsic iteration: an overridden entries/Symbol.iterator
     // on a subclass instance must never run during logging.
     let mapItems = 0
+    let examined = 0
     for (const [key, entry] of Map.prototype.entries.call(value)) {
+      // Every entry examined counts toward the candidate budget
+      // before key-type filtering (gate P2): counting only
+      // projected string keys let a Map of arbitrarily many
+      // non-string keys iterate unbounded on the request path.
+      if (examined >= MAX_CANDIDATE_KEYS) {
+        out["[truncated]"] = true
+        break
+      }
+      examined += 1
       // Non-string keys are dropped, never coerced: String(key)
       // would invoke attacker-controlled toString/Symbol.toPrimitive
       // during logging (gate F-3).
