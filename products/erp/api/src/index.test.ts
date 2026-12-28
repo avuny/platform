@@ -50,3 +50,15 @@ describe("Worker entry (createWorkerApp)", () => {
     expect(Object.keys(body.paths)).toContain("/auth/sign-up");
   });
 });
+
+// #310: the composition root passes a logger today, and this case
+// pins that wiring at the real entry. The bite is the factory case in
+// app.test.ts - this one proves the deployed root keeps the guarantee.
+describe("Worker entry request id (#310)", () => {
+  it("responses from the real composition root carry a request id", async () => {
+    const { app } = createWorkerApp(validEnv);
+    const res = await app.request("/health");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-request-id")).toBeTruthy();
+  });
+});
