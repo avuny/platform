@@ -35,6 +35,11 @@ const changePasswordRoute = createRoute({
     401: errorResponse("Authentication required"),
     403: errorResponse("Current password wrong, or origin not allowed"),
     422: errorResponse("Weak password"),
+    // The current-password check is throttled, so this operation can answer
+    // 429 like sign-in does. It has to be declared: an undeclared status
+    // never reaches the OpenAPI document, and then the generated client has
+    // no shape for a refusal the service actually returns.
+    429: errorResponse("Too many attempts"),
   },
 });
 

@@ -28,6 +28,7 @@ import type {
   ChangePassword401,
   ChangePassword403,
   ChangePassword422,
+  ChangePassword429,
   ChangePasswordBody,
   GetMe200,
   GetMe401,
@@ -249,10 +250,15 @@ export type changePasswordResponse422 = {
   status: 422
 }
 
+export type changePasswordResponse429 = {
+  data: ChangePassword429
+  status: 429
+}
+
 export type changePasswordResponseSuccess = (changePasswordResponse200) & {
   headers: Headers;
 };
-export type changePasswordResponseError = (changePasswordResponse401 | changePasswordResponse403 | changePasswordResponse422) & {
+export type changePasswordResponseError = (changePasswordResponse401 | changePasswordResponse403 | changePasswordResponse422 | changePasswordResponse429) & {
   headers: Headers;
 };
 
@@ -286,7 +292,7 @@ export const changePassword = async (changePasswordBody?: ChangePasswordBody, op
 
 export const getChangePasswordMutationKey = () => ['changePassword'] as const;
 
-export const getChangePasswordMutationOptions = <TError = ChangePassword401 | ChangePassword403 | ChangePassword422,
+export const getChangePasswordMutationOptions = <TError = ChangePassword401 | ChangePassword403 | ChangePassword422 | ChangePassword429,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changePassword>>, TError,ChangePasswordMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
 ): UseMutationOptions<Awaited<ReturnType<typeof changePassword>>, TError,ChangePasswordMutationVariables, TContext> => {
 
@@ -315,11 +321,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type ChangePasswordMutationResult = NonNullable<Awaited<ReturnType<typeof changePassword>>>
     export type ChangePasswordMutationBody = ChangePasswordBody | undefined
-    export type ChangePasswordMutationError = ChangePassword401 | ChangePassword403 | ChangePassword422
+    export type ChangePasswordMutationError = ChangePassword401 | ChangePassword403 | ChangePassword422 | ChangePassword429
     export type ChangePasswordMutationVariables = {data?: ChangePasswordBody}
 
     /** @summary Change the caller's password and revoke the other sessions */
-export const useChangePassword = <TError = ChangePassword401 | ChangePassword403 | ChangePassword422,
+export const useChangePassword = <TError = ChangePassword401 | ChangePassword403 | ChangePassword422 | ChangePassword429,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changePassword>>, TError,ChangePasswordMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof changePassword>>,

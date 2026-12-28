@@ -94,6 +94,29 @@ describe("PATCH /auth/password", () => {
     expect(((await weak.json()) as { error: string }).error).toBe("WEAK_PASSWORD");
   });
 
+  it("answers 429 once the current-password attempts are capped", async () => {
+    // The service throttles this check, so the route can return 429 and the
+    // OpenAPI document has to carry it. Five wrong attempts fill the cap;
+    // the sixth is refused before any verify, whatever password it carries.
+    const { app } = await setup();
+    const signedIn = await signIn(app);
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const wrong = await change(
+        app,
+        { currentPassword: "not-the-password", newPassword },
+        { origin, authorization: `Bearer ${signedIn.accessToken}` },
+      );
+      expect(wrong.status).toBe(403);
+    }
+    const capped = await change(
+      app,
+      { currentPassword: password, newPassword },
+      { origin, authorization: `Bearer ${signedIn.accessToken}` },
+    );
+    expect(capped.status).toBe(429);
+    expect(((await capped.json()) as { error: string }).error).toBe("TOO_MANY_ATTEMPTS");
+  });
+
   it("returns the revoked count and leaves the caller signed in", async () => {
     const { app } = await setup();
     const first = await signIn(app);

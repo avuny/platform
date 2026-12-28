@@ -12,6 +12,8 @@ export * from './changePassword403.ts';
 export * from './changePassword403Error.ts';
 export * from './changePassword422.ts';
 export * from './changePassword422Error.ts';
+export * from './changePassword429.ts';
+export * from './changePassword429Error.ts';
 export * from './changePasswordBody.ts';
 export * from './getMe200.ts';
 export * from './getMe401.ts';
