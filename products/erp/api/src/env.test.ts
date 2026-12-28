@@ -180,3 +180,37 @@ describe("keyring secrets (#162 cure, delta 199 names)", () => {
     ).toThrow(/ACCESS_TOKEN_SECRET/);
   });
 });
+
+describe("dispatcher invoke secret (#140 decision 7)", () => {
+  it("is optional: unset parses and disables the endpoint", () => {
+    expect(parseEnv(validProd).dispatcherInvokeSecret).toBeUndefined();
+  });
+
+  it("parses a distinct >=32 char secret", () => {
+    const config = parseEnv({
+      ...validProd,
+      DISPATCHER_INVOKE_SECRET: "dispatcher-invoke-secret-0123456789",
+    });
+    expect(config.dispatcherInvokeSecret).toBe(
+      "dispatcher-invoke-secret-0123456789",
+    );
+  });
+
+  it("refuses a short, reused or placeholder secret, naming it", () => {
+    expect(() =>
+      parseEnv({ ...validProd, DISPATCHER_INVOKE_SECRET: "short" }),
+    ).toThrow(/DISPATCHER_INVOKE_SECRET/);
+    expect(() =>
+      parseEnv({
+        ...validProd,
+        DISPATCHER_INVOKE_SECRET: validProd.ACCESS_TOKEN_SECRET,
+      }),
+    ).toThrow(/DISPATCHER_INVOKE_SECRET must be distinct/);
+    expect(() =>
+      parseEnv({
+        ...validProd,
+        DISPATCHER_INVOKE_SECRET: "changeme-changeme-changeme-changeme",
+      }),
+    ).toThrow(/DISPATCHER_INVOKE_SECRET/);
+  });
+});

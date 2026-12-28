@@ -12,7 +12,8 @@ happen, however fast it was.
 
 ## 0. Before opening the diff
 
-1. Re-read Fleet Sync #6 latest comments: queue order, holds,
+1. Interim until structured state exists (`55-state.md`):
+   re-read Fleet Sync #226 latest comments: queue order, holds,
    coordinator assignments, sensitive flag. A hold stops the
    review; pressing over it is never the reviewer's call.
 2. Confirm you are eligible: not the author, not the lane owner,
@@ -211,46 +212,73 @@ re-review will check.
 Merge only when all hold, re-checked minutes before pressing:
 the exact-head records the PR's risk tier requires (table
 below; each record valid under step 8), CI green on that
-head, no hold on #6, queue order respected, sensitive second
-record present, external P0/P1 cured and P2 owned/waived
-(step 7), author is not you — the author never merges their
-own PR. A new head voids prior records. Then merge, post
-merged + head + issue-closure owner on #6.
+head, no hold on Fleet Sync #226 (#6 frozen), queue order
+respected, sensitive second record present, external P0/P1
+cured and P2 owned/waived (step 7), `dev` left
+staging-releasable (branch state defined in
+`docs/quality-gates.md`; the gate lives here), author is
+not you — the author never merges their own PR. A new head
+voids prior records. Then merge, post merged + head +
+issue-closure owner on #226.
 
 ### Risk tiers T0–T3 (approved, decision 16)
 
-Approved by Khaled (decision 16, 2026-12-27 20:40 EET);
-effective on landing (merge order #256, #257 before #255,
-then #258–#264). This file is the sole binding home for
-review, so the tier table
-lives here and nowhere else; other files point here.
-Exact-head and author rules are the ones already stated
-above (step 0.3, step 8, and this section) and apply at
-every tier — they are not restated per tier.
+Approved by Khaled, own voice 2026-12-27 21:23 EET
+(decision 16; the 20:40 EET relay is history, not the
+ruling of record); effective on landing (OS train
+#255–#264 in order). This file is the sole binding home
+for review, so the tier table lives here and nowhere
+else; other files point here. Exact-head and author rules
+above (step 0.3, step 8, this section) apply at every
+tier — they are not restated per tier.
 
 | Tier | Change class | Gate |
 |---|---|---|
-| T0 | Docs, comments, generated files | CI green, auto-merge eligible |
+| T0 | Non-normative docs/comments only, in non-sensitive, non-gate paths | CI green, auto-merge eligible (arming rule below) |
 | T1 | Ordinary code, tests, UI | CI green + 1 independent exact-head review |
-| T2 | Auth, schema/migrations, money, tenancy/isolation, deploy config, secrets handling | CI green + 2 independent exact-head reviews + negative/mutation evidence where practical |
-| T3 | Gate/rule/charter changes | T2 + owner approval |
+| T2 | Auth, schema/migrations, money, tenancy/isolation, deploy config, secrets handling, dependencies/lockfile | CI green + 2 independent exact-head reviews + negative/mutation evidence (mandatory for guard-wiring per step 12; otherwise named not-verified with why) |
+| T3 | Gate/rule/charter changes: `.agents/rules/`, `.agents/skills/`, `.agents/roles/`, `.agents/workflows/`, decision records, `docs/quality-gates.md`, `.github/workflows/**`, `.github/CODEOWNERS`, branch-protection/settings changes | T2 + owner approval |
+
+**Classifier (no self-classification bypass):** classify
+every changed path, then the PR takes the **highest** tier
+any path earns — mixed PRs are never averaged down. The
+author's stated tier is a claim; the reviewer/coordinator
+confirms it, and doubt classifies up. Normative docs
+(rules, skills, roles, workflows, decisions, gates) are
+T3, never T0, however small the edit. Generated files
+take the tier of their source/generator and are never T0
+on their own. Comment-only edits keep the tier of the
+path they sit in (comment in auth = T2). Workflow,
+CODEOWNERS and settings changes are T3 because they can
+weaken CI or the gate itself. Dependency/lockfile changes
+are T2 (supply chain). A path class not named here
+defaults to T1, or higher if a reviewer names a sensitive
+surface — never T0 by default.
+
+**Auto-merge arming (T0):** eligibility is not exemption.
+Only a non-author may arm auto-merge, and only after the
+section-9 checks above pass on the exact head (no hold on
+#226, queue order, external P0/P1 cured, P2 owned/waived,
+staging-releasable). The author arming auto-merge on their
+own PR is author-merging in effect and is prohibited at
+every tier. No T0 exemption from hold/queue/external
+checks exists.
 
 **Conflict, resolved:** T0 auto-merge and the T1 single
 record supersede the former dual-records-on-every-PR,
 no-auto-merge gate, which now applies only where the table
 requires two records (T2/T3). Khaled's approval of the
-operating system (decision 16, 2026-12-27 20:40 EET)
-supersedes D-0009's rejection of risk-tiering docs to one
-review ("dual records stay", revisit 2027-01-02 with queue
-evidence); the table is binding effective on landing
-(merge order #256, #257 before #255, then #258–#264).
-D-0009's other
-deferrals stand: CODEOWNERS-required review (revisit
-2027-02-01 or when an org with teams exists) and merge queue
-(revisit 2027-01-20). Auto-merge eligibility is approved,
-but enabling the auto-merge setting is an owner settings
-action for Khaled: this table does not claim the setting is
-enabled, and nothing auto-merges in the platform until
+operating system (decision 16, own voice 2026-12-27
+21:23 EET) supersedes D-0009's rejection of risk-tiering
+docs to one review ("dual records stay", revisit
+2027-01-02 with queue evidence); the table is binding
+effective on landing. D-0009's other deferrals stand:
+CODEOWNERS-required review (revisit 2027-02-01 or when an
+org with teams exists) and merge queue (revisit
+2027-01-20). Auto-merge eligibility is approved, but
+enabling the auto-merge setting is an owner settings
+action for Khaled: this table does not claim the setting
+is enabled, and nothing auto-merges in the platform until
 Khaled enables it and the enabled state is API-verified.
 
 ## 10. Escaped-defect audit and weekly comparison
@@ -260,7 +288,7 @@ Khaled enables it and the enabled state is API-verified.
   otherwise at least five, chosen after merging, not announced
   before): exact head merged, CI green at merge, verdict
   checklist complete, criteria proof real, migration comparison
-  true. Results published on Fleet Sync #6. An escaped defect is
+  true. Results published on Fleet Sync #226. An escaped defect is
   named with the reviewer, the missed check, and a cure issue —
   the pattern, not the person, is fixed; the cure is added as a
   checklist element or example in this same file, nowhere else.
@@ -271,7 +299,7 @@ Khaled enables it and the enabled state is API-verified.
   external verdicts linked, finding overlap / fleet-only /
   external-only split P0/P1/P2, false positives both sides,
   cure cycles, ready-to-merge time, parallel-vs-delay timing.
-  Metrics line on Fleet Sync #6; coordinator reports metrics to
+  Metrics line on Fleet Sync #226; coordinator reports metrics to
   Khaled in chat. A proven new miss class gets a same-cycle
   enhancement PR amending only this file, each change citing
   the baseline finding(s); no proven miss, no invented edits.
