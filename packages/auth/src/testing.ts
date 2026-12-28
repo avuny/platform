@@ -192,6 +192,26 @@ export function createMemoryAuthStore(deps: {
       }
       return live.length;
     },
+    // S3: the in-memory twin of the guarded removal. It is synchronous, so
+    // the count and the delete cannot interleave and the parallel case the
+    // race suite exercises cannot arise here - which is why the proof of
+    // the guard lives in the drizzle race suite, not in this file.
+    async removeIdentifierGuarded({ identityId, identifierId, event }) {
+      const index = identifiers.findIndex(
+        (i) => i.id === identifierId && i.identityId === identityId,
+      );
+      if (index === -1) return "missing";
+      const target = identifiers[index];
+      if (target.verifiedAt) {
+        const live = identifiers.filter(
+          (i) => i.identityId === identityId && i.verifiedAt !== null,
+        );
+        if (live.length <= 1) return "last";
+      }
+      audit.push(event);
+      identifiers.splice(index, 1);
+      return "removed";
+    },
     async setIdentityStatus(identityId, status) {
       const i = identities.get(identityId);
       if (!i) return null;

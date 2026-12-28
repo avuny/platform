@@ -663,6 +663,64 @@ withDatabase("drizzle store races against Postgres", () => {
     expect(found?.identity.lastActiveAt).toBeInstanceOf(Date);
   });
 
+  it("keeps the last verified identifier when two removals race", async () => {
+    // The S3 criterion: the last sign-in method cannot be removed under
+    // parallel requests. Two verified identifiers, two concurrent
+    // removals, one per identifier. Without the per-identity advisory
+    // lock both transactions read a count of two under READ COMMITTED and
+    // both delete, leaving the identity with no way to sign in - so
+    // removing the lock from removeIdentifierGuarded must make this fail
+    // with two "removed" and zero rows left.
+    const store = createDrizzleAuthStore(db as never);
+    const identityId = await seedIdentity(client);
+    const ids = [uuidv7(), uuidv7()];
+    for (const [index, id] of ids.entries()) {
+      await client.query(
+        `insert into auth_identity_identifiers
+           (id, identity_id, type, value_normalised, is_primary, verified_at)
+         values ($1, $2, 'email', $3, $4, now())`,
+        [id, identityId, `race-${index}@example.com`, index === 0],
+      );
+    }
+
+    const event = {
+      eventType: "auth.identifier_removed", outcome: "success" as const,
+      subjectIdentityId: identityId, ipAddress: null, userAgent: null,
+      requestId: null,
+    };
+    const outcomes = await Promise.all(
+      ids.map((identifierId) =>
+        store.removeIdentifierGuarded({ identityId, identifierId, event })),
+    );
+
+    // Exactly one removal wins; the other is refused as the last method.
+    expect(outcomes.filter((o) => o === "removed")).toHaveLength(1);
+    expect(outcomes.filter((o) => o === "last")).toHaveLength(1);
+
+    const left = await client.query(
+      "select id from auth_identity_identifiers where identity_id = $1",
+      [identityId],
+    );
+    expect(left.rows).toHaveLength(1);
+
+    // One audit row, for the one removal that happened.
+    const audited = await client.query(
+      "select count(*)::int as n from auth_audit_events where event_type = 'auth.identifier_removed'",
+    );
+    expect(audited.rows[0].n).toBe(1);
+
+    // And with one left, a further removal is refused and the row stays.
+    const remaining = String(left.rows[0].id);
+    expect(await store.removeIdentifierGuarded({
+      identityId, identifierId: remaining, event,
+    })).toBe("last");
+    const after = await client.query(
+      "select count(*)::int as n from auth_identity_identifiers where identity_id = $1",
+      [identityId],
+    );
+    expect(after.rows[0].n).toBe(1);
+  });
+
   it("serialises concurrent audit appends into one linear chain", async () => {
     // Two properties, both checked here because either one alone passes
     // for a broken chain:

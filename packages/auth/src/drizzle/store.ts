@@ -444,6 +444,48 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
       });
     },
 
+    // S3 criterion: the last verified identifier cannot be removed under
+    // parallel requests. Two mechanisms, because one is not enough:
+    //
+    // - The per-identity advisory lock serialises the decision. Without
+    //   it, two concurrent removals of two identifiers each read a count
+    //   of two under READ COMMITTED and both delete, leaving none - the
+    //   classic lost update, and exactly what the criterion forbids.
+    // - The delete is still conditional on the id and the identity, so a
+    //   row that vanished between the read and the delete answers
+    //   "missing" rather than being audited as removed.
+    //
+    // The audit row is written in the same transaction as the delete, so
+    // a failed audit cannot leave a removal with no evidence, and an
+    // unverified identifier can still be removed when it is the last one
+    // - it is not a sign-in method, so the rule does not reach it.
+    async removeIdentifierGuarded({ identityId, identifierId, event }) {
+      return db.transaction(async (tx) => {
+        await tx.execute(sql`
+          select pg_advisory_xact_lock(hashtextextended(${"identifier:" + identityId}, 0))`);
+        const target = await tx.execute(sql`
+          select verified_at from auth_identity_identifiers
+          where id = ${identifierId} and identity_id = ${identityId} limit 1`);
+        const row = target.rows[0] as Row | undefined;
+        if (!row) return "missing";
+        if (row.verified_at !== null) {
+          const live = await tx.execute(sql`
+            select count(*)::int as live from auth_identity_identifiers
+            where identity_id = ${identityId} and verified_at is not null
+              and tombstoned_until is null`);
+          const liveCount = Number((live.rows[0] as Row).live ?? 0);
+          if (liveCount <= 1) return "last";
+        }
+        const deleted = await tx.execute(sql`
+          delete from auth_identity_identifiers
+          where id = ${identifierId} and identity_id = ${identityId}
+          returning id`);
+        if (deleted.rows.length === 0) return "missing";
+        await writeAudit(tx as never, event);
+        return "removed";
+      });
+    },
+
     async setIdentityStatus(identityId, status, now) {
       const { rows } = await db.execute(sql`
         update auth_identities set status = ${status},
