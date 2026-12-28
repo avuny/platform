@@ -21,12 +21,15 @@ export class ApiError extends Error {
   readonly messageKey: string;
   readonly status?: number;
   readonly fieldErrors?: Record<string, ApiFieldError>;
+  /** Seconds from a valid `Retry-After` header (429/503), if sent. */
+  readonly retryAfterSeconds?: number;
 
   constructor(init: {
     code: string;
     messageKey?: string;
     status?: number;
     fieldErrors?: Record<string, ApiFieldError>;
+    retryAfterSeconds?: number;
   }) {
     super(init.code);
     this.name = "ApiError";
@@ -34,6 +37,7 @@ export class ApiError extends Error {
     this.messageKey = init.messageKey ?? init.code;
     this.status = init.status;
     this.fieldErrors = init.fieldErrors;
+    this.retryAfterSeconds = init.retryAfterSeconds;
   }
 }
 
@@ -77,8 +81,29 @@ function fieldErrorsFromRecord(
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
+/**
+ * Parse a `Retry-After` header (RFC 9110): delta-seconds or
+ * HTTP-date. Invalid values are ignored (undefined), never throw;
+ * a past date clamps to 0.
+ */
+export function parseRetryAfter(
+  header: string | null | undefined,
+  now: number = Date.now(),
+): number | undefined {
+  if (!header) return undefined;
+  const value = header.trim();
+  if (/^\d+$/.test(value)) return Number(value);
+  const at = Date.parse(value);
+  if (Number.isNaN(at)) return undefined;
+  return Math.max(0, Math.ceil((at - now) / 1000));
+}
+
 /** Normalise any thrown/wire value into an ApiError. Never throws. */
-export function parseApiError(value: unknown, status?: number): ApiError {
+export function parseApiError(
+  value: unknown,
+  status?: number,
+  retryAfterSeconds?: number,
+): ApiError {
   if (value instanceof ApiError) return value;
   if (isRecord(value)) {
     const code =
@@ -90,9 +115,10 @@ export function parseApiError(value: unknown, status?: number): ApiError {
       fieldErrors:
         fieldErrorsFromRecord(value.fieldErrors) ??
         fieldErrorsFromValidation(value.errors),
+      retryAfterSeconds,
     });
   }
-  return new ApiError({ code: "UNKNOWN_ERROR", status });
+  return new ApiError({ code: "UNKNOWN_ERROR", status, retryAfterSeconds });
 }
 
 export const isApiError = (value: unknown): value is ApiError =>

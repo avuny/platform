@@ -4,7 +4,7 @@
 // Native hosts from one implementation. Hosts inject base URL,
 // token provider and locale; screens never see this module — only
 // a surface's *-api.ts wrappers import the generated client.
-import { ApiError, parseApiError } from "./errors.js";
+import { ApiError, parseApiError, parseRetryAfter } from "./errors.js";
 
 export interface FetchMutatorOptions {
   /** e.g. "/api" same-origin proxy (web) or absolute origin (mobile). */
@@ -39,19 +39,6 @@ function withParams(url: string, params?: Record<string, unknown>): string {
   }
   const qs = search.toString();
   return qs ? `${url}${url.includes("?") ? "&" : "?"}${qs}` : url;
-}
-
-/** Books `{ success, data }` envelope: unwrap success, throw failure. */
-function unwrap(body: unknown, status: number): unknown {
-  if (
-    typeof body === "object" && body !== null &&
-    "success" in body && typeof (body as { success: unknown }).success === "boolean"
-  ) {
-    const envelope = body as { success: boolean; data?: unknown };
-    if (envelope.success) return envelope.data;
-    throw parseApiError(body, status);
-  }
-  return body;
 }
 
 export function createFetchMutator(options: FetchMutatorOptions) {
@@ -104,7 +91,17 @@ export function createFetchMutator(options: FetchMutatorOptions) {
     } catch {
       body = undefined;
     }
-    if (!response.ok) throw parseApiError(body, response.status);
-    return unwrap(body, response.status) as T;
+    if (!response.ok) {
+      throw parseApiError(
+        body,
+        response.status,
+        parseRetryAfter(response.headers.get("retry-after")),
+      );
+    }
+    // No success-sniffing unwrap (#285): the wire body is the domain
+    // payload, returned intact even when it carries `success: true`.
+    // Generated response types describe the raw body; error shapes
+    // are decided by HTTP status above, never by body sniffing.
+    return body as T;
   };
 }

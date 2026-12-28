@@ -2,9 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "./errors.js";
 import { createFetchMutator } from "./mutator.js";
 
-const jsonResponse = (body: unknown, status = 200) =>
+const jsonResponse = (
+  body: unknown,
+  status = 200,
+  headers: Record<string, string> = {},
+) =>
   new Response(JSON.stringify(body), {
-    status, headers: { "content-type": "application/json" },
+    status, headers: { "content-type": "application/json", ...headers },
   });
 
 describe("createFetchMutator", () => {
@@ -37,12 +41,16 @@ describe("createFetchMutator", () => {
     expect(new Headers(init.headers).get("authorization")).toBe("Bearer tok");
   });
 
-  it("unwraps success envelope, throws ApiError on error wire shape", async () => {
+  it("returns a domain { success: true } body intact, throws ApiError on error wire shape", async () => {
     const ok = createFetchMutator({
       baseUrl: "/api",
-      fetchImpl: (async () => jsonResponse({ success: true, data: { id: 1 } })) as typeof fetch,
+      fetchImpl: (async () =>
+        jsonResponse({ success: true, data: { id: 1 } })) as typeof fetch,
     });
-    await expect(ok({ url: "/things" })).resolves.toEqual({ id: 1 });
+    // No success-sniffing unwrap (#285): body is the payload as sent.
+    await expect(ok({ url: "/things" })).resolves.toEqual({
+      success: true, data: { id: 1 },
+    });
 
     const bad = createFetchMutator({
       baseUrl: "/api",
@@ -52,6 +60,32 @@ describe("createFetchMutator", () => {
     await expect(bad({ url: "/auth/me" })).rejects.toMatchObject({
       code: "UNAUTHENTICATED", messageKey: "auth:errors.UNAUTHENTICATED", status: 401,
     });
+  });
+
+  it("surfaces Retry-After on ApiError: seconds, HTTP-date, invalid ignored", async () => {
+    const limited = (headers: Record<string, string>) =>
+      createFetchMutator({
+        baseUrl: "/api",
+        fetchImpl: (async () =>
+          jsonResponse({ error: "RATE_LIMITED" }, 429, headers)) as typeof fetch,
+      });
+    await expect(
+      limited({ "retry-after": "30" })({ url: "/x" }),
+    ).rejects.toMatchObject({ status: 429, retryAfterSeconds: 30 });
+
+    const at = new Date(Date.now() + 90_000).toUTCString();
+    const dated = await limited({ "retry-after": at })({ url: "/x" }).catch(
+      (e: unknown) => e,
+    );
+    expect(dated).toBeInstanceOf(ApiError);
+    expect((dated as ApiError).retryAfterSeconds).toBeGreaterThanOrEqual(88);
+    expect((dated as ApiError).retryAfterSeconds).toBeLessThanOrEqual(90);
+
+    const invalid = await limited({ "retry-after": "soon" })({
+      url: "/x",
+    }).catch((e: unknown) => e);
+    expect(invalid).toBeInstanceOf(ApiError);
+    expect((invalid as ApiError).retryAfterSeconds).toBeUndefined();
   });
 
   it("network failure is NETWORK_ERROR; abort passes through; 204 is undefined", async () => {
