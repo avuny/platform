@@ -8,11 +8,11 @@ Slice: … enables …
 
 ## Tier
 <!-- Tier definitions and gates: sole home is "Risk tiers
-     T0-T3" in .agents/skills/review/SKILL.md §9 (landing in
-     #260, next in merge order). Point there; do not copy tier
-     text here. Interim, until #260 lands: the §9 dual-records
-     gate applies to every PR and the coordinator confirms the
-     tier — no self-tiering against a home without tiers. -->
+     T0-T3" in .agents/skills/review/SKILL.md §9 (landed with
+     the OS train, #260 merged 28 Dec 2026). Point there; do
+     not copy tier text here. Classify every changed path;
+     the PR takes the highest tier any path earns, and the
+     reviewer/coordinator confirms it — doubt classifies up. -->
 Tier: T?
 
 ## Exact head
