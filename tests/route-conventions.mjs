@@ -27,6 +27,52 @@ export const EXPECTED_DEBT = [
   "products/erp/api/src/modules/auth/hono-routes/get-me.route.ts",
 ]
 
+/**
+ * Drop `//` and block comments, keeping string and template contents intact,
+ * before any rule is applied. Without this a comment can satisfy a rule
+ * (`// declared with jsonOk("...")`) or trip one (`// requestId is unset
+ * here`), which would make the guard report on prose instead of code.
+ */
+export function stripComments(source) {
+  let out = ""
+  let quote = null
+  let i = 0
+  while (i < source.length) {
+    const ch = source[i]
+    const next = source[i + 1]
+    if (quote) {
+      if (ch === "\\") {
+        out += ch + (next ?? "")
+        i += 2
+        continue
+      }
+      if (ch === quote) quote = null
+      out += ch
+      i += 1
+      continue
+    }
+    if (ch === '"' || ch === "'" || ch === "`") {
+      quote = ch
+      out += ch
+      i += 1
+      continue
+    }
+    if (ch === "/" && next === "/") {
+      while (i < source.length && source[i] !== "\n") i += 1
+      continue
+    }
+    if (ch === "/" && next === "*") {
+      i += 2
+      while (i < source.length && !(source[i] === "*" && source[i + 1] === "/")) i += 1
+      i += 2
+      continue
+    }
+    out += ch
+    i += 1
+  }
+  return out
+}
+
 const RULES = [
   {
     id: "inline-schema",
@@ -134,7 +180,7 @@ export function checkRouteConventions({
       debt.push(file)
       continue
     }
-    const source = read(file)
+    const source = stripComments(read(file))
     for (const rule of RULES) {
       if (rule.test(source)) {
         violations.push({ rule: rule.id, file, detail: rule.why })
