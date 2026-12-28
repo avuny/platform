@@ -95,12 +95,15 @@ const MONTHS: Record<string, number> = {
   Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5,
   Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11,
 };
-const IMF_FIXDATE =
-  /^[A-Z][a-z]{2}, (\d{2}) ([A-Z][a-z]{2}) (\d{4}) (\d{2}):(\d{2}):(\d{2}) GMT$/;
+const WEEKDAY_SHORT = "(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)";
+const IMF_FIXDATE = new RegExp(
+  `^${WEEKDAY_SHORT}, (\\d{2}) ([A-Z][a-z]{2}) (\\d{4}) (\\d{2}):(\\d{2}):(\\d{2}) GMT$`,
+);
 const RFC_850 =
-  /^[A-Z][a-z]+, (\d{2})-([A-Z][a-z]{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2}) GMT$/;
-const ASCTIME =
-  /^[A-Z][a-z]{2} ([A-Z][a-z]{2}) ([ \d]\d) (\d{2}):(\d{2}):(\d{2}) (\d{4})$/;
+  /^(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (\d{2})-([A-Z][a-z]{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2}) GMT$/;
+const ASCTIME = new RegExp(
+  `^${WEEKDAY_SHORT} ([A-Z][a-z]{2}) ([ \\d]\\d) (\\d{2}):(\\d{2}):(\\d{2}) (\\d{4})$`,
+);
 
 function utcMillis(
   year: number, monthName: string, day: number,
@@ -132,7 +135,15 @@ function parseHttpDate(value: string, now: number): number | undefined {
     let year = 2000 + +m[3];
     const candidate = utcMillis(year, m[2], +m[1], +m[4], +m[5], +m[6]);
     if (candidate === undefined) return undefined;
-    if (candidate - now > 50 * 365.25 * 24 * 3600 * 1000) year -= 100;
+    // Calendar boundary, not an average-day duration: exactly 50
+    // calendar years ahead stays in the future century.
+    const n = new Date(now);
+    const limit = Date.UTC(
+      n.getUTCFullYear() + 50, n.getUTCMonth(), n.getUTCDate(),
+      n.getUTCHours(), n.getUTCMinutes(), n.getUTCSeconds(),
+      n.getUTCMilliseconds(),
+    );
+    if (candidate > limit) year -= 100;
     return utcMillis(year, m[2], +m[1], +m[4], +m[5], +m[6]);
   }
   m = ASCTIME.exec(value);

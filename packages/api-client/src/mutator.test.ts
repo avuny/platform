@@ -119,6 +119,20 @@ describe("createFetchMutator", () => {
       MAX_RETRY_AFTER_SECONDS,
     );
     expect(parseRetryAfter("Monday, 28-Dec-26 08:01:30 GMT", now)).toBe(90);
+    // Exact 50-calendar-year boundary stays future (cap); one second
+    // beyond it reinterprets to the past century (clamps to 0).
+    expect(parseRetryAfter("Monday, 28-Dec-76 08:00:00 GMT", now)).toBe(
+      MAX_RETRY_AFTER_SECONDS,
+    );
+    expect(parseRetryAfter("Monday, 28-Dec-76 08:00:01 GMT", now)).toBe(0);
+    // Weekday tokens are enumerated grammar, not any title-case word.
+    expect(
+      parseRetryAfter("Xyz, 28 Dec 2026 08:01:30 GMT", now),
+    ).toBeUndefined();
+    expect(
+      parseRetryAfter("Funday, 28-Dec-26 08:01:30 GMT", now),
+    ).toBeUndefined();
+    expect(parseRetryAfter("Xyz Dec 28 08:01:30 2026", now)).toBeUndefined();
   });
 
   it("network failure is NETWORK_ERROR; abort passes through; 204 is undefined", async () => {
