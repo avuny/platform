@@ -113,6 +113,12 @@ const envSchema = z
     DATABASE_URL_MIGRATE: postgresUrl("DATABASE_URL_MIGRATE").optional(),
     DATABASE_URL_READONLY: postgresUrl("DATABASE_URL_READONLY").optional(),
     SEED_ACTOR: z.string().min(1).optional(),
+    // Jobs dispatcher internal invoke secret (#140 decision 7):
+    // optional, and unset disables the endpoint entirely
+    // (fail-closed 404 in the composition). When set it is a real
+    // secret: >=32 chars, distinct from the purpose secrets,
+    // placeholder-refused outside development/test.
+    DISPATCHER_INVOKE_SECRET: secret("DISPATCHER_INVOKE_SECRET").optional(),
     GIT_SHA: z.string().min(1).optional(),
     MIGRATION_CONFIRM: z.string().min(1).optional(),
   })
@@ -122,6 +128,9 @@ const envSchema = z
       ["IDENTIFIER_HMAC_SECRET", env.IDENTIFIER_HMAC_SECRET],
       ["OTP_SECRET", env.OTP_SECRET],
       ["PROOF_SECRET", env.PROOF_SECRET],
+      ...(env.DISPATCHER_INVOKE_SECRET
+        ? [["DISPATCHER_INVOKE_SECRET", env.DISPATCHER_INVOKE_SECRET] as const]
+        : []),
     ] as const;
     const seen = new Map<string, string>();
     for (const [name, value] of purposeSecrets) {
@@ -192,6 +201,8 @@ export interface ErpApiConfig {
   messageSenderMode: "console" | "live" | "capture";
   resendApiKey?: string;
   emailFrom?: string;
+  /** Unset = dispatcher invoke endpoint disabled (fail-closed). */
+  dispatcherInvokeSecret?: string;
   logLevel: string;
   /** Typed booleans for consumers; never raw env strings (#136 d.2). */
   isDevelopment: boolean;
@@ -246,6 +257,7 @@ export function parseEnv(
     messageSenderMode: parsed.MESSAGE_SENDER_MODE,
     resendApiKey: parsed.RESEND_API_KEY,
     emailFrom: parsed.EMAIL_FROM,
+    dispatcherInvokeSecret: parsed.DISPATCHER_INVOKE_SECRET,
     logLevel: parsed.LOG_LEVEL,
     isDevelopment: parsed.APP_ENV === "development",
     secureCookies: parsed.APP_ENV !== "development",

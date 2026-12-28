@@ -29,6 +29,7 @@
     "@avuny/auth": "workspace:*",
     "@avuny/erp-db": "workspace:*",
     "@avuny/hono": "workspace:*",
+    "@avuny/jobs": "workspace:*",
     "@avuny/logger": "workspace:*",
     "@avuny/messaging": "workspace:*",
     "@avuny/zod": "workspace:*",

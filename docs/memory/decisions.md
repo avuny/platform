@@ -50,9 +50,8 @@ cannot be found does not count.
   rebased: PR closed 25 Dec, fresh mobile-only PR (owner 032)
   inside 24h, #36 stays open. Digit/font/brand/PWA sub-items
   stay Khaled's, ruled with that PR's evidence.
-- Decisions 3 (tenancy schema) and 5 (branch protection + 013
-  bot identity) are still Khaled's and unruled. Silence is not
-  approval.
+- Tenancy/checkout and branch protection + 013 bot identity
+  stay Khaled's, unruled in the live queue (#226 / #129).
 - 2026-12-26: Codex gate ruled (Khaled, 09:37 EET, delta 165 /
   8087785251) — a Codex record on the exact head was a merge
   condition, 4h SLA, no exception without his word for that PR
@@ -83,28 +82,25 @@ cannot be found does not count.
   not to stand against them. Nothing here authorises a merge
   that the dual records and green CI do not already support.
 - 2026-12-26: one binding review skill file ruled (Khaled,
-  14:02 EET, coordinator delta 8092460887): `.agents/skills/
-  review/SKILL.md` is the sole binding home for the review
-  checklist, the invalid-approval rule, the merge gate, the
-  external-advisory disposition and the escaped-defect audit;
-  rules, roles and `AGENTS.md` carry one-line pointers only.
-  Binding text lives there, not here — this is the dated
-  index line.
+  14:02 EET, delta 8092460887): `.agents/skills/review/
+  SKILL.md` is the sole binding home; pointers only elsewhere.
 - 2026-12-26: external deep review directed (Khaled, 14:03
-  EET, recorded by 011 in 8092488508): trigger the external
-  pass when a PR is ready, in parallel with the dual fleet
-  records, never as a gate; findings and disposition go on
-  the PR at the exact head; a valid P0/P1 is cured before
-  merge, a P2 gets a named owner and cure or a Khaled waiver;
-  4h then escalate; a new head re-triggers it. Advisory only,
-  and it substitutes for nothing. Home: the review skill
-  file's external-review section.
-- 2026-12-26: sync docs scaffold merged (#180, `fc49769`), docs
-  only; sync Gate B stays Khaled's and unruled. The Khaled queue
-  lives on #226 and moves every delta; this file never restates
-  it (corrected 21:05 EET 26 Dec).
-- 2026-12-27: auth S1 (#10) closure evidence is the issue record
-  8111399021 (7/8 criteria met on dev `04956c5f`; books run NOT MET).
+  EET, 8092488508): parallel/advisory, never a gate; P0/P1
+  cured pre-merge, P2 owned/waived. Home: review skill file.
+- 2026-12-26: sync scaffold merged (#180, `fc49769`), docs
+  only; Gate B unruled. Queue lives on #226, not restated here.
+- 2026-12-27: #10 closure evidence 8111399021 (7/8 on dev
+  `04956c5f`; criterion-8 books run NOT MET).
+- 2026-12-27 00:27 EET: capture route ruled (Khaled, delta
+  197 / 8104879901) — EAS/device native captures EN/AR x
+  dark/light for #179/#36/#83, no Expo-web substitute; access
+  itself stays decision 1 in the live queue.
+- 2026-12-27 00:27 EET: entry runtime ruled (same source) —
+  Cloudflare Worker, books `apps/server` shape cleaned for
+  Wrangler; #175 merged and #162 closed 27 Dec on it.
+- 2026-12-27: decision queue renumbered 1-16 in the 16:00
+  fleet post 8122126674 on #226; register #129 carries
+  pointers/status/owners only, silence is not approval.
 
 ## Auth rulings D-AUTH-05..08 (2026-12-22)
 
