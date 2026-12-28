@@ -64,7 +64,9 @@ assignment is on Fleet Sync #226, which wins over this file.
   quoting Khaled, and this file still does not treat a relay as
   his voice. Three PRs stay open and all three are his: #269
   `7f2aa593` triple-approved, press held on decision 17; #179
-  `ec9250a9` capture-held via #269/decision 17; #246 `80571d8a`
+  `ec9250a9` clean/green, capture-held via #269/decision 17,
+  prior dual records void by head moves so fresh exact-head
+  records are owed at the captures; #246 `80571d8a`
   draft and dirty, held on Gate G0 / D-0007.
 - 009: #202 and #219 closed 26 Dec on merged-tree evidence;
   #224, #237 `0289c328`, #238 `04956c5f`, #239 `0a94cb9c`,
