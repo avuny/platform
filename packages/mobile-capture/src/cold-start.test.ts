@@ -252,6 +252,12 @@ describe("the launch shape is asserted, not assumed", () => {
     expect(start).toBeDefined();
     expect(start).toContain("-n com.example.app/.MainActivity");
     expect(start).not.toContain("android.intent.action.MAIN");
+    // And the app the measurement started is stopped again: leaving it
+    // running made the next cell launch into a blank screen (run 52271637250).
+    const stop = readFileSync(join(dir, "calls"), "utf8")
+      .split("\n")
+      .find((line) => line.includes("am force-stop"));
+    expect(stop).toContain("am force-stop com.example.app");
   });
 
   it("takes the component out of a noisy --brief answer", () => {

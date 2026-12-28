@@ -354,6 +354,11 @@ for cell_line in "${CELL_LINES[@]}"; do
     grep -qx "$cell" "$ARTIFACTS/unmeasured-cells.txt" 2>/dev/null ||
       echo "$cell" >> "$ARTIFACTS/unmeasured-cells.txt"
   fi
+  # The measurement starts the app outside the flow and stops it again; give
+  # the device a moment so the next cell's clearState launch is the only one
+  # in flight (run 52271637250: two cells failed on a blank screen after a
+  # measurement that left the app running).
+  sleep 2
 
   if [ "$cell_status" -ne 0 ]; then
     FAILED_CELLS+=("$cell")

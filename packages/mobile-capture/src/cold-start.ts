@@ -109,6 +109,11 @@ export const measureColdStart = (options: ColdStartOptions): ColdStartMeasuremen
     }
     sleep(pollMs);
   }
+  // Stop what was started. The measurement launches the app outside the
+  // flow; leaving it running made the next cell's launch see a blank screen
+  // (run 52271637250: en-dark and ar-dark failed at their first assertion
+  // with an empty hierarchy right after a measurement).
+  run(options.adb, ["shell", "am", "force-stop", options.packageName]);
   return { firstFrameMs, signInMs, launchOutput };
 };
 
