@@ -1,0 +1,167 @@
+#!/usr/bin/env node
+// Route-convention guard (route migration plan, section 4, PR-1; skill
+// `.agents/skills/api-hono-routes/SKILL.md`). It enforces the parts of the
+// checklist that can be read off a file, so a new route that ignores the rule
+// fails CI instead of relying on a reviewer noticing.
+//
+// The allowlist is the visible debt: the routes that predate the rule. It is
+// compared against the exact set below, so an entry can be removed but never
+// added - "put it in the allowlist" is not a way to pass this guard.
+import { existsSync, readFileSync, readdirSync } from "node:fs"
+import { join, relative } from "node:path"
+
+export const ALLOWLIST_PATH = "tests/route-conventions.allowlist.json"
+
+/** The routes that predate the convention, by path. This list only shrinks. */
+export const EXPECTED_DEBT = [
+  "packages/auth/src/hono-routes/change-password.route.ts",
+  "packages/auth/src/hono-routes/list-sessions.route.ts",
+  "packages/auth/src/hono-routes/refresh.route.ts",
+  "packages/auth/src/hono-routes/revoke-session.route.ts",
+  "packages/auth/src/hono-routes/send-otp.route.ts",
+  "packages/auth/src/hono-routes/sign-in.route.ts",
+  "packages/auth/src/hono-routes/sign-out-all.route.ts",
+  "packages/auth/src/hono-routes/sign-out.route.ts",
+  "packages/auth/src/hono-routes/sign-up.route.ts",
+  "packages/auth/src/hono-routes/verify-otp.route.ts",
+  "products/erp/api/src/modules/auth/hono-routes/get-me.route.ts",
+]
+
+const RULES = [
+  {
+    id: "inline-schema",
+    why: "request/response schemas come from contracts; an inline z.object() hides a wire change inside a route file",
+    test: (source) => /z\.object\s*\(/.test(source),
+  },
+  {
+    id: "success-helper",
+    why: "success is declared with jsonOk(description, schema) so the envelope switch (P-1) stays in one place",
+    test: (source) => !/jsonOk\(\s*["']/.test(source),
+  },
+  {
+    id: "error-helper",
+    why: "each error status is declared with jsonError(description, [codes]) so the client narrows per status",
+    test: (source) => !/jsonError\(\s*["']/.test(source),
+  },
+  {
+    id: "global-errors",
+    why: "500 is declared through ...globalErrorResponses, last, so it cannot be forgotten",
+    test: (source) => !source.includes("...globalErrorResponses"),
+  },
+  {
+    id: "raw-request-id",
+    why: "the request id comes from getRequestId(c); the raw header is unvalidated and disagrees with the log line",
+    test: (source) => /x-request-id/i.test(source),
+  },
+  {
+    id: "route-use",
+    why: "per-route middleware is declared in middleware:, never app.use()/router.use() on a shared app",
+    test: (source) => /^[ \t]*(app|router)\.use\s*\(/m.test(source),
+  },
+  {
+    id: "request-id-helper",
+    why: "a route that passes a request id takes it from getRequestId(c)",
+    test: (source) => /requestId/.test(source) && !/getRequestId\(\s*c\s*\)/.test(source),
+  },
+]
+
+/** Every `*.route.ts` under a package or product source tree, as a root-relative path. */
+export function discoverRouteFiles(root) {
+  const files = []
+  const walk = (dir) => {
+    if (!existsSync(dir)) return
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name)
+      if (entry.isDirectory()) {
+        if (entry.name === "node_modules" || entry.name === "dist") continue
+        walk(path)
+      } else if (entry.name.endsWith(".route.ts")) {
+        files.push(relative(root, path).split("\\").join("/"))
+      }
+    }
+  }
+  for (const group of ["packages", "products"]) {
+    const groupDir = join(root, group)
+    if (!existsSync(groupDir)) continue
+    for (const name of readdirSync(groupDir, { withFileTypes: true })) {
+      if (!name.isDirectory()) continue
+      const base = join(groupDir, name.name)
+      if (group === "packages") {
+        walk(join(base, "src"))
+      } else {
+        for (const inner of readdirSync(base, { withFileTypes: true })) {
+          if (inner.isDirectory()) walk(join(base, inner.name, "src"))
+        }
+      }
+    }
+  }
+  return files.sort()
+}
+
+/**
+ * Check a set of route files against the checklist.
+ * `read` is injectable so a test can drive fixture content without a tree.
+ */
+export function checkRouteConventions({
+  files,
+  allowlist,
+  expectedDebt = EXPECTED_DEBT,
+  read,
+}) {
+  const violations = []
+  const debt = []
+  const normalized = files.map((f) => f.split("\\").join("/"))
+
+  for (const entry of allowlist) {
+    if (!normalized.includes(entry)) {
+      violations.push({
+        rule: "stale-allowlist",
+        file: entry,
+        detail: "allowlisted route no longer exists; remove the entry",
+      })
+    }
+    if (!expectedDebt.includes(entry)) {
+      violations.push({
+        rule: "allowlist-grew",
+        file: entry,
+        detail: "this path is not pre-convention debt; fix it instead of allowlisting it",
+      })
+    }
+  }
+
+  for (const file of normalized) {
+    if (allowlist.includes(file)) {
+      debt.push(file)
+      continue
+    }
+    const source = read(file)
+    for (const rule of RULES) {
+      if (rule.test(source)) {
+        violations.push({ rule: rule.id, file, detail: rule.why })
+      }
+    }
+  }
+
+  return { ok: violations.length === 0, violations, debt }
+}
+
+const isMain = process.argv[1]?.endsWith("route-conventions.mjs")
+if (isMain) {
+  const root = process.cwd()
+  const allowlist = JSON.parse(readFileSync(join(root, ALLOWLIST_PATH), "utf8"))
+  const files = discoverRouteFiles(root)
+  const check = checkRouteConventions({
+    files,
+    allowlist,
+    read: (file) => readFileSync(join(root, file), "utf8"),
+  })
+  for (const file of check.debt) console.log(`allowlisted-debt: ${file}`)
+  for (const v of check.violations) {
+    console.error(`::error::route-convention ${v.rule}: ${v.file} - ${v.detail}`)
+  }
+  if (!check.ok) process.exit(1)
+  console.log(
+    `route-convention guard: ${files.length} route files, ` +
+      `${check.debt.length} allowlisted debt, 0 violations`,
+  )
+}

@@ -5,8 +5,11 @@ request language resolution, migrated from books `packages/hono`
 (issue #18). Public API is the package root export only:
 `createOpenAPIRouter`, `handleResult`, `getRequestLocale`,
 `logHttpRequest`, `requestLogger`,
-`resolveRequestLanguageMiddleware`, `validationErrorResponse`
-(plus the `RequestLanguageEnv` type).
+`resolveRequestLanguageMiddleware`, `validationErrorResponse`,
+`jsonOk`, `jsonError`, `honoPath`, `successEnvelope`,
+`domainErrorEnvelope`, `getRequestId`, `createNotFound`,
+`createOnError`, `BEARER_AUTH`, `bearerAuthScheme`
+(plus the `RouteResponse` and `RequestLanguageEnv` types).
 
 Only books-used exports migrated (used-only audit on issue #18);
 unused modules (`createApi`, `getContext`, `parseQuery`, the
@@ -17,3 +20,34 @@ request language uses `node:async_hooks`.
 Who may import: any product surface or universal package. This
 package imports `@avuny/contracts`, `@avuny/i18n`, `@avuny/logger`,
 `@avuny/utils` and `@avuny/zod`, never product code.
+
+## Route helpers
+
+The route convention (`.agents/skills/api-hono-routes/SKILL.md`) keeps
+response declaration and request plumbing in this package, so a route
+file holds the route's facts and nothing else:
+
+- `jsonOk(description, schema)` / `jsonError(description, codes)` build
+  an OpenAPI response object. `jsonError`'s `codes` is the domain-error
+  enum for that status, so the generated client narrows per status
+  instead of accepting every code everywhere.
+- `successEnvelope(schema)` / `domainErrorEnvelope(schema)` are the
+  single place the response envelope is decided. Today both are
+  identity (the envelope is still the existing `{success, ...}` shape);
+  the switch is parked as decision P-1, so flipping it later is one
+  edit here rather than an audit of every route.
+- `getRequestId(c)` returns the id `requestLogger` published on the
+  context, and `null` when nothing published one. Never read the
+  `x-request-id` header directly: the header is unvalidated and would
+  disagree with the log line for the same request.
+- `createNotFound()` / `createOnError()` are the app-level JSON 404 and
+  500 handlers. The 500 goes through `logHttpRequest`, which is the only
+  logging path for a request, so a thrown error leaves exactly one
+  record carrying the request id.
+- `BEARER_AUTH` names the security scheme routes declare;
+  `bearerAuthScheme()` is the same scheme for the OpenAPI document.
+  One name, so a route cannot declare a scheme the document lacks.
+- `honoPath("/auth/sessions/{sessionId}")` gives
+  `"/auth/sessions/:sessionId"`, for the Hono registration of a route
+  whose OpenAPI template uses braces.
+
