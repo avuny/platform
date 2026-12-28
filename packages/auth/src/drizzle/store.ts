@@ -486,9 +486,75 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
       });
     },
 
+    // S3 criterion 1: the password write and the revocation of every
+    // other session are one transaction, and the whole thing is
+    // conditional on the security version the caller was authorised
+    // against. The version bump is the first statement, so two concurrent
+    // changes cannot both proceed: the loser's bump matches no row and it
+    // returns "version_conflict" having written nothing - no password, no
+    // revocation, no audit. A version that moved for any other reason (a
+    // reset, a suspension) is refused the same way.
+    //
+    // The caller's own session is kept: changing a password should not
+    // sign the person out of the device they are holding.
+    async changePasswordRevokingOthers({
+      identityId, expectedSecurityVersion, hash, keepSessionId, now, event,
+    }) {
+      return db.transaction(async (tx) => {
+        // The caller's session must still be live: if it was revoked (a
+        // sign-out-all, a suspension, another device) after the request
+        // was authorised, this request has no live caller to keep and must
+        // write nothing.
+        const keep = await tx.execute(sql`
+          select id from auth_sessions
+          where id = ${keepSessionId} and identity_id = ${identityId}
+            and revoked_at is null
+            and idle_expires_at > ${now.toISOString()}
+            and absolute_expires_at > ${now.toISOString()}
+          limit 1`);
+        if (keep.rows.length === 0) return "session_dead";
+        // The bump is conditional on the version the caller was authorised
+        // against AND on the identity still being active. Suspension moves
+        // the version too (setIdentityStatus), so the version alone would
+        // catch that race; the status condition stays as the second,
+        // independent check, because a status written by any other path
+        // would not move it.
+        const bumped = await tx.execute(sql`
+          update auth_identities set security_version = security_version + 1
+          where id = ${identityId} and security_version = ${expectedSecurityVersion}
+            and status = 'active'
+          returning security_version`);
+        if (bumped.rows.length === 0) return "version_conflict";
+        await tx.execute(sql`
+          insert into auth_password_credentials (identity_id, hash, updated_at)
+          values (${identityId}, ${hash}, ${now.toISOString()})
+          on conflict (identity_id) do update
+            set hash = excluded.hash, updated_at = excluded.updated_at`);
+        const revoked = await tx.execute(sql`
+          update auth_sessions set revoked_at = ${now.toISOString()},
+            revoke_reason = 'password_changed'
+          where identity_id = ${identityId} and revoked_at is null
+            and id <> ${keepSessionId}
+          returning id`);
+        await writeAudit(tx as never, {
+          ...event,
+          metadata: { ...(event.metadata ?? {}), revokedSessions: revoked.rows.length },
+        });
+        return { revoked: revoked.rows.length };
+      });
+    },
+
+    // The version moves with the status, which is the invariant the twin
+    // already held and this store did not: plan 4.3 lists suspension and
+    // deletion alongside a reset as things that invalidate a credential
+    // decision taken before them. Without the bump a suspension only
+    // stopped a password change through the separate status condition, so
+    // the two mechanisms could disagree - and the twin, which bumped, could
+    // not catch the store's condition being removed. One mechanism now.
     async setIdentityStatus(identityId, status, now) {
       const { rows } = await db.execute(sql`
         update auth_identities set status = ${status},
+          security_version = security_version + 1,
           deleted_at = case when ${status} = 'deleted' then ${now.toISOString()}::timestamptz else deleted_at end
         where id = ${identityId} returning *`);
       return rows[0] ? toIdentity(rows[0] as Row) : null;

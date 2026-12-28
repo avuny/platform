@@ -24,6 +24,12 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  ChangePassword200,
+  ChangePassword401,
+  ChangePassword403,
+  ChangePassword422,
+  ChangePassword429,
+  ChangePasswordBody,
   GetMe200,
   GetMe401,
   ListSessions200,
@@ -223,6 +229,112 @@ export function useGetMe<TData = Awaited<ReturnType<typeof getMe>>, TError = Get
 
 
 
+
+export type changePasswordResponse200 = {
+  data: ChangePassword200
+  status: 200
+}
+
+export type changePasswordResponse401 = {
+  data: ChangePassword401
+  status: 401
+}
+
+export type changePasswordResponse403 = {
+  data: ChangePassword403
+  status: 403
+}
+
+export type changePasswordResponse422 = {
+  data: ChangePassword422
+  status: 422
+}
+
+export type changePasswordResponse429 = {
+  data: ChangePassword429
+  status: 429
+}
+
+export type changePasswordResponseSuccess = (changePasswordResponse200) & {
+  headers: Headers;
+};
+export type changePasswordResponseError = (changePasswordResponse401 | changePasswordResponse403 | changePasswordResponse422 | changePasswordResponse429) & {
+  headers: Headers;
+};
+
+export type changePasswordResponse = (changePasswordResponseSuccess | changePasswordResponseError)
+
+export const getChangePasswordUrl = () => {
+
+
+
+
+  return `/auth/password`
+}
+
+/**
+ * @summary Change the caller's password and revoke the other sessions
+ */
+export const changePassword = async (changePasswordBody?: ChangePasswordBody, options?: Parameters<typeof customInstance>[1]): Promise<changePasswordResponse> => {
+
+  return customInstance<changePasswordResponse>(getChangePasswordUrl(),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(changePasswordBody)
+  }
+);}
+
+
+
+
+
+export const getChangePasswordMutationKey = () => ['changePassword'] as const;
+
+export const getChangePasswordMutationOptions = <TError = ChangePassword401 | ChangePassword403 | ChangePassword422 | ChangePassword429,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changePassword>>, TError,ChangePasswordMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof changePassword>>, TError,ChangePasswordMutationVariables, TContext> => {
+
+const mutationKey = getChangePasswordMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof changePassword>>, ChangePasswordMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  changePassword(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ChangePasswordMutationResult = NonNullable<Awaited<ReturnType<typeof changePassword>>>
+    export type ChangePasswordMutationBody = ChangePasswordBody | undefined
+    export type ChangePasswordMutationError = ChangePassword401 | ChangePassword403 | ChangePassword422 | ChangePassword429
+    export type ChangePasswordMutationVariables = {data?: ChangePasswordBody}
+
+    /** @summary Change the caller's password and revoke the other sessions */
+export const useChangePassword = <TError = ChangePassword401 | ChangePassword403 | ChangePassword422 | ChangePassword429,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changePassword>>, TError,ChangePasswordMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof changePassword>>,
+        TError,
+        ChangePasswordMutationVariables,
+        TContext
+      > => {
+      return useMutation(getChangePasswordMutationOptions(options), queryClient);
+    }
 
 export type refreshTokenResponse200 = {
   data: RefreshToken200

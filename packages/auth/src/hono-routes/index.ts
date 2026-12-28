@@ -3,6 +3,7 @@ import { bodyLimit } from "hono/body-limit";
 import { AuthErrorCode } from "../errors.js";
 import { authPolicy } from "../rules.js";
 import type { AuthService } from "../service.js";
+import { registerChangePasswordRoute } from "./change-password.route.js";
 import { registerListSessionsRoute } from "./list-sessions.route.js";
 import { registerRefreshRoute } from "./refresh.route.js";
 import { registerRevokeSessionRoute } from "./revoke-session.route.js";
@@ -66,5 +67,6 @@ export function createAuthRoutes(
   registerListSessionsRoute(app, deps);
   registerRevokeSessionRoute(app, deps);
   registerSignOutAllRoute(app, deps);
+  registerChangePasswordRoute(app, deps);
   return app;
 }

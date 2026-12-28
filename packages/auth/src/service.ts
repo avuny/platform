@@ -18,6 +18,7 @@ import {
   classifyIdentifier,
   normalizeIdentifier,
   throttleIpKey,
+  validatePassword,
 } from "./rules.js";
 import {
   AuthAuditEvent, type SessionList, type SessionPlatform, type SessionSummary,
@@ -467,9 +468,115 @@ export function createAuthService(deps: AuthDeps) {
     return ok({ revoked });
   }
 
+  /**
+   * S3 criterion 1: change the password as a user action, revoking every
+   * other session in the same transaction. The current password is
+   * verified inline, which is books' shape (no reauth record, no time
+   * window) and the Q2 option A reading: if that ruling goes the other
+   * way, a challenge step is added here rather than the handler being
+   * rebuilt.
+   *
+   * The new password is validated before the current one is verified, so
+   * a weak password is 422 whatever the current password is (D-AUTH-05),
+   * and the version the caller was authorised against is passed down so a
+   * change that raced a reset loses instead of overwriting it.
+   */
+  async function changePassword(input: {
+    accessToken: string;
+    currentPassword: string;
+    newPassword: string;
+    ip: string | null;
+    userAgent: string | null;
+    requestId?: string | null;
+  }): Promise<AuthResult<{ revoked: number }>> {
+    const auth = await requireAuth(input.accessToken);
+    if (!auth.ok) return auth;
+    const at = now();
+    // The current password is a credential check, so it is throttled and
+    // every failure is audited - the same reservation the sign-in path
+    // uses, keyed on the identity rather than on an identifier, because the
+    // caller is already authenticated and the thing being guessed is the
+    // account password. Without this a session holder had an unlimited,
+    // unlogged oracle: a weak new password was refused before the check, so
+    // even the failure audit was skipped.
+    const ws = windowStart(at);
+    const identityKey = hmacHex(keys.identifierHmacKey, `change-password:${auth.data.identityId}`);
+    const allowed = await store.reserveThrottle(
+      "identifier", identityKey, ws, authPolicy.throttle.identifierCap,
+    );
+    if (!allowed) return fail(AuthErrorCode.TOO_MANY_ATTEMPTS);
+    const weak = validatePassword(input.newPassword);
+    if (!weak.ok) {
+      // The weak-password refusal happens before the check (D-AUTH-05), so
+      // it is audited here rather than left silent.
+      await store.writeAudit({
+        eventType: AuthAuditEvent.PASSWORD_CHANGED, outcome: "failure",
+        subjectIdentityId: auth.data.identityId, sessionId: auth.data.sessionId,
+        ipAddress: input.ip, userAgent: input.userAgent,
+        requestId: input.requestId ?? null, metadata: { reason: "weak_password" },
+      });
+      return weak;
+    }
+    // The version is captured BEFORE the password check, which is the whole
+    // point of it: plan 4.3 requires the write to be conditional on what was
+    // read before the check. Reading it afterwards would let a reset that
+    // lands mid-request be adopted as this request's own version, and then
+    // overwritten by it.
+    const identity = await store.getIdentity(auth.data.identityId);
+    if (!identity) return fail(AuthErrorCode.UNAUTHENTICATED);
+    const stored = await store.getPasswordHash(auth.data.identityId);
+    const isMatch = stored
+      ? await verify(input.currentPassword, stored)
+      : await verifyDummyPassword(input.currentPassword);
+    if (!stored || !isMatch) {
+      await store.writeAudit({
+        eventType: AuthAuditEvent.PASSWORD_CHANGED, outcome: "failure",
+        subjectIdentityId: auth.data.identityId, sessionId: auth.data.sessionId,
+        ipAddress: input.ip, userAgent: input.userAgent,
+        requestId: input.requestId ?? null,
+        metadata: { reason: stored ? "wrong_current_password" : "no_password" },
+      });
+      return fail(AuthErrorCode.INVALID_CURRENT_PASSWORD);
+    }
+    const outcome = await store.changePasswordRevokingOthers({
+      identityId: auth.data.identityId,
+      expectedSecurityVersion: identity.securityVersion,
+      hash: await hashPassword(input.newPassword),
+      keepSessionId: auth.data.sessionId,
+      now: at,
+      event: {
+        eventType: AuthAuditEvent.PASSWORD_CHANGED, outcome: "success",
+        subjectIdentityId: auth.data.identityId,
+        ipAddress: input.ip, userAgent: input.userAgent,
+        requestId: input.requestId ?? null,
+      },
+    });
+    // A lost race is audited and answered honestly. 403
+    // INVALID_CURRENT_PASSWORD would tell a caller who typed the right
+    // password that it was wrong and leave an operator unable to see that
+    // the change lost; 401 says what happened - the credential this request
+    // was authorised against is no longer current, so sign in again.
+    if (outcome === "session_dead" || outcome === "version_conflict") {
+      await store.writeAudit({
+        eventType: AuthAuditEvent.PASSWORD_CHANGED, outcome: "failure",
+        subjectIdentityId: auth.data.identityId, sessionId: auth.data.sessionId,
+        ipAddress: input.ip, userAgent: input.userAgent,
+        requestId: input.requestId ?? null,
+        metadata: {
+          reason: outcome === "session_dead" ? "session_dead" : "version_conflict",
+        },
+      });
+      return fail(AuthErrorCode.UNAUTHENTICATED);
+    }
+    // The attempt succeeded, so its reservation is given back: a correct
+    // password must not count against a cap that exists for wrong ones.
+    await store.releaseThrottle("identifier", identityKey, ws);
+    return ok(outcome);
+  }
+
   return {
     signIn, refresh, signOut, signOutWithRefreshToken, requireAuth, suspendIdentity,
-    listSessions, revokeSession, signOutAllSessions,
+    listSessions, revokeSession, signOutAllSessions, changePassword,
   };
 }
 export type AuthService = ReturnType<typeof createAuthService>;
