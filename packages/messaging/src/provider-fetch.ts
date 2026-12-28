@@ -6,7 +6,11 @@
  * invitation link. The raw body is not even read.
  */
 
-export const DEFAULT_PROVIDER_TIMEOUT_MS = 10_000
+/**
+ * Parent #136 design decision 11: outbound provider fetches time out
+ * after 5s via AbortSignal. Exact default, not a free choice.
+ */
+export const DEFAULT_PROVIDER_TIMEOUT_MS = 5_000
 
 export function resolveProviderTimeoutMs(timeoutMs?: number): number {
   if (timeoutMs === undefined) return DEFAULT_PROVIDER_TIMEOUT_MS

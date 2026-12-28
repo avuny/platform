@@ -10,6 +10,10 @@ import type { MessageSender } from "./port.js"
 import { ResendEmailSender } from "./resend-email-sender.js"
 import { asCaptureOutbox, resolveMessageSender } from "./resolve-message-sender.js"
 import { WhatsAppMessageSender } from "./whatsapp-message-sender.js"
+import {
+  DEFAULT_PROVIDER_TIMEOUT_MS,
+  resolveProviderTimeoutMs,
+} from "./provider-fetch.js"
 
 const otp = {
   to: "User@Example.com",
@@ -341,6 +345,32 @@ describe("provider timeout + sanitised errors (#277)", () => {
     await expect(invalid.sendOtp(otp)).rejects.toThrow(
       "Provider timeout must be a positive number of milliseconds"
     )
+  })
+
+  it("default timeout is the #136 decision-11 5s, no override needed", () => {
+    expect(DEFAULT_PROVIDER_TIMEOUT_MS).toBe(5_000)
+    expect(resolveProviderTimeoutMs()).toBe(5_000)
+    expect(resolveProviderTimeoutMs(250)).toBe(250)
+  })
+
+  it("whatsapp otp: hung provider rejects on timeout at that call site too", async () => {
+    const hanging = vi.fn(
+      () => new Promise<Response>(() => {})
+    )
+    const sender = new WhatsAppMessageSender(
+      {
+        accessToken: "test-token",
+        phoneNumberId: "123",
+        otpTemplateName: "otp_tpl",
+        apiVersion: "v23.0",
+        defaultLang: "en",
+        timeoutMs: 5,
+      },
+      hanging as unknown as typeof fetch
+    )
+    await expect(
+      sender.sendOtp({ ...otp, type: "phone" })
+    ).rejects.toThrow("WhatsApp request timed out after 5ms")
   })
 })
 
