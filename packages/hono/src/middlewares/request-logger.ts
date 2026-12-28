@@ -1,5 +1,6 @@
 // Register first: app.use("*", requestLogger())
 import { createMiddleware } from "hono/factory"
+import { HTTPException } from "hono/http-exception"
 import { logger, type Logger } from "@avuny/logger"
 
 // Parent #136 decision 6: a client x-request-id is honoured only
@@ -78,18 +79,23 @@ export const requestLogger = (injected: Logger = logger) =>
       // next() itself is captured above, tracked by didThrow so
       // `throw undefined`/`throw null` still log as failures. The
       // error is attached (serialised by @avuny/logger under
-      // `error`) with its status when it carries one
-      // (HTTPException), else 500 when it escaped next(). A
+      // `error`) with its status only for an HTTPException,
+      // else 500 when it escaped next(). A
       // non-object thrown value is logged by type only: its text
       // is message-like and must not carry secrets into logs.
       const failure = didThrow ? thrown : c.error
       const hasFailure = didThrow || c.error !== undefined
-      const failureStatus =
-        failure !== null && typeof failure === "object"
-          ? (failure as { status?: unknown }).status
-          : undefined
+      // Only a recognised HTTPException may carry the completion
+      // status: an arbitrary thrown Error/object with a `status`
+      // property must not spoof a 2xx/4xx record for an escaped
+      // throw (that is a 500/error, #136 decision 6).
       const thrownStatus =
-        typeof failureStatus === "number" ? failureStatus : undefined
+        failure instanceof HTTPException &&
+        Number.isInteger(failure.status) &&
+        failure.status >= 100 &&
+        failure.status <= 599
+          ? failure.status
+          : undefined
       const status = didThrow ? (thrownStatus ?? 500) : c.res.status
       const errorField = !hasFailure
         ? {}

@@ -52,7 +52,7 @@ const CENSORED = "[redacted]"
 // phrasing, Bearer credentials, JWTs and email addresses. It is
 // applied to the log message and to serialised error message/stack.
 const SENSITIVE_PAIR =
-  /\b(password|code|otp|token|accessToken|refreshToken|authorization|cookie|secret|identifier|email|phone|link|tokenEncrypted|hash|identifierHmac)(\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;}\]]+)/gi
+  /\b(password|code|otp|token|accessToken|refreshToken|authorization|cookie|secret|identifier|email|phone|link|tokenEncrypted|hash|identifierHmac|to)(\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;}\]]+)/gi
 const OTP_PHRASE = /\b(otp|code)(\s+is)?(\s+)(\d{4,8})\b/gi
 const BEARER = /\bBearer\s+[A-Za-z0-9._~+/=-]+/gi
 const JWT = /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g
@@ -67,37 +67,69 @@ export function scrubSensitiveText(text: string): string {
     .replace(EMAIL, CENSORED)
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (value === null || typeof value !== "object") return false
-  const proto = Object.getPrototypeOf(value)
-  return proto === Object.prototype || proto === null
-}
-
-// Deep-clone plain objects/arrays, censoring sensitive keys at any
-// depth. Error instances under `err`/`error` are left for the
-// serializer below; an Error under any other key is serialised and
-// redacted here (pino would otherwise emit {}). Other class
-// instances pass through untouched for pino's JSON encoding.
+// Project any log payload into plain, redacted data, censoring
+// sensitive keys at any depth (#136 decision 7). Plain objects,
+// class instances, Maps and Sets are all traversed: a non-plain
+// instance must not become a redaction bypass, since pino would
+// JSON-encode its enumerable properties verbatim. Only own
+// enumerable data properties are read, via descriptors, so getters
+// and toJSON are never invoked; accessor properties are replaced
+// with "[accessor]" rather than executed. Errors are serialised
+// and redacted here at any depth (pino would otherwise emit {}).
+// Dates project to their ISO string; other built-ins with no own
+// enumerable data properties (URL, RegExp, typed arrays) project
+// to {} — log plain fields, not built-in instances.
 function deepRedact(value: unknown, seen: WeakMap<object, unknown>): unknown {
+  if (value === null || typeof value !== "object") {
+    if (typeof value === "bigint") return value.toString()
+    // Functions/symbols are dropped, never carried into the
+    // projected object: a surviving toJSON would be invoked by
+    // JSON encoding and could reintroduce unredacted data.
+    if (typeof value === "function" || typeof value === "symbol") {
+      return undefined
+    }
+    return value
+  }
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value.toISOString()
+  }
+  if (seen.has(value)) return "[circular]"
   if (Array.isArray(value)) {
-    if (seen.has(value)) return "[circular]"
     const out: unknown[] = []
     seen.set(value, out)
     for (const item of value) out.push(deepRedact(item, seen))
     return out
   }
   if (value instanceof Error) return serialiseError(value)
-  if (!isPlainObject(value)) return value
-  if (seen.has(value)) return "[circular]"
+  if (value instanceof Map) {
+    const out: Record<string, unknown> = {}
+    seen.set(value, out)
+    for (const [key, entry] of value) {
+      const name = typeof key === "string" ? key : String(key)
+      out[name] = SENSITIVE_KEYS.has(name.toLowerCase())
+        ? CENSORED
+        : deepRedact(entry, seen)
+    }
+    return out
+  }
+  if (value instanceof Set) {
+    const out: unknown[] = []
+    seen.set(value, out)
+    for (const item of value) out.push(deepRedact(item, seen))
+    return out
+  }
   const out: Record<string, unknown> = {}
   seen.set(value, out)
-  for (const [key, entry] of Object.entries(value)) {
+  for (const [key, descriptor] of Object.entries(
+    Object.getOwnPropertyDescriptors(value)
+  )) {
+    if (!descriptor.enumerable) continue
     if (SENSITIVE_KEYS.has(key.toLowerCase())) {
       out[key] = CENSORED
-    } else if ((key === "err" || key === "error") && entry instanceof Error) {
-      out[key] = entry
+    } else if (!("value" in descriptor)) {
+      out[key] = "[accessor]"
     } else {
-      out[key] = deepRedact(entry, seen)
+      out[key] = deepRedact(descriptor.value, seen)
     }
   }
   return out

@@ -179,3 +179,103 @@ describe("any-depth redaction + text scrub (#292 gate cure, parent #136 §7)", (
     expect(entry.self).toBe("[circular]")
   })
 })
+
+describe("non-plain instance redaction (#292 delta gate F-1/F-3)", () => {
+  function capture() {
+    const lines: string[] = []
+    const destination = {
+      write(chunk: string) {
+        lines.push(chunk)
+      },
+    }
+    const log = createLogger({ level: "info" }, destination)
+    return { lines, log }
+  }
+
+  class ProviderResult {
+    token = "class-token-secret"
+    password = "class-password-secret"
+    detail = { nested: { code: "class-code-secret" } }
+    label = "kept"
+  }
+
+  it("redacts sensitive keys inside class instances at depth 3+", () => {
+    const { lines, log } = capture()
+    log.info(
+      { wrap: { deeper: { deepest: { result: new ProviderResult() } } } },
+      "class instance"
+    )
+    const raw = lines.join("")
+    for (const secret of [
+      "class-token-secret",
+      "class-password-secret",
+      "class-code-secret",
+    ]) {
+      expect(raw).not.toContain(secret)
+    }
+    const entry = JSON.parse(lines[0])
+    const result = entry.wrap.deeper.deepest.result
+    expect(result.token).toBe("[redacted]")
+    expect(result.password).toBe("[redacted]")
+    expect(result.detail.nested.code).toBe("[redacted]")
+    expect(result.label).toBe("kept")
+  })
+
+  it("redacts class instances in Error custom properties and Maps/Sets", () => {
+    const { lines, log } = capture()
+    const boom = Object.assign(new Error("provider failed"), {
+      result: new ProviderResult(),
+    })
+    log.error(
+      {
+        error: boom,
+        byKey: new Map<string, unknown>([
+          ["token", "map-token-secret"],
+          ["nested", new ProviderResult()],
+        ]),
+        bag: new Set([new ProviderResult()]),
+      },
+      "containers"
+    )
+    const raw = lines.join("")
+    expect(raw).not.toContain("map-token-secret")
+    expect(raw).not.toContain("class-token-secret")
+    const entry = JSON.parse(lines[0])
+    expect(entry.error.result.token).toBe("[redacted]")
+    expect(entry.byKey.token).toBe("[redacted]")
+    expect(entry.byKey.nested.password).toBe("[redacted]")
+    expect(entry.bag[0].token).toBe("[redacted]")
+  })
+
+  it("never invokes getters or toJSON while projecting", () => {
+    const { lines, log } = capture()
+    let invoked = false
+    const hostile = {
+      label: "kept",
+      get token() {
+        invoked = true
+        return "getter-secret"
+      },
+      toJSON() {
+        invoked = true
+        return { password: "tojson-secret" }
+      },
+    }
+    log.info({ hostile }, "hostile")
+    expect(invoked).toBe(false)
+    const raw = lines.join("")
+    expect(raw).not.toContain("getter-secret")
+    expect(raw).not.toContain("tojson-secret")
+    const entry = JSON.parse(lines[0])
+    expect(entry.hostile.token).toBe("[redacted]")
+    expect(entry.hostile.label).toBe("kept")
+  })
+
+  it("scrubs the `to` recipient pair from message text", () => {
+    const { lines, log } = capture()
+    log.info("send failed to=+15551234567 retrying")
+    const raw = lines.join("")
+    expect(raw).not.toContain("+15551234567")
+    expect(JSON.parse(lines[0]).msg).toContain("to=[redacted]")
+  })
+})

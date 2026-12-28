@@ -15,7 +15,12 @@ Redaction (parent #136 decision 7): by key name at any depth —
 `phone`, `link`, `tokenEncrypted`, `hash`, `identifierHmac` (plus
 `to`, the message recipient, from the books original). Enforced by
 a deep-redact formatter/serializer, with pino redact paths as
-defence in depth. Log messages and serialised error message/stack
+defence in depth. Payloads are projected to plain redacted data:
+class instances, Maps and Sets are traversed like plain objects
+(own enumerable data properties only; getters and `toJSON` are
+never invoked), so a non-plain instance cannot bypass redaction.
+Log plain fields rather than built-in instances (URL, RegExp,
+typed arrays project to `{}`). Log messages and serialised error message/stack
 are scrubbed for recognisable secret shapes (sensitive
 key=value pairs, "otp/code 123456", Bearer credentials, JWTs,
 email addresses) as a fail-closed backstop; producers must still

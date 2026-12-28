@@ -193,3 +193,33 @@ describe("completion levels + non-Error throws (#292 gate cure)", () => {
     expect(res.headers.get("x-request-id")).toMatch(UUID_V7)
   })
 })
+
+describe("thrown status spoofing (#292 delta gate F-2)", () => {
+  it.each([
+    ["Error with status 200", Object.assign(new Error("boom"), { status: 200 })],
+    ["plain object with status 404", { status: 404, message: "nope" }],
+  ])("%s escaping next() logs 500/error, not the spoofed status", async (_n, value) => {
+    const { childLog, injected } = fakeLogger()
+    const handler = requestLogger(injected)
+    const c = {
+      req: { header: () => undefined, method: "GET", path: "/" },
+      set: vi.fn(),
+      header: vi.fn(),
+      var: {},
+      res: { status: 200 },
+      error: undefined,
+    }
+    await expect(
+      handler(c as never, async () => {
+        throw value
+      })
+    ).rejects.toBe(value)
+    expect(childLog.error).toHaveBeenCalledOnce()
+    expect(childLog.error).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 500 }),
+      "request completed"
+    )
+    expect(childLog.info).not.toHaveBeenCalled()
+    expect(childLog.warn).not.toHaveBeenCalled()
+  })
+})
