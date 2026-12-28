@@ -87,7 +87,14 @@ export function stripCommentsAndTypes(source: string): string {
     const next = source[i + 1]
     if (interpolation > 0) {
       if (ch === "{") interpolation += 1
-      else if (ch === "}") interpolation -= 1
+      else if (ch === "}") {
+        interpolation -= 1
+        // Closing the interpolation returns us to the template's literal text.
+        // Without this the template's closing backtick opened a *new* template
+        // and everything after it was blanked - the scanner losing state, and
+        // silently passing code it never read.
+        if (interpolation === 0) quote = "`"
+      }
       out += ch
       i += 1
       continue
@@ -145,7 +152,8 @@ function blankTypeBodies(source: string): string {
   // or another brace before its body; `type X = {` is an alias to an object
   // type. Both were loose enough to swallow the *next* block: a semicolon-free
   // `type Label = string` followed by a function blanked the function body.
-  const declaration = /\binterface\s+[\w$]+[^;{}()]*\{|\btype\s+[\w$]+\s*=\s*\{/g
+  const declaration =
+    /\binterface\s+[\w$]+[^;{}()]*\{|\btype\s+[\w$]+\s*(?:<[^<>]*>)?\s*=\s*\{/g
   for (const match of source.matchAll(declaration)) {
     const open = (match.index ?? 0) + match[0].length - 1
     let depth = 0
@@ -483,6 +491,29 @@ describe("no auth route reads the raw request-id header (#304)", () => {
     ].join("\n");
     const values = requestIdValues(source);
     expect(values.map((sink) => sink.value)).toEqual(["id"]);
+  });
+
+  it("finds a sink after a closed interpolation", () => {
+    // The closing backtick of the first template used to open a second one, so
+    // everything after it - including this audit call - was blanked.
+    const source = [
+      "log.info(`one ${count}`)",
+      "audit({ requestId: c.req.header(NAME) })",
+    ].join("\n");
+    const values = requestIdValues(source);
+    expect(values.map((sink) => sink.value)).toEqual(["c.req.header(NAME)"]);
+  });
+
+  it("does not read a generic type alias body as sinks", () => {
+    const source = [
+      "type Row<T> = {",
+      "  requestId: RequestId",
+      "  value: T",
+      "}",
+      "audit({ requestId: c.var.requestId ?? null })",
+    ].join("\n");
+    const values = requestIdValues(source);
+    expect(values.map((sink) => sink.value)).toEqual(["c.var.requestId ?? null"]);
   });
 
   it("does not let a semicolon-free type alias swallow the next block", () => {
