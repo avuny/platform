@@ -34,6 +34,8 @@ export interface ColdStartOptions {
   readonly timeoutMs?: number;
   /** Poll interval; a fake device sets 0 to run without sleeping. */
   readonly pollMs?: number;
+  /** Budget for one adb call, so a blocked device costs a cell and not the run. */
+  readonly adbCallTimeoutMs?: number;
 }
 
 export interface ColdStartMeasurement {
@@ -41,7 +43,12 @@ export interface ColdStartMeasurement {
   readonly signInMs: number | null;
   /** What the device said when it was launched, so a null can explain itself. */
   readonly launchOutput?: string;
+  /** Set when an adb call was killed for exceeding its budget, naming it. */
+  readonly hangReason?: string;
 }
+
+/** Default budget for a single adb invocation. */
+export const ADB_CALL_TIMEOUT_MS = 30_000;
 
 /**
  * Run adb and keep stdout AND stderr. The stderr is the point: the first run
@@ -49,9 +56,26 @@ export interface ColdStartMeasurement {
  * discarded the artifact could not say why. A measurement that cannot report
  * its own failure is the same silence in a different place.
  */
-const run = (adb: string, args: readonly string[]): string => {
-  const result = spawnSync(adb, [...args], { encoding: "utf8" });
-  return `${result.stdout ?? ""}${result.stderr ?? ""}`;
+const run = (
+  adb: string,
+  args: readonly string[],
+  timeoutMs: number,
+): { output: string; reason?: string } => {
+  // The budget is per call, not per measurement. spawnSync with no timeout
+  // blocked a whole capture run in silence: the job sat for 24 minutes with a
+  // 0-byte cold-start.log until it was cancelled (run 52275981768), because
+  // the measurement's own timeout only bounded the poll loop between calls.
+  const result = spawnSync(adb, [...args], {
+    encoding: "utf8",
+    timeout: timeoutMs,
+    killSignal: "SIGKILL",
+  });
+  const output = `${result.stdout ?? ""}${result.stderr ?? ""}`;
+  const code = (result.error as NodeJS.ErrnoException | undefined)?.code;
+  if (code === "ETIMEDOUT") {
+    return { output, reason: `adb timed out after ${timeoutMs} ms: ${args.join(" ")}` };
+  }
+  return { output };
 };
 
 /**
@@ -59,8 +83,11 @@ const run = (adb: string, args: readonly string[]): string => {
  * it can name to report timings; an implicit MAIN/LAUNCHER intent with -p was
  * the shape that produced no TotalTime on the capture runner.
  */
-const resolveComponent = (adb: string, packageName: string): string | undefined => {
-  const out = run(adb, ["shell", "cmd", "package", "resolve-activity", "--brief", packageName]);
+const resolveComponent = (
+  call: (args: readonly string[]) => string,
+  packageName: string,
+): string | undefined => {
+  const out = call(["shell", "cmd", "package", "resolve-activity", "--brief", packageName]);
   return out
     .split("\n")
     .map((entry) => entry.trim())
@@ -79,12 +106,29 @@ const sleep = (ms: number): void => {
 export const measureColdStart = (options: ColdStartOptions): ColdStartMeasurement => {
   const timeoutMs = options.timeoutMs ?? 60_000;
   const pollMs = options.pollMs ?? 500;
+  const adbCallTimeoutMs = options.adbCallTimeoutMs ?? ADB_CALL_TIMEOUT_MS;
 
-  run(options.adb, ["shell", "pm", "clear", options.packageName]);
-  const component = resolveComponent(options.adb, options.packageName);
+  // The first call that exceeds its budget names itself and ends the
+  // measurement: a hung device produces a null with a reason, not silence.
+  let hangReason: string | undefined;
+  const call = (args: readonly string[]): string => {
+    const result = run(options.adb, args, adbCallTimeoutMs);
+    if (result.reason !== undefined && hangReason === undefined) hangReason = result.reason;
+    return result.output;
+  };
+  // Bounded like every other call, so the cleanup cannot become a second hang.
+  const stopApp = (): void => {
+    run(options.adb, ["shell", "am", "force-stop", options.packageName], adbCallTimeoutMs);
+  };
+
+  call(["shell", "pm", "clear", options.packageName]);
+  if (hangReason !== undefined) {
+    stopApp();
+    return { firstFrameMs: null, signInMs: null, hangReason };
+  }
+  const component = resolveComponent(call, options.packageName);
   const startedAt = Date.now();
-  const started = run(
-    options.adb,
+  const started = call(
     component === undefined
       ? [
           "shell", "am", "start", "-W",
@@ -94,15 +138,21 @@ export const measureColdStart = (options: ColdStartOptions): ColdStartMeasuremen
         ]
       : ["shell", "am", "start", "-W", "-n", component],
   );
+  if (hangReason !== undefined) {
+    stopApp();
+    return { firstFrameMs: null, signInMs: null, hangReason };
+  }
   const total = /TotalTime:\s*(\d+)/.exec(started);
   const firstFrameMs = total ? Number(total[1]) : null;
   const launchOutput = started.replace(/\s+/g, " ").trim().slice(0, 240);
 
   let signInMs: number | null = null;
-  while (options.text.length > 0) {
+  while (options.text.length > 0 && hangReason === undefined) {
     if (Date.now() - startedAt > timeoutMs) break;
-    run(options.adb, ["shell", "uiautomator", "dump", "/sdcard/ui-cold-start.xml"]);
-    const dump = run(options.adb, ["shell", "cat", "/sdcard/ui-cold-start.xml"]);
+    call(["shell", "uiautomator", "dump", "/sdcard/ui-cold-start.xml"]);
+    if (hangReason !== undefined) break;
+    const dump = call(["shell", "cat", "/sdcard/ui-cold-start.xml"]);
+    if (hangReason !== undefined) break;
     if (dump.includes(options.text)) {
       signInMs = Date.now() - startedAt;
       break;
@@ -113,8 +163,10 @@ export const measureColdStart = (options: ColdStartOptions): ColdStartMeasuremen
   // flow; leaving it running made the next cell's launch see a blank screen
   // (run 52271637250: en-dark and ar-dark failed at their first assertion
   // with an empty hierarchy right after a measurement).
-  run(options.adb, ["shell", "am", "force-stop", options.packageName]);
-  return { firstFrameMs, signInMs, launchOutput };
+  stopApp();
+  return hangReason === undefined
+    ? { firstFrameMs, signInMs, launchOutput }
+    : { firstFrameMs, signInMs, launchOutput, hangReason };
 };
 
 /** The two lines a reader sees, labelled so neither is read as the other. */
@@ -127,6 +179,9 @@ export const coldStartLines = (cell: string, m: ColdStartMeasurement): string[] 
   ];
   if (m.firstFrameMs === null && m.launchOutput !== undefined && m.launchOutput.length > 0) {
     lines.push(`cold-start ${cell} launch said: ${m.launchOutput}`);
+  }
+  if (m.hangReason !== undefined) {
+    lines.push(`cold-start ${cell} measurement hung: ${m.hangReason}`);
   }
   return lines;
 };
@@ -196,6 +251,7 @@ export interface ColdStartCommandOptions {
   readonly textOverride?: string;
   readonly timeoutMs?: number;
   readonly pollMs?: number;
+  readonly adbCallTimeoutMs?: number;
 }
 
 /**
@@ -224,6 +280,7 @@ export const runColdStart = (options: ColdStartCommandOptions): ColdStartMeasure
     text,
     timeoutMs: options.timeoutMs ?? 60_000,
     pollMs: options.pollMs ?? 500,
+    adbCallTimeoutMs: options.adbCallTimeoutMs ?? ADB_CALL_TIMEOUT_MS,
   });
   recordColdStart(options.deviceFile, options.cell, measurement, options.unmeasuredFile);
   return measurement;

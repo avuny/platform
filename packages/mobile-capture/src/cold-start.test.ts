@@ -189,6 +189,86 @@ describe("a measurement that cannot run still reaches the index", () => {
   });
 });
 
+describe("a hung adb call costs one cell, not the run", () => {
+  // Run 52275981768 sat in silence for 24 minutes with a 0-byte
+  // cold-start.log: spawnSync had no budget, so one blocked adb call held the
+  // whole job until it was cancelled. A measurement that hangs explains
+  // nothing, which is the same silence the launch-output cure was about.
+  const adbThatHangsOn = (pattern: string): string => {
+    const dir = mkdtempSync(join(tmpdir(), "cold-start-"));
+    const adb = join(dir, "adb");
+    writeFileSync(
+      adb,
+      `#!/bin/sh
+echo "$*" >> "${dir}/calls"
+case "$*" in
+  *"${pattern}"*) exec sleep 30 ;;
+  *"resolve-activity"*) echo "com.example.app/.MainActivity" ;;
+  *"am start"*) echo "TotalTime: 120" ;;
+  *"cat /sdcard/ui-cold-start.xml"*) echo '<hierarchy><node text="Sign in" /></hierarchy>' ;;
+  *) : ;;
+esac
+`,
+    );
+    chmodSync(adb, 0o755);
+    return adb;
+  };
+
+  it("names the command that hung instead of blocking the run", () => {
+    const startedAt = Date.now();
+    const measurement = measureColdStart({
+      adb: adbThatHangsOn("pm clear"),
+      packageName: "com.example.app",
+      text: "Sign in",
+      pollMs: 0,
+      timeoutMs: 30_000,
+      adbCallTimeoutMs: 100,
+    });
+    // The measurement's own budget is 30s; the call budget is what stops it.
+    expect(Date.now() - startedAt).toBeLessThan(5_000);
+    expect(measurement.firstFrameMs).toBeNull();
+    expect(measurement.signInMs).toBeNull();
+    expect(measurement.hangReason).toBe(
+      "adb timed out after 100 ms: shell pm clear com.example.app",
+    );
+  });
+
+  it("lands the hung cell in the unmeasured file with the reason in the device record", () => {
+    const dir = mkdtempSync(join(tmpdir(), "cold-start-"));
+    const device = join(dir, "device.txt");
+    const unmeasured = join(dir, "unmeasured-cells.txt");
+    writeFileSync(device, "");
+    const measurement = measureColdStart({
+      adb: adbThatHangsOn("pm clear"),
+      packageName: "com.example.app",
+      text: "Sign in",
+      pollMs: 0,
+      adbCallTimeoutMs: 100,
+    });
+    recordColdStart(device, "en-light", measurement, unmeasured);
+    expect(readFileSync(device, "utf8")).toContain(
+      "cold-start en-light measurement hung: adb timed out after 100 ms: shell pm clear com.example.app",
+    );
+    expect(readUnmeasuredCells(unmeasured)).toEqual(["en-light"]);
+  });
+
+  it("keeps the first frame it already measured when a later poll hangs", () => {
+    // A hang in the hierarchy poll must not discard a real TotalTime: the
+    // number that was measured is still true, and the cell is unmeasured for
+    // the second number only.
+    const measurement = measureColdStart({
+      adb: adbThatHangsOn("uiautomator dump"),
+      packageName: "com.example.app",
+      text: "Sign in",
+      pollMs: 0,
+      adbCallTimeoutMs: 100,
+    });
+    expect(measurement.firstFrameMs).toBe(120);
+    expect(measurement.signInMs).toBeNull();
+    expect(measurement.hangReason).toContain("uiautomator dump");
+  });
+});
+
 describe("a launch that does not report explains itself", () => {
   const adbThatFailsToLaunch = (): string => {
     const dir = mkdtempSync(join(tmpdir(), "cold-start-"));
