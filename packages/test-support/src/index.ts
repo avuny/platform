@@ -22,6 +22,16 @@ export {
 } from "./ci-tier.js"
 export { formatCiTierSummary, parseCiTierEnv } from "./ci-tier-cli.js"
 export {
+  checkTestTierPaths,
+  classifyTestFile,
+  TEST_TIER_ALLOWLIST,
+  type TestTierAllowlistEntry,
+  type TestTierCheck,
+  type TestTierClassification,
+  type TestTierName,
+  type TestTierStatus,
+} from "./test-tier.js"
+export {
   playwrightDefaults,
   type PlaywrightDefaults,
 } from "./playwright-defaults.js"
