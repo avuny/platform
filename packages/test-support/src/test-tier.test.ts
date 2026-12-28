@@ -66,6 +66,39 @@ describe("classifyTestFile", () => {
     }
   })
 
+  // Gate 8149524678 (router 015, at 5278d78f): the drift patterns
+  // covered only ts|tsx|mjs|js, so runner-discoverable JSX (and
+  // CJS/MTS/CTS) variants evaded the guard as not-a-test. Every
+  // code extension the runners discover must classify drift for
+  // spec / hybrid / integration shapes, and a clean-tier name on a
+  // non-contract extension (e.g. *.test.jsx) is drift, not unit.
+  it("spec/hybrid/integration drift covers every code extension", () => {
+    for (const ext of ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"]) {
+      for (const path of [
+        `packages/foo/src/example.spec.${ext}`,
+        `products/erp/web/e2e/example.e2e.test.${ext}`,
+        `packages/foo/src/example.int.spec.${ext}`,
+        `packages/foo/src/example.integration.test.${ext}`,
+      ]) {
+        expect(classifyTestFile(path), path).toMatchObject({
+          status: "drift",
+        })
+      }
+    }
+  })
+
+  it("clean-tier names on non-contract extensions are drift", () => {
+    for (const path of [
+      "packages/foo/src/example.test.jsx",
+      "packages/foo/src/example.test.cjs",
+      "packages/foo/src/example.test.mts",
+      "products/erp/web/e2e/example.e2e.jsx",
+      "packages/foo/src/example.int.test.jsx",
+    ]) {
+      expect(classifyTestFile(path), path).toMatchObject({ status: "drift" })
+    }
+  })
+
   it("test-shaped names with no tier suffix are drift", () => {
     for (const path of [
       "packages/auth/src/session.test.js",
@@ -135,6 +168,21 @@ describe("checkTestTierPaths", () => {
     expect(check.ok).toBe(false)
     expect(check.drift.map((c) => c.path)).toEqual([
       "packages/hono/src/handle-result.spec.ts",
+    ])
+    // Gate 8149524678: the full-tree guard must fail on the JSX
+    // shapes that previously evaded it, not only classify them.
+    const jsx = checkTestTierPaths(
+      [
+        "packages/foo/src/example.spec.jsx",
+        "products/erp/web/e2e/example.e2e.test.jsx",
+        ...TEST_TIER_ALLOWLIST.map((entry) => entry.path),
+      ],
+      { fullTree: true },
+    )
+    expect(jsx.ok).toBe(false)
+    expect(jsx.drift.map((c) => c.path)).toEqual([
+      "packages/foo/src/example.spec.jsx",
+      "products/erp/web/e2e/example.e2e.test.jsx",
     ])
   })
 
