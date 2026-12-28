@@ -56,4 +56,32 @@ describe("mapApiErrorToForm", () => {
     expect(mapping.fieldErrors["constructor"]?.code).toBe("TAKEN");
     expect(mapping.rootError).toBeUndefined();
   });
+
+  it("hostile field names route through knownFields like ordinary ones", () => {
+    const wire = JSON.parse(
+      '{"code":"VALIDATION_ERROR","fieldErrors":{"__proto__":"BAD","sku":"DUPLICATE"}}',
+    ) as unknown;
+    const kept = mapApiErrorToForm(wire, { knownFields: ["__proto__", "sku"] });
+    expect(Object.keys(kept.fieldErrors).sort()).toEqual(["__proto__", "sku"]);
+    expect(kept.rootError).toBeUndefined();
+    const dropped = mapApiErrorToForm(wire, { knownFields: ["sku"] });
+    expect(Object.keys(dropped.fieldErrors)).toEqual(["sku"]);
+    expect(dropped.rootError?.code).toBe("VALIDATION_ERROR");
+    expect(Object.getPrototypeOf(dropped.fieldErrors)).toBe(Object.prototype);
+  });
+
+  it("field-error records survive a JSON round-trip", () => {
+    const wire = JSON.parse(
+      '{"code":"VALIDATION_ERROR","fieldErrors":{"__proto__":"BAD","constructor":"BAD2"}}',
+    ) as unknown;
+    const mapping = mapApiErrorToForm(wire);
+    const roundTripped = JSON.parse(
+      JSON.stringify(mapping.fieldErrors),
+    ) as Record<string, { code: string }>;
+    expect(Object.keys(roundTripped).sort()).toEqual([
+      "__proto__",
+      "constructor",
+    ]);
+    expect(roundTripped["__proto__"]?.code).toBe("BAD");
+  });
 });
