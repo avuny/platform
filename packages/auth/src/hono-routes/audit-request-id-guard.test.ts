@@ -38,14 +38,68 @@ const RAW_HEADER = ["x", "request", "id"].join("-");
  * validated value when the name is bound to it).
  */
 export function requestIdValues(source: string): Array<{ value: string }> {
+  // Comments and type positions are not sinks. A comment that mentions
+  // `requestId:` or an `interface` member `requestId: string` would otherwise
+  // fail the validated-id check and red CI on honest code - a guard that fails
+  // innocent code is broken, whatever it catches.
+  const code = stripCommentsAndTypes(source)
   const out: Array<{ value: string }> = []
-  for (const match of source.matchAll(/\brequestId\s*:\s*([^,}\n]+)/g)) {
-    out.push({ value: match[1].trim() })
+  for (const match of code.matchAll(/\brequestId\s*:\s*([^,}\n]+)/g)) {
+    const value = match[1].trim()
+    if (!TYPE_VALUE.test(value)) out.push({ value })
   }
-  for (const match of source.matchAll(/\.requestId\s*=\s*([^;\n]+)/g)) {
-    out.push({ value: match[1].trim() })
+  for (const match of code.matchAll(/\.requestId\s*=\s*([^;\n]+)/g)) {
+    const value = match[1].trim()
+    if (!TYPE_VALUE.test(value)) out.push({ value })
   }
   return out
+}
+
+/** A value that is a type, not an expression. */
+const TYPE_VALUE =
+  /^(?:string|number|boolean|bigint|symbol|unknown|any|null|undefined|never|void|object|Date)\b|^(?:Record|Array|Readonly|Partial|Pick|Omit|Promise)\s*<|^\w+\[\]$/
+
+/** Drop comments, and the bodies of `interface`/`type` declarations. */
+export function stripCommentsAndTypes(source: string): string {
+  let out = ""
+  let quote: string | null = null
+  let i = 0
+  while (i < source.length) {
+    const ch = source[i]
+    const next = source[i + 1]
+    if (quote) {
+      if (ch === "\\") {
+        out += ch + (next ?? "")
+        i += 2
+        continue
+      }
+      if (ch === quote) quote = null
+      out += ch
+      i += 1
+      continue
+    }
+    if (ch === '"' || ch === "'" || ch === "`") {
+      quote = ch
+      out += ch
+      i += 1
+      continue
+    }
+    if (ch === "/" && next === "/") {
+      while (i < source.length && source[i] !== "\n") i += 1
+      continue
+    }
+    if (ch === "/" && next === "*") {
+      i += 2
+      while (i < source.length && !(source[i] === "*" && source[i + 1] === "/")) i += 1
+      i += 2
+      continue
+    }
+    out += ch
+    i += 1
+  }
+  // Blank the bodies of interface/type declarations: a member there is a type,
+  // not a value that reaches a sink.
+  return out.replace(/\b(?:interface|type)\s+[\w$]+[^{]*\{/g, (match) => `${match}\n/* type body */`)
 }
 
 /** A value that is the validated context id, optionally null-coalesced. */
@@ -339,6 +393,21 @@ describe("no auth route reads the raw request-id header (#304)", () => {
       }
     }
     expect(wrong, `route carries a request id from elsewhere:\n${wrong.join("\n")}`).toEqual([]);
+  });
+
+  it("does not treat a comment or a type member as a sink", () => {
+    // Both used to red CI on honest code: the comment mentions the sink shape,
+    // and an interface declares the field's type.
+    const source = [
+      "// audit({ requestId: rawHeader }) is what this replaced",
+      "interface AuditRow {",
+      "  requestId: string",
+      "  action: string",
+      "}",
+      "audit({ requestId: c.var.requestId ?? null })",
+    ].join("\n");
+    const values = requestIdValues(source);
+    expect(values.map((sink) => sink.value)).toEqual(["c.var.requestId ?? null"]);
   });
 
   it("rejects a decoy comment beside a raw-header read in the requestId value", () => {
