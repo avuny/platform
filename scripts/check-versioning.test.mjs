@@ -34,6 +34,14 @@ test("bump with changelog but no proof links fails", () => {
   assert.match(r.stderr, /missing not-proven list/);
 });
 
+test("proof carried only by an older entry does not satisfy the bump", () => {
+  const r = run(fixture("proof-in-old-entry"));
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /missing proof PR link/);
+  assert.match(r.stderr, /missing captures \(Captures: label\)/);
+  assert.match(r.stderr, /missing not-proven list \(Not proven: label\)/);
+});
+
 test("root package bump fails", () => {
   const r = run(fixture("root-bump"));
   assert.equal(r.status, 1);

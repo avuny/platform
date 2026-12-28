@@ -37,9 +37,9 @@ const PROOF = [
   ["proof PR link", /github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+/],
   ["exact head SHA", /\b[0-9a-f]{40}\b/],
   ["CI run link", /github\.com\/[^/\s]+\/[^/\s]+\/actions\/runs\/\d+/],
-  ["captures", /capture/i],
-  ["review records", /review/i],
-  ["not-proven list", /not[- ]proven/i],
+  ["captures (Captures: label)", /Captures:/],
+  ["review records (Review records: label)", /Review records:/],
+  ["not-proven list (Not proven: label)", /Not proven:/],
 ];
 
 for (const f of pkgs) {
@@ -85,13 +85,22 @@ for (const f of pkgs) {
   if (!/^## \[Unreleased\]/m.test(text))
     errors.push(`${changelogRel}: missing "## [Unreleased]" section (§3)`);
   const heading = new RegExp(`^## \\[${pkg.version.replaceAll(".", "\\.")}\\] - \\d{4}-\\d{2}-\\d{2}`, "m");
-  if (!heading.test(text))
+  const at = text.search(heading);
+  if (at === -1) {
     errors.push(`${changelogRel}: no "## [${pkg.version}] - YYYY-MM-DD" entry matching the bumped version (§3)`);
-  if (!/^### (Added|Changed|Deprecated|Removed|Fixed|Security)/m.test(text))
-    errors.push(`${changelogRel}: entry is not categorised (### Added / Changed / Fixed / …) (§3)`);
-  for (const [label, pattern] of PROOF)
-    if (!pattern.test(text))
-      errors.push(`${changelogRel}: bump entry missing ${label} — missing proof links = the bump PR is rejected (§3)`);
+  } else {
+    // Proof is checked inside this bump's own entry only (up to the
+    // next "## " section): an older released entry carrying proof
+    // links must not satisfy a new version whose entry has none.
+    const rest = text.slice(at);
+    const next = rest.slice(3).search(/^## /m);
+    const entry = next === -1 ? rest : rest.slice(0, next + 3);
+    if (!/^### (Added|Changed|Deprecated|Removed|Fixed|Security)/m.test(entry))
+      errors.push(`${changelogRel}: entry is not categorised (### Added / Changed / Fixed / …) (§3)`);
+    for (const [label, pattern] of PROOF)
+      if (!pattern.test(entry))
+        errors.push(`${changelogRel}: bump entry missing ${label} — missing proof links = the bump PR is rejected (§3)`);
+  }
 }
 
 // Root changelog is an index only, created in the first bump PR (§3).

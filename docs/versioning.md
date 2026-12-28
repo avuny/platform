@@ -74,7 +74,13 @@ check the bump against this document. Gaps 8–9 stay #84-owned
   - the 033 and 005 records,
   - the not-proven list (what did not pass / was not bumped).
 - Missing proof links = the bump PR is rejected. The reviewer checks
-  the links resolve and name the exact head before merging.
+  the links resolve and name the exact head before merging. The guard
+  (`scripts/check-versioning.mjs`, #283) checks the proof inside the
+  bump's own `## [x.y.z] - date` entry only — proof carried by an
+  older entry does not satisfy a new bump — and requires the label
+  shapes `Captures:`, `Review records:` and `Not proven:` in that
+  entry. The entry date is a human record: the guard checks its
+  `YYYY-MM-DD` shape only, never that the date is correct.
 - **Proof-record home:** the PR review records are the record. The
   changelog entry and the board closure post link them; there is no
   separate proof file to drift.
