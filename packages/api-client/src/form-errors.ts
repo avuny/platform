@@ -9,6 +9,7 @@
 // errors carry messageKey only (D-0004) and the host i18n layer
 // resolves text.
 import { parseApiError, type ApiFieldError } from "./errors.js";
+import { setFieldError } from "./field-errors.js";
 
 export interface FormErrorMapping {
   /** Field path -> server error for that field. */
@@ -46,15 +47,15 @@ export function mapApiErrorToForm(
     if (known && !known.has(field)) {
       rootError ??= { code: apiError.code, messageKey: apiError.messageKey };
     } else {
-      fieldErrors[field] = fieldError;
+      setFieldError(fieldErrors, field, fieldError);
     }
   }
   const mappedField = options.fieldErrorsByCode?.[apiError.code];
-  if (mappedField && !fieldErrors[mappedField]) {
-    fieldErrors[mappedField] = {
+  if (mappedField && !Object.hasOwn(fieldErrors, mappedField)) {
+    setFieldError(fieldErrors, mappedField, {
       code: apiError.code,
       messageKey: apiError.messageKey,
-    };
+    });
   }
   if (Object.keys(fieldErrors).length === 0) {
     rootError ??= { code: apiError.code, messageKey: apiError.messageKey };

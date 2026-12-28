@@ -1,6 +1,6 @@
 // Characterisation tests for the @avuny/hono migration (issue #18).
 // Pins books behaviour of the kept, externally used surface that books'
-// own handle-result.spec.ts does not cover. Written on the prep branch
+// own handle-result.test.ts does not cover. Written on the prep branch
 // before the package exists; first run is on the migration branch once
 // @avuny/utils, @avuny/logger, @avuny/i18n and @avuny/contracts/errors
 // have landed. Behaviour must not change to make these pass — a failure

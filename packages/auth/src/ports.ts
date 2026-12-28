@@ -138,6 +138,49 @@ export interface AuthStore {
     now: Date;
     event: Omit<AuditEventInput, "sessionId">;
   }): Promise<number>;
+  /**
+   * S3: remove one identifier of the identity, refusing when it is the
+   * last verified one the identity has. The count and the delete are
+   * decided under a per-identity transaction lock, so two concurrent
+   * removals of two identifiers cannot both succeed and leave the
+   * identity with none - which a bare conditional delete allows, because
+   * both transactions read the count before either delete lands.
+   *
+   * "missing" covers both an unknown id and an id belonging to somebody
+   * else: the caller must not be able to tell the two apart.
+   */
+  removeIdentifierGuarded(input: {
+    identityId: string;
+    identifierId: string;
+    event: Omit<AuditEventInput, "sessionId">;
+  }): Promise<"removed" | "missing" | "last">;
+  /**
+   * S3 criterion 1: set a new password and revoke every other session of
+   * the identity in one transaction, conditional on the security version
+   * the caller was authorised against. A version that moved (a reset or a
+   * concurrent change landed first) returns "version_conflict" and
+   * changes nothing, so two concurrent changes cannot both win and the
+   * loser cannot revoke the winner's sessions.
+   *
+   * The same transaction re-checks two things the authorisation step
+   * cannot: that the caller's own session is still live and unexpired
+   * ("session_dead") and that the identity is still active (folded into
+   * the conditional bump, so an inactive identity answers
+   * "version_conflict"). Either failing writes nothing, so a request that
+   * raced a suspension or a sign-out-all cannot leave a password or an
+   * audit row behind for a caller who no longer exists.
+   *
+   * The caller's own session survives a successful change: changing a
+   * password should not sign the person out of the device they are using.
+   */
+  changePasswordRevokingOthers(input: {
+    identityId: string;
+    expectedSecurityVersion: number;
+    hash: string;
+    keepSessionId: string;
+    now: Date;
+    event: Omit<AuditEventInput, "sessionId">;
+  }): Promise<{ revoked: number } | "version_conflict" | "session_dead">;
   setIdentityStatus(
     identityId: string,
     status: Identity["status"],

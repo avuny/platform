@@ -34,6 +34,24 @@ exists yet. First consumer: `products/erp/web` spreads
 Capture, never send: no tier has a real message sender. The
 `createCaptureSink` shape records what the app tried to deliver.
 
+The naming contract is guarded, not just documented (#300):
+`classifyTestFile` / `checkTestTierPaths` in `src/test-tier.ts`
+classify every tracked file, and `scripts/check-test-tiers.mjs`
+runs in CI verify, failing on drift — `*.spec.*`,
+`*.integration.test.*`, hybrid suffixes, `*.e2e.ts` outside an
+`e2e/` directory. Drift shapes are matched on every code
+extension the runners can discover (`ts|tsx|mts|cts|js|jsx|mjs|cjs`),
+so a drifted suffix cannot evade the guard by changing only its
+extension; the clean tier suffixes stay exactly as contracted
+above (e.g. `*.test.jsx` is drift, not unit tier). The jobs package's three
+`*.integration.test.ts` files predate the contract and are
+allowlisted debt (owner avuny-agent-015, #140): printed by the
+guard, never counted as clean integration tier, and a stale
+allowlist entry fails too, so the list only shrinks. The guard
+classifies tracked files only (`git ls-files`): in CI that is the
+whole tree, but run locally it does not see an untracked drifted
+file — commit (or at least `git add`) before trusting a local pass.
+
 ## Safe-database guard
 
 `assertSafeTestDatabase` / `assertLocalTestDatabase` /

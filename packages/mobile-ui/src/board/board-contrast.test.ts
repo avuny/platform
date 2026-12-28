@@ -1,0 +1,387 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+
+/**
+ * Issue #301 (parent #65, delta-262 slice): the Storybook board is
+ * the first host of @avuny/mobile-ui and carries the platform board
+ * palette in .storybook/board.css (@variant light/dark,
+ * --color-<role>). Scope, narrowed per 005 record 6528589743 and
+ * coordinator delta 267: this guard covers only the 9 guarded
+ * *-foreground token pairs below; each must clear WCAG AA (4.5:1)
+ * in both schemes, read from the real board values so a palette
+ * move cannot drift past. It does NOT cover component usage pairs
+ * that bypass the foreground tokens: button link `text-primary`
+ * (button.tsx) and destructive `text-white` on `bg-destructive`
+ * (button.tsx, badge.tsx) fail AA in dark today and are tracked
+ * in follow-up issue #306 — no "every text pair" claim is made. Mirrors the web-ui guard
+ * (packages/web-ui/src/styles/board-contrast.test.ts, issue #35)
+ * for the roles the mobile components use; success/warning/info
+ * and sidebar roles have no mobile token yet, and the completeness
+ * check below turns red if a foreground role lands unguarded.
+ * Web-rendered board proof only — no native-capture claim (#65
+ * native leg stays gated on decision 17).
+ */
+const css = readFileSync(
+  join(__dirname, "..", "..", ".storybook", "board.css"),
+  "utf8",
+);
+
+/** Comments and strings are not declarations the browser applies as
+ *  tokens: mask both before any matching so a commented/string fake
+ *  variant/token cannot be read as the effective value, and a brace
+ *  or comment marker inside a string cannot truncate a block or
+ *  swallow the declarations after it (gates 8150691848 / 8150949986
+ *  and 8158338639, P1). One left-to-right scan, so a quote inside a
+ *  comment starts no string and a comment marker inside a string
+ *  starts no comment; backslash escapes inside strings are honoured.
+ *  Masked text keeps the source length (newlines preserved). CSS
+ *  escapes outside strings (e.g. an escaped identifier spelling
+ *  --color-primary) fail closed rather than evade matching. */
+function maskStringsAndComments(source: string): string {
+  const out = [...source];
+  const blank = (i: number) => {
+    if (out[i] !== "\n") out[i] = " ";
+  };
+  let i = 0;
+  while (i < source.length) {
+    const ch = source[i]!;
+    if (ch === "/" && source[i + 1] === "*") {
+      const end = source.indexOf("*/", i + 2);
+      if (end === -1) throw new Error("unterminated comment in board.css");
+      for (let j = i; j < end + 2; j++) blank(j);
+      i = end + 2;
+    } else if (ch === '"' || ch === "'") {
+      let j = i + 1;
+      for (;;) {
+        if (j >= source.length || source[j] === "\n")
+          throw new Error("unterminated string in board.css");
+        if (source[j] === "\\") j += 2;
+        else if (source[j] === ch) break;
+        else j++;
+      }
+      for (let k = i; k <= j; k++) blank(k);
+      i = j + 1;
+    } else if (ch === "\\") {
+      throw new Error("CSS escape outside a string in board.css");
+    } else if (ch === "*" && source[i + 1] === "/") {
+      throw new Error("stray comment end in board.css");
+    } else {
+      i++;
+    }
+  }
+  return out.join("");
+}
+
+interface VariantSpan {
+  /** Index just past the opening brace, in masked (= source) offsets. */
+  start: number;
+  /** Index of the matching closing brace. */
+  end: number;
+  content: string;
+}
+
+function variantSpan(variant: "light" | "dark", source = css): VariantSpan {
+  const text = maskStringsAndComments(source);
+  const anchored = new RegExp(`@variant ${variant}\\s*\\{`, "g");
+  const found = [...text.matchAll(anchored)];
+  if (found.length === 0)
+    throw new Error(`missing @variant ${variant} block in board.css`);
+  if (found.length > 1)
+    throw new Error(`duplicate @variant ${variant} blocks in board.css`);
+  const open = text.indexOf("{", found[0]!.index);
+  let depth = 0;
+  for (let i = open; i < text.length; i++) {
+    if (text[i] === "{") depth++;
+    else if (text[i] === "}") {
+      depth--;
+      if (depth === 0)
+        return { start: open + 1, end: i, content: text.slice(open + 1, i) };
+    }
+  }
+  throw new Error(`unterminated @variant ${variant} block`);
+}
+
+function variantBlock(variant: "light" | "dark", source = css): string {
+  return variantSpan(variant, source).content;
+}
+
+/** Whole-file census (gate 8160716856, P1): extracting the two
+ *  @variant blocks is not the effective cascade — a later rule
+ *  outside those blocks (e.g. an unlayered `.dark { --color-primary:
+ *  ... }`) wins over the extracted value while the guard still
+ *  reads the good one. Fail closed instead: every --color-*
+ *  declaration in the file must live inside the light or dark
+ *  @variant scope, and no token may be declared twice within one
+ *  scope (guarded or not), so the extracted blocks are the only
+ *  declarations that can take effect. Masked text keeps source
+ *  offsets, so match indices compare directly against span bounds;
+ *  commented/string fakes are masked out before matching. */
+function assertColorTokenCensus(source = css): void {
+  const text = maskStringsAndComments(source);
+  const spans = [variantSpan("light", source), variantSpan("dark", source)];
+  const seen = new Map<string, number>();
+  for (const match of text.matchAll(/--color-([a-z0-9_-]+)\s*:/g)) {
+    const scope = spans.findIndex(
+      (span) => match.index >= span.start && match.index < span.end,
+    );
+    if (scope === -1)
+      throw new Error(
+        `--color-${match[1]} declaration outside @variant light/dark scopes in board.css`,
+      );
+    const key = `${scope}:${match[1]}`;
+    if (seen.has(key))
+      throw new Error(
+        `duplicate --color-${match[1]} declarations in board.css`,
+      );
+    seen.set(key, match.index);
+  }
+}
+
+interface Oklch {
+  l: number;
+  c: number;
+  h: number;
+}
+
+function tokenColor(source: string, name: string): Oklch {
+  // Fail closed on duplicates: the cascade would apply the later
+  // declaration, so reading the first could pass a failing palette.
+  const matches = [
+    ...maskStringsAndComments(source).matchAll(
+      // Whitespace before the colon is valid CSS and the cascade
+      // applies such a declaration (gate 8153176431, P1); a trailing
+      // declaration may also omit the semicolon, including inside a
+      // nested at-rule block where it ends at the closing brace
+      // (gate 8155734481, P1). Match all three terminators or a
+      // later effective value evades duplicate detection.
+      new RegExp(`--color-${name}\\s*:\\s*([^;{}]+?)(?:;|(?=\\})|$)`, "gm"),
+    ),
+  ];
+  if (matches.length === 0) throw new Error(`missing --color-${name}`);
+  if (matches.length > 1)
+    throw new Error(`duplicate --color-${name} declarations in board.css`);
+  const value = matches[0]![1]!.trim();
+  const inner = value.match(/^oklch\(([0-9.]+) ([0-9.]+) ([0-9.]+)\)$/);
+  if (!inner) throw new Error(`--color-${name} is not literal oklch: ${value}`);
+  return { l: Number(inner[1]), c: Number(inner[2]), h: Number(inner[3]) };
+}
+
+/** oklch -> linear sRGB -> WCAG relative luminance (carried maths). */
+function luminance({ l, c, h }: Oklch): number {
+  const rad = (h * Math.PI) / 180;
+  const a = c * Math.cos(rad);
+  const b = c * Math.sin(rad);
+  const lp = l + 0.3963377774 * a + 0.2158037573 * b;
+  const mp = l - 0.1055613458 * a - 0.0638541728 * b;
+  const sp = l - 0.0894841775 * a - 1.291485548 * b;
+  const l3 = lp ** 3;
+  const m3 = mp ** 3;
+  const s3 = sp ** 3;
+  const clamp = (n: number) => Math.min(1, Math.max(0, n));
+  const r = clamp(4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3);
+  const g = clamp(-1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3);
+  const bl = clamp(-0.0041960863 * l3 - 0.7034186147 * m3 + 1.707614701 * s3);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+}
+
+function contrast(one: Oklch, two: Oklch): number {
+  const a = luminance(one);
+  const b = luminance(two);
+  const [hi, lo] = a > b ? [a, b] : [b, a];
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+function foregroundRoles(source: string): string[] {
+  return [
+    ...maskStringsAndComments(source).matchAll(
+      /--color-([a-z0-9_-]*foreground)\s*:/g,
+    ),
+  ]
+    .map((m) => m[1]!)
+    .sort();
+}
+
+const PAIRS: Array<[string, string]> = [
+  ["foreground", "background"],
+  ["card-foreground", "card"],
+  ["popover-foreground", "popover"],
+  ["secondary-foreground", "secondary"],
+  ["muted-foreground", "muted"],
+  ["muted-foreground", "background"],
+  ["accent-foreground", "accent"],
+  ["primary-foreground", "primary"],
+  ["destructive-foreground", "destructive"],
+];
+
+describe("mobile-ui board host palette AA (issue #301)", () => {
+  it.each([
+    ["light", variantBlock("light")],
+    ["dark", variantBlock("dark")],
+  ])("every guarded foreground token pair clears 4.5:1 in %s", (_mode, source) => {
+    for (const [fg, bg] of PAIRS) {
+      const ratio = contrast(tokenColor(source, fg), tokenColor(source, bg));
+      expect(ratio, `${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it.each([
+    ["light", variantBlock("light")],
+    ["dark", variantBlock("dark")],
+  ])("every foreground role is guarded in %s", (_mode, source) => {
+    const onDisk = foregroundRoles(source);
+    const guarded = [...new Set(PAIRS.map(([fg]) => fg))].sort();
+    expect(onDisk).toEqual(guarded);
+  });
+  it("census: no --color-* declaration lives outside the variant scopes", () => {
+    expect(() => assertColorTokenCensus()).not.toThrow();
+  });
+
+  it("census: rejects a later out-of-block cascade override", () => {
+    const bypassed = `${css}\n.dark { --color-primary: oklch(1 0 0); }\n`;
+    expect(() => assertColorTokenCensus(bypassed)).toThrow(
+      /--color-primary declaration outside @variant/,
+    );
+  });
+
+  it("census: rejects out-of-block declarations before the variants and in @theme", () => {
+    for (const bypassed of [
+      `:root { --color-primary : oklch(1 0 0); }\n${css}`,
+      `${css}\n@theme { --color-primary: oklch(1 0 0); }\n`,
+      `${css}\n@media (prefers-color-scheme: dark) { :root { --color-background: oklch(1 0 0) } }\n`,
+    ]) {
+      expect(() => assertColorTokenCensus(bypassed)).toThrow(
+        /declaration outside @variant/,
+      );
+    }
+  });
+
+  it("census: rejects a duplicate unguarded token inside one scope", () => {
+    const source = [
+      "@variant light { --color-border: oklch(0 0 0); }",
+      "@variant dark { --color-border: oklch(0 0 0); --color-border: oklch(1 0 0); }",
+    ].join("\n");
+    expect(() => assertColorTokenCensus(source)).toThrow(
+      /duplicate --color-border/,
+    );
+  });
+
+  it("census: ignores commented and string fakes outside the scopes", () => {
+    const source = [
+      "/* .dark { --color-primary: oklch(1 0 0); } */",
+      '@variant light { --note: "--color-primary: oklch(1 0 0);"; }',
+      "@variant dark { --color-primary: oklch(0 0 0); }",
+    ].join("\n");
+    expect(() => assertColorTokenCensus(source)).not.toThrow();
+  });
+
+  it("rejects a later duplicate token declaration instead of reading the first", () => {
+    const block = variantBlock("dark");
+    const bypassed = `${block}\n--color-primary: oklch(1 0 0);`;
+    expect(() => tokenColor(bypassed, "primary")).toThrow(
+      /duplicate --color-primary/,
+    );
+  });
+
+  it("ignores a commented fake variant before the real block", () => {
+    const source = [
+      "/* @variant dark { --color-primary: oklch(1 0 0); } */",
+      "@variant dark { --color-primary: oklch(0 0 0); }",
+    ].join("\n");
+    expect(tokenColor(variantBlock("dark", source), "primary").l).toBe(0);
+  });
+
+  it("rejects duplicate variant blocks", () => {
+    const source =
+      "@variant dark { --color-primary: oklch(0 0 0); }" +
+      "@variant dark { --color-primary: oklch(1 0 0); }";
+    expect(() => variantBlock("dark", source)).toThrow(/duplicate @variant/);
+  });
+
+  it("rejects a whitespace-before-colon duplicate token declaration", () => {
+    const block = variantBlock("dark");
+    const bypassed = `${block}\n--color-primary : oklch(1 0 0);`;
+    expect(() => tokenColor(bypassed, "primary")).toThrow(
+      /duplicate --color-primary/,
+    );
+  });
+
+  it("rejects a trailing duplicate token declaration without semicolon", () => {
+    const block = variantBlock("dark");
+    const bypassed = `${block}\n--color-primary: oklch(1 0 0)`;
+    expect(() => tokenColor(bypassed, "primary")).toThrow(
+      /duplicate --color-primary/,
+    );
+  });
+
+  it("rejects a semicolon-less duplicate inside a nested at-rule block", () => {
+    const source = [
+      "@variant dark {",
+      "  --color-primary: oklch(0.54 0.181 276);",
+      "  @media (min-width: 1px) { --color-primary : oklch(1 0 0) }",
+      "}",
+    ].join("\n");
+    expect(() => tokenColor(variantBlock("dark", source), "primary")).toThrow(
+      /duplicate --color-primary/,
+    );
+  });
+
+  it("completeness grammar includes whitespace-before-colon foreground roles", () => {
+    expect(
+      foregroundRoles("--color-surface-foreground : oklch(0 0 0);"),
+    ).toEqual(["surface-foreground"]);
+  });
+
+  it("completeness grammar includes digit/underscore foreground roles", () => {
+    expect(
+      foregroundRoles(
+        "--color-surface-2-foreground: oklch(0 0 0); --color-x_y-foreground: oklch(0 0 0);",
+      ),
+    ).toEqual(["surface-2-foreground", "x_y-foreground"]);
+  });
+
+  it("rejects a duplicate after a quoted closing brace", () => {
+    const source = [
+      "@variant dark {",
+      "  --color-primary: oklch(0.54 0.181 276);",
+      '  --note: "}";',
+      "  --color-primary: oklch(1 0 0);",
+      "}",
+    ].join("\n");
+    expect(() => tokenColor(variantBlock("dark", source), "primary")).toThrow(
+      /duplicate --color-primary/,
+    );
+  });
+
+  it("rejects a duplicate after single-quoted and escaped-quote braces", () => {
+    for (const note of ["--note: '}';", '--note: "\\"}";']) {
+      const source = `@variant dark { --color-primary: oklch(0 0 0); ${note} --color-primary: oklch(1 0 0); }`;
+      expect(() =>
+        tokenColor(variantBlock("dark", source), "primary"),
+      ).toThrow(/duplicate --color-primary/);
+    }
+  });
+
+  it("a comment marker inside a string does not swallow later declarations", () => {
+    const source =
+      '@variant dark { --color-primary: oklch(0 0 0); --note: "/*"; --color-primary: oklch(1 0 0); }';
+    expect(() => tokenColor(variantBlock("dark", source), "primary")).toThrow(
+      /duplicate --color-primary/,
+    );
+  });
+
+  it("ignores a fake token inside a string", () => {
+    const source =
+      '@variant dark { --color-primary: oklch(0 0 0); --note: "--color-primary: oklch(1 0 0);"; }';
+    expect(tokenColor(variantBlock("dark", source), "primary").l).toBe(0);
+  });
+
+  it("fails closed on an unterminated string and on identifier escapes", () => {
+    expect(() =>
+      variantBlock("dark", '@variant dark { --note: "}; }'),
+    ).toThrow(/unterminated string/);
+    expect(() =>
+      tokenColor("--color-prim\\61 ry: oklch(1 0 0);", "primary"),
+    ).toThrow(/CSS escape/);
+  });
+});

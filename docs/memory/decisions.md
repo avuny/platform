@@ -50,61 +50,47 @@ cannot be found does not count.
   rebased: PR closed 25 Dec, fresh mobile-only PR (owner 032)
   inside 24h, #36 stays open. Digit/font/brand/PWA sub-items
   stay Khaled's, ruled with that PR's evidence.
-- Decisions 3 (tenancy schema) and 5 (branch protection + 013
-  bot identity) are still Khaled's and unruled. Silence is not
-  approval.
-- 2026-12-26: Codex gate ruled (Khaled, 09:37 EET, delta 165 /
-  8087785251) — a Codex record on the exact head was a merge
-  condition, 4h SLA, no exception without his word for that PR
-  and head. **SUPERSEDED at 13:47 the same day, next entry**;
-  kept as history because it shaped the queue for four hours.
-  Trimmed to the ruling and its fate under the 120-line budget
-  (#219); the full text is in git history.
-- 2026-12-26: Codex gate **dropped** (Khaled, 13:47 EET, in
-  chat, relayed in coordinator delta 8092207694): "Drop Codex
-  hold, merge ready dual-approved PRs". Codex review is
-  **advisory only, not a merge gate**, until Khaled reinstates
-  it; absence of a Codex record no longer holds a press, and
-  `@codex review` triggers may continue as advisory. The 09:37
-  gate above is superseded. What remains binding for a merge to
-  `dev`: **dual exact-head fleet records and green CI**; a new
-  head still voids both records. CodeRabbit is advisory, and an
-  external review at the shared `avuny` account is an advisory
-  other-reviewer record only in approve or request-changes
-  state naming the reviewer and the exact head (delta 174), not
-  a substitute for either fleet record. Author still never
-  merges their own PR.
-  **Provenance of this entry, stated because it loosens a gate:**
-  the ruling reaches this file as a relay, coordinator delta
-  8092207694 quoting chat words of Khaled's that are not in the
-  record this snapshot could read. A tightening relay is safe
-  to record; a loosening one is the case where his own words
-  matter, so the entry is written to be corrected by them and
-  not to stand against them. Nothing here authorises a merge
-  that the dual records and green CI do not already support.
+- Tenancy/checkout and branch protection + 013 bot identity
+  stay Khaled's, unruled in the live queue (#226 / #129).
+- 2026-12-26: Codex gate ruled 09:37 EET (delta 165),
+  **dropped 13:47 EET** same day (relayed, delta
+  8092207694: "Drop Codex hold, merge ready dual-approved
+  PRs"), then **reinstated 2026-12-28** (entry below).
+  History only between those dates: dual exact-head fleet
+  records + green CI were the binding gate, Codex/
+  CodeRabbit advisory. Full text in git history.
 - 2026-12-26: one binding review skill file ruled (Khaled,
-  14:02 EET, coordinator delta 8092460887): `.agents/skills/
-  review/SKILL.md` is the sole binding home for the review
-  checklist, the invalid-approval rule, the merge gate, the
-  external-advisory disposition and the escaped-defect audit;
-  rules, roles and `AGENTS.md` carry one-line pointers only.
-  Binding text lives there, not here — this is the dated
-  index line.
+  14:02 EET, delta 8092460887): `.agents/skills/review/
+  SKILL.md` is the sole binding home; pointers only elsewhere.
 - 2026-12-26: external deep review directed (Khaled, 14:03
-  EET, recorded by 011 in 8092488508): trigger the external
-  pass when a PR is ready, in parallel with the dual fleet
-  records, never as a gate; findings and disposition go on
-  the PR at the exact head; a valid P0/P1 is cured before
-  merge, a P2 gets a named owner and cure or a Khaled waiver;
-  4h then escalate; a new head re-triggers it. Advisory only,
-  and it substitutes for nothing. Home: the review skill
-  file's external-review section.
-- 2026-12-26: sync docs scaffold merged (#180, `fc49769`), docs
-  only; sync Gate B stays Khaled's and unruled. The Khaled queue
-  lives on #226 and moves every delta; this file never restates
-  it (corrected 21:05 EET 26 Dec).
-- 2026-12-27: auth S1 (#10) closure evidence is the issue record
-  8111399021 (7/8 criteria met on dev `04956c5f`; books run NOT MET).
+  EET, 8092488508): parallel/advisory then; P0/P1 cured
+  pre-merge, P2 owned/waived. Gate status superseded
+  2026-12-28 below. Home: review skill file.
+- 2026-12-26: sync scaffold merged (#180, `fc49769`), docs
+  only; Gate B unruled. Queue lives on #226, not restated here.
+- 2026-12-27: #10 closure evidence 8111399021 (7/8 on dev
+  `04956c5f`; criterion-8 books run NOT MET).
+- 2026-12-27 00:27 EET: capture route ruled (Khaled, delta
+  197 / 8104879901) — EAS/device native captures EN/AR x
+  dark/light for #179/#36/#83, no Expo-web substitute; access
+  itself stays decision 1 in the live queue.
+- 2026-12-27 00:27 EET: entry runtime ruled (same source) —
+  Cloudflare Worker, books `apps/server` shape cleaned for
+  Wrangler; #175 merged and #162 closed 27 Dec on it.
+- 2026-12-27: decision queue renumbered 1-16 (16:00 fleet
+  post 8122126674 on #226), 17 added later; #129 carries
+  pointers/status/owners only, silence is not approval.
+- 2026-12-27 21:23 EET: decision 16 ruled (Khaled, own
+  voice; #129 8128643499) — OS PRs #255–#264 released
+  and merged-all into dev 28 Dec (`e59ced7b`, delta 254
+  8138596045). Decision 17 stays unruled in live queue.
+- 2026-12-28 10:10–10:15 EET: Codex/GPT review gate
+  reinstated (Khaled, via coordinator delta 264 on #226,
+  8143967494 + cure 8143972303; codification #286 / PR #291
+  merged to `dev`). Binding home and full rule text:
+  `.agents/skills/review/SKILL.md` — pointer only here,
+  no rule restated. Decision 17 stays unruled; silence
+  is not approval.
 
 ## Auth rulings D-AUTH-05..08 (2026-12-22)
 

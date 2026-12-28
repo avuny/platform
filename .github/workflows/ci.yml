@@ -56,6 +56,12 @@ jobs:
         run: pnpm guidance-check
       - name: Placeholder-script guard (#160)
         run: node scripts/check-placeholders.mjs
+      - name: Test-tier classifier guard (#300, parent #84)
+        run: |
+          pnpm --filter @avuny/test-support build
+          node packages/test-support/scripts/check-test-tiers.mjs
+      - name: Versioning guard (#283)
+        run: pnpm check-versioning
       - name: Build + exports truth (#160)
         run: |
           pnpm build

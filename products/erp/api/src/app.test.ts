@@ -1,7 +1,7 @@
 import { hashPassword } from "@avuny/auth";
 import { createMemoryAuthStore } from "@avuny/auth/testing";
 import { describe, expect, it, vi } from "vitest";
-import type { Logger } from "@avuny/logger";
+import { logger, type Logger } from "@avuny/logger";
 import type { AuthRoutesOptions } from "@avuny/auth/hono";
 import { createErpApiApp } from "./app.js";
 
@@ -255,5 +255,90 @@ describe("erp/api auth integration", () => {
     });
     expect(res.status).toBe(403);
     expect(res.headers.get("set-cookie")).toBeNull();
+  });
+});
+
+// #310: the request logger used to mount only when a logger was
+// passed, so a host that omitted the option got no request id and no
+// logger child, silently. These two cases fail on that guard and pass
+// only when the mount is unconditional.
+describe("erp/api request logger (#310)", () => {
+  it("mounts with no logger passed: the response carries a request id", async () => {
+    const { app } = await setup({}, false);
+    const res = await app.request("/health");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-request-id")).toBeTruthy();
+  });
+
+  it("echoes an inbound request id instead of minting a new one", async () => {
+    const { app } = await setup({}, false);
+    const res = await app.request("/health", {
+      headers: { "x-request-id": "req-abc-123" },
+    });
+    expect(res.headers.get("x-request-id")).toBe("req-abc-123");
+  });
+
+  // Gate finding on #310: the two cases above prove the mount and the
+  // echo, but neither proves the *default* logger path builds a
+  // request-context child - and the deployed root always injects a
+  // logger, so it cannot prove it either. This asserts the child the
+  // middleware makes from the singleton when no option is passed, tied
+  // to the id the response carries.
+  // Gate findings on #310, twice cured: a spy on `logger.child` proves
+  // the middleware builds a child, not that a handler can reach it; and
+  // a truthiness check on the context value would still pass if the
+  // parent logger, or any other object, were installed instead. This
+  // runs a route after the middleware and asserts the object in the
+  // context IS the child built for this request, by identity.
+  it("installs the request-scoped child in the context, by identity", async () => {
+    const childSpy = vi.spyOn(logger, "child");
+    try {
+      const { app } = await setup({}, false);
+      app.get("/__logger-identity-probe", (c) => {
+        const ctx = c as unknown as { get(key: string): unknown };
+        const installed = ctx.get("logger");
+        const built = childSpy.mock.results.at(-1)?.value as unknown;
+        return c.json({
+          // `installed === built` alone is vacuous when nothing is
+          // mounted: both sides are undefined and it passes. The
+          // mutation run on #320 caught exactly that, so presence is
+          // asserted separately.
+          hasInstalled: installed !== undefined,
+          sameChild: installed !== undefined && installed === built,
+          requestId: ctx.get("requestId") ?? null,
+        });
+      });
+      const res = await app.request("/__logger-identity-probe");
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as {
+        hasInstalled: boolean;
+        sameChild: boolean;
+        requestId: string | null;
+      };
+      expect(body.hasInstalled).toBe(true);
+      expect(body.sameChild).toBe(true);
+      expect(body.requestId).toBeTruthy();
+      expect(body.requestId).toBe(res.headers.get("x-request-id"));
+    } finally {
+      childSpy.mockRestore();
+    }
+  });
+
+  it("builds a request-context logger child from the default logger", async () => {
+    const childSpy = vi.spyOn(logger, "child");
+    try {
+      const { app } = await setup({}, false);
+      const res = await app.request("/health");
+      expect(res.status).toBe(200);
+      expect(childSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          requestId: res.headers.get("x-request-id"),
+          method: "GET",
+          path: "/health",
+        }),
+      );
+    } finally {
+      childSpy.mockRestore();
+    }
   });
 });

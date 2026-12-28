@@ -23,16 +23,25 @@ const tscBuild = (pkgDir) =>
 // in turn imports @avuny/utils + @avuny/contracts/errors +
 // @avuny/i18n (all dist-resolved), so the full closure builds in
 // dependency order: zod first (utils/contracts depend on it).
+// @avuny/auth imports @avuny/hono since the hono-routes split
+// (#174), so logger + hono build BEFORE auth, and erp-db (which
+// depends on @avuny/auth) builds after it. Building auth first
+// only passed locally on a stale hono dist; clean CI failed with
+// "Cannot find module '@avuny/hono'" (PR #250, verify 161058436700).
+// @avuny/jobs joined the closure when erp/api wired the dispatcher
+// composition (#140 slice 11C0); without it clean CI fails the same
+// way on '@avuny/jobs'.
 for (const pkg of [
   "packages/zod",
   "packages/utils",
   "packages/contracts",
   "packages/i18n",
-  "packages/auth",
-  "packages/messaging",
-  "products/erp/packages/db",
   "packages/logger",
   "packages/hono",
+  "packages/auth",
+  "packages/messaging",
+  "packages/jobs",
+  "products/erp/packages/db",
   "packages/api-client",
   "products/erp/api",
 ]) {

@@ -444,9 +444,117 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
       });
     },
 
+    // S3 criterion: the last verified identifier cannot be removed under
+    // parallel requests. Two mechanisms, because one is not enough:
+    //
+    // - The per-identity advisory lock serialises the decision. Without
+    //   it, two concurrent removals of two identifiers each read a count
+    //   of two under READ COMMITTED and both delete, leaving none - the
+    //   classic lost update, and exactly what the criterion forbids.
+    // - The delete is still conditional on the id and the identity, so a
+    //   row that vanished between the read and the delete answers
+    //   "missing" rather than being audited as removed.
+    //
+    // The audit row is written in the same transaction as the delete, so
+    // a failed audit cannot leave a removal with no evidence, and an
+    // unverified identifier can still be removed when it is the last one
+    // - it is not a sign-in method, so the rule does not reach it.
+    async removeIdentifierGuarded({ identityId, identifierId, event }) {
+      return db.transaction(async (tx) => {
+        await tx.execute(sql`
+          select pg_advisory_xact_lock(hashtextextended(${"identifier:" + identityId}, 0))`);
+        const target = await tx.execute(sql`
+          select verified_at from auth_identity_identifiers
+          where id = ${identifierId} and identity_id = ${identityId} limit 1`);
+        const row = target.rows[0] as Row | undefined;
+        if (!row) return "missing";
+        if (row.verified_at !== null) {
+          const live = await tx.execute(sql`
+            select count(*)::int as live from auth_identity_identifiers
+            where identity_id = ${identityId} and verified_at is not null
+              and tombstoned_until is null`);
+          const liveCount = Number((live.rows[0] as Row).live ?? 0);
+          if (liveCount <= 1) return "last";
+        }
+        const deleted = await tx.execute(sql`
+          delete from auth_identity_identifiers
+          where id = ${identifierId} and identity_id = ${identityId}
+          returning id`);
+        if (deleted.rows.length === 0) return "missing";
+        await writeAudit(tx as never, event);
+        return "removed";
+      });
+    },
+
+    // S3 criterion 1: the password write and the revocation of every
+    // other session are one transaction, and the whole thing is
+    // conditional on the security version the caller was authorised
+    // against. The version bump is the first statement, so two concurrent
+    // changes cannot both proceed: the loser's bump matches no row and it
+    // returns "version_conflict" having written nothing - no password, no
+    // revocation, no audit. A version that moved for any other reason (a
+    // reset, a suspension) is refused the same way.
+    //
+    // The caller's own session is kept: changing a password should not
+    // sign the person out of the device they are holding.
+    async changePasswordRevokingOthers({
+      identityId, expectedSecurityVersion, hash, keepSessionId, now, event,
+    }) {
+      return db.transaction(async (tx) => {
+        // The caller's session must still be live: if it was revoked (a
+        // sign-out-all, a suspension, another device) after the request
+        // was authorised, this request has no live caller to keep and must
+        // write nothing.
+        const keep = await tx.execute(sql`
+          select id from auth_sessions
+          where id = ${keepSessionId} and identity_id = ${identityId}
+            and revoked_at is null
+            and idle_expires_at > ${now.toISOString()}
+            and absolute_expires_at > ${now.toISOString()}
+          limit 1`);
+        if (keep.rows.length === 0) return "session_dead";
+        // The bump is conditional on the version the caller was authorised
+        // against AND on the identity still being active. Suspension moves
+        // the version too (setIdentityStatus), so the version alone would
+        // catch that race; the status condition stays as the second,
+        // independent check, because a status written by any other path
+        // would not move it.
+        const bumped = await tx.execute(sql`
+          update auth_identities set security_version = security_version + 1
+          where id = ${identityId} and security_version = ${expectedSecurityVersion}
+            and status = 'active'
+          returning security_version`);
+        if (bumped.rows.length === 0) return "version_conflict";
+        await tx.execute(sql`
+          insert into auth_password_credentials (identity_id, hash, updated_at)
+          values (${identityId}, ${hash}, ${now.toISOString()})
+          on conflict (identity_id) do update
+            set hash = excluded.hash, updated_at = excluded.updated_at`);
+        const revoked = await tx.execute(sql`
+          update auth_sessions set revoked_at = ${now.toISOString()},
+            revoke_reason = 'password_changed'
+          where identity_id = ${identityId} and revoked_at is null
+            and id <> ${keepSessionId}
+          returning id`);
+        await writeAudit(tx as never, {
+          ...event,
+          metadata: { ...(event.metadata ?? {}), revokedSessions: revoked.rows.length },
+        });
+        return { revoked: revoked.rows.length };
+      });
+    },
+
+    // The version moves with the status, which is the invariant the twin
+    // already held and this store did not: plan 4.3 lists suspension and
+    // deletion alongside a reset as things that invalidate a credential
+    // decision taken before them. Without the bump a suspension only
+    // stopped a password change through the separate status condition, so
+    // the two mechanisms could disagree - and the twin, which bumped, could
+    // not catch the store's condition being removed. One mechanism now.
     async setIdentityStatus(identityId, status, now) {
       const { rows } = await db.execute(sql`
         update auth_identities set status = ${status},
+          security_version = security_version + 1,
           deleted_at = case when ${status} = 'deleted' then ${now.toISOString()}::timestamptz else deleted_at end
         where id = ${identityId} returning *`);
       return rows[0] ? toIdentity(rows[0] as Row) : null;

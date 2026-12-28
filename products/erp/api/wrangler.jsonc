@@ -8,7 +8,15 @@
   // NodePgDatabase-typed). Removal condition: Neon/Hyperdrive client
   // ruling replaces the Pool in src/index.ts.
   "compatibility_flags": ["nodejs_compat"],
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  // Jobs dispatcher (#140 decision 7, slice 11C0): minute cadence,
+  // must match DISPATCHER_CRON in src/jobs/dispatcher-composition.ts.
+  // Rollback is removing this trigger: jobs accumulate in pending.
+  // Deploy gate (named in the 11C0 PR): erp-db jobs migration +
+  // first handlers must land before this trigger fires against a
+  // real database, and the account plan must cover cron CPU
+  // (Workers Paid default 30s; Free 10ms cannot run a batch-20 pass).
+  "triggers": { "crons": ["* * * * *"] }
   // Non-secret vars only, and only once the operator names them:
   // APP_ENV, MESSAGE_SENDER_MODE, LOG_LEVEL, DOCS_ENABLED,
   // ALLOWED_ORIGINS. Until APP_ENV + ALLOWED_ORIGINS + the secrets

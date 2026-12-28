@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createAuthRoutes } from "./hono.js";
 import { createAuthService } from "./service.js";
 import { createMemoryAuthStore } from "./testing.js";
-import { createSignUpRoutes } from "./signup/routes.js";
+import { createSignUpRoutes } from "./hono.js";
 import { createSignUpService } from "./signup/service.js";
 import { createMemorySignUpStore } from "./signup/testing.js";
 import { createOtpService } from "./otp/service.js";

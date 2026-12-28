@@ -192,6 +192,63 @@ export function createMemoryAuthStore(deps: {
       }
       return live.length;
     },
+    // S3: the in-memory twin of the guarded removal. It is synchronous, so
+    // the count and the delete cannot interleave and the parallel case the
+    // race suite exercises cannot arise here - which is why the proof of
+    // the guard lives in the drizzle race suite, not in this file.
+    async removeIdentifierGuarded({ identityId, identifierId, event }) {
+      const index = identifiers.findIndex(
+        (i) => i.id === identifierId && i.identityId === identityId,
+      );
+      if (index === -1) return "missing";
+      const target = identifiers[index];
+      if (target.verifiedAt) {
+        const live = identifiers.filter(
+          (i) => i.identityId === identityId && i.verifiedAt !== null,
+        );
+        if (live.length <= 1) return "last";
+      }
+      audit.push(event);
+      identifiers.splice(index, 1);
+      return "removed";
+    },
+    // S3: the in-memory twin of the password change. Synchronous, so the
+    // version check, the password write and the revocations cannot
+    // interleave; the race proof lives in the drizzle suite.
+    async changePasswordRevokingOthers({
+      identityId, expectedSecurityVersion, hash, keepSessionId, now, event,
+    }) {
+      const keep = sessions.get(keepSessionId);
+      if (
+        !keep || keep.identityId !== identityId || keep.revokedAt ||
+        keep.idleExpiresAt <= now || keep.absoluteExpiresAt <= now
+      ) {
+        return "session_dead";
+      }
+      const identity = identities.get(identityId);
+      if (
+        !identity || identity.securityVersion !== expectedSecurityVersion ||
+        identity.status !== "active"
+      ) {
+        return "version_conflict";
+      }
+      identity.securityVersion += 1;
+      passwords.set(identityId, hash);
+      let revoked = 0;
+      for (const session of sessions.values()) {
+        if (
+          session.identityId === identityId &&
+          !session.revokedAt &&
+          session.id !== keepSessionId
+        ) {
+          session.revokedAt = now;
+          session.revokeReason = "password_changed";
+          revoked++;
+        }
+      }
+      audit.push({ ...event, metadata: { ...(event.metadata ?? {}), revokedSessions: revoked } });
+      return { revoked };
+    },
     async setIdentityStatus(identityId, status) {
       const i = identities.get(identityId);
       if (!i) return null;

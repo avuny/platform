@@ -95,6 +95,13 @@ export const AuthAuditEvent = {
   // from books and they are immutable once shipped, so the auth.*
   // namespace does not extend to them.
   SIGN_UP: "auth.sign_up",
+  // S3: no books original. Books has no identifier-removal route at all
+  // (037's originals, 8108701116), so this key is new in platform and is
+  // recorded as a divergence rather than presented as a carry-over.
+  IDENTIFIER_REMOVED: "auth.identifier_removed",
+  // S3: books keys this one verbatim (`auth.password_changed`), so unlike
+  // IDENTIFIER_REMOVED it is a carry-over rather than a new key.
+  PASSWORD_CHANGED: "auth.password_changed",
   OTP_SENT: "otp.sent",
   OTP_VERIFY_FAILED: "otp.verify_failed",
 } as const;

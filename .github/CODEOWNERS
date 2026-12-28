@@ -1,13 +1,72 @@
-# Single-owner packages; product lanes own their product.
-packages/sync/ @avuny
-packages/ui-tokens/ @avuny
-packages/web-ui/ @avuny
-packages/mobile-ui/ @avuny
-packages/contracts/ @avuny
-packages/auth/ @avuny
-packages/lint-config/ @avuny
-packages/tsconfig/ @avuny
-products/workout/ @avuny
-products/erp/ @avuny
-.agents/ @avuny
-.github/ @avuny
+# Routing-placeholder coverage for packages, products and
+# root paths (see U-1 below — placeholder, not seat ownership).
+#
+# Bot-seat limitation (U-1): fleet seats are GitHub App bots,
+# not users or teams, so a bot seat cannot be named as a code
+# owner here and cannot satisfy a CODEOWNERS-required review.
+# Every entry therefore names @avuny as the only nameable
+# owner. That entry is a routing placeholder, not a reviewer
+# assignment: review routing stays with the coordinator and
+# the review skill (.agents/skills/review/SKILL.md), and
+# CODEOWNERS-required review stays off until an org with
+# teams exists (D-0009, revisit 2027-02-01). Do not invent
+# teams or bot handles to fill this file.
+#
+# Path-coverage defect rule: every path in the repo maps to
+# a *specific* CODEOWNERS entry below. There is deliberately
+# no catch-all (`* @avuny`): a catch-all would make coverage
+# vacuous and a missing package line undetectable. Today
+# every entry is the @avuny routing placeholder above, so
+# coverage proves a path was considered, not that a seat
+# owns it; seat ownership is recorded by the coordinator
+# until seats are nameable (U-1). Review-request intent,
+# stated honestly: GitHub surfaces @avuny as a requested
+# reviewer from these entries — that is routing/notification
+# only, not a reviewer assignment and not a merge gate
+# (CODEOWNERS-required review stays off, D-0009). A path
+# with no specific entry is a defect, fixed at intake — a PR
+# that adds a new top-level, package, or product path adds
+# its CODEOWNERS line in the same PR, and reviewers check
+# new paths row by row against this file.
+# Root files (explicit, no catch-all):
+/.coderabbit.yaml @avuny
+/.gitignore @avuny
+/.nvmrc @avuny
+/AGENTS.md @avuny
+/README.md @avuny
+/eslint.config.mjs @avuny
+/package.json @avuny
+/pnpm-lock.yaml @avuny
+/pnpm-workspace.yaml @avuny
+/turbo.json @avuny
+/.agents/ @avuny
+/.github/ @avuny
+/docs/ @avuny
+/scripts/ @avuny
+/surfaces/ @avuny
+/tests/ @avuny
+/products/erp/ @avuny
+/products/workout/ @avuny
+/packages/api-client/ @avuny
+/packages/attachment/ @avuny
+/packages/auth/ @avuny
+/packages/contracts/ @avuny
+/packages/db-tools/ @avuny
+/packages/entitlements/ @avuny
+/packages/hono/ @avuny
+/packages/i18n/ @avuny
+/packages/jobs/ @avuny
+/packages/lint-config/ @avuny
+/packages/logger/ @avuny
+/packages/messaging/ @avuny
+/packages/mobile-ui/ @avuny
+/packages/sync/ @avuny
+/packages/sync-client/ @avuny
+/packages/sync-contracts/ @avuny
+/packages/sync-server/ @avuny
+/packages/test-support/ @avuny
+/packages/tsconfig/ @avuny
+/packages/ui-tokens/ @avuny
+/packages/utils/ @avuny
+/packages/web-ui/ @avuny
+/packages/zod/ @avuny

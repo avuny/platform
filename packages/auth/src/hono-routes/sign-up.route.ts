@@ -1,4 +1,5 @@
-import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
+import { createOpenAPIRouter } from "@avuny/hono";
 import type { Context } from "hono";
 import { getCookie } from "hono/cookie";
 import { bodyLimit } from "hono/body-limit";
@@ -21,9 +22,13 @@ import {
   authErrorHttpStatus,
   type AuthResult,
 } from "../errors.js";
-import { authValidationHook, getClientIp, getClientPlatform, resolveClientPlatform } from "../hono.js";
 import { authPolicy } from "../rules.js";
-import type { SignUpService } from "./service.js";
+import type { SignUpService } from "../signup/service.js";
+import {
+  getClientIp,
+  getClientPlatform,
+  resolveClientPlatform,
+} from "./route-deps.js";
 
 // Sign-up route (plan 4.4, books apps/server auth/hono-routes/sign-up).
 // 201 with the session tokens, and the refresh token leaves by exactly
@@ -104,7 +109,7 @@ export function createSignUpRoutes(
       hasRefreshCookie: Boolean(getCookie(c, REFRESH_COOKIE)),
       origin: c.req.header("origin"),
     });
-  const app = new OpenAPIHono({ defaultHook: authValidationHook });
+  const app = createOpenAPIRouter();
   // Input limit (6B), same rule and same status as the sign-in routes.
   app.use(
     bodyLimit({
@@ -135,7 +140,7 @@ export function createSignUpRoutes(
       platform,
       ip: clientIp(c),
       userAgent: c.req.header("user-agent") ?? null,
-      requestId: c.req.header("x-request-id") ?? null,
+      requestId: c.var.requestId ?? null,
     });
     if (!result.ok) return respondError(c, result);
     if (platform === "web") {

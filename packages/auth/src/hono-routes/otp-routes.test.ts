@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { createOtpService, type OtpKeys } from "./service.js";
-import { createMemoryDelivery, createMemoryOtpStore } from "./testing.js";
-import { createOtpRoutes } from "./routes.js";
+import { createOtpService, type OtpKeys } from "../otp/service.js";
+import { createMemoryDelivery, createMemoryOtpStore } from "../otp/testing.js";
+import { createOtpRoutes } from "./otp-routes.js";
 
 const keys: OtpKeys = {
   otpSecret: "test-otp-secret", keyVersion: 1,
