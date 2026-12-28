@@ -22,12 +22,19 @@ description does not name this checklist is sent back by review.
 | Piece | Home | Why |
 | --- | --- | --- |
 | `createRoute` + handler | one `*.route.ts` per endpoint | one endpoint per file is what makes a route diff readable |
-| Response declarations (`jsonOk`, `jsonError`) | `@avuny/hono` `src/response/route-responses.ts` | one surface, so the envelope decision stays a two-function change |
-| Envelope switch (`successEnvelope`, `domainErrorEnvelope`) | `@avuny/hono` `src/response/envelope.ts` | the parked envelope decision (P-1) is switched here, never in a route file |
-| `getRequestId`, `createNotFound`, `createOnError`, `BEARER_AUTH` | `@avuny/hono` `src/handlers/app-handlers.ts` | app-level handlers and request identity are package concerns |
+| Response declarations (`jsonOk`, `jsonError`) | `@avuny/hono` `src/response/route-responses.ts` (PR-1) | one surface, so the envelope decision stays a two-function change |
+| Envelope switch (`successEnvelope`, `domainErrorEnvelope`) | `@avuny/hono` `src/response/envelope.ts` (PR-1) | the parked envelope decision (P-1) is switched here, never in a route file |
+| `getRequestId`, `createNotFound`, `createOnError`, `BEARER_AUTH` | `@avuny/hono` `src/handlers/app-handlers.ts` (PR-1) | app-level handlers and request identity are package concerns |
 | `globalErrorResponses`, `ServerErrorSchema` | `@avuny/utils` | books keeps them there; routes import them |
-| Middleware (`originGuard`, `requireAuth`) | `@avuny/auth/hono` `src/hono-routes/middleware.ts`, built in `createAuthRouteDeps` | a route declares middleware from `deps`; it never constructs one |
+| Middleware (`originGuard`, `requireAuth`) | **not built yet.** Today the Origin check is copied into each route file and the token check is `requireAuthFromHeader` in `packages/auth/src/hono-routes/route-deps.ts`. PR-4 adds `packages/auth/src/hono-routes/middleware.ts` with `createOriginGuard` and `createRequireAuth`, both built in `createAuthRouteDeps` | a route declares middleware from `deps`; it never constructs one |
 | Schemas | `../contracts.js` (or `@avuny/contracts/<module>`) | a wire change must be a contract diff, not an inline edit |
+
+Rows marked **PR-1** and **PR-4** name files that do not exist on `dev`
+yet: they are the route-migration PRs that create them (plan section
+2.3). Checked against `dev` when this list was written - the auth route
+directory holds no `middleware.ts`, so a reader looking for one there is
+looking at a file the plan has not landed. Everything else in the table
+is at its path today.
 
 ## The procedure
 
