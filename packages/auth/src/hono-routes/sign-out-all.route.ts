@@ -38,7 +38,7 @@ export function registerSignOutAllRoute(app: AuthRouter, deps: AuthRouteDeps) {
       accessToken: (c.req.header("authorization") ?? "").replace(/^Bearer /, "").trim(),
       ip: clientIp(c),
       userAgent: c.req.header("user-agent") ?? null,
-      requestId: c.req.header("x-request-id") ?? null,
+      requestId: c.var.requestId ?? null,
     });
     if (!result.ok) return respondError(c, result);
     deleteRefreshTokenCookie(c, options);

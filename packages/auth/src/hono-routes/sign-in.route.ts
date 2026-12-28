@@ -45,7 +45,7 @@ export function registerSignInRoute(app: AuthRouter, deps: AuthRouteDeps) {
       platform,
       ip: clientIp(c),
       userAgent: c.req.header("user-agent") ?? null,
-      requestId: c.req.header("x-request-id") ?? null,
+      requestId: c.var.requestId ?? null,
     });
     if (result.ok && platform === "web") {
       setRefreshCookie(c, result.data.refreshToken);
