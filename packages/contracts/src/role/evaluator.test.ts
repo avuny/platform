@@ -4,18 +4,17 @@ import {
   evaluatePermissionKey,
   type PermissionEvaluatorStatement,
 } from "./evaluator.js"
-import type { PermissionStatementInput } from "./validator.js"
 
 const allow = (
   resource: string,
   action: string,
   resourceId?: string
-): PermissionStatementInput => ({ effect: "allow", resource, action, resourceId })
+): PermissionEvaluatorStatement => ({ effect: "allow", resource, action, resourceId })
 const deny = (
   resource: string,
   action: string,
   resourceId?: string
-): PermissionStatementInput => ({ effect: "deny", resource, action, resourceId })
+): PermissionEvaluatorStatement => ({ effect: "deny", resource, action, resourceId })
 
 describe("evaluatePermission (books evaluator characterisation)", () => {
   it("empty statement set denies everything", () => {
