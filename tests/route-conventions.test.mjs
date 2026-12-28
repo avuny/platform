@@ -127,6 +127,20 @@ describe("the guard bites", () => {
     assert.ok(result.violations[0].detail.includes("status 200"))
   })
 
+  it("ignores a nested responses map and validates the route's own", () => {
+    const result = run([fixture("nested-decoy-responses.route.ts")])
+    assert.equal(result.ok, false)
+    assert.deepEqual(rules(result), ["response-entry"])
+    assert.ok(result.violations[0].detail.includes("status 200"))
+  })
+
+  it("reports a createRoute call with no direct responses map", () => {
+    const result = run([fixture("missing-responses.route.ts")])
+    assert.equal(result.ok, false)
+    assert.deepEqual(rules(result), ["response-map"])
+    assert.ok(result.violations[0].detail.includes("no direct responses"))
+  })
+
   it("fails a hand-declared success response", () => {
     const result = run([fixture("missing-success-helper.route.ts")])
     assert.equal(result.ok, false)

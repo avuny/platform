@@ -78,6 +78,10 @@ to get past it. Named limits, in the order they were found:
 - a name bound at runtime;
 - executable code inside a template literal's `${...}`;
 - nested destructuring (`[[rid]] = [[...]]`);
+- the `stack` string is untrusted and unbounded: the frames below the header
+  line are kept for diagnosis, so a frame's file path or function name is
+  whatever the runtime produced, and a module path chosen by an attacker is
+  logged as-is;
 - a secret placed inside a `name` or `code` that is itself identifier-shaped:
   the 500 handler logs only identifier-safe, length-capped values, which
   keeps a newline or a blob out of the log line, but it cannot tell a

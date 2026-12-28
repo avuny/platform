@@ -126,17 +126,55 @@ function callArguments(source, open) {
   return null
 }
 
-/** The responses map of each `createRoute({...})` call, in file order. */
+/** The `{ ... }` object text of a `createRoute(...)` call's first argument. */
+function optionsObject(args) {
+  const open = args.indexOf("{")
+  if (open === -1) return null
+  const entries = entriesAt(args, open)
+  if (!entries) return null
+  // entriesAt gives the top-level properties of that object; rebuild the object
+  // text so a property's value can be parsed with the same bracket walk.
+  return args.slice(open, args.lastIndexOf("}") + 1)
+}
+
+/** The top-level properties of an object literal, as `key` and value text. */
+function topLevelProperties(objectText) {
+  const entries = entriesAt(objectText, 0)
+  if (!entries) return []
+  const out = []
+  for (const entry of entries) {
+    const match = /^\s*(["']?)([\w-]+)\1\s*:([\s\S]*)$/.exec(entry)
+    if (match) out.push({ key: match[2], value: match[3].trim() })
+  }
+  return out
+}
+
+/**
+ * The `responses` map of each `createRoute({...})` call, in file order.
+ *
+ * The map has to be a **direct property of the options object**, not the first
+ * `responses:` that appears anywhere inside the call's arguments: a nested
+ * `metadata: { responses: ... }` would otherwise be the thing validated while
+ * the route's own map went unchecked. A call with no direct map yields `null`,
+ * which the caller reports as a violation rather than papering over.
+ */
 export function createRouteResponses(source) {
   const maps = []
   for (const match of source.matchAll(/\bcreateRoute\s*\(/g)) {
     const open = source.indexOf("(", match.index)
     const args = open === -1 ? null : callArguments(source, open)
     if (args === null) continue
-    const key = /\bresponses\s*:\s*\{/.exec(args)
-    if (!key) continue
-    const entries = entriesAt(args, args.indexOf("{", key.index))
-    if (entries) maps.push(entries)
+    const objectText = optionsObject(args)
+    if (objectText === null) {
+      maps.push(null)
+      continue
+    }
+    const property = topLevelProperties(objectText).find((entry) => entry.key === "responses")
+    if (!property || !property.value.startsWith("{")) {
+      maps.push(null)
+      continue
+    }
+    maps.push(entriesAt(property.value, 0))
   }
   return maps
 }
@@ -158,7 +196,8 @@ function firstResponsesEntries(source) {
  */
 export function responseEntries(source) {
   const maps = createRouteResponses(source)
-  if (maps.length > 0) return maps[0]
+  const first = maps.find((entries) => entries !== null)
+  if (first) return first
   return firstResponsesEntries(source)
 }
 
@@ -173,9 +212,21 @@ const HELPER = /^(jsonOk|jsonError)\s*\(/
 function checkResponses(source) {
   const maps = createRouteResponses(source)
   if (maps.length > 0) {
-    return maps.flatMap((entries, index) =>
-      checkEntries(entries, maps.length > 1 ? ` in createRoute call ${index + 1}` : ""),
-    )
+    // A createRoute with no direct responses map is a violation of its own: the
+    // file-wide fallback below is only for files that declare no route at all,
+    // because otherwise an unrelated object's map could stand in for it.
+    return maps.flatMap((entries, index) => {
+      const where = maps.length > 1 ? ` in createRoute call ${index + 1}` : ""
+      if (entries === null) {
+        return [
+          {
+            rule: "response-map",
+            detail: `the createRoute call has no direct responses: { ... } property${where}`,
+          },
+        ]
+      }
+      return checkEntries(entries, where)
+    })
   }
   const entries = firstResponsesEntries(source)
   if (!entries) {
