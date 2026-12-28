@@ -27,7 +27,9 @@ Dated 2026-12-24, at `dev` `61eadd81`. The map is
 >   registry (#174); `products/erp/api/README.md` still calls the surface an
 >   empty placeholder whose `global.css` lands there.
 > - **§8's fleet numbers are 24 Dec**: live state is #226, with 52 open issues and
->   11 open PRs at this read.
+>   11 open PRs at this read. Pinned again 00:14 EET 29 Dec at `dev`
+>   `fdb82d75`: 49 open issues and 3 open PRs (#328, #179, and draft #246) out of
+>   205 opened, 180 merged to `dev` and 22 closed unmerged.
 > - **§4.1 is redacted in this copy.** The finding stands and the evidence is the
 >   author metadata of the commits it names, which anyone with the repo can read;
 >   the address itself is not reproduced here, because repeating it in a new file
