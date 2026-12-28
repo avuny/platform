@@ -27,18 +27,54 @@ const css = readFileSync(
   "utf8",
 );
 
-/** Comments are not CSS the browser applies: strip them before any
- *  matching so a commented fake variant/token cannot be read as the
- *  effective value (gate 8150691848 / 8150949986, P1). */
-function stripComments(source: string): string {
-  const stripped = source.replace(/\/\*[\s\S]*?\*\//g, "");
-  if (stripped.includes("/*") || stripped.includes("*/"))
-    throw new Error("unterminated or stray comment in board.css");
-  return stripped;
+/** Comments and strings are not declarations the browser applies as
+ *  tokens: mask both before any matching so a commented/string fake
+ *  variant/token cannot be read as the effective value, and a brace
+ *  or comment marker inside a string cannot truncate a block or
+ *  swallow the declarations after it (gates 8150691848 / 8150949986
+ *  and 8158338639, P1). One left-to-right scan, so a quote inside a
+ *  comment starts no string and a comment marker inside a string
+ *  starts no comment; backslash escapes inside strings are honoured.
+ *  Masked text keeps the source length (newlines preserved). CSS
+ *  escapes outside strings (e.g. an escaped identifier spelling
+ *  --color-primary) fail closed rather than evade matching. */
+function maskStringsAndComments(source: string): string {
+  const out = [...source];
+  const blank = (i: number) => {
+    if (out[i] !== "\n") out[i] = " ";
+  };
+  let i = 0;
+  while (i < source.length) {
+    const ch = source[i]!;
+    if (ch === "/" && source[i + 1] === "*") {
+      const end = source.indexOf("*/", i + 2);
+      if (end === -1) throw new Error("unterminated comment in board.css");
+      for (let j = i; j < end + 2; j++) blank(j);
+      i = end + 2;
+    } else if (ch === '"' || ch === "'") {
+      let j = i + 1;
+      for (;;) {
+        if (j >= source.length || source[j] === "\n")
+          throw new Error("unterminated string in board.css");
+        if (source[j] === "\\") j += 2;
+        else if (source[j] === ch) break;
+        else j++;
+      }
+      for (let k = i; k <= j; k++) blank(k);
+      i = j + 1;
+    } else if (ch === "\\") {
+      throw new Error("CSS escape outside a string in board.css");
+    } else if (ch === "*" && source[i + 1] === "/") {
+      throw new Error("stray comment end in board.css");
+    } else {
+      i++;
+    }
+  }
+  return out.join("");
 }
 
 function variantBlock(variant: "light" | "dark", source = css): string {
-  const text = stripComments(source);
+  const text = maskStringsAndComments(source);
   const anchored = new RegExp(`@variant ${variant}\\s*\\{`, "g");
   const found = [...text.matchAll(anchored)];
   if (found.length === 0)
@@ -67,7 +103,7 @@ function tokenColor(source: string, name: string): Oklch {
   // Fail closed on duplicates: the cascade would apply the later
   // declaration, so reading the first could pass a failing palette.
   const matches = [
-    ...stripComments(source).matchAll(
+    ...maskStringsAndComments(source).matchAll(
       // Whitespace before the colon is valid CSS and the cascade
       // applies such a declaration (gate 8153176431, P1); a trailing
       // declaration may also omit the semicolon, including inside a
@@ -113,7 +149,7 @@ function contrast(one: Oklch, two: Oklch): number {
 
 function foregroundRoles(source: string): string[] {
   return [
-    ...stripComments(source).matchAll(
+    ...maskStringsAndComments(source).matchAll(
       /--color-([a-z0-9_-]*foreground)\s*:/g,
     ),
   ]
@@ -215,5 +251,50 @@ describe("mobile-ui board host palette AA (issue #301)", () => {
         "--color-surface-2-foreground: oklch(0 0 0); --color-x_y-foreground: oklch(0 0 0);",
       ),
     ).toEqual(["surface-2-foreground", "x_y-foreground"]);
+  });
+
+  it("rejects a duplicate after a quoted closing brace", () => {
+    const source = [
+      "@variant dark {",
+      "  --color-primary: oklch(0.54 0.181 276);",
+      '  --note: "}";',
+      "  --color-primary: oklch(1 0 0);",
+      "}",
+    ].join("\n");
+    expect(() => tokenColor(variantBlock("dark", source), "primary")).toThrow(
+      /duplicate --color-primary/,
+    );
+  });
+
+  it("rejects a duplicate after single-quoted and escaped-quote braces", () => {
+    for (const note of ["--note: '}';", '--note: "\\"}";']) {
+      const source = `@variant dark { --color-primary: oklch(0 0 0); ${note} --color-primary: oklch(1 0 0); }`;
+      expect(() =>
+        tokenColor(variantBlock("dark", source), "primary"),
+      ).toThrow(/duplicate --color-primary/);
+    }
+  });
+
+  it("a comment marker inside a string does not swallow later declarations", () => {
+    const source =
+      '@variant dark { --color-primary: oklch(0 0 0); --note: "/*"; --color-primary: oklch(1 0 0); }';
+    expect(() => tokenColor(variantBlock("dark", source), "primary")).toThrow(
+      /duplicate --color-primary/,
+    );
+  });
+
+  it("ignores a fake token inside a string", () => {
+    const source =
+      '@variant dark { --color-primary: oklch(0 0 0); --note: "--color-primary: oklch(1 0 0);"; }';
+    expect(tokenColor(variantBlock("dark", source), "primary").l).toBe(0);
+  });
+
+  it("fails closed on an unterminated string and on identifier escapes", () => {
+    expect(() =>
+      variantBlock("dark", '@variant dark { --note: "}; }'),
+    ).toThrow(/unterminated string/);
+    expect(() =>
+      tokenColor("--color-prim\\61 ry: oklch(1 0 0);", "primary"),
+    ).toThrow(/CSS escape/);
   });
 });
