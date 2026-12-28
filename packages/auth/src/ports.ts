@@ -154,6 +154,25 @@ export interface AuthStore {
     identifierId: string;
     event: Omit<AuditEventInput, "sessionId">;
   }): Promise<"removed" | "missing" | "last">;
+  /**
+   * S3 criterion 1: set a new password and revoke every other session of
+   * the identity in one transaction, conditional on the security version
+   * the caller was authorised against. A version that moved (a reset or a
+   * concurrent change landed first) returns "version_conflict" and
+   * changes nothing, so two concurrent changes cannot both win and the
+   * loser cannot revoke the winner's sessions.
+   *
+   * The caller's own session survives: changing a password should not
+   * sign the person out of the device they are using.
+   */
+  changePasswordRevokingOthers(input: {
+    identityId: string;
+    expectedSecurityVersion: number;
+    hash: string;
+    keepSessionId: string;
+    now: Date;
+    event: Omit<AuditEventInput, "sessionId">;
+  }): Promise<{ revoked: number } | "version_conflict">;
   setIdentityStatus(
     identityId: string,
     status: Identity["status"],

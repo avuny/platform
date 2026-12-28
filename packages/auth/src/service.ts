@@ -18,6 +18,7 @@ import {
   classifyIdentifier,
   normalizeIdentifier,
   throttleIpKey,
+  validatePassword,
 } from "./rules.js";
 import {
   AuthAuditEvent, type SessionList, type SessionPlatform, type SessionSummary,
@@ -467,9 +468,72 @@ export function createAuthService(deps: AuthDeps) {
     return ok({ revoked });
   }
 
+  /**
+   * S3 criterion 1: change the password as a user action, revoking every
+   * other session in the same transaction. The current password is
+   * verified inline, which is books' shape (no reauth record, no time
+   * window) and the Q2 option A reading: if that ruling goes the other
+   * way, a challenge step is added here rather than the handler being
+   * rebuilt.
+   *
+   * The new password is validated before the current one is verified, so
+   * a weak password is 422 whatever the current password is (D-AUTH-05),
+   * and the version the caller was authorised against is passed down so a
+   * change that raced a reset loses instead of overwriting it.
+   */
+  async function changePassword(input: {
+    accessToken: string;
+    currentPassword: string;
+    newPassword: string;
+    ip: string | null;
+    userAgent: string | null;
+    requestId?: string | null;
+  }): Promise<AuthResult<{ revoked: number }>> {
+    const auth = await requireAuth(input.accessToken);
+    if (!auth.ok) return auth;
+    const weak = validatePassword(input.newPassword);
+    if (!weak.ok) return weak;
+    const stored = await store.getPasswordHash(auth.data.identityId);
+    const isMatch = stored
+      ? await verify(input.currentPassword, stored)
+      : await verifyDummyPassword(input.currentPassword);
+    if (!stored || !isMatch) {
+      await store.writeAudit({
+        eventType: AuthAuditEvent.PASSWORD_CHANGED, outcome: "failure",
+        subjectIdentityId: auth.data.identityId, sessionId: auth.data.sessionId,
+        ipAddress: input.ip, userAgent: input.userAgent,
+        requestId: input.requestId ?? null,
+        metadata: { reason: stored ? "wrong_current_password" : "no_password" },
+      });
+      return fail(AuthErrorCode.INVALID_CURRENT_PASSWORD);
+    }
+    const identity = await store.getIdentity(auth.data.identityId);
+    if (!identity) return fail(AuthErrorCode.UNAUTHENTICATED);
+    const outcome = await store.changePasswordRevokingOthers({
+      identityId: auth.data.identityId,
+      expectedSecurityVersion: identity.securityVersion,
+      hash: await hashPassword(input.newPassword),
+      keepSessionId: auth.data.sessionId,
+      now: now(),
+      event: {
+        eventType: AuthAuditEvent.PASSWORD_CHANGED, outcome: "success",
+        subjectIdentityId: auth.data.identityId,
+        ipAddress: input.ip, userAgent: input.userAgent,
+        requestId: input.requestId ?? null,
+      },
+    });
+    // A version that moved under us means a reset or another change won:
+    // this request wrote nothing, so it is refused as a credential
+    // failure rather than reported as a success that did not happen.
+    if (outcome === "version_conflict") {
+      return fail(AuthErrorCode.INVALID_CURRENT_PASSWORD);
+    }
+    return ok(outcome);
+  }
+
   return {
     signIn, refresh, signOut, signOutWithRefreshToken, requireAuth, suspendIdentity,
-    listSessions, revokeSession, signOutAllSessions,
+    listSessions, revokeSession, signOutAllSessions, changePassword,
   };
 }
 export type AuthService = ReturnType<typeof createAuthService>;

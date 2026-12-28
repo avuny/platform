@@ -721,6 +721,115 @@ withDatabase("drizzle store races against Postgres", () => {
     expect(after.rows[0].n).toBe(1);
   });
 
+  it("rolls the password change back when the audit insert fails, so neither survives alone", async () => {
+    // Criterion 1 says the password write and the revocation are one
+    // transaction. A commit on one connection and an audit on another
+    // would pass a happy-path test, so the audit insert is made to fail
+    // inside Postgres: the password must be unchanged and no session may
+    // be left revoked.
+    const store = createDrizzleAuthStore(db as never);
+    const identityId = await seedIdentity(client);
+    await client.query(
+      `insert into auth_password_credentials (identity_id, hash, updated_at)
+       values ($1, 'old-hash', now())`,
+      [identityId],
+    );
+    const sessions = [uuidv7(), uuidv7()];
+    for (const id of sessions) {
+      await client.query(
+        `insert into auth_sessions (
+           id, identity_id, platform, authenticated_at,
+           idle_expires_at, absolute_expires_at, created_at
+         ) values ($1, $2, 'web', now(), now() + interval '1 hour', now() + interval '1 day', now())`,
+        [id, identityId],
+      );
+    }
+    await client.query(`
+      create or replace function auth_audit_inject_failure() returns trigger
+      language plpgsql as $$
+      begin
+        raise exception 'audit failure injected';
+      end $$`);
+    await client.query(
+      "drop trigger if exists auth_audit_inject_failure on auth_audit_events");
+    await client.query(`
+      create trigger auth_audit_inject_failure before insert on auth_audit_events
+      for each row when (new.metadata->>'inject_failure' = 'true')
+      execute function auth_audit_inject_failure()`);
+
+    try {
+      await expect(store.changePasswordRevokingOthers({
+        identityId,
+        expectedSecurityVersion: 1,
+        hash: "new-hash",
+        keepSessionId: sessions[0] as string,
+        now: new Date("2026-12-25T10:10:00Z"),
+        event: {
+          eventType: "auth.password_changed", outcome: "success",
+          subjectIdentityId: identityId, ipAddress: null, userAgent: null,
+          requestId: null, metadata: { inject_failure: "true" },
+        },
+      })).rejects.toThrow(/audit failure injected/);
+
+      const password = await client.query(
+        "select hash from auth_password_credentials where identity_id = $1", [identityId]);
+      expect(password.rows[0].hash).toBe("old-hash");
+      const live = await client.query(
+        "select count(*)::int as n from auth_sessions where identity_id = $1 and revoked_at is null",
+        [identityId]);
+      expect(live.rows[0].n).toBe(sessions.length);
+      const version = await client.query(
+        "select security_version from auth_identities where id = $1", [identityId]);
+      expect(version.rows[0].security_version).toBe(1);
+    } finally {
+      await client.query(
+        "drop trigger if exists auth_audit_inject_failure on auth_audit_events");
+    }
+  });
+
+  it("lets exactly one of two concurrent password changes win", async () => {
+    // The bump is conditional on security_version, so the loser matches
+    // no row and writes nothing - no password, no revocation. Without
+    // that condition both would revoke and both would report success.
+    const store = createDrizzleAuthStore(db as never);
+    const identityId = await seedIdentity(client);
+    await client.query(
+      `insert into auth_password_credentials (identity_id, hash, updated_at)
+       values ($1, 'old-hash', now())`,
+      [identityId],
+    );
+    const sessionId = uuidv7();
+    await client.query(
+      `insert into auth_sessions (
+         id, identity_id, platform, authenticated_at,
+         idle_expires_at, absolute_expires_at, created_at
+       ) values ($1, $2, 'web', now(), now() + interval '1 hour', now() + interval '1 day', now())`,
+      [sessionId, identityId],
+    );
+    const event = {
+      eventType: "auth.password_changed", outcome: "success" as const,
+      subjectIdentityId: identityId, ipAddress: null, userAgent: null,
+      requestId: null,
+    };
+    const outcomes = await Promise.all(["hash-a", "hash-b"].map((hash) =>
+      store.changePasswordRevokingOthers({
+        identityId,
+        expectedSecurityVersion: 1,
+        hash,
+        keepSessionId: sessionId,
+        now: new Date("2026-12-25T10:20:00Z"),
+        event,
+      })));
+
+    expect(outcomes.filter((o) => o !== "version_conflict")).toHaveLength(1);
+    expect(outcomes.filter((o) => o === "version_conflict")).toHaveLength(1);
+    const stored = await client.query(
+      "select hash from auth_password_credentials where identity_id = $1", [identityId]);
+    const winner = outcomes.find((o) => o !== "version_conflict") as { hash?: string };
+    expect(["hash-a", "hash-b"]).toContain(stored.rows[0].hash);
+    expect(winner).toBeDefined();
+  });
+
   it("serialises concurrent audit appends into one linear chain", async () => {
     // Two properties, both checked here because either one alone passes
     // for a broken chain:

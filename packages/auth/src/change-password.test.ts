@@ -1,0 +1,128 @@
+import { describe, expect, it } from "vitest";
+import { hashPassword } from "./crypto/password.js";
+import { createAuthService } from "./service.js";
+import { createMemoryAuthStore } from "./testing.js";
+
+// S3 criterion 1: "change revokes others, same transaction". The
+// transaction is proved against Postgres in the drizzle race suite;
+// these cases fix the decisions around it - the refusal for a wrong
+// current password, the 422 for a weak new one coming first, and the
+// caller's own session surviving a successful change while the others do
+// not.
+//
+// These run against the in-memory store, not the routes: the route file
+// imports the workspace `@avuny/hono` package, which only resolves after
+// a build, so the HTTP surface is exercised by the route tests in CI.
+
+const keys = {
+  identifierHmacKey: "test-hmac-key",
+  keyVersion: 1,
+  accessTokenKey: "test-signing-key",
+  accessTokenKid: "k1",
+};
+
+const identifier = "change-password@example.com";
+const password = "correct-horse-9";
+const newPassword = "another-horse-9";
+
+async function setup() {
+  const mem = createMemoryAuthStore();
+  mem.seedIdentity({
+    identifier: {
+      type: "email", valueNormalised: identifier, isPrimary: true, verifiedAt: new Date(),
+    },
+    passwordHash: await hashPassword(password),
+  });
+  const clock = { at: new Date("2026-12-25T10:00:00Z") };
+  const service = createAuthService({ store: mem.store, keys, now: () => clock.at });
+  return { mem, service, clock };
+}
+
+async function signIn(
+  service: Awaited<ReturnType<typeof setup>>["service"],
+  platform: "web" | "mobile" = "web",
+) {
+  const result = await service.signIn({
+    identifier, password, platform, ip: null, userAgent: null,
+  });
+  if (!result.ok) throw new Error(`sign-in failed: ${result.error}`);
+  return result.data;
+}
+
+describe("change password (S3 criterion 1)", () => {
+  it("refuses a wrong current password and leaves the password alone", async () => {
+    const { service } = await setup();
+    const signedIn = await signIn(service);
+
+    const result = await service.changePassword({
+      accessToken: signedIn.accessToken,
+      currentPassword: "not-the-password",
+      newPassword,
+      ip: null,
+      userAgent: null,
+    });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toBe("INVALID_CURRENT_PASSWORD");
+
+    // The old password still signs in, so nothing was written.
+    const again = await service.signIn({
+      identifier, password, platform: "web", ip: null, userAgent: null,
+    });
+    expect(again.ok).toBe(true);
+  });
+
+  it("answers WEAK_PASSWORD before it verifies the current one", async () => {
+    const { service } = await setup();
+    const signedIn = await signIn(service);
+
+    // Wrong current password AND a weak new one: D-AUTH-05 validates
+    // before any proof is consumed, so the weak password is the answer.
+    const result = await service.changePassword({
+      accessToken: signedIn.accessToken,
+      currentPassword: "also-wrong",
+      newPassword: "short",
+      ip: null,
+      userAgent: null,
+    });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toBe("WEAK_PASSWORD");
+  });
+
+  it("revokes the other sessions, keeps the caller's, and the new password signs in", async () => {
+    const { service } = await setup();
+    const first = await signIn(service, "web");
+    const second = await signIn(service, "mobile");
+
+    const result = await service.changePassword({
+      accessToken: first.accessToken,
+      currentPassword: password,
+      newPassword,
+      ip: null,
+      userAgent: null,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.revoked).toBe(1);
+
+    // The caller's session still works: a password change must not sign
+    // the person out of the device they are holding.
+    const stillThere = await service.listSessions(first.accessToken);
+    expect(stillThere.ok).toBe(true);
+
+    // The other session is gone.
+    const revoked = await service.listSessions(second.accessToken);
+    expect(revoked.ok).toBe(false);
+
+    // And the password really changed.
+    const oldSignIn = await service.signIn({
+      identifier, password, platform: "web", ip: null, userAgent: null,
+    });
+    expect(oldSignIn.ok).toBe(false);
+    const newSignIn = await service.signIn({
+      identifier, password: newPassword, platform: "web", ip: null, userAgent: null,
+    });
+    expect(newSignIn.ok).toBe(true);
+  });
+});

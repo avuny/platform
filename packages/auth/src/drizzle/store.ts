@@ -486,9 +486,47 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
       });
     },
 
+    // S3 criterion 1: the password write and the revocation of every
+    // other session are one transaction, and the whole thing is
+    // conditional on the security version the caller was authorised
+    // against. The version bump is the first statement, so two concurrent
+    // changes cannot both proceed: the loser's bump matches no row and it
+    // returns "version_conflict" having written nothing - no password, no
+    // revocation, no audit. A version that moved for any other reason (a
+    // reset, a suspension) is refused the same way.
+    //
+    // The caller's own session is kept: changing a password should not
+    // sign the person out of the device they are holding.
+    async changePasswordRevokingOthers({
+      identityId, expectedSecurityVersion, hash, keepSessionId, now, event,
+    }) {
+      return db.transaction(async (tx) => {
+        const bumped = await tx.execute(sql`
+          update auth_identities set security_version = security_version + 1
+          where id = ${identityId} and security_version = ${expectedSecurityVersion}
+          returning security_version`);
+        if (bumped.rows.length === 0) return "version_conflict";
+        await tx.execute(sql`
+          insert into auth_password_credentials (identity_id, hash, updated_at)
+          values (${identityId}, ${hash}, ${now.toISOString()})
+          on conflict (identity_id) do update
+            set hash = excluded.hash, updated_at = excluded.updated_at`);
+        const revoked = await tx.execute(sql`
+          update auth_sessions set revoked_at = ${now.toISOString()},
+            revoke_reason = 'password_changed'
+          where identity_id = ${identityId} and revoked_at is null
+            and id <> ${keepSessionId}
+          returning id`);
+        await writeAudit(tx as never, {
+          ...event,
+          metadata: { ...(event.metadata ?? {}), revokedSessions: revoked.rows.length },
+        });
+        return { revoked: revoked.rows.length };
+      });
+    },
+
     async setIdentityStatus(identityId, status, now) {
-      const { rows } = await db.execute(sql`
-        update auth_identities set status = ${status},
+      const { rows } = await db.execute(sql`        update auth_identities set status = ${status},
           deleted_at = case when ${status} = 'deleted' then ${now.toISOString()}::timestamptz else deleted_at end
         where id = ${identityId} returning *`);
       return rows[0] ? toIdentity(rows[0] as Row) : null;
