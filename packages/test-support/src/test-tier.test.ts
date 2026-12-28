@@ -71,6 +71,7 @@ describe("classifyTestFile", () => {
       "packages/auth/src/session.test.js",
       "packages/auth/src/session.int.test.tsx",
       "products/erp/web/e2e/sign-up.e2e.tsx",
+      "packages/auth/src/session.test.helpers.ts",
     ]) {
       expect(classifyTestFile(path), path).toMatchObject({ status: "drift" })
     }
@@ -82,6 +83,11 @@ describe("classifyTestFile", () => {
       "packages/test-support/src/test-tier.ts",
       "docs/decisions/D-0008-test-support-home.md",
       "products/erp/web/e2e/fixtures.ts",
+      // Gate P3 (PR #303): non-code fixtures and directory segments
+      // are not test-shaped code files.
+      "packages/auth/fixtures/session.test.data.json",
+      "packages/auth/src/session.test/helpers.ts",
+      "packages/auth/src/test.helpers.ts",
     ]) {
       expect(classifyTestFile(path), path).toMatchObject({
         tier: null,

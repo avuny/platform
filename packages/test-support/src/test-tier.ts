@@ -77,7 +77,13 @@ const E2E = /\.e2e\.ts$/
 const SPEC = /\.spec\.(ts|tsx|mjs|js)$/
 const INTEGRATION_DRIFT = /\.integration(\.test)?\.(ts|tsx|mjs|js)$/
 const HYBRID = /\.(e2e\.test|int|e2e\.spec|int\.spec)\.(ts|tsx|mjs|js)$/
-const TEST_SHAPED = /\.(test|spec|e2e|int|integration)\./
+// Fallback for test-shaped names with no tier suffix. Scoped to the
+// basename and to code extensions, so a fixture such as
+// `fixtures/session.test.data.json` or a directory segment such as
+// `foo.test/helpers.ts` is not drift — only a code file whose own
+// name claims a tier segment without landing on a tier suffix is.
+const TEST_SHAPED =
+  /\.(test|spec|e2e|int|integration)(\.[^/]+)?\.(ts|tsx|mjs|js)$/
 
 function drift(
   path: string,
@@ -166,7 +172,7 @@ export function classifyTestFile(
       reason: "unit tier (*.test.*, fakes/no DB)",
     }
   }
-  if (TEST_SHAPED.test(path)) {
+  if (TEST_SHAPED.test(path.split("/").pop() ?? path)) {
     return drift(
       path,
       null,

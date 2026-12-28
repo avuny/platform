@@ -43,7 +43,10 @@ runs in CI verify, failing on drift — `*.spec.*`,
 `*.integration.test.ts` files predate the contract and are
 allowlisted debt (owner avuny-agent-015, #140): printed by the
 guard, never counted as clean integration tier, and a stale
-allowlist entry fails too, so the list only shrinks.
+allowlist entry fails too, so the list only shrinks. The guard
+classifies tracked files only (`git ls-files`): in CI that is the
+whole tree, but run locally it does not see an untracked drifted
+file — commit (or at least `git add`) before trusting a local pass.
 
 ## Safe-database guard
 
