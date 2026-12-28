@@ -8,6 +8,7 @@
 // - kit shape: { code, messageKey, fieldErrors? }
 // The kit never owns translations (D-0004): hosts resolve
 // messageKey through their i18n layer.
+import { setFieldError } from "./field-errors.js";
 
 export interface ApiFieldError {
   /** Stable rule/code for the field, e.g. a zod issue code. */
@@ -41,6 +42,8 @@ export class ApiError extends Error {
   }
 }
 
+
+
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null;
 
@@ -55,11 +58,11 @@ function fieldErrorsFromValidation(
   for (const issue of errors) {
     if (!isRecord(issue) || !Array.isArray(issue.path)) continue;
     const field = issue.path.map(String).join(".");
-    if (!field || out[field]) continue;
-    out[field] = {
+    if (!field || Object.hasOwn(out, field)) continue;
+    setFieldError(out, field, {
       code: asString(issue.code) ?? "VALIDATION_ERROR",
       messageKey: asString(issue.messageKey),
-    };
+    });
   }
   return Object.keys(out).length > 0 ? out : undefined;
 }
@@ -70,12 +73,12 @@ function fieldErrorsFromRecord(
   if (!isRecord(value)) return undefined;
   const out: Record<string, ApiFieldError> = {};
   for (const [field, raw] of Object.entries(value)) {
-    if (typeof raw === "string") out[field] = { code: raw };
+    if (typeof raw === "string") setFieldError(out, field, { code: raw });
     else if (isRecord(raw) && asString(raw.code)) {
-      out[field] = {
+      setFieldError(out, field, {
         code: asString(raw.code) as string,
         messageKey: asString(raw.messageKey),
-      };
+      });
     }
   }
   return Object.keys(out).length > 0 ? out : undefined;

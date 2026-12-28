@@ -45,4 +45,33 @@ describe("parseApiError", () => {
     expect(parseApiError(same)).toBe(same);
     expect(same.messageKey).toBe("X");
   });
+
+  it("hostile field names survive parsing as own properties", () => {
+    const fromRecord = parseApiError(
+      JSON.parse(
+        '{"code":"VALIDATION_ERROR","fieldErrors":{"__proto__":"BAD","constructor":"BAD2"}}',
+      ) as unknown,
+    );
+    expect(Object.keys(fromRecord.fieldErrors ?? {}).sort()).toEqual([
+      "__proto__",
+      "constructor",
+    ]);
+    expect(fromRecord.fieldErrors?.["__proto__"]?.code).toBe("BAD");
+    expect(Object.getPrototypeOf(fromRecord.fieldErrors)).toBe(
+      Object.prototype,
+    );
+
+    const fromValidation = parseApiError({
+      code: "VALIDATION_ERROR",
+      errors: [
+        { path: ["__proto__"], code: "bad", message: "x" },
+        { path: ["__proto__"], code: "second", message: "y" },
+        { path: ["constructor"], code: "bad2", message: "z" },
+      ],
+    });
+    // First per field still wins, including for hostile names.
+    expect(fromValidation.fieldErrors?.["__proto__"]?.code).toBe("bad");
+    expect(fromValidation.fieldErrors?.["constructor"]?.code).toBe("bad2");
+    expect(Object.keys(fromValidation.fieldErrors ?? {})).toHaveLength(2);
+  });
 });
