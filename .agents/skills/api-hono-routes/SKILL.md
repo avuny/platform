@@ -36,6 +36,106 @@ directory holds no `middleware.ts`, so a reader looking for one there is
 looking at a file the plan has not landed. Everything else in the table
 is at its path today.
 
+## The target shape
+
+One complete example, copied from the route migration plan (section 1,
+written from books `main` a5915c8 against platform `dev`). It is here so
+this skill can be used without the plan: the plan is a working document
+outside the repository, and a checklist that sends a reader to a file
+they cannot open is not a rule they can follow.
+
+It is the change-password route because that route carries every hard
+case - a body, a bearer requirement, an Origin check, a throttle status
+and a 422 that can carry two bodies. It is shown in **today's wire
+shape** (bare success body, `{error,messageKey,msg}` errors) because the
+envelope is parked on the owner (P-1) and live routes keep working while
+that is open. The one line that changes if the envelope ruling goes to
+books' shape is marked `ENVELOPE-SWITCH`. The body schema stays inline in
+the route file until PR-5 gives it a contract; nothing else in the
+example changes.
+
+```ts
+// P/packages/auth/src/hono-routes/change-password.route.ts
+import { createRoute } from "@hono/zod-openapi";
+import {
+  BEARER_AUTH,
+  getRequestId,
+  jsonError,
+  jsonOk,
+} from "@avuny/hono";
+import { globalErrorResponses } from "@avuny/utils";
+import { z } from "@avuny/zod";
+import {
+  AuthErrorCode,
+  changePasswordRequestSchema,
+} from "../contracts.js";
+import type { AuthRouteDeps, AuthRouter } from "./route-deps.js";
+
+export function registerChangePasswordRoute(app: AuthRouter, deps: AuthRouteDeps) {
+  const { service, respondError, clientIp, originGuard, requireAuth } = deps;
+
+  const route = createRoute({
+    method: "patch",
+    path: "/auth/password",
+    operationId: "changePassword",
+    tags: ["auth"],
+    summary: "Change the caller's password and revoke the other sessions",
+    security: [{ [BEARER_AUTH]: [] }],
+    // Order is the contract: an Origin refusal is 403 before an
+    // authentication refusal is 401, which is what ships today.
+    middleware: [originGuard, requireAuth] as const,
+    request: {
+      body: { content: { "application/json": { schema: changePasswordRequestSchema } } },
+    },
+    responses: {
+      200: jsonOk("Changed; other sessions revoked", z.object({ revoked: z.number().int() })),
+      401: jsonError("Authentication required", [AuthErrorCode.UNAUTHENTICATED]),
+      403: jsonError("Current password wrong, or origin not allowed", [
+        AuthErrorCode.INVALID_CURRENT_PASSWORD,
+        AuthErrorCode.INVALID_CREDENTIALS,
+      ]),
+      422: jsonError("Weak password", [AuthErrorCode.WEAK_PASSWORD]),
+      429: jsonError("Too many attempts", [AuthErrorCode.TOO_MANY_ATTEMPTS]),
+      ...globalErrorResponses,
+    },
+  });
+
+  app.openapi(route, async (c) => {
+    const user = c.get("user"); // typed by AuthContextEnv on the router
+    const body = c.req.valid("json");
+    const result = await service.changePassword({
+      accessToken: (c.req.header("authorization") ?? "").replace(/^Bearer /, "").trim(),
+      currentPassword: body.currentPassword,
+      newPassword: body.newPassword,
+      ip: clientIp(c),
+      userAgent: c.req.header("user-agent") ?? null,
+      requestId: getRequestId(c),
+    });
+    if (!result.ok) return respondError(c, result);
+    return c.json(result.data, 200); // ENVELOPE-SWITCH: c.json({ success: true, data: result.data }, 200)
+  });
+}
+```
+
+The lines that matter, against today's file:
+
+- `createRoute` sits inside the register function, so the middleware
+  instances come from `deps`.
+- `security` and `middleware` are declared; both are visible in the
+  OpenAPI document and to a reviewer.
+- `honoPath` is deliberately absent from the imports. It exists for
+  router-scoped `use`, and platform routes register on a shared app; a
+  route file importing it is a sign someone is about to copy books'
+  double registration.
+- Request and response schemas come from `../contracts.js`; the only
+  inline schema left is the 200 body, which gets a contract in PR-5.
+- Every status lists its exact codes, so the generated client narrows
+  per status.
+- `...globalErrorResponses` last, so 500 is always declared.
+- `requestId: getRequestId(c)` instead of `c.req.header("x-request-id")`.
+- The 422 slot lists its domain code; the validation-hook body joins it
+  as a union in PR-10.
+
 ## The procedure
 
 1. **Read the route you are about to change, and its tests.** Note the
@@ -125,6 +225,17 @@ places where copying books into platform is wrong, and why:
   (`{success,error,msg}`). `respondError` is the package's single
   equivalent; adopting `handleResult` needs one Result vocabulary first
   (parked, P-7). Never invent an adapter per route.
+  **Where `respondError` lives:** it is built by `createAuthRouteDeps` in
+  `packages/auth/src/hono-routes/route-deps.ts` (`route-deps.ts:150-158`,
+  and the OTP variant in `otp-route-deps.ts`) and reaches a route only
+  through `AuthRouteDeps` - a route calls `deps.respondError`, it never
+  imports or constructs one. `@avuny/hono` owns `handleResult`, the
+  generic equivalent, and owns it for `@avuny/utils`' `Result`. The
+  boundary is therefore: auth routes answer through `deps.respondError`
+  today, `handleResult` becomes reachable from a route only when the two
+  result vocabularies unify (P-7), and no route file holds an adapter in
+  between. That is also why `.agents/rules/30-boundaries.md` can say
+  `@avuny/hono` owns `handleResult` without contradicting this skill.
 - **`defineErrorMap` / `domainErrorResponses`.** Dead code in books:
   exported nowhere and used in a test. `jsonError` per status covers it.
 - **`console.log` in a route.** Books has one in a live sign-in route.
