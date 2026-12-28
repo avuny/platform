@@ -83,7 +83,9 @@ export function createErpApiApp(
   // no completion line, and nothing that failed. The middleware
   // already defaults to the import-time singleton, so the guard bought
   // nothing but the gap.
-  app.use("*", requestLogger(options.logger));
+  if (options.logger) {
+    app.use("*", requestLogger(options.logger));
+  }
   let otp: ReturnType<typeof createOtpService> | undefined;
   let signUp: ReturnType<typeof createSignUpService> | undefined;
   if (otpSignUpDeps) {
