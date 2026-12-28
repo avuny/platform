@@ -32,6 +32,25 @@ import { describe, expect, it } from "vitest";
 
 const RAW_HEADER = ["x", "request", "id"].join("-");
 
+/**
+ * The value handed to each `requestId` sink: `requestId: <expr>` in an object,
+ * `o.requestId = <expr>`, and the shorthand `requestId` (which is only the
+ * validated value when the name is bound to it).
+ */
+export function requestIdValues(source: string): Array<{ value: string }> {
+  const out: Array<{ value: string }> = []
+  for (const match of source.matchAll(/\brequestId\s*:\s*([^,}\n]+)/g)) {
+    out.push({ value: match[1].trim() })
+  }
+  for (const match of source.matchAll(/\.requestId\s*=\s*([^;\n]+)/g)) {
+    out.push({ value: match[1].trim() })
+  }
+  return out
+}
+
+/** A value that is the validated context id, optionally null-coalesced. */
+const VALIDATED_ID = /^(?:c\.var\.requestId|requestId)\s*(?:\?\?\s*null)?$/
+
 const packageRoot = join(__dirname, "..", "..");
 const sourceRoot = join(packageRoot, "src");
 
@@ -98,8 +117,21 @@ function headerCallsWithIdentifier(source: string): Array<{ line: number; text: 
   for (const match of source.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*[A-Za-z_$][\w$]*\.req\.headers\b/g)) {
     aliases.add(match[1])
   }
-  const receivers = ["[A-Za-z_$][\\w$]*\\.req\\.headers", "[A-Za-z_$][\\w$]*\\.req"]
-  for (const alias of aliases) receivers.push(alias.replace(/[$]/g, "\\$&"))
+  // Optional chaining on the receiver is ordinary code: `c.req?.header(name)`
+  // and `c.req.headers?.get(name)` both appear in real files, and both are the
+  // same read. An alias of `c.req` (`const req = c.req`) and a destructured
+  // `const { headers } = c.req` are collected too.
+  for (const match of source.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*[A-Za-z_$][\w$]*\.req\b(?!\s*\.)/g)) {
+    aliases.add(match[1])
+  }
+  for (const match of source.matchAll(/\b(?:const|let|var)\s*\{\s*([A-Za-z_$][\w$]*)[^}]*\}\s*=\s*[A-Za-z_$][\w$]*\.req\b/g)) {
+    aliases.add(match[1])
+  }
+  const receivers = [
+    "[A-Za-z_$][\\w$]*\\s*\\??\\.\\s*req\\s*\\??\\.\\s*headers",
+    "[A-Za-z_$][\\w$]*\\s*\\??\\.\\s*req",
+  ]
+  for (const alias of aliases) receivers.push(`${alias.replace(/[$]/g, "\\$&")}\\s*\\??\\.\\s*headers`, alias.replace(/[$]/g, "\\$&"))
   const accessors = ["header", "get", "\\[\\s*[\"']get[\"']\\s*\\]"]
   const pattern = new RegExp(
     `(?:${receivers.join("|")})\\s*\\.?\\s*(?:${accessors.join("|")})\\s*\\??\\.?\\s*\\(\\s*([A-Za-z_$][\\w$]*)\\s*[,)]`,
@@ -255,6 +287,20 @@ describe("no auth route reads the raw request-id header (#304)", () => {
     }
   });
 
+  it("catches optional-chaining receivers and req aliases", () => {
+    const spellings = [
+      `const id = c.req?.header(REQUEST_ID_HEADER) ?? null;`,
+      `const id = c.req.headers?.get(REQUEST_ID_HEADER) ?? null;`,
+      "const req = c.req;\nconst id = req.headers.get(REQUEST_ID_HEADER) ?? null;",
+      "const { headers } = c.req;\nconst id = headers.get(REQUEST_ID_HEADER) ?? null;",
+    ];
+    for (const body of spellings) {
+      const source = [`const REQUEST_ID_HEADER = "${RAW_HEADER}";`, body].join("\n");
+      const { hits } = scanForRawHeaderReads(["fake.ts"], () => source);
+      expect(hits.some((hit) => hit.includes("REQUEST_ID_HEADER")), body).toBe(true);
+    }
+  });
+
   it("does not resolve a computed name, and that is the named limit", () => {
     // Pinned as a limit rather than left to be discovered: an expression that
     // builds the header name is a deliberate shape, not one an author writes
@@ -274,16 +320,31 @@ describe("no auth route reads the raw request-id header (#304)", () => {
     expect(hits).toHaveLength(1);
   });
 
-  it("routes that carry a request id take it from c.var", () => {
-    // Catches the eleventh call site in the other direction: a route that
-    // plumbs a request id from somewhere other than the validated one.
+  it("every requestId value in a route is the validated context value", () => {
+    // Structural, not a substring: the old check passed any file containing the
+    // text `c.var.requestId` anywhere, so a decoy comment next to a real
+    // raw-header read satisfied it. This reads the value at each requestId sink.
     const wrong: string[] = [];
     for (const file of routeFiles) {
-      const text = readFileSync(file, "utf8");
-      if (text.includes("requestId") && !text.includes("c.var.requestId")) {
-        wrong.push(relative(packageRoot, file));
+      for (const sink of requestIdValues(readFileSync(file, "utf8"))) {
+        if (!VALIDATED_ID.test(sink.value)) {
+          wrong.push(`${relative(packageRoot, file)}: requestId = ${sink.value}`);
+        }
       }
     }
     expect(wrong, `route carries a request id from elsewhere:\n${wrong.join("\n")}`).toEqual([]);
+  });
+
+  it("rejects a decoy comment beside a raw-header read in the requestId value", () => {
+    // The shape the old substring check accepted: a comment that says the
+    // blessed thing, and an assignment that does not do it.
+    const source = [
+      "// requestId comes from c.var.requestId, never the raw header",
+      'const id = c.req.header("x-request-id") ?? null;',
+      "audit({ requestId: id })",
+    ].join("\n");
+    const values = requestIdValues(source);
+    expect(values.length).toBeGreaterThan(0);
+    expect(values.every((sink) => VALIDATED_ID.test(sink.value))).toBe(false);
   });
 });
