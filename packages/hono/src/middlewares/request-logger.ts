@@ -7,21 +7,22 @@ import { logger, type Logger } from "@avuny/logger"
 // The entry injects a logger constructed from validated config
 // (#162); the import-time singleton remains the default for
 // existing callers.
-// A client-supplied request id is echoed back and written to every log line
-// for the request, so it has to be a value that cannot break a log line or a
-// header: bounded length, and a conservative character set. Anything else is
-// replaced, not truncated - a truncated id is still attacker-chosen.
-const MAX_REQUEST_ID_LENGTH = 128
-const SAFE_REQUEST_ID = /^[A-Za-z0-9._:-]+$/
+// The client x-request-id rule is NOT this PR's to define. It is #293's
+// (`packages/hono/src/middlewares/request-logger.ts`, parent #136 decision 6):
+// honoured only when it matches ^[A-Za-z0-9._-]{1,64}$, anything else
+// (absent, oversized, unsafe) replaced with a generated id, never truncated
+// and trusted. Copied here verbatim - same pattern, same bounds, same helper
+// name - so that when #293 lands it replaces this block with an identical
+// rule instead of the two disagreeing. Do not widen it here.
+const REQUEST_ID_PATTERN = /^[A-Za-z0-9._-]{1,64}$/
 
-export const effectiveRequestId = (raw: string | undefined): string =>
-  raw && raw.length <= MAX_REQUEST_ID_LENGTH && SAFE_REQUEST_ID.test(raw)
-    ? raw
-    : randomUUID()
+export const isValidRequestId = (value: string | undefined): value is string =>
+  value !== undefined && REQUEST_ID_PATTERN.test(value)
 
 export const requestLogger = (injected: Logger = logger) =>
   createMiddleware(async (c, next) => {
-    const requestId = effectiveRequestId(c.req.header("x-request-id"))
+    const incoming = c.req.header("x-request-id")
+    const requestId = isValidRequestId(incoming) ? incoming : randomUUID()
     const log = injected.child({
       requestId,
       method: c.req.method,

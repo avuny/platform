@@ -42,26 +42,46 @@ describe("getRequestId", () => {
     expect(res.headers.get("x-request-id")).toBe("req-abc.123")
   })
 
-  it("returns the generated id when the client sends an unsafe one", async () => {
+  it("keeps a 64-character id: the boundary #293 sets", async () => {
     const app = new Hono()
     app.use(requestLogger(fakeLogger()))
     app.get("/", (c) => c.json({ id: getRequestId(c) }))
-    const unsafe = "bad id with spaces!"
-    const res = await app.request("/", { headers: { "x-request-id": unsafe } })
+    const atLimit = "a".repeat(64)
+    const res = await app.request("/", { headers: { "x-request-id": atLimit } })
+    expect(await res.json()).toEqual({ id: atLimit })
+  })
+
+  it("replaces a 65-character id, the length #309's test uses", async () => {
+    // #309's OVERSIZED_ID is "a".repeat(65) and asserts the generated id is
+    // used. A wider rule here would keep that string and turn #309 red the
+    // moment it rebases, which is why this file copies #293's 64-character
+    // bound instead of choosing its own.
+    const app = new Hono()
+    app.use(requestLogger(fakeLogger()))
+    app.get("/", (c) => c.json({ id: getRequestId(c) }))
+    const res = await app.request("/", { headers: { "x-request-id": "a".repeat(65) } })
     const body = (await res.json()) as { id: string }
-    expect(body.id).not.toBe(unsafe)
     expect(body.id).toMatch(/^[0-9a-f-]{36}$/)
-    // The response header and the context value are the same effective id.
     expect(res.headers.get("x-request-id")).toBe(body.id)
   })
 
-  it("returns the generated id when the client header is oversized", async () => {
+  it("replaces an id with a colon, which the rule does not accept", async () => {
     const app = new Hono()
     app.use(requestLogger(fakeLogger()))
     app.get("/", (c) => c.json({ id: getRequestId(c) }))
-    const res = await app.request("/", { headers: { "x-request-id": "a".repeat(129) } })
+    const res = await app.request("/", { headers: { "x-request-id": "trace:abc.123" } })
     const body = (await res.json()) as { id: string }
     expect(body.id).toMatch(/^[0-9a-f-]{36}$/)
+  })
+
+  it("replaces an id with a character outside the accepted class", async () => {
+    const app = new Hono()
+    app.use(requestLogger(fakeLogger()))
+    app.get("/", (c) => c.json({ id: getRequestId(c) }))
+    const res = await app.request("/", { headers: { "x-request-id": "bad id with spaces!" } })
+    const body = (await res.json()) as { id: string }
+    expect(body.id).toMatch(/^[0-9a-f-]{36}$/)
+    expect(res.headers.get("x-request-id")).toBe(body.id)
   })
 
   it("answers null when no middleware published an id", async () => {
