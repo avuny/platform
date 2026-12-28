@@ -27,18 +27,31 @@ const css = readFileSync(
   "utf8",
 );
 
-function variantBlock(variant: "light" | "dark"): string {
-  const anchored = new RegExp(`@variant ${variant}\\s*\\{`);
-  const found = css.match(anchored);
-  if (!found || found.index === undefined)
+/** Comments are not CSS the browser applies: strip them before any
+ *  matching so a commented fake variant/token cannot be read as the
+ *  effective value (gate 8150691848 / 8150949986, P1). */
+function stripComments(source: string): string {
+  const stripped = source.replace(/\/\*[\s\S]*?\*\//g, "");
+  if (stripped.includes("/*") || stripped.includes("*/"))
+    throw new Error("unterminated or stray comment in board.css");
+  return stripped;
+}
+
+function variantBlock(variant: "light" | "dark", source = css): string {
+  const text = stripComments(source);
+  const anchored = new RegExp(`@variant ${variant}\\s*\\{`, "g");
+  const found = [...text.matchAll(anchored)];
+  if (found.length === 0)
     throw new Error(`missing @variant ${variant} block in board.css`);
-  const open = css.indexOf("{", found.index);
+  if (found.length > 1)
+    throw new Error(`duplicate @variant ${variant} blocks in board.css`);
+  const open = text.indexOf("{", found[0]!.index);
   let depth = 0;
-  for (let i = open; i < css.length; i++) {
-    if (css[i] === "{") depth++;
-    else if (css[i] === "}") {
+  for (let i = open; i < text.length; i++) {
+    if (text[i] === "{") depth++;
+    else if (text[i] === "}") {
       depth--;
-      if (depth === 0) return css.slice(open + 1, i);
+      if (depth === 0) return text.slice(open + 1, i);
     }
   }
   throw new Error(`unterminated @variant ${variant} block`);
@@ -51,9 +64,17 @@ interface Oklch {
 }
 
 function tokenColor(source: string, name: string): Oklch {
-  const match = source.match(new RegExp(`--color-${name}:\\s*([^;]+);`));
-  if (!match) throw new Error(`missing --color-${name}`);
-  const value = match[1]!.trim();
+  // Fail closed on duplicates: the cascade would apply the later
+  // declaration, so reading the first could pass a failing palette.
+  const matches = [
+    ...stripComments(source).matchAll(
+      new RegExp(`--color-${name}:\\s*([^;]+);`, "g"),
+    ),
+  ];
+  if (matches.length === 0) throw new Error(`missing --color-${name}`);
+  if (matches.length > 1)
+    throw new Error(`duplicate --color-${name} declarations in board.css`);
+  const value = matches[0]![1]!.trim();
   const inner = value.match(/^oklch\(([0-9.]+) ([0-9.]+) ([0-9.]+)\)$/);
   if (!inner) throw new Error(`--color-${name} is not literal oklch: ${value}`);
   return { l: Number(inner[1]), c: Number(inner[2]), h: Number(inner[3]) };
@@ -84,6 +105,12 @@ function contrast(one: Oklch, two: Oklch): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
+function foregroundRoles(source: string): string[] {
+  return [...stripComments(source).matchAll(/--color-([a-z0-9_-]*foreground):/g)]
+    .map((m) => m[1]!)
+    .sort();
+}
+
 const PAIRS: Array<[string, string]> = [
   ["foreground", "background"],
   ["card-foreground", "card"],
@@ -111,10 +138,38 @@ describe("mobile-ui board host palette AA (issue #301)", () => {
     ["light", variantBlock("light")],
     ["dark", variantBlock("dark")],
   ])("every foreground role is guarded in %s", (_mode, source) => {
-    const onDisk = [...source.matchAll(/--color-([a-z-]*foreground):/g)]
-      .map((m) => m[1]!)
-      .sort();
+    const onDisk = foregroundRoles(source);
     const guarded = [...new Set(PAIRS.map(([fg]) => fg))].sort();
     expect(onDisk).toEqual(guarded);
+  });
+  it("rejects a later duplicate token declaration instead of reading the first", () => {
+    const block = variantBlock("dark");
+    const bypassed = `${block}\n--color-primary: oklch(1 0 0);`;
+    expect(() => tokenColor(bypassed, "primary")).toThrow(
+      /duplicate --color-primary/,
+    );
+  });
+
+  it("ignores a commented fake variant before the real block", () => {
+    const source = [
+      "/* @variant dark { --color-primary: oklch(1 0 0); } */",
+      "@variant dark { --color-primary: oklch(0 0 0); }",
+    ].join("\n");
+    expect(tokenColor(variantBlock("dark", source), "primary").l).toBe(0);
+  });
+
+  it("rejects duplicate variant blocks", () => {
+    const source =
+      "@variant dark { --color-primary: oklch(0 0 0); }" +
+      "@variant dark { --color-primary: oklch(1 0 0); }";
+    expect(() => variantBlock("dark", source)).toThrow(/duplicate @variant/);
+  });
+
+  it("completeness grammar includes digit/underscore foreground roles", () => {
+    expect(
+      foregroundRoles(
+        "--color-surface-2-foreground: oklch(0 0 0); --color-x_y-foreground: oklch(0 0 0);",
+      ),
+    ).toEqual(["surface-2-foreground", "x_y-foreground"]);
   });
 });
