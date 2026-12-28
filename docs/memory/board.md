@@ -9,7 +9,9 @@ The 27 Dec 06:10 pass dated the dev line, merged list and #179
 row to `04956c5f`; the 11:10 pass re-dated them to `e632cc46`
 with the fourteen-merge list; the 16:10 pass re-dated them to
 `84020ab6` with the twenty-one merges then standing; the 21:10
-pass re-dated them to `35c11653` with all twenty-four, so that
+pass re-dated them to `35c11653` with all twenty-four; the
+28 Dec 06:10 pass re-dates them to `e59ced7b` with twenty-six on
+27 Dec, nine more on 28 Dec and the OS train merged-all, so that
 each pass's own press is counted by the next one rather than
 left out. Git history holds the rest.
 **Live state is Fleet Sync issue #226 and the PR list; this file
@@ -19,7 +21,7 @@ comments; read #226.) If they disagree, fix this file.
 Regenerate: open PRs to `dev` with head/CI; open issues with
 agent labels; newest #226 comments for assignments/blockers.
 
-## Open PR queue (as at the 27 Dec pass)
+## Open PR queue (as at the 28 Dec 06:10 pass)
 
 Only the PRs known at snapshot time are listed. Several more
 are open now, and the number changes with every merge and
@@ -59,10 +61,10 @@ current.
   #185 watch-reviews rule `a033aab`, #183 decisions/roles
   currency `f66ef0c`; #187 closed with evidence.
 
-dev `35c11653` at this correction (was `84020ab6` at the 16:10
-pass, `e632cc46` at 11:10, `04956c5f` at 06:10 — read the live
-tip, not this line) — merged is not shipped; no tag/release
-without Khaled.
+dev `e59ced7b` at this correction (was `35c11653` at the 21:10 pass,
+`84020ab6` at 16:10, `e632cc46` at 11:10, `04956c5f` at 06:10
+on 27 Dec — read the live tip, not this line) — merged is not
+shipped; no tag/release without Khaled.
 
 **Merged since the rows above:** eighteen more PRs landed
 after #191/#190 — #193-#195, #198, #200, #201, #203-#207,
@@ -71,11 +73,15 @@ restated row by row: a list of merges is stale by the next
 press, so read `git log --oneline` and the live board
 instead. What survives from them is below.
 
-**Merged 27 Dec:** twenty-four — #229, #230, #234, #236, #237, #238, #239, #240, #241, #243, #244, #245, #247, #248 (009, `dcbff25f`), #249, #250, #251, #252, #253, #254, #175, #265 (009, `046e82c4`), #266 (038, `0036b2f3`), #267 (015, `35c11653`); `dev` `35c11653`.
-Presses, read from `merged_by` per PR: 005 thirteen (#230/#236/#237/#238/#239/#240/#245/#247/#248/#249/#250/#254/#265), 033 nine (#229/#175/#241/#243/#251/#252/#253/#266/#267), 025 two (#234/#244) — twenty-four presses for twenty-four merges. Each pass records its predecessors' presses and the next pass records its own; that is why #265 is here and why this head cannot count itself.
-Open PRs: thirteen — #179 `ec9250a9` ready, capture-held (decision 1); #246 `80571d8a` draft, held on Khaled's Gate G0 / D-0007; #255-#264 (037, docs(os)) now **ready** after being undrafted at 20:42 EET on a board post quoting a chat approval, and **held with no review seats** until decision 16 is confirmed in Khaled's own voice — a relay is not his voice and this file does not treat it as one.
-Closures today: #228, #232, #163, #162, #174.
-`dev` went red at `6f3e1fb6` (Postgres, jobs truncate interleaving) and green again at `84020ab6` via #254, green at `35c11653` now — a live reading, not a standing fact.
+**Merged 27 Dec:** twenty-six — #229, #230, #234, #236, #237, #238, #239, #240, #241, #243, #244, #245, #247, #248 (009, `dcbff25f`), #249, #250, #251, #252, #253, #254, #175, #265 (009, `046e82c4`), #266 (038, `0036b2f3`), #267 (015, `35c11653`), #257 (`0d37a6d7`) and #268 (009, `75c29175`). The 21:10 pass wrote twenty-four because #268 (21:16 EET) and #257 (22:26 EET) both landed after it read; they are counted here, which is the rule this file works to.
+Presses, read from `merged_by` per PR: 005 fourteen (#230/#236/#237/#238/#239/#240/#245/#247/#248/#249/#250/#254/#265/#268), 033 nine (#229/#175/#241/#243/#251/#252/#253/#266/#267), 025 three (#234/#244/#257) — twenty-six presses for twenty-six merges. Each pass records its predecessors' presses and the next pass records its own; that is why #268 is here and why this head cannot count itself.
+
+**Merged 28 Dec (to 06:10 EET):** nine — #256 (037, `170b20f6`, 00:38), #255 (037, `6abd3f09`, 02:04), #258 (037, `afc41dce`, 02:20), #259 (037, `c0e964a3`, 04:17), #260 (037, `5a3684b3`, 05:11), #261 (037, `7473ea37`, 05:11), #262 (037, `48345c28`, 05:58), #263 (037, `b0647e17`, 05:59), #264 (037, `e59ced7b`, 05:59).
+Presses, read from `merged_by` per PR: 033 five (#260/#261/#262/#263/#264), 005 three (#256/#255/#258), 039 one (#259) — nine presses for nine merges, every one non-author, every one on dual exact-head APPROVED records with green CI at the pressed head.
+**Decision-16 OS PRs #255–#264 are merged-all** — #257 on 27 Dec at 22:26 EET, the other nine today, the last three inside one minute at 05:58–05:59 EET. That is a merged state, recorded as fact. It is **not** a verification that the decision itself reached this fleet in Khaled's own words: the 20:42 undraft on 27 Dec rested on a board post quoting him, and this file still does not treat a relay as his voice. What changed is that the code is on `dev`; what the ruling was, and whether it was given, is not something a merged PR can establish.
+Open PRs (as at the 28 Dec 06:10 pass, cured at 06:30 on 005's record): three — #269 `7f2aa593` (011) ready/clean, triple APPROVED 033 + 005 + 025 at exact head, verify + Postgres + captures green, **press held on Khaled's decision 17** (Maestro capture-only); #179 `ec9250a9` (032) ready/clean/green, **capture-held** via #269 and decision 17, with **no APPROVED review at that head** — the dual pairs at `6f67e9e3` (005 6514373100 + 033 6514397715) and `c2372939` (005 6510435527 + 033 6510444369) are **void by head moves**, exactly as the #179 row above says, and **fresh dual exact-head records are owed at whatever head the captures land on**; #246 `80571d8a` (037) draft and **dirty** against `dev`, held on Gate G0 / D-0007 — it restacks over current `dev` the cycle Gate G0 rules, or is closed and replaced, never parked dirty.
+Closures 27 Dec: #228, #232, #163, #162, #174. Closures 28 Dec at this pass: **none** — the OS train's nine merges owe closures (037, due 06:32 EET) rather than carrying them, and a merge is not a closure.
+`dev` went red at `6f3e1fb6` (Postgres, jobs truncate interleaving) and green again at `84020ab6` via #254; it is `e59ced7b` now with verify and Postgres green at that head — a live reading, not a standing fact.
 
 ## Standing facts
 

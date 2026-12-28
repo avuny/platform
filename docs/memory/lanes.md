@@ -1,6 +1,6 @@
 # Lanes
 
-Dated 2026-12-27 21:10 EET (was 16:10 EET). Live
+Dated 2026-12-28 06:10 EET (was 27 Dec 21:10 EET). Live
 assignments are on Fleet Sync #226; this file is the roster shape
 and current trains at that snapshot.
 Roster home is `.agents/roles/ROSTER.md`.
@@ -44,32 +44,41 @@ Roster home is `.agents/roles/ROSTER.md`.
   ordinary PRs coordinator-routed (Khaled 2026-12-25,
   D-0009); roster home is `.agents/roles/ROSTER.md`.
 
-## Current trains (2026-12-27 11:10 EET, from the 11:00 fleet
-post's lane audit and the live API; rows rewritten in the second
-27 Dec currency pass — earlier history lives in git, not here)
+## Current trains (2026-12-28 06:10 EET, from the 06:00 fleet
+post's lane audit and the live API; rows rewritten in the fifth
+28 Dec currency pass — earlier history lives in git, not here)
 
 Only trains verified at snapshot; every other lane's live
 assignment is on Fleet Sync #226, which wins over this file.
 
-- 005/025/033: reviewer queues (#68/#40/#19); #179 `ec9250a9`
-  ready/clean/green, capture-held (decision 1), all earlier
-  records void by head moves, fresh dual records owed at the
-  captures. 27 Dec presses, read from `merged_by` per PR:
-  005 on #230/#236/#237/#238/#239/#240/#245/#247/#248/#249/
-  #250/#254/#265, 025 on #234/#244, 033 on #229/#175/#241/
-  #243/#251/#252/#253/#266/#267 — twenty-four presses for
-  twenty-four merges. `dev` red at `6f3e1fb6`, green at
-  `84020ab6` (#254) and at `35c11653` (#267) now. #255-#264
-  are ready but held with no review seats until decision 16 is
-  confirmed in Khaled's own voice; the 20:42 undraft rested on
-  a board post quoting him, and a relay is not his voice.
+- 005/025/033: reviewer queues (#68/#40/#19). 27 Dec presses,
+  read from `merged_by` per PR: 005 on #230/#236/#237/#238/#239/
+  #240/#245/#247/#248/#249/#250/#254/#265/#268, 025 on #234/
+  #244/#257, 033 on #229/#175/#241/#243/#251/#252/#253/#266/
+  #267 — twenty-six presses for twenty-six merges. 28 Dec
+  presses: 033 on #260/#261/#262/#263/#264, 005 on #256/#255/
+  #258, 039 on #259 — nine for nine. The OS train #255-#264 is
+  **merged-all** (dev `e59ced7b`), every press non-author on dual
+  exact-head APPROVED records with green CI. Merged is not
+  ruled: the 20:42 undraft on 27 Dec rested on a board post
+  quoting Khaled, and this file still does not treat a relay as
+  his voice. Three PRs stay open and all three are his: #269
+  `7f2aa593` triple-approved, press held on decision 17; #179
+  `ec9250a9` clean/green, capture-held via #269/decision 17,
+  prior dual records void by head moves so fresh exact-head
+  records are owed at the captures; #246 `80571d8a`
+  draft and dirty, held on Gate G0 / D-0007.
 - 009: #202 and #219 closed 26 Dec on merged-tree evidence;
   #224, #237 `0289c328`, #238 `04956c5f`, #239 `0a94cb9c`,
-  #248 `dcbff25f` and #265 `046e82c4` (press 005, 16:21:38)
-  all merged and verified on their merged trees. Current train:
-  fourth docs-currency pass against live `dev` `35c11653`, PR
-  28 Dec 02:10 EET, merged+closed same cycle (039 + 005).
-  Gate: dual exact-head records plus green CI; Codex advisory.
+  #248 `dcbff25f`, #265 `046e82c4` (press 005, 16:21:38) and
+  #268 `75c29175` (press 005, 21:16:15) all merged and verified
+  on their merged trees. Current train: fifth docs-currency pass
+  against live `dev` `e59ced7b`, PR 28 Dec by 09:00 EET, records
+  from 025 + 005 by 10:00, non-author press before 11:00 EET.
+  This pass cures the three gaps the fourth left: #268's own
+  press by 005 in the 27 Dec enumeration, the live open-PR row,
+  and #255-#264's state. Gate: dual exact-head records plus
+  green CI; Codex and external reviews advisory.
 - 011: #190, #230 `17da700`, #240 `7871487f` and #247
   `e632cc46` merged; #10 criterion 6 schema half proven, tally
   6/8 corrected at 8115622955; #10 closure stays decision 7
