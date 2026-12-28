@@ -66,6 +66,20 @@ const SENSITIVE_PHRASE =
 const BEARER = /\bBearer\s+[A-Za-z0-9._~+/=-]+/gi
 const JWT = /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g
 const EMAIL = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g
+// Phone recipients (#136 decision 7: mask destinations, last two
+// digits may remain; gate P1). Context-aware: a recipient phrase
+// ("sent to +1-212-555-0199", "recipient 2125550199") or a bare
+// international number. Digit count is validated (7-15, E.164
+// bounds) so dates/ids in ordinary messages are not masked.
+const RECIPIENT_PHONE =
+  /\b(to|recipient|phone|mobile|msisdn|destination)(\s+(?:is|number))?(\s*[:=]?\s*)(\+?[\d][\d\s().-]{5,}\d)/gi
+const INTL_PHONE = /\+\d[\d\s().-]{6,}\d/g
+
+function maskPhone(candidate: string): string | null {
+  const digits = candidate.replace(/\D/g, "")
+  if (digits.length < 7 || digits.length > 15) return null
+  return `${CENSORED}${digits.slice(-2)}`
+}
 
 export function scrubSensitiveText(text: string): string {
   return text
@@ -75,6 +89,13 @@ export function scrubSensitiveText(text: string): string {
     .replace(BEARER, `Bearer ${CENSORED}`)
     .replace(JWT, CENSORED)
     .replace(EMAIL, CENSORED)
+    .replace(RECIPIENT_PHONE, (match, noun, qualifier, separator, phone) => {
+      const masked = maskPhone(phone)
+      return masked === null
+        ? match
+        : `${noun}${qualifier ?? ""}${separator}${masked}`
+    })
+    .replace(INTL_PHONE, (match) => maskPhone(match) ?? match)
 }
 
 // Project any log payload into plain, redacted data, censoring
@@ -96,13 +117,29 @@ export function scrubSensitiveText(text: string): string {
 // Bounded projection: a sparse array of length 2^32-1 must not
 // expand into billions of log entries (gate F-3).
 const MAX_ARRAY_ITEMS = 1000
+// Shared projection budget (gate P2): arrays were capped, but a
+// huge Map/Set/object (or deep nesting) traversed unbounded.
+// Every projected node consumes budget; collections/objects also
+// cap at MAX_COLLECTION_ITEMS entries with a truncation marker.
+const MAX_COLLECTION_ITEMS = 1000
+const MAX_PROJECTION_NODES = 10_000
+const MAX_PROJECTION_DEPTH = 100
+
+interface ProjectionBudget {
+  remaining: number
+}
 
 // Fail-closed: projecting a hostile payload (e.g. a throwing
 // Proxy trap) must never throw out of the logger and mask the
 // caller's own error; the node projects to a marker instead.
-function deepRedact(value: unknown, seen: WeakMap<object, unknown>): unknown {
+function deepRedact(
+  value: unknown,
+  seen: WeakMap<object, unknown>,
+  budget: ProjectionBudget = { remaining: MAX_PROJECTION_NODES },
+  depth = 0
+): unknown {
   try {
-    return projectValue(value, seen)
+    return projectValue(value, seen, budget, depth)
   } catch {
     return "[unserialisable]"
   }
@@ -110,8 +147,14 @@ function deepRedact(value: unknown, seen: WeakMap<object, unknown>): unknown {
 
 function projectValue(
   value: unknown,
-  seen: WeakMap<object, unknown>
+  seen: WeakMap<object, unknown>,
+  budget: ProjectionBudget,
+  depth: number
 ): unknown {
+  if (budget.remaining <= 0 || depth > MAX_PROJECTION_DEPTH) {
+    return "[truncated]"
+  }
+  budget.remaining -= 1
   if (value === null || typeof value !== "object") {
     if (typeof value === "bigint") return value.toString()
     // Every projected string is scrubbed, not only message/stack:
@@ -159,26 +202,32 @@ function projectValue(
       } else if (!("value" in descriptor)) {
         out.push("[accessor]")
       } else {
-        out.push(deepRedact(descriptor.value, seen))
+        out.push(deepRedact(descriptor.value, seen, budget, depth + 1))
       }
     }
     if (length > MAX_ARRAY_ITEMS) out.push("[truncated]")
     return out
   }
-  if (value instanceof Error) return serialiseError(value, seen)
+  if (value instanceof Error) return serialiseError(value, seen, budget, depth)
   if (value instanceof Map) {
     const out: Record<string, unknown> = {}
     seen.set(value, out)
     // Intrinsic iteration: an overridden entries/Symbol.iterator
     // on a subclass instance must never run during logging.
+    let mapItems = 0
     for (const [key, entry] of Map.prototype.entries.call(value)) {
       // Non-string keys are dropped, never coerced: String(key)
       // would invoke attacker-controlled toString/Symbol.toPrimitive
       // during logging (gate F-3).
       if (typeof key !== "string") continue
+      if (mapItems >= MAX_COLLECTION_ITEMS) {
+        out["[truncated]"] = true
+        break
+      }
+      mapItems += 1
       out[scrubSensitiveText(key)] = SENSITIVE_KEYS.has(key.toLowerCase())
         ? CENSORED
-        : deepRedact(entry, seen)
+        : deepRedact(entry, seen, budget, depth + 1)
     }
     return out
   }
@@ -186,23 +235,33 @@ function projectValue(
     const out: unknown[] = []
     seen.set(value, out)
     for (const item of Set.prototype.values.call(value)) {
-      out.push(deepRedact(item, seen))
+      if (out.length >= MAX_COLLECTION_ITEMS) {
+        out.push("[truncated]")
+        break
+      }
+      out.push(deepRedact(item, seen, budget, depth + 1))
     }
     return out
   }
   const out: Record<string, unknown> = {}
   seen.set(value, out)
+  let objectItems = 0
   for (const [key, descriptor] of Object.entries(
     Object.getOwnPropertyDescriptors(value)
   )) {
     if (!descriptor.enumerable) continue
+    if (objectItems >= MAX_COLLECTION_ITEMS) {
+      out["[truncated]"] = true
+      break
+    }
+    objectItems += 1
     const safeKey = scrubSensitiveText(key)
     if (SENSITIVE_KEYS.has(key.toLowerCase())) {
       out[safeKey] = CENSORED
     } else if (!("value" in descriptor)) {
       out[safeKey] = "[accessor]"
     } else {
-      out[safeKey] = deepRedact(descriptor.value, seen)
+      out[safeKey] = deepRedact(descriptor.value, seen, budget, depth + 1)
     }
   }
   return out
@@ -277,10 +336,12 @@ function errorTextField(error: Error, key: "message" | "stack"): string | undefi
 
 function serialiseError(
   error: unknown,
-  seen: WeakMap<object, unknown> = new WeakMap()
+  seen: WeakMap<object, unknown> = new WeakMap(),
+  budget: ProjectionBudget = { remaining: MAX_PROJECTION_NODES },
+  depth = 0
 ): unknown {
   try {
-    return projectError(error, seen)
+    return projectError(error, seen, budget, depth)
   } catch {
     return "[unserialisable]"
   }
@@ -288,10 +349,12 @@ function serialiseError(
 
 function projectError(
   error: unknown,
-  seen: WeakMap<object, unknown>
+  seen: WeakMap<object, unknown>,
+  budget: ProjectionBudget,
+  depth: number
 ): unknown {
   if (!(error instanceof Error)) {
-    return deepRedact(error, seen)
+    return deepRedact(error, seen, budget, depth)
   }
   if (seen.has(error)) return "[circular]"
   const out: Record<string, unknown> = {}
@@ -352,7 +415,7 @@ function projectError(
     } else if (!("value" in descriptor)) {
       out[safeKey] = "[accessor]"
     } else {
-      out[safeKey] = deepRedact(descriptor.value, seen)
+      out[safeKey] = deepRedact(descriptor.value, seen, budget, depth + 1)
     }
   }
   return out
@@ -379,11 +442,26 @@ function formatArgument(specifier: string, arg: unknown): string {
   try {
     switch (specifier) {
       case "d":
-        return String(Number(arg))
       case "i":
-        return String(Number.parseInt(String(arg), 10))
-      case "f":
+      case "f": {
+        // Primitives only (gate P2): Number(arg)/String(arg) on an
+        // object invokes Symbol.toPrimitive/valueOf/toString
+        // (including accessors) during logging. Non-primitives
+        // format as NaN without touching user conversion hooks.
+        if (
+          typeof arg !== "number" &&
+          typeof arg !== "bigint" &&
+          typeof arg !== "string" &&
+          typeof arg !== "boolean" &&
+          arg !== null &&
+          arg !== undefined
+        ) {
+          return "NaN"
+        }
+        if (specifier === "d") return String(Number(arg))
+        if (specifier === "i") return String(Number.parseInt(String(arg), 10))
         return String(Number.parseFloat(String(arg)))
+      }
       case "j":
       case "o":
       case "O":

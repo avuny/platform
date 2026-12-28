@@ -571,3 +571,72 @@ describe("format arguments + hostile Date (#292 delta gate P1/P2)", () => {
     expect(entry.plain).toBe("2026-12-28T01:02:03.000Z")
   })
 })
+
+describe("phone recipients + projection budget + numeric coercion (#292 delta gate)", () => {
+  function capture() {
+    const lines: string[] = []
+    const destination = {
+      write(chunk: string) {
+        lines.push(chunk)
+      },
+    }
+    const log = createLogger({ level: "info" }, destination)
+    return { lines, log }
+  }
+
+  it("masks phone recipients in assembled messages, last two digits only", () => {
+    const { lines, log } = capture()
+    log.info("message sent to %s", "+1-212-555-0199")
+    log.info({ attempt: 1 }, "sms to %s failed", "+44 20 7946 0958")
+    log.info("recipient 2125550199 unreachable")
+    log.info({ note: "delivered to +20 100 123 4567" }, "structured")
+    log.info("retry window 2026-12-28 count 3")
+    const raw = lines.join("")
+    for (const secret of ["212-555-0199", "2125550199", "7946 0958", "100 123 4567"]) {
+      expect(raw).not.toContain(secret)
+    }
+    const entries = lines.map((l) => JSON.parse(l))
+    expect(entries[0].msg).toBe("message sent to [redacted]99")
+    expect(entries[1].msg).toBe("sms to [redacted]58 failed")
+    expect(entries[2].msg).toBe("recipient [redacted]99 unreachable")
+    expect(entries[3].note).toBe("delivered to [redacted]67")
+    expect(entries[4].msg).toBe("retry window 2026-12-28 count 3")
+  })
+
+  it("bounds Map/Set/object projection with truncation markers", () => {
+    const { lines, log } = capture()
+    const bigMap = new Map(
+      Array.from({ length: 1500 }, (_, i) => [`k${i}`, i] as const)
+    )
+    const bigSet = new Set(Array.from({ length: 1500 }, (_, i) => i))
+    const bigObject: Record<string, number> = {}
+    for (let i = 0; i < 1500; i += 1) bigObject[`k${i}`] = i
+    log.info({ bigMap, bigSet, bigObject }, "bounded")
+    const entry = JSON.parse(lines[0])
+    expect(Object.keys(entry.bigMap)).toHaveLength(1001)
+    expect(entry.bigMap["[truncated]"]).toBe(true)
+    expect(entry.bigSet).toHaveLength(1001)
+    expect(entry.bigSet[1000]).toBe("[truncated]")
+    expect(Object.keys(entry.bigObject)).toHaveLength(1001)
+    expect(entry.bigObject["[truncated]"]).toBe(true)
+  })
+
+  it("never invokes conversion hooks for numeric format specifiers", () => {
+    const { lines, log } = capture()
+    let invoked = false
+    const hostile = {}
+    Object.defineProperty(hostile, Symbol.toPrimitive, {
+      get() {
+        invoked = true
+        throw new Error("coercion boom")
+      },
+    })
+    const info = log.info.bind(log) as (...args: unknown[]) => void
+    expect(() =>
+      info("d=%d i=%i f=%f n=%d", hostile, hostile, hostile, 7)
+    ).not.toThrow()
+    expect(invoked).toBe(false)
+    const entry = JSON.parse(lines[0])
+    expect(entry.msg).toBe("d=NaN i=NaN f=NaN n=7")
+  })
+})

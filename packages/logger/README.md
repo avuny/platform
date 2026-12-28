@@ -22,10 +22,11 @@ never invoked), so a non-plain instance cannot bypass redaction.
 Circular graphs (including self/mutual Error cycles) project to
 `[circular]`; non-string Map keys are dropped, never coerced.
 Arrays project index-by-index from descriptors (accessor elements
-become `[accessor]`, never invoked; projection is capped at 1000
-items plus a `[truncated]` marker, so a huge sparse array cannot
-expand unbounded) and Maps/Sets via intrinsic iteration, so
-overridden iterators never run. Errors are projected from
+become `[accessor]`, never invoked) and Maps/Sets via intrinsic
+iteration, so overridden iterators never run. Projection is
+bounded: 1000 items per array/Map/Set/object plus a `[truncated]`
+marker, a shared node budget and a depth cap, so a huge sparse
+array or collection cannot expand unbounded. Errors are projected from
 descriptors only — the original Error is never handed to pino's
 standard serializer — so hostile/frozen Errors cannot throw inside
 logging or mask the caller's error; the cause chain is folded into
@@ -41,7 +42,9 @@ never put codes, tokens or recipients in message strings.
 `%s`-style format arguments are interpolated by the logger
 before scrubbing, so a secret split across the format string and
 its arguments is scrubbed in assembled form; object format
-arguments are projected through the same redaction. Dates
+arguments are projected through the same redaction; numeric
+specifiers accept primitives only, never invoking conversion
+hooks (`Symbol.toPrimitive`/`valueOf`/`toString`). Dates
 project via Date intrinsics to their ISO string, so customised
 Date methods/accessors never run.
 
