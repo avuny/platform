@@ -8,7 +8,10 @@ checklist: `.agents/rules/30-boundaries.md`, root `AGENTS.md`, and
 `packages/auth/AGENTS.md`.
 
 Target shape, one copyable example and the reasoning behind each line:
-the migration plan, section 1. This skill is the rule those PRs are
+the route migration plan, which is a working document outside this
+repository. Every decision from it that changes what a route file looks
+like is restated here in its own words, so this skill can be used without
+it. This skill is the rule those PRs are
 reviewed against; the plan is the order they land in.
 
 ## When this applies
@@ -23,7 +26,7 @@ description does not name this checklist is sent back by review.
 | --- | --- | --- |
 | `createRoute` + handler | one `*.route.ts` per endpoint | one endpoint per file is what makes a route diff readable |
 | Response declarations (`jsonOk`, `jsonError`) | `@avuny/hono` `src/response/route-responses.ts` (PR-1) | one surface, so the envelope decision stays a two-function change |
-| Envelope switch (`successEnvelope`, `domainErrorEnvelope`) | `@avuny/hono` `src/response/envelope.ts` (PR-1) | the parked envelope decision (P-1) is switched here, never in a route file |
+| Envelope switch (`successEnvelope`, `domainErrorEnvelope`) | `@avuny/hono` `src/response/envelope.ts` (PR-1) | the open envelope decision is switched here, never in a route file: today the success body is the bare route body, and whether it grows an envelope is the owner's call |
 | `getRequestId`, `createNotFound`, `createOnError`, `BEARER_AUTH` | `@avuny/hono` `src/handlers/app-handlers.ts` (PR-1) | app-level handlers and request identity are package concerns |
 | `globalErrorResponses`, `ServerErrorSchema` | `@avuny/utils` | books keeps them there; routes import them |
 | Middleware (`originGuard`, `requireAuth`) | **not built yet.** Today the Origin check is copied into each route file and the token check is `requireAuthFromHeader` in `packages/auth/src/hono-routes/route-deps.ts`. PR-4 adds `packages/auth/src/hono-routes/middleware.ts` with `createOriginGuard` and `createRequireAuth`, both built in `createAuthRouteDeps` | a route declares middleware from `deps`; it never constructs one |
@@ -48,8 +51,8 @@ It is the change-password route because that route carries every hard
 case - a body, a bearer requirement, an Origin check, a throttle status
 and a 422 that can carry two bodies. It is shown in **today's wire
 shape** (bare success body, `{error,messageKey,msg}` errors) because the
-envelope is parked on the owner (P-1) and live routes keep working while
-that is open. The one line that changes if the envelope ruling goes to
+envelope shape is an open owner decision - the success body is the bare
+route body today - and live routes keep working while it is open. The one line that changes if the envelope ruling goes to
 books' shape is marked `ENVELOPE-SWITCH`. The body schema stays inline in
 the route file until PR-5 gives it a contract; nothing else in the
 example changes.
@@ -223,8 +226,9 @@ places where copying books into platform is wrong, and why:
 - **`handleResult` per route.** Platform's auth result vocabulary
   (`{ok,error,messageKey}`) is not `@avuny/utils`' `Result`
   (`{success,error,msg}`). `respondError` is the package's single
-  equivalent; adopting `handleResult` needs one Result vocabulary first
-  (parked, P-7). Never invent an adapter per route.
+  equivalent; adopting `handleResult` needs one Result vocabulary first,
+  which is an open decision and not something a route PR can settle.
+  Never invent an adapter per route.
   **Where `respondError` lives:** it is built by `createAuthRouteDeps` in
   `packages/auth/src/hono-routes/route-deps.ts` (`route-deps.ts:150-158`,
   and the OTP variant in `otp-route-deps.ts`) and reaches a route only
@@ -233,8 +237,8 @@ places where copying books into platform is wrong, and why:
   generic equivalent, and owns it for `@avuny/utils`' `Result`. The
   boundary is therefore: auth routes answer through `deps.respondError`
   today, `handleResult` becomes reachable from a route only when the two
-  result vocabularies unify (P-7), and no route file holds an adapter in
-  between. That is also why `.agents/rules/30-boundaries.md` can say
+  two result vocabularies are unified by that decision, and no route file
+  holds an adapter in between. That is also why `.agents/rules/30-boundaries.md` can say
   `@avuny/hono` owns `handleResult` without contradicting this skill.
 - **`defineErrorMap` / `domainErrorResponses`.** Dead code in books:
   exported nowhere and used in a test. `jsonError` per status covers it.
@@ -247,11 +251,22 @@ places where copying books into platform is wrong, and why:
   and the code each carries, before and after.
 - One line per checklist section, or a named reason the section is not
   satisfied in this PR.
-- The command output for the tests, `pnpm codegen`, and the guard that
-  enforces this list (it exists from PR-1; a route PR shrinks the
-  allowlist by exactly the files it refactors).
-- Any parked decision (P-1..P-7) the PR deliberately does not touch,
-  named with the reason.
+- The command output for the tests, `pnpm codegen`, and the route guard
+  (from PR-1; a route PR shrinks the allowlist by exactly the files it
+  refactors). The guard enforces only the part of this list that can be
+  read off a file: no inline `z.object`, every declared status built with
+  `jsonOk`/`jsonError`, `...globalErrorResponses` last, no raw
+  `x-request-id` read, no `app.use`/`router.use` for per-route middleware,
+  and a request id taken from `getRequestId(c)`. A green guard says
+  nothing about the rest of this list - operation ids, tags and summaries,
+  middleware order, `c.get("user")`, status/code parity with the service,
+  the per-status tests, the document snapshot, codegen and the
+  housekeeping lines. Those are reviewer evidence and the PR body must
+  show them independently of the guard.
+- Any open owner decision the PR deliberately does not touch, named with
+  the reason it cannot be and what stays true until it is ruled (for
+  example: the success body stays the bare route body while the envelope
+  shape is open).
 
 ## Stop and go back to the owner if
 
