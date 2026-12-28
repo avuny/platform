@@ -1,7 +1,7 @@
 import { hashPassword } from "@avuny/auth";
 import { createMemoryAuthStore } from "@avuny/auth/testing";
 import { describe, expect, it, vi } from "vitest";
-import type { Logger } from "@avuny/logger";
+import { logger, type Logger } from "@avuny/logger";
 import type { AuthRoutesOptions } from "@avuny/auth/hono";
 import { createErpApiApp } from "./app.js";
 
@@ -276,5 +276,29 @@ describe("erp/api request logger (#310)", () => {
       headers: { "x-request-id": "req-abc-123" },
     });
     expect(res.headers.get("x-request-id")).toBe("req-abc-123");
+  });
+
+  // Gate finding on #310: the two cases above prove the mount and the
+  // echo, but neither proves the *default* logger path builds a
+  // request-context child - and the deployed root always injects a
+  // logger, so it cannot prove it either. This asserts the child the
+  // middleware makes from the singleton when no option is passed, tied
+  // to the id the response carries.
+  it("builds a request-context logger child from the default logger", async () => {
+    const childSpy = vi.spyOn(logger, "child");
+    try {
+      const { app } = await setup({}, false);
+      const res = await app.request("/health");
+      expect(res.status).toBe(200);
+      expect(childSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          requestId: res.headers.get("x-request-id"),
+          method: "GET",
+          path: "/health",
+        }),
+      );
+    } finally {
+      childSpy.mockRestore();
+    }
   });
 });
