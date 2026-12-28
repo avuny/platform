@@ -15,6 +15,17 @@
 //
 // Tests are out of scope on purpose - a test must send the client header to
 // prove what the route does with it; the guard is about shipped source.
+//
+// Known limits, in the order they were found:
+// - a name that is only computable at runtime, or computed by an expression
+//   rather than a literal (`["x","request","id"].join("-")`), is not resolved:
+//   the scan resolves literals, file-local constants and imported constants,
+//   not expressions;
+// - a header name assembled from request data.
+// **The guard catches the accidental shape; review catches the deliberate
+// one.** An author who computes a header name to get past a source scan has
+// also written code no reviewer would accept, and adding expression
+// evaluation here would still leave the next construction to find.
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -72,7 +83,8 @@ export function headerNameIdentifiers(
 function headerCallsWithIdentifier(source: string): Array<{ line: number; text: string; name: string }> {
   const out: Array<{ line: number; text: string; name: string }> = []
   source.split("\n").forEach((text, index) => {
-    for (const match of text.matchAll(/\.header\(\s*([A-Za-z_$][\w$]*)\s*[,)]/g)) {
+    // Both access forms: `c.req.header(name)` and `c.req.headers.get(name)`.
+    for (const match of text.matchAll(/\.(?:header|headers\.get)\(\s*([A-Za-z_$][\w$]*)\s*[,)]/g)) {
       out.push({ line: index + 1, text: text.trim(), name: match[1] })
     }
   })
@@ -195,6 +207,27 @@ describe("no auth route reads the raw request-id header (#304)", () => {
       (from, specifier) => (specifier === "./headers.js" ? headers : null),
     );
     expect(hits).toHaveLength(1);
+  });
+
+  it("catches the same read through .headers.get", () => {
+    const source = [
+      `const REQUEST_ID_HEADER = "${RAW_HEADER}";`,
+      "const id = c.req.headers.get(REQUEST_ID_HEADER) ?? null;",
+    ].join("\n");
+    const { hits } = scanForRawHeaderReads(["fake.ts"], () => source);
+    expect(hits.some((hit) => hit.includes("c.req.headers.get(REQUEST_ID_HEADER)"))).toBe(true);
+  });
+
+  it("does not resolve a computed name, and that is the named limit", () => {
+    // Pinned as a limit rather than left to be discovered: an expression that
+    // builds the header name is a deliberate shape, not one an author writes
+    // by accident, so it is review's business and the README says so.
+    const source = [
+      `const REQUEST_ID_HEADER = ["x", "request", "id"].join("-");`,
+      "const id = c.req.header(REQUEST_ID_HEADER) ?? null;",
+    ].join("\n");
+    const { hits } = scanForRawHeaderReads(["fake.ts"], () => source);
+    expect(hits).toHaveLength(0);
   });
 
   it("reports a violating file handed to it, so the wiring cannot be a no-op", () => {
