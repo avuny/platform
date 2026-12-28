@@ -104,6 +104,20 @@ describe("the guard bites", () => {
     assert.ok(rules(result).includes("route-use"))
   })
 
+  it("fails an inline schema imported through a barrel alias", () => {
+    // A barrel that re-exports @avuny/zod is ordinary layout, not an evasion:
+    // `schema.object(...)` from `./barrel-zod.js` is the same inline schema.
+    const result = run([fixture("barrel-schema.route.ts")])
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("inline-schema"))
+  })
+
+  it("fails per-route middleware mounted with a const path", () => {
+    const result = run([fixture("const-path-use.route.ts")])
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("route-use"))
+  })
+
   it("fails a hand-declared success response", () => {
     const result = run([fixture("missing-success-helper.route.ts")])
     assert.equal(result.ok, false)

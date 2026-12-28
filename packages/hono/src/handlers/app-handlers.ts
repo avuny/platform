@@ -42,46 +42,56 @@ export const createNotFound = (): NotFoundHandler => (c) =>
   )
 
 /**
- * The JSON 500 body plus exactly one error log line. `logHttpRequest` is the
+ * The JSON 500 body plus this app-level error log line. `logHttpRequest` is the
  * only logging path for a request, and it already prefers the logger the
  * composition root injected into the context, so this takes no logger option:
  * a second parameter here would be a second way to log the same error.
  */
 /**
- * The call frames of a thrown Error, with everything before the first frame
- * dropped. A stack's header line repeats the message ("Error: <text>"), and a
- * message is the one part of an error that can carry a token, a code or a
- * recipient; the frames below it carry file, line and function and never the
- * message. Keeping the frames is what makes a 500 diagnosable at all.
+ * What may be logged about a thrown value, read without ever throwing.
  *
- * Undefined when there is no stack, or when nothing in it is a frame.
+ * A route can throw anything: `throw null`, `throw undefined`, a hostile Proxy
+ * whose `getPrototypeOf` or `get` trap throws. The handler's job is to answer a
+ * JSON 500 whatever was thrown, so nothing in here may escape - every read is
+ * guarded, and a read that fails means "not available", not "rethrow".
+ *
+ * The call frames of a thrown Error are kept, with everything before the first
+ * frame dropped: a stack's header line repeats the message ("Error: <text>"),
+ * and a message is the one part of an error that can carry a token, a code or a
+ * recipient. The frames below it carry file, line and function and never the
+ * message, and they are what makes a 500 diagnosable at all.
  */
-const stackFrames = (err: unknown): string | undefined => {
-  if (!(err instanceof Error) || typeof err.stack !== "string") return undefined
-  const frames = err.stack
-    .split("\n")
-    .filter((line) => /^\s+at\s/.test(line))
-    .join("\n")
-  return frames === "" ? undefined : frames
+const describeThrown = (err: unknown): { name: string; code?: string; stack?: string } => {
+  if (err === null || (typeof err !== "object" && typeof err !== "function")) {
+    return { name: "NonErrorThrown" }
+  }
+  try {
+    const value = err as { name?: unknown; code?: unknown; stack?: unknown }
+    const name = typeof value.name === "string" ? value.name : "NonErrorThrown"
+    const code = typeof value.code === "string" ? value.code : undefined
+    const raw = typeof value.stack === "string" ? value.stack : undefined
+    const frames = raw
+      ?.split("\n")
+      .filter((line) => /^\s+at\s/.test(line))
+      .join("\n")
+    return { name, code, stack: frames === "" ? undefined : frames }
+  } catch {
+    // A thrown Proxy can fail on any property read, including this one.
+    return { name: "NonErrorThrown" }
+  }
 }
 
 export const createOnError = (): ErrorHandler => (err, c) => {
   // The log message is a fixed string, never `err.message`. Redaction works on
-  // structured fields, not on the message argument, and a provider or OTP
-  // error can carry a token, a code or a recipient in its text (#136). What is
-  // logged about the error is the shape a reader can act on: its class, its
-  // code and its call frames - the first two are bounded values the code
-  // chose, the frames are where it happened - and never the message text.
-  const code = (err as { code?: unknown }).code
+  // structured fields, not on the message argument, and a provider or OTP error
+  // can carry a token, a code or a recipient in its text (#136). What is logged
+  // about the error is the shape a reader can act on - its class, its code and
+  // its call frames - and never the message text.
   logHttpRequest({
     c,
     level: "error",
     msg: "request failed",
-    error: {
-      name: err instanceof Error ? err.name : "NonErrorThrown",
-      code: typeof code === "string" ? code : undefined,
-      stack: stackFrames(err),
-    },
+    error: describeThrown(err),
   })
   return c.json(
     {

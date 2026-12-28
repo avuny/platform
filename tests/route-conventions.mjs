@@ -285,8 +285,26 @@ export function requestIdSinks(code, withStrings = code) {
   return sinks
 }
 
-/** Local names bound to `@avuny/zod` in this file, so an alias is not a hole. */
-export function zodLocalNames(code) {
+/**
+ * Names bound to a string literal starting with "/", so `.use(path, ...)` with a
+ * `const` path is still per-route middleware on a shared instance.
+ */
+export function pathLocalNames(code) {
+  const names = new Set()
+  for (const match of code.matchAll(/\b(?:const|let|var)\s+([\w$]+)\s*=\s*["'`]\/[^"'`]*["'`]/g)) {
+    names.add(match[1])
+  }
+  return names
+}
+
+/**
+ * Local names bound to `@avuny/zod` in this file, so an alias is not a hole.
+ * `lookup(specifier)` reads a local module when the caller can resolve one: an
+ * author who imports a schema from a barrel that re-exports `@avuny/zod` writes
+ * exactly the code an author who imports it directly writes, and the barrel is
+ * ordinary project layout rather than an evasion.
+ */
+export function zodLocalNames(code, lookup) {
   const names = new Set(["z"])
   for (const match of code.matchAll(/import\s+\{([^}]*)\}\s+from\s+["']@avuny\/zod["']/g)) {
     for (const part of match[1].split(",")) {
@@ -296,6 +314,15 @@ export function zodLocalNames(code) {
   }
   for (const match of code.matchAll(/import\s+\*\s+as\s+([\w$]+)\s+from\s+["']@avuny\/zod["']/g)) {
     names.add(match[1])
+  }
+  for (const match of code.matchAll(/import\s+\{([^}]*)\}\s+from\s+["'](\.[^"']+)["']/g)) {
+    const barrel = lookup?.(match[2])
+    if (!barrel) continue
+    if (!/export\s*(?:\*|\{[^}]*\})\s*from\s*["']@avuny\/zod["']/.test(barrel)) continue
+    for (const part of match[1].split(",")) {
+      const name = part.trim().split(/\s+as\s+/).pop()?.trim()
+      if (name) names.add(name)
+    }
   }
   return names
 }
@@ -324,7 +351,13 @@ const RULES = [
     // The receiver does not have to be named app/router: any `.use("/path", ...)`
     // is per-route middleware on a shared instance, whatever the variable is.
     test: (code, strings, ctx) =>
-      /^[ \t]*(app|router)\.use\s*\(/m.test(code) || /\.use\(\s*["'`]\//.test(ctx.withStrings),
+      /^[ \t]*(app|router)\.use\s*\(/m.test(code) ||
+      /\.use\(\s*["'`]\//.test(ctx.withStrings) ||
+      // `const path = "/auth/x"; shared.use(path, ...)` is the same mount with
+      // the path in a name, which an author writes without thinking about it.
+      [...(ctx.pathNames ?? [])].some((name) =>
+        new RegExp(`\\.use\\(\\s*${name.replace(/[$]/g, "\\$&")}\\s*[,)]`).test(code),
+      ),
   },
   {
     id: "request-id-helper",
@@ -436,7 +469,26 @@ export function checkRouteConventions({
     }
     const { code, strings } = stripStrings(stripComments(read(file)))
     const withStrings = stripComments(read(file))
-    const ctx = { zodNames: zodLocalNames(withStrings), withStrings }
+    const dir = file.includes("/") ? file.slice(0, file.lastIndexOf("/")) : ""
+    const lookup = (specifier) => {
+      // A TypeScript ESM import names `.js` for a `.ts` file, so both spellings
+      // are tried, along with the directory-index form.
+      const tsSpelling = specifier.replace(/\.js$/, ".ts")
+      for (const candidate of [specifier, tsSpelling, `${specifier}.ts`, `${specifier}/index.ts`]) {
+        const path = dir ? `${dir}/${candidate}` : candidate
+        try {
+          return read(path)
+        } catch {
+          continue
+        }
+      }
+      return null
+    }
+    const ctx = {
+      zodNames: zodLocalNames(withStrings, lookup),
+      pathNames: pathLocalNames(withStrings),
+      withStrings,
+    }
     for (const rule of RULES) {
       if (rule.test(code, strings, ctx)) {
         violations.push({ rule: rule.id, file, detail: rule.why })

@@ -50,9 +50,12 @@ where the helpers it names live.
   `x-request-id` header directly: the header is unvalidated and would
   disagree with the log line for the same request.
 - `createNotFound()` / `createOnError()` are the app-level JSON 404 and
-  500 handlers. The 500 goes through `logHttpRequest`, which is the only
-  logging path for a request, so a thrown error leaves exactly one
-  record carrying the request id.
+  500 handlers. The 500 logs through `logHttpRequest` and carries the
+  effective request id. With `requestLogger` mounted there are **two**
+  records for a thrown error, by design: `request failed` from the
+  handler, carrying the error's class, its code and its call frames, and
+  the middleware's `request completed` line for the same request at
+  error level. Neither carries the exception message.
 - `BEARER_AUTH` names the security scheme routes declare;
   `bearerAuthScheme()` is the same scheme for the OpenAPI document.
   One name, so a route cannot declare a scheme the document lacks.
@@ -74,7 +77,11 @@ to get past it. Named limits, in the order they were found:
 - a value threaded through a function call (`audit(withId(supplied))`);
 - a name bound at runtime;
 - executable code inside a template literal's `${...}`;
-- nested destructuring (`[[rid]] = [[...]]`).
+- nested destructuring (`[[rid]] = [[...]]`);
+- the rare assignment operators (`^=`, `**=`, `<<=`, `>>=`, `>>>=`) and
+  bitwise property assignment, which the sink scan does not enumerate -
+  no author writes `rid ^= ...` on a request id by accident, and adding
+  them to the scan would still leave the next operator to find.
 
 The line is deliberate: **the guard catches the accidental shape, review
 catches the deliberate one.** An author who wants to defeat a source scanner

@@ -169,6 +169,91 @@ describe("the 500 log line never carries the exception text (#136)", () => {
   })
 })
 
+describe("createOnError answers a JSON 500 whatever was thrown", () => {
+  // Hono 4 routes only `instanceof Error` to onError (hono-base.js:258); a
+  // thrown primitive is rethrown past it. The handler is still written to
+  // answer one, because the day Hono forwards it - or a composition root calls
+  // the handler directly - the alternative is a throw inside the error path.
+  // So these cases call the handler the way a caller would.
+  const fakeContext = (logger: unknown) =>
+    ({
+      req: { method: "GET", path: "/" },
+      var: { logger },
+      json: (body: unknown, status: number) => ({ body, status }),
+    }) as never
+
+  const cases: Array<[string, unknown]> = [
+    ["null", null],
+    ["undefined", undefined],
+    ["a string", "boom"],
+    ["a number", 42],
+    ["a symbol", Symbol("boom")],
+  ]
+
+  for (const [label, thrown] of cases) {
+    it(`answers the JSON 500 for a throw of ${label}`, () => {
+      const logger = fakeLogger()
+      const res = createOnError()(thrown as never, fakeContext(logger)) as unknown as {
+        body: Record<string, unknown>
+        status: number
+      }
+      expect(res.status).toBe(500)
+      expect(res.body).toMatchObject({ success: false, code: "SERVER_ERROR", requestId: null })
+    })
+  }
+
+  it("answers the JSON 500 for a hostile proxy that throws on every read", async () => {
+    const app = new Hono()
+    app.use(requestLogger(fakeLogger()))
+    app.get("/", () => {
+      throw new Proxy(
+        {},
+        {
+          get() {
+            throw new Error("trap boom")
+          },
+          getPrototypeOf() {
+            throw new Error("trap boom")
+          },
+        },
+      )
+    })
+    app.onError(createOnError())
+    const res = await app.request("/", { headers: { "x-request-id": "req-proxy" } })
+    expect(res.status).toBe(500)
+    expect(await res.json()).toMatchObject({ code: "SERVER_ERROR", requestId: "req-proxy" })
+  })
+})
+
+describe("the 500 path records two lines, not one", () => {
+  it("logs the app-level failure and the middleware completion through one logger", async () => {
+    const calls: unknown[][] = []
+    const logger = {
+      info: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn((...args: unknown[]) => {
+        calls.push(args)
+      }),
+      child: () => logger,
+    } as never
+    const app = new Hono()
+    app.use(requestLogger(logger))
+    app.get("/", () => {
+      throw new Error("boom")
+    })
+    app.onError(createOnError())
+    const res = await app.request("/")
+    expect(res.status).toBe(500)
+    // Two records by design: "request failed" from the handler, and the
+    // middleware's completion line for the same request. The README says two;
+    // this is the assertion that keeps that sentence true.
+    expect(calls).toHaveLength(2)
+    const messages = calls.map((args) => args[1])
+    expect(messages).toContain("request failed")
+    expect(messages).toContain("request completed")
+  })
+})
+
 describe("error bodies carry the request id (#136 criterion 6)", () => {
   it("a 404 through the real requestLogger carries the effective id", async () => {
     const app = new Hono()
