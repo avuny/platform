@@ -54,7 +54,7 @@ export function registerSignOutRoute(app: AuthRouter, deps: AuthRouteDeps) {
         sessionId: auth.data.sessionId,
         ip: clientIp(c),
         userAgent: c.req.header("user-agent") ?? null,
-        requestId: c.req.header("x-request-id") ?? null,
+        requestId: c.var.requestId ?? null,
       });
       deleteRefreshTokenCookie(c, options);
       if (!result.ok) return respondError(c, result);
@@ -64,7 +64,7 @@ export function registerSignOutRoute(app: AuthRouter, deps: AuthRouteDeps) {
       refreshToken: cookieToken as string,
       ip: clientIp(c),
       userAgent: c.req.header("user-agent") ?? null,
-      requestId: c.req.header("x-request-id") ?? null,
+      requestId: c.var.requestId ?? null,
     });
     deleteRefreshTokenCookie(c, options);
     if (!byCookie.ok) return respondError(c, byCookie);

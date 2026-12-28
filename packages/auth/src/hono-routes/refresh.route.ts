@@ -71,7 +71,7 @@ export function registerRefreshRoute(app: AuthRouter, deps: AuthRouteDeps) {
       refreshToken: token,
       ip: clientIp(c),
       userAgent: c.req.header("user-agent") ?? null,
-      requestId: c.req.header("x-request-id") ?? null,
+      requestId: c.var.requestId ?? null,
     });
     // Same rule as sign-in, keyed on the resolved platform rather than
     // on whether a cookie happened to arrive: a web request never gets a

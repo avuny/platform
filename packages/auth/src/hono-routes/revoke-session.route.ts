@@ -39,7 +39,7 @@ export function registerRevokeSessionRoute(app: AuthRouter, deps: AuthRouteDeps)
       sessionId: c.req.valid("param").sessionId,
       ip: clientIp(c),
       userAgent: c.req.header("user-agent") ?? null,
-      requestId: c.req.header("x-request-id") ?? null,
+      requestId: c.var.requestId ?? null,
     });
     if (!result.ok) return respondError(c, result);
     return c.json(true, 200);

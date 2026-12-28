@@ -1,4 +1,9 @@
-import type {} from "./hono-env.js"
+// Value import on purpose: a type-only import is erased at emit, so
+// the emitted index.d.ts would point at a hono-env declaration file that
+// tsc never copies into dist - and consumers would never load the
+// ContextVariableMap augmentation (requestId, user, organizationId,
+// lang, logger). Keeping a real module here ships it (#304).
+import "./hono-env.js"
 // Public API is exactly the books-used surface (used-only audit, issue
 // #18). Internal helpers (validationHook, mapErrorsToResponses) stay
 // unexported from the package root.

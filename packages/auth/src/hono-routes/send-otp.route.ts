@@ -43,7 +43,7 @@ export function registerSendOtpRoute(app: AuthRouter, deps: OtpRouteDeps) {
     const purpose = options.purpose ?? "SIGN_UP";
     const ip = clientIp(c);
     const userAgent = c.req.header("user-agent") ?? null;
-    const requestId = c.req.header("x-request-id") ?? null;
+    const requestId = c.var.requestId ?? null;
 
     const issued = await service.issue({
       purpose, identifier, ip, userAgent, requestId,
