@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ApiError } from "./errors.js";
+import { ApiError, MAX_RETRY_AFTER_SECONDS, parseRetryAfter } from "./errors.js";
 import { createFetchMutator } from "./mutator.js";
 
 const jsonResponse = (
@@ -86,6 +86,28 @@ describe("createFetchMutator", () => {
     }).catch((e: unknown) => e);
     expect(invalid).toBeInstanceOf(ApiError);
     expect((invalid as ApiError).retryAfterSeconds).toBeUndefined();
+  });
+
+  it("parseRetryAfter rejects malformed-but-parseable dates, clamps oversized values", () => {
+    const now = Date.UTC(2026, 11, 28, 8);
+    // Date.parse would accept these; they are not HTTP-dates.
+    expect(parseRetryAfter("-1", now)).toBeUndefined();
+    expect(parseRetryAfter("2026-12-29", now)).toBeUndefined();
+    expect(parseRetryAfter("", now)).toBeUndefined();
+    expect(parseRetryAfter(null, now)).toBeUndefined();
+    // Valid IMF-fixdate still parses; past date clamps to 0.
+    expect(parseRetryAfter("Mon, 28 Dec 2026 08:01:30 GMT", now)).toBe(90);
+    expect(parseRetryAfter("Mon, 28 Dec 2026 07:00:00 GMT", now)).toBe(0);
+    // Oversized delta-seconds clamp exactly, never Infinity/rounded.
+    expect(parseRetryAfter("9007199254740993", now)).toBe(
+      MAX_RETRY_AFTER_SECONDS,
+    );
+    expect(parseRetryAfter("9".repeat(400), now)).toBe(
+      MAX_RETRY_AFTER_SECONDS,
+    );
+    expect(parseRetryAfter(String(MAX_RETRY_AFTER_SECONDS), now)).toBe(
+      MAX_RETRY_AFTER_SECONDS,
+    );
   });
 
   it("network failure is NETWORK_ERROR; abort passes through; 204 is undefined", async () => {

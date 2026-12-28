@@ -98,10 +98,11 @@ export function createFetchMutator(options: FetchMutatorOptions) {
         parseRetryAfter(response.headers.get("retry-after")),
       );
     }
-    // No success-sniffing unwrap (#285): the wire body is the domain
-    // payload, returned intact even when it carries `success: true`.
-    // Generated response types describe the raw body; error shapes
-    // are decided by HTTP status above, never by body sniffing.
+    // No success-sniffing unwrap (#285): the wire body is returned
+    // intact even when it carries `success: true`; error shapes are
+    // decided by HTTP status above, never by body sniffing. (Orval
+    // full-response wrapper types are the generated client's own
+    // contract — the host adapter handles both shapes.)
     return body as T;
   };
 }

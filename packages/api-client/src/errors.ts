@@ -81,10 +81,21 @@ function fieldErrorsFromRecord(
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
+/** Upper bound for `retryAfterSeconds`: 7 days. Larger header
+ * values clamp to this instead of losing precision or overflowing. */
+export const MAX_RETRY_AFTER_SECONDS = 604_800;
+
+// RFC 9110 HTTP-date forms only (IMF-fixdate, RFC 850, asctime).
+// `Date.parse` alone also accepts malformed values such as "-1" or
+// ISO date-only strings, which must be ignored, not honoured.
+const HTTP_DATE =
+  /^(?:[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT|[A-Z][a-z]+, \d{2}-[A-Z][a-z]{2}-\d{2} \d{2}:\d{2}:\d{2} GMT|[A-Z][a-z]{2} [A-Z][a-z]{2} [ \d]\d \d{2}:\d{2}:\d{2} \d{4})$/;
+
 /**
  * Parse a `Retry-After` header (RFC 9110): delta-seconds or
  * HTTP-date. Invalid values are ignored (undefined), never throw;
- * a past date clamps to 0.
+ * a past date clamps to 0, oversized values clamp to
+ * MAX_RETRY_AFTER_SECONDS.
  */
 export function parseRetryAfter(
   header: string | null | undefined,
@@ -92,10 +103,21 @@ export function parseRetryAfter(
 ): number | undefined {
   if (!header) return undefined;
   const value = header.trim();
-  if (/^\d+$/.test(value)) return Number(value);
+  if (/^\d+$/.test(value)) {
+    // Compare as BigInt so huge digit strings clamp exactly instead
+    // of losing precision or becoming Infinity via Number().
+    const seconds = BigInt(value);
+    return seconds > BigInt(MAX_RETRY_AFTER_SECONDS)
+      ? MAX_RETRY_AFTER_SECONDS
+      : Number(seconds);
+  }
+  if (!HTTP_DATE.test(value)) return undefined;
   const at = Date.parse(value);
   if (Number.isNaN(at)) return undefined;
-  return Math.max(0, Math.ceil((at - now) / 1000));
+  return Math.min(
+    MAX_RETRY_AFTER_SECONDS,
+    Math.max(0, Math.ceil((at - now) / 1000)),
+  );
 }
 
 /** Normalise any thrown/wire value into an ApiError. Never throws. */
