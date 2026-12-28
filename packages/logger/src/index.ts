@@ -129,6 +129,42 @@ interface ProjectionBudget {
   remaining: number
 }
 
+// Incremental own-enumerable descriptor enumeration (gate P2):
+// Object.getOwnPropertyDescriptors materialises a descriptor for
+// every own property before any cap can apply, so a huge logged
+// object imposed unbounded synchronous work even though the
+// output was truncated. for...in yields enumerable string keys
+// one at a time; each is confirmed own and read via its single
+// descriptor, and enumeration stops as soon as the cap is
+// exceeded. Symbol and non-enumerable keys were already dropped
+// by the previous Object.entries path and stay dropped.
+// Residual limitation, named: for a hostile Proxy the ownKeys
+// trap itself returns the full key list to the runtime before
+// iteration begins — no JS API enumerates own keys lazily — so
+// the bound covers descriptor materialisation and projection
+// work, not a Proxy trap's own allocation.
+function ownEnumerableDescriptors(
+  value: object,
+  limit: number,
+  skip?: ReadonlySet<string>
+): {
+  items: [string, PropertyDescriptor][]
+  truncated: boolean
+} {
+  const items: [string, PropertyDescriptor][] = []
+  for (const key in value) {
+    if (skip?.has(key)) continue
+    // An inherited enumerable key has no own descriptor, so this
+    // single read both filters inherited keys and supplies the
+    // value without invoking any getter.
+    const descriptor = Object.getOwnPropertyDescriptor(value, key)
+    if (!descriptor || !descriptor.enumerable) continue
+    if (items.length >= limit) return { items, truncated: true }
+    items.push([key, descriptor])
+  }
+  return { items, truncated: false }
+}
+
 // Fail-closed: projecting a hostile payload (e.g. a throwing
 // Proxy trap) must never throw out of the logger and mask the
 // caller's own error; the node projects to a marker instead.
@@ -245,16 +281,11 @@ function projectValue(
   }
   const out: Record<string, unknown> = {}
   seen.set(value, out)
-  let objectItems = 0
-  for (const [key, descriptor] of Object.entries(
-    Object.getOwnPropertyDescriptors(value)
-  )) {
-    if (!descriptor.enumerable) continue
-    if (objectItems >= MAX_COLLECTION_ITEMS) {
-      out["[truncated]"] = true
-      break
-    }
-    objectItems += 1
+  const { items, truncated } = ownEnumerableDescriptors(
+    value,
+    MAX_COLLECTION_ITEMS
+  )
+  for (const [key, descriptor] of items) {
     const safeKey = scrubSensitiveText(key)
     if (SENSITIVE_KEYS.has(key.toLowerCase())) {
       out[safeKey] = CENSORED
@@ -264,6 +295,7 @@ function projectValue(
       out[safeKey] = deepRedact(descriptor.value, seen, budget, depth + 1)
     }
   }
+  if (truncated) out["[truncated]"] = true
   return out
 }
 
@@ -401,14 +433,15 @@ function projectError(
   }
   if (message !== undefined) out.message = message
   if (stack !== undefined) out.stack = stack
-  for (const [key, descriptor] of Object.entries(
-    Object.getOwnPropertyDescriptors(error)
-  )) {
-    if (!descriptor.enumerable) continue
-    if (key === "type" || key === "message" || key === "stack") continue
-    // The cause chain is folded into message/stack above; do not
-    // emit it a second time.
-    if (key === "cause") continue
+  // Same incremental, capped enumeration as plain objects
+  // (gate P2); the cause chain is folded into message/stack
+  // above, so cause is skipped rather than emitted twice.
+  const { items, truncated } = ownEnumerableDescriptors(
+    error,
+    MAX_COLLECTION_ITEMS,
+    new Set(["type", "message", "stack", "cause"])
+  )
+  for (const [key, descriptor] of items) {
     const safeKey = scrubSensitiveText(key)
     if (SENSITIVE_KEYS.has(key.toLowerCase())) {
       out[safeKey] = CENSORED
@@ -418,6 +451,7 @@ function projectError(
       out[safeKey] = deepRedact(descriptor.value, seen, budget, depth + 1)
     }
   }
+  if (truncated) out["[truncated]"] = true
   return out
 }
 

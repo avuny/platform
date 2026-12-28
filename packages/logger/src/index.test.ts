@@ -621,6 +621,35 @@ describe("phone recipients + projection budget + numeric coercion (#292 delta ga
     expect(entry.bigObject["[truncated]"]).toBe(true)
   })
 
+it("stops enumerating descriptors at the cap, not after the whole object", () => {
+    const { lines, log } = capture()
+    // Work-bound proof (gate P2): a Proxy counts every
+    // getOwnPropertyDescriptor trap. Eager
+    // Object.getOwnPropertyDescriptors would fire it for all
+    // 5000 keys; incremental enumeration stops just past the
+    // 1000 cap (two reads per key: the for...in enumerability
+    // check plus the projection's own descriptor read).
+    const target: Record<string, number> = {}
+    for (let i = 0; i < 5000; i += 1) target[`k${i}`] = i
+    let descriptorReads = 0
+    const counted = new Proxy(target, {
+      getOwnPropertyDescriptor(t, key) {
+        descriptorReads += 1
+        return Reflect.getOwnPropertyDescriptor(t, key)
+      },
+    })
+    const bigError = new Error("bounded error") as Error &
+      Record<string, number>
+    for (let i = 0; i < 5000; i += 1) bigError[`k${i}`] = i
+    log.info({ counted, error: bigError }, "bounded work")
+    const entry = JSON.parse(lines[0])
+    expect(descriptorReads).toBeLessThanOrEqual(2002)
+    expect(Object.keys(entry.counted)).toHaveLength(1001)
+    expect(entry.counted["[truncated]"]).toBe(true)
+    expect(entry.error["[truncated]"]).toBe(true)
+    expect(Object.keys(entry.error).length).toBeLessThanOrEqual(1004)
+  })
+
   it("never invokes conversion hooks for numeric format specifiers", () => {
     const { lines, log } = capture()
     let invoked = false

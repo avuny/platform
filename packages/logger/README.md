@@ -24,9 +24,15 @@ Circular graphs (including self/mutual Error cycles) project to
 Arrays project index-by-index from descriptors (accessor elements
 become `[accessor]`, never invoked) and Maps/Sets via intrinsic
 iteration, so overridden iterators never run. Projection is
-bounded: 1000 items per array/Map/Set/object plus a `[truncated]`
-marker, a shared node budget and a depth cap, so a huge sparse
-array or collection cannot expand unbounded. Errors are projected from
+bounded: 1000 items per array/Map/Set/object/Error-custom-properties
+plus a `[truncated]` marker, a shared node budget and a depth cap,
+and object/Error enumeration itself stops at the cap (incremental
+descriptor reads, never a full descriptor map), so a huge sparse
+array or collection cannot expand unbounded. One named residual: a
+hostile Proxy's `ownKeys` trap returns its full key list to the
+runtime before iteration begins — no JS API enumerates own keys
+lazily — so the bound covers descriptor/projection work, not that
+trap's own allocation. Errors are projected from
 descriptors only — the original Error is never handed to pino's
 standard serializer — so hostile/frozen Errors cannot throw inside
 logging or mask the caller's error; the cause chain is folded into
