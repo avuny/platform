@@ -134,7 +134,7 @@ function headerCallsWithIdentifier(source: string): Array<{ line: number; text: 
   for (const alias of aliases) receivers.push(`${alias.replace(/[$]/g, "\\$&")}\\s*\\??\\.\\s*headers`, alias.replace(/[$]/g, "\\$&"))
   const accessors = ["header", "get", "\\[\\s*[\"']get[\"']\\s*\\]"]
   const pattern = new RegExp(
-    `(?:${receivers.join("|")})\\s*\\.?\\s*(?:${accessors.join("|")})\\s*\\??\\.?\\s*\\(\\s*([A-Za-z_$][\\w$]*)\\s*[,)]`,
+    `(?:${receivers.join("|")})\\s*\\??\\.?\\s*(?:${accessors.join("|")})\\s*\\??\\.?\\s*\\(\\s*([A-Za-z_$][\\w$]*)\\s*[,)]`,
     "g",
   )
   for (const match of source.matchAll(pattern)) {
@@ -283,7 +283,7 @@ describe("no auth route reads the raw request-id header (#304)", () => {
       const source = [`const REQUEST_ID_HEADER = "${RAW_HEADER}";`, body].join("\n");
       const { hits } = scanForRawHeaderReads(["fake.ts"], () => source);
       expect(hits.length, body).toBeGreaterThan(1);
-      expect(hits.some((hit) => hit.includes("REQUEST_ID_HEADER")), body).toBe(true);
+      expect(hits.some((hit) => /(?:header|get)\W{0,4}\(\s*REQUEST_ID_HEADER/.test(hit)), body).toBe(true);
     }
   });
 
@@ -297,7 +297,13 @@ describe("no auth route reads the raw request-id header (#304)", () => {
     for (const body of spellings) {
       const source = [`const REQUEST_ID_HEADER = "${RAW_HEADER}";`, body].join("\n");
       const { hits } = scanForRawHeaderReads(["fake.ts"], () => source);
-      expect(hits.some((hit) => hit.includes("REQUEST_ID_HEADER")), body).toBe(true);
+      // Not merely "a hit exists": the constant's own line is a hit, so an
+      // assertion that only looks for the name passes while the call is
+      // missed. The matched text has to contain the call itself.
+      expect(
+        hits.some((hit) => /(?:header|get)\(\s*REQUEST_ID_HEADER/.test(hit)),
+        body,
+      ).toBe(true);
     }
   });
 
