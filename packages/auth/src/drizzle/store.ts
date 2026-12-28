@@ -503,7 +503,7 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
       return db.transaction(async (tx) => {
         const bumped = await tx.execute(sql`
           update auth_identities set security_version = security_version + 1
-          where id = ${identityId} and security_version = ${expectedSecurityVersion}
+          where id = ${identityId}
           returning security_version`);
         if (bumped.rows.length === 0) return "version_conflict";
         await tx.execute(sql`
