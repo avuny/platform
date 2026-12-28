@@ -236,17 +236,25 @@ export function requestIdSources(code) {
   for (const match of code.matchAll(/(?:const|let|var)?\s*([\w$]+)\s*=\s*[^=\n]*\breq\.[a-zA-Z]+\s*\(/g)) {
     derived.add(match[1])
   }
-  // A name is only safe while every assignment to it is the helper call. One
-  // reassignment from anywhere else - a query param, a route param, a local -
-  // takes it out of the safe set, because the value that reaches the sink is
-  // whatever was assigned last.
+  for (const match of code.matchAll(/(?:const|let|var)?\s*([\w$]+)\s*\??[+*/%&|-]?=\s*[^=\n]*\breq\.[a-zA-Z]+\s*\(/g)) {
+    derived.add(match[1])
+  }
+  // A name is only safe while every assignment to it is the helper call. Every
+  // assignment form counts: plain `=`, compound `+= -= *= /= %= ??= ||= &&=`,
+  // destructuring, and a for-of/for-in binding. The first version of this rule
+  // counted only plain `=`, and a reviewer took it apart with `??=`.
   for (const name of [...safe]) {
     const escaped = name.replace(/[$]/g, "\\$&")
-    const assignments = code.match(new RegExp(`\\b${escaped}\\s*=(?!=)`, "g"))?.length ?? 0
-    const helperAssignments = code.match(
-      new RegExp(`\\b${escaped}\\s*=\\s*getRequestId\\(\\s*c\\s*\\)`, "g"),
-    )?.length ?? 0
-    if (assignments > helperAssignments) {
+    const forms = [
+      new RegExp(`\\b${escaped}\\s*(?:\\?\\?|\\|\\||&&|[+*/%&-])?=(?!=)`, "g"),
+      new RegExp(`\\[[^\\]]*\\b${escaped}\\b[^\\]]*\\]\\s*=(?!=)`, "g"),
+      new RegExp(`\\{[^}]*\\b${escaped}\\b[^}]*\\}\\s*=(?!=)`, "g"),
+      new RegExp(`\\bfor\\s*\\(\\s*(?:const|let|var)?\\s*${escaped}\\s+(?:of|in)\\b`, "g"),
+    ]
+    const helperAssignments =
+      code.match(new RegExp(`\\b${escaped}\\s*=\\s*getRequestId\\(\\s*c\\s*\\)`, "g"))?.length ?? 0
+    const totalAssignments = forms.reduce((sum, form) => sum + (code.match(form)?.length ?? 0), 0)
+    if (totalAssignments > helperAssignments) {
       safe.delete(name)
       derived.add(name)
     }
@@ -266,6 +274,10 @@ export function requestIdSinks(code) {
   }
   for (const match of code.matchAll(/\brequestId\s*[,)]/g)) {
     sinks.push("requestId")
+  }
+  // A property assigned after the fact: `o.requestId = <expr>`.
+  for (const match of code.matchAll(/\.requestId\s*=\s*([^;\n]+)/g)) {
+    sinks.push(match[1].trim())
   }
   return sinks
 }

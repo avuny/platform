@@ -33,6 +33,10 @@ export const createNotFound = (): NotFoundHandler => (c) =>
       type: "not_found",
       code: "NOT_FOUND",
       message: "Route not found",
+      // #136 criterion 6: an error body carries the request id, so a user
+      // reporting a 404 or a 500 can be matched to the log line. Null when
+      // requestLogger is not mounted, never the raw client header.
+      requestId: getRequestId(c),
     },
     404,
   )
@@ -51,6 +55,7 @@ export const createOnError = (): ErrorHandler => (err, c) => {
       type: "server",
       code: "SERVER_ERROR",
       message: "Internal server error",
+      requestId: getRequestId(c),
     },
     500,
   )

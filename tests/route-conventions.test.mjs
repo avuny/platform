@@ -383,6 +383,36 @@ describe("reassignment and composite sinks", () => {
   })
 })
 
+describe("every assignment form invalidates a safe name", () => {
+  const probe = (body) =>
+    checkRouteConventions({
+      files: [fixture("conforming.route.ts")],
+      allowlist: [],
+      read: (file) => read(file).replace("void requestId", "void requestId\n" + body),
+    })
+
+  for (const [label, body] of [
+    ["??=", 'let rid = getRequestId(c)\n  rid ??= c.req.query("id")\n  audit({ requestId: rid })'],
+    ["+=", 'let rid = getRequestId(c)\n  rid += c.req.query("id")\n  audit({ requestId: rid })'],
+    ["||=", 'let rid = getRequestId(c)\n  rid ||= c.req.query("id")\n  audit({ requestId: rid })'],
+    ["&&=", 'let rid = getRequestId(c)\n  rid &&= c.req.query("id")\n  audit({ requestId: rid })'],
+    ["destructuring", 'let rid = getRequestId(c)\n  ;[rid] = [c.req.query("id")]\n  audit({ requestId: rid })'],
+    ["for-of binding", 'let rid = getRequestId(c)\n  for (rid of [c.req.query("id")]) {}\n  audit({ requestId: rid })'],
+  ]) {
+    it(`fails a safe name reassigned with ${label}`, () => {
+      const result = probe(body)
+      assert.equal(result.ok, false, label)
+      assert.ok(rules(result).includes("request-id-helper"), label)
+    })
+  }
+
+  it("fails a requestId property mutated after the fact", () => {
+    const result = probe('const o = { requestId: getRequestId(c) }\n  o.requestId = c.req.query("id")\n  audit(o)')
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("request-id-helper"))
+  })
+})
+
 describe("the CI wiring is pinned by a test", () => {
   const workflow = read(".github/workflows/ci.yml")
 

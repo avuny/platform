@@ -104,6 +104,7 @@ describe("createNotFound", () => {
       type: "not_found",
       code: "NOT_FOUND",
       message: "Route not found",
+      requestId: null,
     })
   })
 })
@@ -127,8 +128,30 @@ describe("createOnError", () => {
       type: "server",
       code: "SERVER_ERROR",
       message: "Internal server error",
+      requestId: null,
     })
     expect(log).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("error bodies carry the request id (#136 criterion 6)", () => {
+  it("a 404 through the real requestLogger carries the effective id", async () => {
+    const app = new Hono()
+    app.use(requestLogger(fakeLogger()))
+    app.notFound(createNotFound())
+    const res = await app.request("/missing", { headers: { "x-request-id": "req-404" } })
+    expect((await res.json()) as { requestId: string }).toMatchObject({ requestId: "req-404" })
+  })
+
+  it("a 500 through the real requestLogger carries the effective id", async () => {
+    const app = new Hono()
+    app.use(requestLogger(fakeLogger()))
+    app.get("/", () => {
+      throw new Error("boom")
+    })
+    app.onError(createOnError())
+    const res = await app.request("/", { headers: { "x-request-id": "req-500" } })
+    expect((await res.json()) as { requestId: string }).toMatchObject({ requestId: "req-500" })
   })
 })
 
