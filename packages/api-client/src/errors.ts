@@ -85,11 +85,60 @@ function fieldErrorsFromRecord(
  * values clamp to this instead of losing precision or overflowing. */
 export const MAX_RETRY_AFTER_SECONDS = 604_800;
 
-// RFC 9110 HTTP-date forms only (IMF-fixdate, RFC 850, asctime).
-// `Date.parse` alone also accepts malformed values such as "-1" or
-// ISO date-only strings, which must be ignored, not honoured.
-const HTTP_DATE =
-  /^(?:[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT|[A-Z][a-z]+, \d{2}-[A-Z][a-z]{2}-\d{2} \d{2}:\d{2}:\d{2} GMT|[A-Z][a-z]{2} [A-Z][a-z]{2} [ \d]\d \d{2}:\d{2}:\d{2} \d{4})$/;
+// RFC 9110 HTTP-date forms only (IMF-fixdate, RFC 850, asctime),
+// parsed manually with UTC semantics: `Date.parse` treats zone-less
+// asctime as local time, normalises impossible dates (30 Feb), and
+// misreads RFC 850 two-digit years. It also accepts malformed
+// values such as "-1" or ISO date-only strings, which must be
+// ignored, not honoured.
+const MONTHS: Record<string, number> = {
+  Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5,
+  Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11,
+};
+const IMF_FIXDATE =
+  /^[A-Z][a-z]{2}, (\d{2}) ([A-Z][a-z]{2}) (\d{4}) (\d{2}):(\d{2}):(\d{2}) GMT$/;
+const RFC_850 =
+  /^[A-Z][a-z]+, (\d{2})-([A-Z][a-z]{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2}) GMT$/;
+const ASCTIME =
+  /^[A-Z][a-z]{2} ([A-Z][a-z]{2}) ([ \d]\d) (\d{2}):(\d{2}):(\d{2}) (\d{4})$/;
+
+function utcMillis(
+  year: number, monthName: string, day: number,
+  hour: number, minute: number, second: number,
+): number | undefined {
+  const month = MONTHS[monthName];
+  if (month === undefined) return undefined;
+  if (hour > 23 || minute > 59 || second > 60) return undefined;
+  const at = Date.UTC(year, month, day, hour, minute, second);
+  const d = new Date(at);
+  // Reject normalised impossible dates (e.g. 30 Feb -> 2 Mar).
+  if (
+    d.getUTCFullYear() !== year || d.getUTCMonth() !== month ||
+    d.getUTCDate() !== day
+  ) {
+    return undefined;
+  }
+  return at;
+}
+
+/** HTTP-date -> epoch ms (UTC), or undefined when invalid. */
+function parseHttpDate(value: string, now: number): number | undefined {
+  let m = IMF_FIXDATE.exec(value);
+  if (m) return utcMillis(+m[3], m[2], +m[1], +m[4], +m[5], +m[6]);
+  m = RFC_850.exec(value);
+  if (m) {
+    // RFC 9110: a two-digit year more than 50 years in the future is
+    // the most recent past year with those digits.
+    let year = 2000 + +m[3];
+    const candidate = utcMillis(year, m[2], +m[1], +m[4], +m[5], +m[6]);
+    if (candidate === undefined) return undefined;
+    if (candidate - now > 50 * 365.25 * 24 * 3600 * 1000) year -= 100;
+    return utcMillis(year, m[2], +m[1], +m[4], +m[5], +m[6]);
+  }
+  m = ASCTIME.exec(value);
+  if (m) return utcMillis(+m[6], m[1], +m[2], +m[3], +m[4], +m[5]);
+  return undefined;
+}
 
 /**
  * Parse a `Retry-After` header (RFC 9110): delta-seconds or
@@ -111,9 +160,8 @@ export function parseRetryAfter(
       ? MAX_RETRY_AFTER_SECONDS
       : Number(seconds);
   }
-  if (!HTTP_DATE.test(value)) return undefined;
-  const at = Date.parse(value);
-  if (Number.isNaN(at)) return undefined;
+  const at = parseHttpDate(value, now);
+  if (at === undefined) return undefined;
   return Math.min(
     MAX_RETRY_AFTER_SECONDS,
     Math.max(0, Math.ceil((at - now) / 1000)),

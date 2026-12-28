@@ -108,6 +108,17 @@ describe("createFetchMutator", () => {
     expect(parseRetryAfter(String(MAX_RETRY_AFTER_SECONDS), now)).toBe(
       MAX_RETRY_AFTER_SECONDS,
     );
+    // HTTP-date semantics (advisory 8146919043): asctime is UTC in
+    // every host timezone, impossible dates are ignored, and the
+    // RFC 850 two-digit year 50 denotes 2050 from 2026 (cap applies).
+    expect(parseRetryAfter("Mon Dec 28 08:01:30 2026", now)).toBe(90);
+    expect(
+      parseRetryAfter("Mon, 30 Feb 2026 08:01:30 GMT", now),
+    ).toBeUndefined();
+    expect(parseRetryAfter("Wednesday, 28-Dec-50 08:01:30 GMT", now)).toBe(
+      MAX_RETRY_AFTER_SECONDS,
+    );
+    expect(parseRetryAfter("Monday, 28-Dec-26 08:01:30 GMT", now)).toBe(90);
   });
 
   it("network failure is NETWORK_ERROR; abort passes through; 204 is undefined", async () => {
