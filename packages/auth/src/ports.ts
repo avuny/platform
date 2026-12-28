@@ -138,6 +138,22 @@ export interface AuthStore {
     now: Date;
     event: Omit<AuditEventInput, "sessionId">;
   }): Promise<number>;
+  /**
+   * S3: remove one identifier of the identity, refusing when it is the
+   * last verified one the identity has. The count and the delete are
+   * decided under a per-identity transaction lock, so two concurrent
+   * removals of two identifiers cannot both succeed and leave the
+   * identity with none - which a bare conditional delete allows, because
+   * both transactions read the count before either delete lands.
+   *
+   * "missing" covers both an unknown id and an id belonging to somebody
+   * else: the caller must not be able to tell the two apart.
+   */
+  removeIdentifierGuarded(input: {
+    identityId: string;
+    identifierId: string;
+    event: Omit<AuditEventInput, "sessionId">;
+  }): Promise<"removed" | "missing" | "last">;
   setIdentityStatus(
     identityId: string,
     status: Identity["status"],
