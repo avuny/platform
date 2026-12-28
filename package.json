@@ -15,7 +15,8 @@
     "decisions-index": "node scripts/decisions-index.mjs",
     "codegen": "node scripts/codegen.mjs",
     "db:migrate:ci": "pnpm --filter @avuny/erp-db db:migrate",
-    "test:postgres": "node scripts/test-postgres.mjs"
+    "test:postgres": "node scripts/test-postgres.mjs",
+    "check-versioning": "node scripts/check-versioning.mjs && node --test scripts/check-versioning.test.mjs"
   },
   "devDependencies": {
     "@avuny/lint-config": "workspace:*",
