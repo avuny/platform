@@ -29,9 +29,9 @@
   instead of each describing it separately.
 
 Source: coordinator 013's relay, board #226 comment 8163053509 (22:17 EET
-28 Dec 2026), and the same text on PR #319 comment 8163057056. Citation
-pack for the relay and its class:
-`docs/memory/decision-17-citation-pack.md`.
+28 Dec 2026), and the same text on PR #319 comment 8163057056. No other
+file in this tree is cited: a pointer to a document that is not on `dev`
+would dangle at every head that does not carry it.
 
 This record does not approve the `.github/workflows` change in #179, and
 it does not approve a root package home for the capture harness — see
