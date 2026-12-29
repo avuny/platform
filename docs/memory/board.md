@@ -15,7 +15,7 @@ pass re-dated them to `35c11653` with all twenty-four; the
 28 Dec 10:10 midday pass re-dates them to `1b3eeb34` with
 thirteen on 28 Dec, so that each pass's own press is counted by
 the next one rather than left out; the 29 Dec 14:21 pass re-dated them
-to `ae26681f`, and the 29 Dec 16:50 pass re-dates them to `b93a79ef` with eight
+to `ae26681f`, and the 29 Dec 16:51 pass re-dates them to `b93a79ef` with eight
 merges and seven closures on the day.
 Git history holds the rest.
 **Live state is Fleet Sync issue #343 and the PR list; this file is a
@@ -25,7 +25,7 @@ archived; #6 stays frozen.) If they disagree, fix this file.
 Regenerate: open PRs to `dev` with head/CI; open issues with agent
 labels; newest #343 comments for assignments and blockers.
 
-## Open PR queue (as at the 29 Dec 16:50 pass)
+## Open PR queue (as at the 29 Dec 16:51 pass)
 
 Only the PRs known at snapshot time are listed; read the live queue
 on #343, since a queue pasted into a dated file is stale before it
@@ -56,7 +56,7 @@ merges.
   with #175 above, so "proven" means both, not a running
   deployment.
 - **Merge log:** 27 on 26 Dec; twenty-six on 27 Dec; thirteen to
-  10:10 on 28 Dec; **eight on 29 Dec to 16:50 EET** (#312, #328,
+  10:10 on 28 Dec; **eight on 29 Dec to 16:51 EET** (#312, #328,
   #330, #331, #335, #338, #340, #342), counted on `dev`'s first-parent
   line in EET, not from a search index. This seat's: #248
   `dcbff25f`, #265 `046e82c4`, #268 `75c29175`, #271 `365f4003`.
@@ -69,17 +69,17 @@ file does not treat a relay as his voice. What changed is that the code
 is on `dev`; what the ruling was is not something a merged PR can
 establish. The same holds for #272 (038, `3df869c2`), titled "record
 decision 16 ruled": recorded as read, not endorsed.
-Open PRs (as at the 29 Dec 16:50 pass): four, read live. #337
-`b311d392` (038) ready/clean, dual complete (025 `6543072897` + 005
-`6542710267`), **press held on Khaled's T3 approval**; #336 `10dc054d`
-(030) ready/clean, dual 025+005 CHANGES REQUESTED, **held until a native
-rendered proof exists** through the #179 host or an AC amendment only
-Khaled can give; #179 `95fd8e1b` (032), as the row above; draft #246
-`80571d8a` (037), Gate G0-held and dirty against `dev`, restacked the
-cycle Gate G0 rules or closed. **#342 merged at 16:10 EET** as
-`b93a79ef`, so it is no longer in this queue.
+Open PRs (as at the 29 Dec 16:51 pass): five, read live, counting this
+PR. #345 (this one) head `29797775`, green on CI, **held for its own
+exact-head gate and dual**; #337 `b311d392` (038) ready/clean, dual
+complete (025 `6543072897` + 005 `6542710267`), **press held on Khaled's
+T3 approval**; #336 `10dc054d` (030) ready/clean, dual 025+005 CHANGES
+REQUESTED, **held until a native rendered proof exists** through the #179
+host or an AC amendment only Khaled can give; #179 `95fd8e1b` (032), as
+the row above; draft #246 `80571d8a` (037), Gate G0-held and dirty
+against `dev`. **#342 merged 16:10 EET** as `b93a79ef`, no longer here.
 Closures 27 Dec: #228, #232, #163, #162, #174; 28 Dec at that pass:
-none. **Closures 29 Dec to 16:50 EET: seven** — #311 (00:17), #327 (01:24),
+none. **Closures 29 Dec to 16:51 EET: seven** — #311 (00:17), #327 (01:24),
 #329 (02:17), #306 (05:26), #334 (10:32), #339 (13:24), #341 (16:16),
 each read live and closed on merged evidence rather than on a merge
 alone.
