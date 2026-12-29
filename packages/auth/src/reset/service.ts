@@ -1,0 +1,92 @@
+import { hashPassword } from "../crypto/password.js";
+import { verifyProof } from "../crypto/otp.js";
+import { AuthErrorCode, fail, ok, type AuthResult } from "../errors.js";
+import { classifyIdentifier, validatePassword } from "../rules.js";
+import type { AuthStore } from "../ports.js";
+import { AuthAuditEvent } from "../types.js";
+
+// S3 reset (issue #12, plan 4.4 FORGET_PASSWORD). The forgot-password flow
+// issues a proof for an identifier; this service redeems it. The order is the
+// ruling's, not a preference:
+//
+// 1. the proof is verified and must be a FORGET_PASSWORD proof;
+// 2. the new password is validated before anything is spent, so a weak one is
+//    422 and leaves the proof usable (D-AUTH-05);
+// 3. the identity behind the identifier is read for its security version;
+// 4. the store writes the new hash and revokes every session in one
+//    transaction, conditional on that version (S3 criterion 1, "reset revokes
+//    all").
+//
+// A proof that is invalid, expired, mistyped, or issued for another purpose is
+// one answer. An identifier with no account is answered the same way: the
+// proof only exists for an identifier the OTP send accepted, so a missing
+// account here is a proof that no longer matches the world, not an oracle.
+
+export interface ResetKeys {
+  /** Same key the OTP service hashes destinations with. */
+  otpSecret: string;
+  keyVersion: number;
+  /** Same proof secret and kid the OTP service signs with. */
+  proofSecret: string;
+  proofKid: string;
+}
+
+export interface ResetInput {
+  verificationToken: string;
+  identifier: string;
+  newPassword: string;
+  ip: string | null;
+  userAgent: string | null;
+  requestId?: string | null;
+}
+
+export function createResetService(deps: {
+  store: AuthStore;
+  keys: ResetKeys;
+  now?: () => Date;
+}) {
+  const now = deps.now ?? (() => new Date());
+  const { store, keys } = deps;
+
+  async function resetPassword(input: ResetInput): Promise<AuthResult<{ revoked: number }>> {
+    const at = now();
+    const proof = verifyProof(keys.proofSecret, input.verificationToken, at);
+    if (!proof || proof.purpose !== "FORGET_PASSWORD") {
+      return fail(AuthErrorCode.VERIFICATION_TOKEN_INVALID);
+    }
+    const classified = classifyIdentifier(input.identifier);
+    if (!classified) return fail(AuthErrorCode.VERIFICATION_TOKEN_INVALID);
+
+    // D-AUTH-05: validated before the proof is redeemed, so a weak password
+    // costs the caller nothing and the same proof still works afterwards.
+    const weak = validatePassword(input.newPassword);
+    if (!weak.ok) return weak;
+
+    const found = await store.findIdentifier(classified.type, classified.valueNormalised);
+    if (!found) return fail(AuthErrorCode.VERIFICATION_TOKEN_INVALID);
+
+    const hash = await hashPassword(input.newPassword);
+    const outcome = await store.resetPasswordRevokingAll({
+      identityId: found.identity.id,
+      expectedSecurityVersion: found.identity.securityVersion,
+      hash,
+      now: at,
+      event: {
+        eventType: AuthAuditEvent.PASSWORD_RESET,
+        outcome: "success",
+        subjectIdentityId: found.identity.id,
+        ipAddress: input.ip,
+        userAgent: input.userAgent,
+        requestId: input.requestId ?? null,
+      },
+    });
+    // A lost race is not the caller's fault and not a wrong proof: the
+    // credential decision was taken against a version that has since moved,
+    // so the proof is no longer usable and the caller requests a new code.
+    if (outcome === "version_conflict") return fail(AuthErrorCode.VERIFICATION_TOKEN_INVALID);
+    return ok(outcome);
+  }
+
+  return { resetPassword };
+}
+export type ResetService = ReturnType<typeof createResetService>;

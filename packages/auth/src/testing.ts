@@ -269,6 +269,31 @@ export function createMemoryAuthStore(deps: {
       audit.push({ ...event, metadata: { ...(event.metadata ?? {}), revokedSessions: revoked } });
       return { revoked };
     },
+    // S3 reset: the in-memory twin of the reset. Synchronous, so the
+    // version check, the password write, the revocation of every session
+    // and the audit row cannot interleave; the transaction proof lives in
+    // the drizzle race suite.
+    async resetPasswordRevokingAll({ identityId, expectedSecurityVersion, hash, now, event }) {
+      const identity = identities.get(identityId);
+      if (
+        !identity || identity.securityVersion !== expectedSecurityVersion ||
+        identity.status !== "active"
+      ) {
+        return "version_conflict";
+      }
+      identity.securityVersion += 1;
+      passwords.set(identityId, hash);
+      let revoked = 0;
+      for (const session of sessions.values()) {
+        if (session.identityId === identityId && !session.revokedAt) {
+          session.revokedAt = now;
+          session.revokeReason = "password_reset";
+          revoked++;
+        }
+      }
+      audit.push({ ...event, metadata: { ...(event.metadata ?? {}), revokedSessions: revoked } });
+      return { revoked };
+    },
     async setIdentityStatus(identityId, status) {
       const i = identities.get(identityId);
       if (!i) return null;

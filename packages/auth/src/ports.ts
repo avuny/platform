@@ -181,6 +181,26 @@ export interface AuthStore {
     now: Date;
     event: Omit<AuditEventInput, "sessionId">;
   }): Promise<{ revoked: number } | "version_conflict" | "session_dead">;
+  /**
+   * S3 criterion 1, the reset half: set a new password and revoke every
+   * session of the identity - including the one the request came from -
+   * in one transaction, conditional on the security version the reset
+   * proof was redeemed against.
+   *
+   * A reset is what an owner does when the password is gone, so unlike a
+   * change it keeps nobody signed in: a session that survived a reset
+   * would be exactly the session an attacker with the old password holds.
+   * A version that moved (a concurrent change, a suspension) returns
+   * "version_conflict" and writes nothing, so a reset cannot land on top
+   * of a change that already won.
+   */
+  resetPasswordRevokingAll(input: {
+    identityId: string;
+    expectedSecurityVersion: number;
+    hash: string;
+    now: Date;
+    event: Omit<AuditEventInput, "sessionId">;
+  }): Promise<{ revoked: number } | "version_conflict">;
   setIdentityStatus(
     identityId: string,
     status: Identity["status"],

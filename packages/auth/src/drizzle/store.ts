@@ -544,6 +544,39 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
       });
     },
 
+    // S3 criterion 1, the reset half. The version bump is the first write,
+    // so two resets, or a reset racing a change, cannot both proceed: the
+    // loser matches no row and returns "version_conflict" having written
+    // nothing. Every session of the identity is revoked, including the
+    // caller's, because a reset is what an owner does when the password is
+    // gone and a surviving session would be exactly what an attacker with
+    // the old password keeps.
+    async resetPasswordRevokingAll({ identityId, expectedSecurityVersion, hash, now, event }) {
+      return db.transaction(async (tx) => {
+        const bumped = await tx.execute(sql`
+          update auth_identities set security_version = security_version + 1
+          where id = ${identityId} and security_version = ${expectedSecurityVersion}
+            and status = 'active'
+          returning security_version`);
+        if (bumped.rows.length === 0) return "version_conflict";
+        await tx.execute(sql`
+          insert into auth_password_credentials (identity_id, hash, updated_at)
+          values (${identityId}, ${hash}, ${now.toISOString()})
+          on conflict (identity_id) do update
+            set hash = excluded.hash, updated_at = excluded.updated_at`);
+        const revoked = await tx.execute(sql`
+          update auth_sessions set revoked_at = ${now.toISOString()},
+            revoke_reason = 'password_reset'
+          where identity_id = ${identityId} and revoked_at is null
+          returning id`);
+        await writeAudit(tx as never, {
+          ...event,
+          metadata: { ...(event.metadata ?? {}), revokedSessions: revoked.rows.length },
+        });
+        return { revoked: revoked.rows.length };
+      });
+    },
+
     // The version moves with the status, which is the invariant the twin
     // already held and this store did not: plan 4.3 lists suspension and
     // deletion alongside a reset as things that invalidate a credential
