@@ -18,8 +18,13 @@ const skill = join(here, "..", ".agents", "skills", "review", "SKILL.md");
 const real = readFileSync(skill, "utf8");
 const run = (path) => spawnSync(process.execPath, [guard, path], { encoding: "utf8" });
 
-const mutated = (needle) => {
-  const text = real.replace(needle, "");
+// Whitespace-tolerant: the needle matches however the paragraph is
+// wrapped, so a formatting-only rewrap cannot break a mutation.
+const mutated = (needle, replacement = "") => {
+  const pattern = new RegExp(
+    needle.split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+"),
+  );
+  const text = real.replace(pattern, replacement);
   assert.notEqual(text, real, `mutation needle not found in skill file: ${needle}`);
   const file = join(mkdtempSync(join(tmpdir(), "review-skill-")), "SKILL.md");
   writeFileSync(file, text);
@@ -45,7 +50,7 @@ test("removing both-reviewers disposition verification fails", () => {
 });
 
 test("removing the mutation pin fails", () => {
-  const r = run(mutated("delete\n  or disable the wiring call: a test must go red"));
+  const r = run(mutated("delete or disable the wiring call: a test must go red"));
   assert.equal(r.status, 1);
   assert.match(r.stderr, /missing binding clause \[mutation\/inversion result quoted in the record\]/);
 });
@@ -66,4 +71,51 @@ test("missing skill file fails", () => {
   const r = run(join(tmpdir(), "review-skill-does-not-exist", "SKILL.md"));
   assert.equal(r.status, 1);
   assert.match(r.stderr, /does not exist/);
+});
+
+test("commenting out the gate clause in HTML fails, naming the gate", () => {
+  const clause = "No PR merges before a Codex/GPT review comment at the exact head";
+  const r = run(mutated(clause, `<!-- ${clause} -->`));
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /missing binding clause \[binding exact-head Codex\/GPT gate\]/);
+});
+
+test("dropping the named PR and head from the waiver fails", () => {
+  const r = run(mutated(", named PR and head"));
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /missing binding clause \[binding exact-head Codex\/GPT gate\]/);
+});
+
+test("dropping the invalid-approval consequence of disposition verification fails", () => {
+  const r = run(
+    mutated("before approving; an approval without that check is invalid (step 8)"),
+  );
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /missing binding clause \[disposition verified by both fleet reviewers\]/);
+});
+
+test("weakening merge-only-when-all-hold to any-one fails", () => {
+  const r = run(mutated("Merge only when all hold,", "Merge when any one holds,"));
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /missing binding clause \[merge gate conditions\]/);
+});
+
+test("dropping the carried-disposition restriction fails", () => {
+  const r = run(
+    mutated("the prior disposition carries only for unchanged findings, named as carried"),
+  );
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /missing binding clause \[binding exact-head Codex\/GPT gate\]/);
+});
+
+test("hollowing out the invalid-approval body fails", () => {
+  const r = run(mutated("a record missing any checklist element"));
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /missing binding clause \[invalid approval and author-never-merges\]/);
+});
+
+test("removing missing-capture-equals-not-verified fails", () => {
+  const r = run(mutated("Missing capture = criterion not verified."));
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /missing binding clause \[rendered states enumerated and inspected\]/);
 });

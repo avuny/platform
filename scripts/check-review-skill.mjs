@@ -35,9 +35,13 @@ if (!existsSync(file)) {
   process.exit(1);
 }
 
-// Collapse whitespace so rewrapping a paragraph is not a failure;
-// removing or weakening a clause still is.
-const text = readFileSync(file, "utf8").replace(/\s+/g, " ");
+// Strip HTML comments first: a clause wrapped in <!-- ... --> is
+// removed from the rendered instructions, so it must not satisfy a
+// pattern. Then collapse whitespace so rewrapping a paragraph is
+// not a failure; removing or weakening a clause still is.
+const text = readFileSync(file, "utf8")
+  .replace(/<!--[\s\S]*?(?:-->|$)/g, " ")
+  .replace(/\s+/g, " ");
 
 // Each group names the audit ask / binding rule it pins; every
 // pattern in the group must match or the guard fails naming the
@@ -49,8 +53,9 @@ const CLAUSES = [
     [
       /No PR merges before a Codex\/GPT review comment at the exact head/,
       /a missing or stale-head Codex\/GPT comment holds press/,
-      /Waiver is Khaled only/,
+      /Waiver is Khaled only, named PR and head/,
       /A new head needs a delta Codex\/GPT review on the new head/,
+      /the prior disposition carries only for unchanged findings, named as carried/,
     ],
   ],
   [
@@ -69,6 +74,7 @@ const CLAUSES = [
       /Both fleet reviewers verify the disposition/,
       /a second non-author verifier is still required for the disposition check/,
       /author disposition verified by both fleet reviewers/,
+      /before approving; an approval without that check is invalid \(step 8\)/,
     ],
   ],
   [
@@ -86,6 +92,7 @@ const CLAUSES = [
       /Dark AND light, EN\/AR RTL/,
       /captures inspected, not just attached/,
       /error\/empty\/stale distinct/,
+      /Missing capture = criterion not verified\./,
     ],
   ],
   [
@@ -104,9 +111,14 @@ const CLAUSES = [
     ],
   ],
   [
+    "merge gate conditions",
+    [/Merge only when all hold, re-checked minutes before pressing/],
+  ],
+  [
     "invalid approval and author-never-merges",
     [
-      /\*\*Invalid approval:\*\*/,
+      /\*\*Invalid approval:\*\* a record missing any checklist element/,
+      /is invalid\. The coordinator returns it and the PR does not merge on it/,
       /the author never merges their own PR/,
       /A new head voids prior records/,
     ],
