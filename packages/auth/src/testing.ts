@@ -338,6 +338,8 @@ export function createMemoryAuthStore(deps: {
     seedIdentity(input: {
       identity?: Partial<Identity>;
       identifier: Omit<IdentifierRecord, "id" | "identityId">;
+      /** Further identifiers for the same identity (S3 removal tests). */
+      extraIdentifiers?: Array<Omit<IdentifierRecord, "id" | "identityId">>;
       passwordHash: string | null;
     }) {
       const identity: Identity = {
@@ -346,6 +348,9 @@ export function createMemoryAuthStore(deps: {
       };
       identities.set(identity.id, identity);
       identifiers.push({ id: randomUUID(), identityId: identity.id, ...input.identifier });
+      for (const extra of input.extraIdentifiers ?? []) {
+        identifiers.push({ id: randomUUID(), identityId: identity.id, ...extra });
+      }
       if (input.passwordHash) passwords.set(identity.id, input.passwordHash);
       return identity;
     },
