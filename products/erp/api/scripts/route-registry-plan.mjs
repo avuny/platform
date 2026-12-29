@@ -25,9 +25,16 @@
 // also writes nothing; re-running it is byte-identical
 // (deterministic sort, no timestamps).
 //
+// External factories are listed with their mount point only; the
+// mount point must be the root (delegated: the factory carries its
+// own prefix, unscanned) or inside the owning module's prefix —
+// anything else is refused, there is no override syntax yet.
+// --check additionally exits 1 when the plan drifts from the
+// registry (§4.3 drift failure); plain plan mode exits 0.
+//
 // Usage: node scripts/route-registry-plan.mjs [--dry-run] [--json]
-//        [--root <api-dir>]   (default: this package's directory)
-import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
+//        [--check] [--root <api-dir>]  (default: this package)
+import { lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -42,41 +49,75 @@ const refuse = (reason) => {
   throw new Refusal(reason);
 };
 
-/** Drop // and block comments, keeping string contents intact. */
-function stripComments(source) {
-  let out = "";
+/**
+ * Blank comments and string/template contents to spaces, preserving
+ * length and newlines, so declaration detection (export, createRoute,
+ * app.route, moduleMounts) can never be satisfied by text inside a
+ * string or comment. Values are read from the original source at
+ * the same offsets.
+ */
+function maskNonCode(source) {
+  const chars = [...source];
   let quote = null;
-  for (let i = 0; i < source.length; i += 1) {
-    const ch = source[i];
-    const next = source[i + 1];
+  for (let i = 0; i < chars.length; i += 1) {
+    const ch = chars[i];
+    const next = chars[i + 1];
     if (quote) {
       if (ch === "\\") {
-        out += ch + (next ?? "");
+        chars[i] = " ";
+        if (next !== undefined && next !== "\n") chars[i + 1] = " ";
         i += 1;
         continue;
       }
       if (ch === quote) quote = null;
-      out += ch;
+      if (ch !== "\n") chars[i] = " ";
       continue;
     }
     if (ch === '"' || ch === "'" || ch === "`") {
       quote = ch;
-      out += ch;
+      chars[i] = " ";
       continue;
     }
     if (ch === "/" && next === "/") {
-      while (i < source.length && source[i] !== "\n") i += 1;
+      while (i < chars.length && chars[i] !== "\n") {
+        chars[i] = " ";
+        i += 1;
+      }
+      i -= 1;
       continue;
     }
     if (ch === "/" && next === "*") {
+      chars[i] = " ";
+      chars[i + 1] = " ";
       i += 2;
-      while (i < source.length && !(source[i] === "*" && source[i + 1] === "/")) i += 1;
-      i += 1;
+      while (i < chars.length && !(chars[i] === "*" && chars[i + 1] === "/")) {
+        if (chars[i] !== "\n") chars[i] = " ";
+        i += 1;
+      }
+      if (i < chars.length) {
+        chars[i] = " ";
+        if (i + 1 < chars.length) chars[i + 1] = " ";
+        i += 1;
+      }
       continue;
     }
-    out += ch;
   }
-  return out;
+  return chars.join("");
+}
+
+/** Balanced {...} or [...] slice starting at `open` in masked code. */
+function balancedSlice(masked, open, label) {
+  const openCh = masked[open];
+  const closeCh = openCh === "{" ? "}" : "]";
+  let depth = 0;
+  for (let i = open; i < masked.length; i += 1) {
+    if (masked[i] === openCh) depth += 1;
+    else if (masked[i] === closeCh) {
+      depth -= 1;
+      if (depth === 0) return [open, i + 1];
+    }
+  }
+  refuse(`unparseable source refused: ${label} has an unbalanced ${openCh}`);
 }
 
 /**
@@ -86,14 +127,33 @@ function stripComments(source) {
  * the plan must describe the tree that is actually there.
  */
 function contained(rootReal, path, label) {
-  const stat = lstatSync(path);
-  if (stat.isSymbolicLink()) refuse(`symlink traversal refused: ${label}`);
+  // Every component below the root, no-follow: an intermediate
+  // symlink is refused even when it resolves back inside.
+  const relToRoot = relative(rootReal, path);
+  let cursor = rootReal;
+  for (const part of relToRoot.split(sep).filter(Boolean)) {
+    cursor = join(cursor, part);
+    if (lstatSync(cursor).isSymbolicLink()) {
+      refuse(`symlink traversal refused: ${label}`);
+    }
+  }
   const real = realpathSync(path);
   const rel = relative(rootReal, real);
   if (rel.startsWith(`..${sep}`) || rel === ".." || resolve(real) === resolve(rootReal, "..")) {
     refuse(`path escape refused: ${label} resolves outside the api root`);
   }
   return real;
+}
+
+/** True when the path exists at all, dangling symlink included. */
+function present(path) {
+  try {
+    lstatSync(path);
+    return true;
+  } catch (error) {
+    if (error && error.code === "ENOENT") return false;
+    throw error;
+  }
 }
 
 function readContained(rootReal, path, label) {
@@ -123,26 +183,50 @@ function checkRoutePath(path, label) {
 }
 
 function parseRoutes(source, label) {
-  const clean = stripComments(source);
-  const starts = [...clean.matchAll(/\bcreateRoute\s*\(/g)].map((m) => m.index);
+  const masked = maskNonCode(source);
+  const starts = [...masked.matchAll(/\bcreateRoute\s*\(/g)].map((m) => m.index);
   if (starts.length === 0) {
     refuse(`unparseable route identity refused: ${label} declares no createRoute`);
   }
   return starts.map((start, i) => {
-    const segment = clean.slice(start, starts[i + 1] ?? clean.length);
+    const open = masked.indexOf("{", start);
+    if (open === -1) {
+      refuse(`unparseable route identity refused: ${label} createRoute #${i + 1}`);
+    }
+    const [from, to] = balancedSlice(masked, open, label);
+    const objectMasked = masked.slice(from, to);
+    const object = source.slice(from, to);
+    if (objectMasked.includes("...")) {
+      refuse(
+        `unparseable route identity refused: ${label} createRoute #${i + 1} ` +
+          "uses a spread, so its identity is not statically provable",
+      );
+    }
     const field = (name) => {
-      const match = segment.match(new RegExp(`\\b${name}:\\s*"([^"]*)"`));
-      return match ? match[1] : null;
+      const keys = [...objectMasked.matchAll(new RegExp(`\\b${name}\\s*:`, "g"))];
+      if (keys.length !== 1) {
+        refuse(
+          `unparseable route identity refused: ${label} createRoute #${i + 1} ` +
+            `needs exactly one static ${name}`,
+        );
+      }
+      // The value must be one complete string literal: a following
+      // operator (concatenation, computed value) is a refusal, not
+      // a truncated identity.
+      const match = object
+        .slice(keys[0].index)
+        .match(new RegExp(`^${name}\\s*:\\s*"([^"]*)"\\s*[,}]`));
+      if (!match) {
+        refuse(
+          `unparseable route identity refused: ${label} createRoute #${i + 1} ` +
+            `${name} is not one static string literal`,
+        );
+      }
+      return match[1];
     };
     const method = field("method");
     const path = field("path");
     const operationId = field("operationId");
-    if (!method || !path || !operationId) {
-      refuse(
-        `unparseable route identity refused: ${label} createRoute #${i + 1} ` +
-          "needs static string method, path and operationId",
-      );
-    }
     if (!METHODS.has(method)) {
       refuse(`route method refused: ${label} method ${JSON.stringify(method)}`);
     }
@@ -152,7 +236,7 @@ function parseRoutes(source, label) {
 }
 
 function parseMountExport(source, label) {
-  const clean = stripComments(source);
+  const clean = maskNonCode(source);
   const exported = new Set();
   for (const match of clean.matchAll(/\bexport\s*\{([^}]*)\}/g)) {
     for (const part of match[1].split(",")) {
@@ -174,34 +258,119 @@ function parseMountExport(source, label) {
   return [...exported][0];
 }
 
-function parseExternalMounts(source, label) {
-  const clean = stripComments(source);
+function parseExternalMounts(source, label, moduleName) {
+  const masked = maskNonCode(source);
+  const calls = [...masked.matchAll(/\b([A-Za-z_$][\w$]*)\.route\s*\(/g)];
   const mounts = [];
-  for (const match of clean.matchAll(
-    /\bapp\.route\(\s*"([^"]*)"\s*,\s*([A-Za-z_$][\w$]*)\s*\(/g,
-  )) {
+  for (const call of calls) {
+    if (call[1] !== "app") {
+      refuse(
+        `unparseable external mount refused: ${label} mounts via ${call[1]}.route, ` +
+          "only app.route mounts are statically provable",
+      );
+    }
+    const match = source
+      .slice(call.index)
+      .match(/^app\.route\(\s*"([^"]*)"\s*,\s*([A-Za-z_$][\w$]*)\s*\(/);
+    if (!match) {
+      refuse(
+        `unparseable external mount refused: ${label} app.route call ` +
+          "has no static mount path and factory identity",
+      );
+    }
     checkRoutePath(match[1], label);
-    mounts.push({ mountPath: match[1], factory: match[2] });
+    const mountPath = match[1];
+    const ownership =
+      mountPath === "/"
+        ? "delegated-root"
+        : mountPath === `/${moduleName}` ||
+            mountPath.startsWith(`/${moduleName}/`)
+          ? "owned-prefix"
+          : null;
+    if (!ownership) {
+      refuse(
+        `external mount ownership refused: ${label} mounts ${match[2]} at ` +
+          `${JSON.stringify(mountPath)}, outside the ${moduleName} owned prefix ` +
+          "and no override reason is recorded",
+      );
+    }
+    mounts.push({ mountPath, factory: match[2], ownership });
   }
   return mounts;
 }
 
-function parseRegistry(source) {
-  const clean = stripComments(source);
-  const entries = [];
-  for (const match of clean.matchAll(
-    /\{\s*name:\s*"([^"]+)",\s*mount:\s*([A-Za-z_$][\w$]*)\s*\}/g,
-  )) {
-    entries.push({ name: match[1], mount: match[2] });
+function parseRegistry(source, label) {
+  const masked = maskNonCode(source);
+  const decl = masked.match(/\bmoduleMounts\b[^=]*=/);
+  if (!decl) {
+    refuse(`unparseable registry refused: ${label} declares no moduleMounts array`);
   }
-  return entries;
+  const open = masked.indexOf("[", decl.index);
+  if (open === -1) {
+    refuse(`unparseable registry refused: ${label} moduleMounts is not an array`);
+  }
+  const [from, to] = balancedSlice(masked, open, label);
+  const arrayMasked = masked.slice(from, to);
+  const array = source.slice(from, to);
+  const entries = [];
+  let depth = 0;
+  let entryStart = -1;
+  for (let i = 0; i < arrayMasked.length; i += 1) {
+    const ch = arrayMasked[i];
+    if (ch === "{" || ch === "[") {
+      if (depth === 1 && ch === "{") entryStart = i;
+      depth += 1;
+    } else if (ch === "}" || ch === "]") {
+      depth -= 1;
+      if (depth === 1 && ch === "}" && entryStart !== -1) {
+        entries.push([entryStart, i + 1]);
+        entryStart = -1;
+      }
+    }
+  }
+  // Anything at array top level that is not an entry object, a
+  // comma or whitespace (a spread, a variable, a call) is refused
+  // rather than silently dropped.
+  const residue = [...arrayMasked]
+    .map((ch, i) => (entries.some(([a, b]) => i >= a && i < b) ? " " : ch))
+    .join("")
+    .replace(/[\[\],\s]/g, "");
+  if (residue !== "") {
+    refuse(
+      `unparseable registry refused: ${label} moduleMounts contains ` +
+        "an entry that is not a static { name, mount } object",
+    );
+  }
+  return entries.map(([a, b], i) => {
+    const entryMasked = arrayMasked.slice(a, b);
+    const entry = array.slice(a, b);
+    if (entryMasked.includes("...")) {
+      refuse(`unparseable registry refused: ${label} entry #${i + 1} uses a spread`);
+    }
+    const keys = [...entryMasked.matchAll(/\b([A-Za-z_$][\w$]*)\s*:/g)].map((m) => m[1]);
+    if (keys.sort().join(",") !== "mount,name") {
+      refuse(
+        `unparseable registry refused: ${label} entry #${i + 1} ` +
+          "must have exactly static name and mount keys",
+      );
+    }
+    const name = entry.match(/\bname\s*:\s*"([^"]+)"\s*[,}]/);
+    const mount = entry.match(/\bmount\s*:\s*([A-Za-z_$][\w$]*)\s*[,}]/);
+    if (!name || !mount) {
+      refuse(
+        `unparseable registry refused: ${label} entry #${i + 1} ` +
+          "name must be one static string and mount one identifier",
+      );
+    }
+    return { name: name[1], mount: mount[1] };
+  });
 }
 
 export function planRouteRegistry(apiRoot) {
-  if (!existsSync(apiRoot)) refuse(`api root not found: ${apiRoot}`);
+  if (!present(apiRoot)) refuse(`api root not found: ${apiRoot}`);
   const rootReal = realpathSync(apiRoot);
   const modulesDir = join(rootReal, "src", "modules");
-  if (!existsSync(modulesDir)) {
+  if (!present(modulesDir)) {
     refuse(`module tree not found: ${join("src", "modules")} under ${apiRoot}`);
   }
   contained(rootReal, modulesDir, "src/modules");
@@ -239,40 +408,50 @@ export function planRouteRegistry(apiRoot) {
     const moduleDir = join(modulesDir, name);
     contained(rootReal, moduleDir, `src/modules/${name}`);
     const indexPath = join(moduleDir, "index.ts");
-    if (!existsSync(indexPath)) {
+    if (!present(indexPath)) {
       refuse(`missing module entry refused: src/modules/${name}/index.ts`);
     }
     const mount = parseMountExport(
       readContained(rootReal, indexPath, `src/modules/${name}/index.ts`),
       `src/modules/${name}/index.ts`,
     );
-    if (mountExports.has(mount)) {
+    if (mountExports.has(mount.toLowerCase())) {
       refuse(
-        `duplicate mount identity refused: ${mount} is exported by both ` +
-          `${mountExports.get(mount)} and ${name}`,
+        `duplicate mount identity refused: ${mount} collides under ` +
+          `case-folding with the mount exported by ${mountExports.get(mount.toLowerCase())}`,
       );
     }
-    mountExports.set(mount, name);
+    mountExports.set(mount.toLowerCase(), name);
 
     const routesDir = join(moduleDir, "hono-routes");
     const routes = [];
     let externalMounts = [];
-    if (existsSync(routesDir)) {
+    if (!present(routesDir)) {
+      refuse(
+        `missing route tree refused: src/modules/${name}/hono-routes ` +
+          "is required by the module shape",
+      );
+    }
+    {
       contained(rootReal, routesDir, `src/modules/${name}/hono-routes`);
       const routeIndex = join(routesDir, "index.ts");
-      if (existsSync(routeIndex)) {
+      if (!present(routeIndex)) {
+        refuse(`missing route tree refused: src/modules/${name}/hono-routes/index.ts`);
+      }
+      {
         externalMounts = parseExternalMounts(
           readContained(rootReal, routeIndex, `src/modules/${name}/hono-routes/index.ts`),
           `src/modules/${name}/hono-routes/index.ts`,
+          name,
         );
         for (const external of externalMounts) {
-          if (externalFactories.has(external.factory)) {
+          if (externalFactories.has(external.factory.toLowerCase())) {
             refuse(
-              `duplicate external mount identity refused: ${external.factory} is mounted by both ` +
-                `${externalFactories.get(external.factory)} and ${name}`,
+              `duplicate external mount identity refused: ${external.factory} collides ` +
+                `under case-folding with a factory mounted by ${externalFactories.get(external.factory.toLowerCase())}`,
             );
           }
-          externalFactories.set(external.factory, name);
+          externalFactories.set(external.factory.toLowerCase(), name);
         }
       }
       const routeFiles = readdirSync(routesDir, { withFileTypes: true })
@@ -291,12 +470,13 @@ export function planRouteRegistry(apiRoot) {
         foldedFiles.set(folded, file);
         const label = `src/modules/${name}/hono-routes/${file}`;
         for (const route of parseRoutes(readContained(rootReal, join(routesDir, file), label), label)) {
-          if (operationIds.has(route.operationId)) {
+          if (operationIds.has(route.operationId.toLowerCase())) {
             refuse(
-              `duplicate operationId refused: ${route.operationId} in ${operationIds.get(route.operationId)} and ${label}`,
+              `duplicate operationId refused: ${route.operationId} in ` +
+                `${operationIds.get(route.operationId.toLowerCase())} and ${label} (case-folded)`,
             );
           }
-          operationIds.set(route.operationId, label);
+          operationIds.set(route.operationId.toLowerCase(), label);
           const methodPath = `${route.method} ${route.path}`;
           if (methodPaths.has(methodPath)) {
             refuse(
@@ -317,20 +497,26 @@ export function planRouteRegistry(apiRoot) {
 
   // Diff the plan against the existing hand-written registry.
   const registryPath = join(modulesDir, "index.ts");
-  const existing = existsSync(registryPath)
-    ? parseRegistry(readContained(rootReal, registryPath, "src/modules/index.ts"))
+  const existing = present(registryPath)
+    ? parseRegistry(
+        readContained(rootReal, registryPath, "src/modules/index.ts"),
+        "src/modules/index.ts",
+      )
     : [];
   const existingByName = new Map();
   for (const entry of existing) {
-    if (existingByName.has(entry.name)) {
-      refuse(`duplicate registry identity refused: ${entry.name} appears twice in src/modules/index.ts`);
+    if (existingByName.has(entry.name.toLowerCase())) {
+      refuse(
+        `duplicate registry identity refused: ${entry.name} collides under ` +
+          "case-folding in src/modules/index.ts",
+      );
     }
-    existingByName.set(entry.name, entry);
+    existingByName.set(entry.name.toLowerCase(), entry);
   }
-  const plannedNames = new Set(modules.map((m) => m.name));
+  const plannedNames = new Set(modules.map((m) => m.name.toLowerCase()));
   const actions = [];
   for (const mod of modules) {
-    const current = existingByName.get(mod.name);
+    const current = existingByName.get(mod.name.toLowerCase());
     if (!current) actions.push({ action: "would-add", name: mod.name, mount: mod.mount });
     else if (current.mount !== mod.mount) {
       actions.push({
@@ -342,7 +528,7 @@ export function planRouteRegistry(apiRoot) {
     } else actions.push({ action: "keep", name: mod.name, mount: mod.mount });
   }
   for (const entry of existing) {
-    if (!plannedNames.has(entry.name)) {
+    if (!plannedNames.has(entry.name.toLowerCase())) {
       actions.push({ action: "would-remove", name: entry.name, mount: entry.mount });
     }
   }
@@ -368,7 +554,7 @@ function renderText(plan) {
     }
     for (const external of mod.externalMounts) {
       lines.push(
-        `  external ${external.factory} mounted at ${external.mountPath} (routes not local *.route.ts; listed, not scanned)`,
+        `  external ${external.factory} mounted at ${external.mountPath} (${external.ownership}; factory routes not local *.route.ts, listed, not scanned)`,
       );
     }
   }
@@ -384,10 +570,12 @@ function renderText(plan) {
 function main(argv) {
   let root = join(dirname(fileURLToPath(import.meta.url)), "..");
   let json = false;
+  let check = false;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--dry-run" || arg === "--plan") continue;
     else if (arg === "--json") json = true;
+    else if (arg === "--check") check = true;
     else if (arg === "--root") {
       i += 1;
       if (!argv[i]) refuse("--root needs a directory argument");
@@ -403,6 +591,10 @@ function main(argv) {
   }
   const plan = planRouteRegistry(root);
   process.stdout.write(json ? `${JSON.stringify(plan, null, 2)}\n` : renderText(plan));
+  if (check && !plan.inSync) {
+    process.stderr.write("drift: registry plan is not in sync (--check)\n");
+    process.exit(1);
+  }
 }
 
 const invokedAsScript =

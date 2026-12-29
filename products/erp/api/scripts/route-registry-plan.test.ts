@@ -10,9 +10,11 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
@@ -32,7 +34,7 @@ interface PlanModule {
   name: string;
   mount: string;
   routes: { method: string; path: string; operationId: string }[];
-  externalMounts: { mountPath: string; factory: string }[];
+  externalMounts: { mountPath: string; factory: string; ownership: string }[];
 }
 interface Plan {
   mode: string;
@@ -89,7 +91,7 @@ describe("route-registry plan (dry-run only)", () => {
       "get /billing/invoices/:invoiceId getInvoice",
     ]);
     expect(plan.modules[0]?.externalMounts).toEqual([
-      { mountPath: "/", factory: "createAuthRoutes" },
+      { mountPath: "/", factory: "createAuthRoutes", ownership: "delegated-root" },
     ]);
     expect(snapshot(root)).toBe(before);
   });
@@ -167,14 +169,146 @@ describe("route-registry plan (dry-run only)", () => {
       cpSync(routeFile, outside);
       rmSync(routeFile);
       symlinkSync(outside, routeFile);
-      const before = snapshot(root);
+      const before = snapshot(tmp);
       const r = run(root);
       expect(r.status, r.stdout).toBe(2);
       expect(r.stderr).toMatch(/symlink traversal refused/);
-      expect(snapshot(root)).toBe(before);
+      expect(snapshot(tmp)).toBe(before);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
+  });
+
+// Gate 8200334319 cure proof: every adversarial source form the
+  // gate named is refused fail-closed, built by mutating the valid
+  // fixture so no extra fixture trees are committed.
+  const mutations: [string, (root: string, tmp: string) => void, RegExp][] = [
+    [
+      "concatenated route path",
+      (root) => mutate(root, "src/modules/auth/hono-routes/get-me.route.ts",
+        (src) => src.replace('path: "/auth/me"', 'path: "/auth" + "/me"')),
+      /not one static string/,
+    ],
+    [
+      "spread overriding route identity",
+      (root) => mutate(root, "src/modules/auth/hono-routes/get-me.route.ts",
+        (src) => src.replace('operationId: "getMe"', 'operationId: "getMe", ...overrides')),
+      /spread/,
+    ],
+    [
+      "duplicate route field",
+      (root) => mutate(root, "src/modules/auth/hono-routes/get-me.route.ts",
+        (src) => src.replace('path: "/auth/me"', 'path: "/auth/me", path: "/admin"')),
+      /exactly one static path/,
+    ],
+    [
+      "string-only mount export",
+      (root) => mutate(root, "src/modules/auth/index.ts",
+        () => 'export const label = "export { mountAuthModuleRoutes }";\n'),
+      /missing mount export/,
+    ],
+    [
+      "aliased app.route prefix",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps))',
+          'const prefix = "/";\n  app.route(prefix, createAuthRoutes(deps))')),
+      /unparseable external mount/,
+    ],
+    [
+      "variable-backed registry name",
+      (root) => mutate(root, "src/modules/index.ts",
+        (src) => src.replace('name: "auth"', "name: legacyName")),
+      /unparseable registry/,
+    ],
+    [
+      "case-fold operationId collision",
+      (root) => mutate(root, "src/modules/billing/hono-routes/list-invoices.route.ts",
+        (src) => src.replace(/operationId: "[^"]*"/, 'operationId: "GETME"')),
+      /duplicate operationId/,
+    ],
+    [
+      "case-fold registry collision",
+      (root) => mutate(root, "src/modules/index.ts",
+        (src) => src.replace('name: "billing"', 'name: "AUTH"')),
+      /duplicate registry identity/,
+    ],
+    [
+      "missing hono-routes tree",
+      (root) => rmSync(join(root, "src/modules/billing/hono-routes"), { recursive: true }),
+      /missing route tree/,
+    ],
+    [
+      "dangling hono-routes symlink",
+      (root, tmp) => {
+        rmSync(join(root, "src/modules/billing/hono-routes"), { recursive: true });
+        symlinkSync(join(tmp, "nope"), join(root, "src/modules/billing/hono-routes"));
+      },
+      /symlink traversal/,
+    ],
+    [
+      "ancestor src symlink",
+      (root) => {
+        renameSync(join(root, "src"), join(root, "real-src"));
+        symlinkSync(join(root, "real-src"), join(root, "src"));
+      },
+      /symlink traversal/,
+    ],
+    [
+      "external mount outside owned prefix",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/",', 'app.route("/admin",')),
+      /ownership refused/,
+    ],
+  ];
+
+  function mutate(root: string, rel: string, fn: (src: string) => string): void {
+    const path = join(root, rel);
+    writeFileSync(path, fn(readFileSync(path, "utf8")));
+  }
+
+  for (const [name, apply, pattern] of mutations) {
+    it(`gate cure refusal exits 2 with zero writes: ${name}`, () => {
+      const tmp = mkdtempSync(join(tmpdir(), "route-registry-plan-"));
+      try {
+        const root = join(tmp, "api");
+        cpSync(fixture("valid-two-modules"), root, { recursive: true });
+        apply(root, tmp);
+        const before = snapshot(tmp);
+        const r = run(root);
+        expect(r.status, r.stdout).toBe(2);
+        expect(r.stderr).toMatch(pattern);
+        expect(snapshot(tmp)).toBe(before);
+      } finally {
+        rmSync(tmp, { recursive: true, force: true });
+      }
+    });
+  }
+
+  it("registry entry key order and trailing comma still plan in sync", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "route-registry-plan-"));
+    try {
+      const root = join(tmp, "api");
+      cpSync(fixture("valid-two-modules"), root, { recursive: true });
+      mutate(root, "src/modules/index.ts", (src) =>
+        src.replace(
+          '{ name: "auth", mount: mountAuthModuleRoutes }',
+          '{ mount: mountAuthModuleRoutes, name: "auth", }',
+        ),
+      );
+      const r = run(root, ["--json", "--check"]);
+      expect(r.status, r.stderr).toBe(0);
+      expect(planOf(r.stdout).inSync).toBe(true);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("--check exits 1 on registry drift, plan mode still exits 0", () => {
+    const root = fixture("drift-registry");
+    expect(run(root).status).toBe(0);
+    const checked = run(root, ["--check"]);
+    expect(checked.status).toBe(1);
+    expect(checked.stderr).toMatch(/drift/);
   });
 
   it("--apply and --write are refused: no write path before Q14 design", () => {
