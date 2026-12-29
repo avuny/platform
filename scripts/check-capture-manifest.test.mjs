@@ -8,6 +8,8 @@
 // (the build is a prerequisite: the CLI imports the package's dist).
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -70,6 +72,45 @@ test("a manifest that is not an object with entries fails structurally", () => {
   const r = run("null.json");
   assert.equal(r.status, 1);
   assert.match(r.stderr, /not an object with an entries array/);
+});
+
+// The pinned matrix path is fixed, so a malformed matrix is exercised by
+// copying the CLI next to a throwaway fixtures tree. This adds no override
+// channel to the shipped script: the copy is the test's, and the real path is
+// still the only one the real CLI reads.
+const withPinnedMatrix = (matrixSource, runWith) => {
+  const root = mkdtempSync(join(tmpdir(), "capture-matrix-"));
+  mkdirSync(join(root, "fixtures", "capture-manifest"), { recursive: true });
+  copyFileSync(guard, join(root, "check-capture-manifest.mjs"));
+  writeFileSync(join(root, "fixtures", "capture-manifest", "matrix.json"), matrixSource);
+  return runWith(join(root, "check-capture-manifest.mjs"));
+};
+
+test("a pinned matrix that is null fails structurally, not with a stack trace", () => {
+  const r = withPinnedMatrix("null", (script) =>
+    spawnSync(process.execPath, [script, fixture("complete.json"), HEAD], { encoding: "utf8" }),
+  );
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /the pinned matrix is not a JSON object/);
+  assert.doesNotMatch(r.stderr, /TypeError/);
+});
+
+test("a pinned matrix without a requiredFiles array fails structurally", () => {
+  const r = withPinnedMatrix('{"requiredFiles":"nope"}', (script) =>
+    spawnSync(process.execPath, [script, fixture("complete.json"), HEAD], { encoding: "utf8" }),
+  );
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /has no requiredFiles array/);
+});
+
+test("a pinned matrix that repeats a cell name fails instead of overstating coverage", () => {
+  const matrix = JSON.parse(readFileSync(fixture("matrix.json"), "utf8"));
+  const repeated = { requiredFiles: [matrix.requiredFiles[0], matrix.requiredFiles[0]] };
+  const r = withPinnedMatrix(JSON.stringify(repeated), (script) =>
+    spawnSync(process.execPath, [script, fixture("complete.json"), HEAD], { encoding: "utf8" }),
+  );
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /repeats 1 cell name\(s\)/);
 });
 
 test("an implausible byte count fails", () => {
