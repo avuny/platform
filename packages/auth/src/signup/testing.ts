@@ -89,6 +89,27 @@ export function createMemorySignUpStore(deps: {
         return { kind: "duplicate" };
       }
 
+      // The refresh-token hash is unique in Postgres
+      // (`auth_refresh_tokens_token_hash_uidx`), and a conflict there
+      // is not the duplicate-identifier case: the drizzle redeem only
+      // catches DuplicateIdentifier, so the insert error propagates
+      // and the whole transaction rolls back, proof consume included.
+      // Mirror that: throw, no account writes, proof unconsumed.
+      // Checked after the identifier duplicate above because Postgres
+      // reaches the identifier insert first and would report the
+      // duplicate instead.
+      if (
+        [...refreshTokens.values()].some(
+          (t) => t.tokenHash === account.refreshTokenHash,
+        )
+      ) {
+        row.consumedAt = null;
+        throw new Error(
+          'duplicate key value violates unique constraint ' +
+            '"auth_refresh_tokens_token_hash_uidx"',
+        );
+      }
+
       const identity: Identity = {
         id: randomUUID(), status: "active", securityVersion: 1,
         lastSignInAt: now, lastActiveAt: now, deletedAt: null,
