@@ -1,5 +1,6 @@
 import { createFetchMutator } from "@avuny/api-client/mutator";
 import { i18next } from "../i18n/index.js";
+import { withRefreshLock } from "./refresh-lock.js";
 import { getAccessToken, setAccessToken } from "./session.js";
 
 // Host wiring for the generated erp/api client (issue #50): the
@@ -18,7 +19,13 @@ import { getAccessToken, setAccessToken } from "./session.js";
 // refresh is the httpOnly cookie (never read here) plus the
 // X-Requested-With CSRF header the api requires on the cookie
 // path; the response carries only the new access token.
-const refreshSession = async (): Promise<boolean> => {
+// Serialized across tabs via Web Locks (auth plan section 4.3):
+// same-tab single-flight is the kit mutator; this lock stops two
+// tabs presenting the same refresh cookie simultaneously.
+const refreshSession = (): Promise<boolean> =>
+  withRefreshLock(refreshSessionOnce);
+
+const refreshSessionOnce = async (): Promise<boolean> => {
   try {
     const response = await fetch("/api/auth/refresh", {
       method: "POST",

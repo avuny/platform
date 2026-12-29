@@ -1,0 +1,23 @@
+// Cross-tab refresh serialization (issue #50, auth plan section
+// 4.3): the kit mutator single-flights refresh within one tab,
+// but two tabs can still present the same refresh cookie at the
+// same time, and rotation/reuse rules can then revoke the
+// session. The Web Locks API serializes across tabs of the same
+// origin: the second tab waits, then refreshes with the cookie
+// the first tab rotated to, never the retired one. Where Web
+// Locks is unavailable the refresh runs directly (same-tab
+// single-flight still applies); that fallback is a named limit,
+// not silent cross-tab safety.
+export interface RefreshLockManager {
+  request<T>(name: string, callback: () => Promise<T>): Promise<T>;
+}
+
+export const REFRESH_LOCK_NAME = "avuny-session-refresh";
+
+export const withRefreshLock = async <T>(
+  run: () => Promise<T>,
+  locks: RefreshLockManager | undefined = globalThis.navigator?.locks,
+): Promise<T> => {
+  if (!locks) return run();
+  return locks.request(REFRESH_LOCK_NAME, run);
+};
