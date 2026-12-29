@@ -171,7 +171,9 @@ export function createFetchMutator(options: FetchMutatorOptions) {
       }
     };
 
-    let { response, token: attemptedToken } = await attempt();
+    const firstAttempt = await attempt();
+    let { response } = firstAttempt;
+    const attemptedToken = firstAttempt.token;
 
     if (
       response.status === 401 &&
