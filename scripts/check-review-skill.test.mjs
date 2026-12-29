@@ -413,3 +413,33 @@ for (const [name, clause, weakening, group] of [
     assert.match(r.stderr, group);
   });
 }
+
+// Gate 8201129071, finding 1: the weakening scan inspected only
+// the first occurrence of each clause, so retaining the original
+// and appending a second occurrence more than 200 characters
+// later, carrying a weakening suffix that no direct-reversal
+// pattern catches ("may be skipped" / "may be omitted"), passed
+// green. Every occurrence is now scanned; each distant duplicate
+// below must go red as weakened, naming its precise group.
+for (const [name, clause, weakening, group] of [
+  [
+    "gate duplicated far later, then made skippable",
+    "No PR merges before a Codex/GPT review comment at the exact head",
+    ". This step may be skipped.",
+    /weakened binding clause \[binding exact-head Codex\/GPT gate\]/,
+  ],
+  [
+    "disposition duplicated far later, then made omittable",
+    "Author disposition per finding",
+    " — this disposition may be omitted.",
+    /weakened binding clause \[author disposition per finding\]/,
+  ],
+]) {
+  test(`distant duplicate clause with weakening suffix fails: ${name}`, () => {
+    const filler = " Unrelated filler sentence for spacing.".repeat(10);
+    assert.ok(filler.length > 200);
+    const r = run(mutated(clause, clause + filler + " " + clause + weakening));
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, group);
+  });
+}

@@ -356,10 +356,12 @@ for (const [group, groupPatterns] of CLAUSES) {
 // weakens it while every substring above still matches, and the
 // same held for clauses outside the original high-risk subset
 // (a missing capture "may still count as verification" passed).
-// So for EVERY pinned clause, the 200 characters after the match
-// (same sentence or the next one) must carry no weakening
-// qualification, and direct reversals are rejected anywhere in
-// the file. The phrases are specific enough that the live text
+// So for EVERY occurrence of EVERY pinned clause (gate
+// 8201129071, head 14040396: scanning only the first match let a
+// later duplicate carry "this step may be skipped" unchecked),
+// the 200 characters after the match (same sentence or the next
+// one) must carry no weakening qualification, and direct
+// reversals are rejected anywhere in the file. The phrases are specific enough that the live text
 // passes: "skipped advisory review" and "advisory only" for
 // non-Codex reviews, "Codex/GPT need not approve", and "unless a
 // finding conflicts" are legitimate qualifications of other
@@ -388,12 +390,19 @@ const REVERSALS = [
 ];
 for (const [group, groupPatterns] of CLAUSES) {
   for (const clause of groupPatterns) {
-    const match = text.match(clause);
-    if (!match) continue; // already reported missing above
-    const window = text.slice(match.index + match[0].length, match.index + match[0].length + 200);
-    for (const weakening of WEAKENING) {
-      if (weakening.test(window))
-        errors.push(`${file}: weakened binding clause [${group}]: ${weakening} after ${clause}`);
+    // Every occurrence, not text.match()'s first result: a later
+    // duplicate of a pinned clause is live text too, and its
+    // suffix must be scanned wherever it sits in the file.
+    const everyOccurrence = new RegExp(
+      clause.source,
+      clause.flags.includes("g") ? clause.flags : clause.flags + "g",
+    );
+    for (const match of text.matchAll(everyOccurrence)) {
+      const window = text.slice(match.index + match[0].length, match.index + match[0].length + 200);
+      for (const weakening of WEAKENING) {
+        if (weakening.test(window))
+          errors.push(`${file}: weakened binding clause [${group}]: ${weakening} after ${clause}`);
+      }
     }
   }
 }
