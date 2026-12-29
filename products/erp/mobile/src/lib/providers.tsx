@@ -24,6 +24,7 @@ import {
   type ThemeMode,
 } from "./theme";
 import type { Locale } from "@avuny/i18n";
+import { commitPreference } from "./preference";
 
 // Provider order (issue #36): query -> i18n -> theme -> adapters ->
 // router. Cross-cutting client state is providers only, no global
@@ -85,9 +86,10 @@ const LanguageProvider = ({ children }: { children: ReactNode }) => {
   // The Arabic cells failed exactly that way (run 52176470337): the tap
   // landed, the copy switched, and after the relaunch the app was English.
   const setLocale = useCallback((next: Locale) => {
-    void SecureStore.setItemAsync(languageStorageKey, next)
-      .catch(() => undefined)
-      .then(() => setLocaleState(next));
+    void commitPreference(
+      () => SecureStore.setItemAsync(languageStorageKey, next),
+      () => setLocaleState(next),
+    );
   }, []);
 
   useEffect(() => {
@@ -127,9 +129,9 @@ const ThemeProvider = ({ children }: { children: ReactNode }) => {
   }, []);
 
   const setMode = useCallback((next: ThemeMode) => {
-    setModeState(next);
-    void SecureStore.setItemAsync(themeStorageKey, next).catch(
-      () => undefined,
+    void commitPreference(
+      () => SecureStore.setItemAsync(themeStorageKey, next),
+      () => setModeState(next),
     );
   }, []);
 
