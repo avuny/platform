@@ -55,7 +55,7 @@ merges.
   with #175 above, so "proven" means both, not a running
   deployment.
 - **Merge log:** 27 on 26 Dec; twenty-six on 27 Dec; thirteen to
-  10:10 on 28 Dec; **seven on 29 Dec to 13:45 EET** (#312, #328,
+  10:10 on 28 Dec; **seven on 29 Dec to 14:21 EET** (#312, #328,
   #330, #331, #335, #338, #340), counted on `dev`'s first-parent
   line in EET, not from a search index. This seat's: #248
   `dcbff25f`, #265 `046e82c4`, #268 `75c29175`, #271 `365f4003`.
@@ -80,7 +80,7 @@ give; #179 `95fd8e1b` (032), as the row above; draft #246 `80571d8a`
 (037), Gate G0-held and dirty against `dev`, restacked the cycle Gate
 G0 rules or closed.
 Closures 27 Dec: #228, #232, #163, #162, #174; 28 Dec at that pass:
-none. **Closures 29 Dec to 13:45 EET: six** — #311 (00:17), #327
+none. **Closures 29 Dec to 14:21 EET: six** — #311 (00:17), #327
 (01:24), #329 (02:17), #306 (05:26), #334 (10:32), #339 (13:24), each
 read live and closed on merged evidence rather than on a merge alone.
 `dev` went red at `6f3e1fb6` (Postgres, jobs truncate interleaving) and
