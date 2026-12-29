@@ -17,9 +17,30 @@ let cachedAccessToken: string | null = null;
 
 export const getCachedAccessToken = (): string | null => cachedAccessToken;
 
+export const clearSession = async (): Promise<void> => {
+  // Attempt both deletes even if the first fails, so a partial
+  // session never survives a clear.
+  const results = await Promise.allSettled([
+    SecureStore.deleteItemAsync(accessTokenKey),
+    SecureStore.deleteItemAsync(refreshTokenKey),
+  ]);
+  cachedAccessToken = null;
+  const failed = results.find(
+    (result): result is PromiseRejectedResult => result.status === "rejected",
+  );
+  if (failed) throw failed.reason;
+};
+
 export const saveSession = async (tokens: SessionTokens): Promise<void> => {
-  await SecureStore.setItemAsync(accessTokenKey, tokens.accessToken);
-  await SecureStore.setItemAsync(refreshTokenKey, tokens.refreshToken);
+  try {
+    await SecureStore.setItemAsync(accessTokenKey, tokens.accessToken);
+    await SecureStore.setItemAsync(refreshTokenKey, tokens.refreshToken);
+  } catch (error) {
+    // Atomic from the app's perspective: a partial write must never
+    // restore as a session, so clear both keys before rethrowing.
+    await clearSession().catch(() => undefined);
+    throw error;
+  }
   cachedAccessToken = tokens.accessToken;
 };
 
@@ -28,14 +49,23 @@ export const readAccessToken = async (): Promise<string | null> => {
   return cachedAccessToken;
 };
 
-export const clearSession = async (): Promise<void> => {
-  await SecureStore.deleteItemAsync(accessTokenKey);
-  await SecureStore.deleteItemAsync(refreshTokenKey);
-  cachedAccessToken = null;
+export const hasSession = async (): Promise<boolean> => {
+  const [accessToken, refreshToken] = await Promise.all([
+    SecureStore.getItemAsync(accessTokenKey),
+    SecureStore.getItemAsync(refreshTokenKey),
+  ]);
+  if (accessToken === null || refreshToken === null) {
+    // A lone token is an incomplete, unrecoverable session: clear
+    // the partial state instead of entering the authenticated shell.
+    if (accessToken !== null || refreshToken !== null) {
+      await clearSession().catch(() => undefined);
+    }
+    cachedAccessToken = null;
+    return false;
+  }
+  cachedAccessToken = accessToken;
+  return true;
 };
-
-export const hasSession = async (): Promise<boolean> =>
-  (await readAccessToken()) !== null;
 
 // Boot guard decision (pure, tested): a restored session opens the
 // tabs shell, no session opens the auth shell. Token validity is

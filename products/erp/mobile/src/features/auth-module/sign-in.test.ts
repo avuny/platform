@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as SecureStore from "expo-secure-store";
 import { signIn as signInRequest } from "../../api/index";
 import {
   clearSession,
@@ -146,5 +147,26 @@ describe("session hydration + boot guard", () => {
     await expect(hasSession()).resolves.toBe(true);
     expect(getCachedAccessToken()).toBe("access-9");
     expect(initialRouteForSession(true)).toBe("/(tabs)");
+  });
+
+  it("rejects an access-only partial session and clears it", async () => {
+    secureStore.set("erp-mobile.access-token", "access-only");
+    await expect(hasSession()).resolves.toBe(false);
+    expect(secureStore.size).toBe(0);
+    expect(getCachedAccessToken()).toBeNull();
+  });
+
+  it("clears both tokens when the refresh-token write fails", async () => {
+    const setItem = vi.mocked(SecureStore.setItemAsync);
+    setItem.mockImplementationOnce(async (key: string, value: string) => {
+      secureStore.set(key, value);
+    });
+    setItem.mockRejectedValueOnce(new Error("secure store write failed"));
+    await expect(
+      saveSession({ accessToken: "access-10", refreshToken: "refresh-10" }),
+    ).rejects.toThrow("secure store write failed");
+    expect(secureStore.size).toBe(0);
+    expect(getCachedAccessToken()).toBeNull();
+    await expect(hasSession()).resolves.toBe(false);
   });
 });
