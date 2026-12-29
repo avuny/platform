@@ -15,7 +15,7 @@ pass re-dated them to `35c11653` with all twenty-four; the
 28 Dec 10:10 midday pass re-dates them to `1b3eeb34` with
 thirteen on 28 Dec, so that each pass's own press is counted by
 the next one rather than left out; the 29 Dec 13:45 pass re-dates
-them to `ae26681f`, with five merges and six closures on the day.
+them to `ae26681f`, with seven merges and six closures on the day.
 Git history holds the rest.
 **Live state is Fleet Sync issue #226 and the PR list; this file
 is a dated cache, never authority.** (#6 is frozen at 2,482
@@ -26,10 +26,9 @@ labels; newest #226 comments for assignments and blockers.
 
 ## Open PR queue (as at the 29 Dec 13:45 pass)
 
-Only the PRs known at snapshot time are listed, and the number
-changes with every merge and press: read the live queue on #226
-and the PR list. A queue pasted into a dated file is stale before
-it merges, which is why this section carries its date.
+Only the PRs known at snapshot time are listed; the number
+changes with every merge, so read the live queue on #226. A queue
+pasted into a dated file is stale before it merges.
 
 - #179 erp-mobile fresh base host (032, #36) **`95fd8e1b`**,
   ready/clean/green vs `dev`, captures artifact 18125130058 with its
@@ -39,10 +38,9 @@ it merges, which is why this section carries its date.
   root package home is requested and not granted, the two capture
   workflows are unauthorised. **Press is held on Khaled's three
   yes/no items**, not on a capture route; the 26 Dec records at
-  `6f67e9e3` and `c2372939` are void by head moves. Codex was a
-  press condition 09:37-13:47 EET on 26 Dec and Khaled dropped it
-  then, so Codex and external reviews are advisory only: no seat
-  (8112713495).
+  `6f67e9e3` and `c2372939` are void by head moves. The Codex/GPT
+  comment is a gate at the exact head (28 Dec ruling), and on a
+  bot-authored PR CodeRabbit reviews nothing: no seat (8112713495).
 - #175 env/entry (020, #162) merged 08:32 EET at `dd4c0fa8` →
   `3545a5a7`, dual APPROVED 033 + 005, non-author press by 033;
   #162 closed 08:54 EET on merged evidence.
@@ -56,12 +54,12 @@ it merges, which is why this section carries its date.
   drizzle stores, audit row) and the deployable entry leg landed
   with #175 above, so "proven" means both, not a running
   deployment.
-- **Merge log, 26-28 Dec:** 27 merges on 26 Dec; twenty-six on 27
-  Dec; thirteen to 10:10 on 28 Dec. This seat's: #248 `dcbff25f`,
-  #265 `046e82c4`, #268 `75c29175`, #271 `365f4003`. Presses on 27
-  Dec, read from `merged_by`: 005 fourteen, 033 nine, 025 three,
-  every one non-author on dual APPROVED records with green CI at
-  the pressed head. Per-PR SHAs live in git history.
+- **Merge log:** 27 on 26 Dec; twenty-six on 27 Dec; thirteen to
+  10:10 on 28 Dec; **seven on 29 Dec to 13:45 EET** (#312, #328,
+  #330, #331, #335, #338, #340), counted on `dev`'s first-parent
+  line in EET, not from a search index. This seat's: #248
+  `dcbff25f`, #265 `046e82c4`, #268 `75c29175`, #271 `365f4003`.
+  Per-PR SHAs live in git history.
 **Decision-16 OS PRs #255–#264 are merged-all**: #257 on 27 Dec, the
 other nine on 28 Dec, the last three inside one minute. A merged state,
 recorded as fact, and **not** a verification that the decision reached
@@ -98,14 +96,16 @@ that head, a live reading and not a standing fact.
 - Reviewer merges: dedicated reviewers (033 sensitive, 025
   ordinary, 005 third seat; 039 assistant reviewer for
   documentation records + sampled re-review, ordinary only
-  coordinator-routed) merge after exact-head records, CI
-  green; author never merges own PR. **Codex, CodeRabbit and
-  external reviews are advisory only** (ruling reported at
-  13:47 EET 26 Dec by the coordinator as Khaled's, relayed
-  rather than quoted from his own channel, dropping the 09:37
-  Codex gate); dual exact-head fleet records plus green CI are
-  the binding gate. If his own words differ, they win and this
-  line is the one to correct.
+  coordinator-routed) merge after exact-head records, CI green;
+  author never merges own PR. **The Codex/GPT comment is a gate,
+  not advice** (Khaled ruling 2026-12-28,
+  `.agents/skills/review/SKILL.md` §7): no PR merges before a
+  Codex/GPT comment at the exact head, and a missing or stale-head
+  comment holds press. CodeRabbit and other external reviews stay
+  advisory (26 Dec 13:47 EET ruling, itself relayed rather than
+  quoted from his own channel). Dual exact-head records, green CI
+  and that comment are the binding gate; if his own words differ,
+  they win and this line is the one to correct.
 - Decisions 1, 2 and 4 ruled 2026-12-25 (deltas 129, 141):
   schema, #62 accept-proof, native capture route =
   emulator/EAS. Still Khaled's, unruled (live queue on #226):
