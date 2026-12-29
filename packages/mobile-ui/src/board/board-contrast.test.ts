@@ -377,67 +377,153 @@ describe("mobile-ui board host palette AA (issues #301, #306)", () => {
     // The native class carried placeholder:text-muted-foreground/50
     // alongside an opaque placeholderTextColorClassName; whichever
     // mechanism Uniwind resolves on native, both must clear AA with
-    // any alpha composited over the surface, in both schemes. Census
-    // every placeholder mechanism in input/textarea source (web
-    // placeholder: class, native placeholder: class, and the
-    // placeholderTextColorClassName default) and measure each one;
-    // a translucent placeholder token cannot hide behind the opaque
-    // pair guard above. Surfaces: background and card (the input
-    // sits on both; dark:bg-input/30 only lightens the dark surface
-    // slightly and the opaque cure clears both with margin).
+    // any alpha composited over the surface, in both schemes.
+    // Gate 8175140684 cures: (1) the census strips TS comments
+    // before matching and asserts the executable native branch and
+    // placeholderTextColorClassName independently, with a mutation
+    // pin below — a comment carrying the expected utility beside a
+    // dynamic native branch censuses zero mechanisms, not one;
+    // (2) surfaces include the actual dark input surface
+    // dark:bg-input/30 (input token colour at its own alpha x 30%),
+    // composited over background and card, not background/card
+    // alone. Rendered states enumerated: placeholder mechanisms
+    // (web class, native class, placeholderTextColorClassName) x
+    // schemes (light, dark) x surfaces (background, card, plus
+    // dark input/30 over background and over card), every alpha
+    // composited in gamma-encoded sRGB. Native rendered proof is
+    // still the owed 032-harness leg; this guard is source+token
+    // proof and claims no native capture.
+    const stripTsComments = (source: string): string => {
+      const out = [...source];
+      let i = 0;
+      while (i < source.length) {
+        const ch = source[i]!;
+        if (ch === "'" || ch === '"' || ch === "`") {
+          i++;
+          while (i < source.length && source[i] !== ch) {
+            if (source[i] === "\\") i++;
+            i++;
+          }
+          i++;
+        } else if (ch === "/" && source[i + 1] === "/") {
+          while (i < source.length && source[i] !== "\n") out[i++] = " ";
+        } else if (ch === "/" && source[i + 1] === "*") {
+          const end = source.indexOf("*/", i + 2);
+          if (end === -1) throw new Error("unterminated comment in component");
+          for (let j = i; j < end + 2; j++)
+            if (out[j] !== "\n") out[j] = " ";
+          i = end + 2;
+        } else i++;
+      }
+      return out.join("");
+    };
+    const mechanismsOf = (source: string) => {
+      const code = stripTsComments(source);
+      return [
+        ...code.matchAll(/placeholder:text-([a-z-]+?)(?:\/(\d+))?(?=[\s'"])/g),
+        ...code.matchAll(
+          /placeholderTextColorClassName=\{cn\('text-([a-z-]+?)(?:\/(\d+))?'/g,
+        ),
+      ];
+    };
+    // Mutation pin (gate 8175140684 finding 2): dynamic native
+    // branch + fake comment markers must census zero.
+    expect(
+      mechanismsOf(
+        "Platform.select({ native: dynamicNativeClass }); // placeholder:text-muted-foreground\n/* placeholderTextColorClassName={cn('text-muted-foreground' */",
+      ).length,
+      "comment-spoof mutation censuses zero mechanisms",
+    ).toBe(0);
     const schemes = {
       light: variantBlock("light"),
       dark: variantBlock("dark"),
     } as const;
+    // Dark input token carries its own alpha (oklch(1 0 0 / 12%));
+    // dark:bg-input/30 applies a further 30% modifier.
+    const inputDecl = maskStringsAndComments(schemes.dark).match(
+      /--color-input\s*:\s*oklch\(([0-9.]+) ([0-9.]+) ([0-9.]+)(?: \/ ([0-9.]+)%)?\)/,
+    );
+    if (!inputDecl) throw new Error("missing dark --color-input oklch");
+    const inputColor: Oklch = {
+      l: Number(inputDecl[1]),
+      c: Number(inputDecl[2]),
+      h: Number(inputDecl[3]),
+    };
+    const inputAlpha = (inputDecl[4] ? Number(inputDecl[4]) / 100 : 1) * 0.3;
+    const composite = (
+      fg: [number, number, number],
+      alpha: number,
+      back: [number, number, number],
+    ): [number, number, number] => [
+      alpha * fg[0] + (1 - alpha) * back[0],
+      alpha * fg[1] + (1 - alpha) * back[1],
+      alpha * fg[2] + (1 - alpha) * back[2],
+    ];
     let measured = 0;
+    const expectedMechanisms: Record<string, number> = {
+      "input.tsx": 3,
+      "textarea.tsx": 2,
+    };
     for (const file of ["input.tsx", "textarea.tsx"]) {
       const source = readFileSync(
         join(__dirname, "..", "components", file),
         "utf8",
       );
-      const mechanisms = [
-        ...source.matchAll(
-          /placeholder:text-([a-z-]+?)(?:\/(\d+))?(?=[\s'"])/g,
-        ),
-        ...source.matchAll(
-          /placeholderTextColorClassName=\{cn\('text-([a-z-]+?)(?:\/(\d+))?'/g,
-        ),
-      ];
+      const code = stripTsComments(source);
+      // The actual dark surface class must be present to measure it.
+      expect(code, `${file} dark:bg-input/30 surface`).toContain(
+        "dark:bg-input/30",
+      );
+      if (file === "input.tsx") {
+        const native = code.match(/native:\s*'([^']*)'/);
+        expect(native?.[1] ?? "", "input executable native branch").toContain(
+          "placeholder:text-",
+        );
+      }
+      const mechanisms = mechanismsOf(source);
       expect(
         mechanisms.length,
         `${file} placeholder mechanisms censused`,
-      ).toBeGreaterThanOrEqual(2);
+      ).toBe(expectedMechanisms[file]);
       for (const match of mechanisms) {
         const [, role, alphaText] = match;
         const alpha = alphaText === undefined ? 1 : Number(alphaText) / 100;
         for (const scheme of ["light", "dark"] as const) {
           const block = schemes[scheme];
-          for (const backdrop of ["background", "card"]) {
-            const fg = srgb(tokenColor(block, role!));
-            const back = srgb(tokenColor(block, backdrop));
-            const composited: [number, number, number] = [
-              alpha * fg[0] + (1 - alpha) * back[0],
-              alpha * fg[1] + (1 - alpha) * back[1],
-              alpha * fg[2] + (1 - alpha) * back[2],
-            ];
-            const a = srgbLuminance(composited);
-            const b = luminance(tokenColor(block, backdrop));
+          const surfaces: Array<[string, [number, number, number]]> = [
+            ["background", srgb(tokenColor(block, "background"))],
+            ["card", srgb(tokenColor(block, "card"))],
+          ];
+          if (scheme === "dark") {
+            for (const backdrop of ["background", "card"] as const) {
+              surfaces.push([
+                `dark:bg-input/30 over ${backdrop}`,
+                composite(
+                  srgb(inputColor),
+                  inputAlpha,
+                  srgb(tokenColor(block, backdrop)),
+                ),
+              ]);
+            }
+          }
+          for (const [surfaceName, back] of surfaces) {
+            const fg = composite(srgb(tokenColor(block, role!)), alpha, back);
+            const a = srgbLuminance(fg);
+            const b = srgbLuminance(back);
             const [hi, lo] = a > b ? [a, b] : [b, a];
             const ratio = (hi + 0.05) / (lo + 0.05);
             expect(
               ratio,
-              `${file} ${match[0]} on ${backdrop} (${scheme})`,
+              `${file} ${match[0]} on ${surfaceName} (${scheme})`,
             ).toBeGreaterThanOrEqual(4.5);
             measured++;
           }
         }
       }
     }
-    // Fail closed if the census stops seeing the mechanisms it guards:
-    // input web + native + placeholderTextColorClassName, textarea
-    // web + placeholderTextColorClassName = 5 mechanisms x 2 schemes
-    // x 2 surfaces.
-    expect(measured).toBeGreaterThanOrEqual(20);
+    // Fail closed, exact tally re-derived: 5 mechanisms x
+    // (light 2 surfaces + dark 4 surfaces) = 30 measurements.
+    expect(measured).toBe(30);
   });
 
   it.each([
