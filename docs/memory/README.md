@@ -17,6 +17,7 @@ rulings, or traps from chat scroll.
 | Current roster/lanes | `lanes.md` | yes, dated |
 | Lessons/traps | `lessons.md` | yes, dated |
 | Versioning/changelog/proof | `docs/versioning.md` | index line |
+| Decision-17 citations and #83 proof obligations | the sources the pack cites | pointer pack, dated |
 
 Link, never copy. A fact restated here in full will drift; an
 index line with a date and a link cannot silently contradict.
@@ -28,6 +29,11 @@ index line with a date and a link cannot silently contradict.
 - `lanes.md` — who owns what now, next train per agent.
 - `decisions.md` — index of owner rulings with dates/sources.
 - `lessons.md` — what already burned us, newest first.
+- `decision-17-citation-pack.md` - what a seat can cite for
+  decision 17, and the docs a `#83` proof PR must satisfy. Rules
+  nothing; pointers only.
+- `d-0009-currency.md` - dated reading of the D-0009 rows that are
+  overdue or due, with live sources and proposed dates. Decides nothing.
 
 ## Discipline
 

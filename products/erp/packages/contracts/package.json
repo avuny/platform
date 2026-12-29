@@ -25,7 +25,8 @@
     "clean:all": "pnpm clean:modules && pnpm clean:build"
   },
   "dependencies": {
-    "@avuny/entitlements": "workspace:*"
+    "@avuny/entitlements": "workspace:*",
+    "@avuny/zod": "workspace:*"
   },
   "devDependencies": {
     "@avuny/tsconfig": "workspace:*",
