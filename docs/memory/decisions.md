@@ -92,6 +92,13 @@ cannot be found does not count.
   no rule restated. Decision 17 stays unruled; silence
   is not approval.
 
+- 2026-12-29: decision queue as numbered in the
+  11:00 EET fleet post 8180231607 on #226 (finding 1
+  first, already before Khaled directly). D-0017 stays
+  PROPOSED until Khaled's citable words land; a
+  proposed default is not a ruling and silence is not
+  approval. #129 carries pointers only.
+
 ## Auth rulings D-AUTH-05..08 (2026-12-22)
 
 Full text and measurements: auth divergence log (PR #17).
