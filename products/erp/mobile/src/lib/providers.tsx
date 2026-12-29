@@ -5,6 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -24,7 +25,7 @@ import {
   type ThemeMode,
 } from "./theme";
 import type { Locale } from "@avuny/i18n";
-import { commitPreference } from "./preference";
+import { commitPreference, createRestoreGuard } from "./preference";
 
 // Provider order (issue #36): query -> i18n -> theme -> adapters ->
 // router. Cross-cutting client state is providers only, no global
@@ -67,17 +68,23 @@ const LanguageProvider = ({ children }: { children: ReactNode }) => {
   // Restore the persisted locale on boot: after a switch + reload
   // this is what brings Arabic (and the forceRTL flag set below)
   // back, so EN/AR captures run on the shipped head unmodified.
+  const localeRestore = useRef(createRestoreGuard()).current;
+
   useEffect(() => {
     let cancelled = false;
+    const startedAt = localeRestore.start();
     void SecureStore.getItemAsync(languageStorageKey)
       .then((stored) => {
-        if (!cancelled && stored) setLocaleState(resolveStoredLocale(stored));
+        // A restore that lost the race must not overwrite the user's choice.
+        if (!cancelled && localeRestore.shouldApply(startedAt) && stored) {
+          setLocaleState(resolveStoredLocale(stored));
+        }
       })
       .catch(() => undefined);
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [localeRestore]);
 
   // Persist first, then change state. The state change is what makes the
   // effect below call I18nManager.forceRTL, and a forced RTL flip restarts
@@ -86,6 +93,7 @@ const LanguageProvider = ({ children }: { children: ReactNode }) => {
   // The Arabic cells failed exactly that way (run 52176470337): the tap
   // landed, the copy switched, and after the relaunch the app was English.
   const setLocale = useCallback((next: Locale) => {
+    localeRestore.touch();
     void commitPreference(
       () => SecureStore.setItemAsync(languageStorageKey, next),
       () => setLocaleState(next),
@@ -116,19 +124,25 @@ const ThemeProvider = ({ children }: { children: ReactNode }) => {
   const system = useColorScheme();
 
   // Restore the persisted mode on boot, mirroring locale restore.
+  const themeRestore = useRef(createRestoreGuard()).current;
+
   useEffect(() => {
     let cancelled = false;
+    const startedAt = themeRestore.start();
     void SecureStore.getItemAsync(themeStorageKey)
       .then((stored) => {
-        if (!cancelled && stored) setModeState(resolveStoredThemeMode(stored));
+        if (!cancelled && themeRestore.shouldApply(startedAt) && stored) {
+          setModeState(resolveStoredThemeMode(stored));
+        }
       })
       .catch(() => undefined);
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [themeRestore]);
 
   const setMode = useCallback((next: ThemeMode) => {
+    themeRestore.touch();
     void commitPreference(
       () => SecureStore.setItemAsync(themeStorageKey, next),
       () => setModeState(next),

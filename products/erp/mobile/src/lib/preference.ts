@@ -15,3 +15,26 @@ export const commitPreference = async (
   commit();
   return true;
 };
+
+// A boot restore is a read that started before the user could act. If it
+// resolves after the user has already chosen, applying it would put the older
+// stored value back over the newer choice - the screen then disagrees with
+// storage until the next restart restores the choice again (gate finding on
+// PR #179, 8176187438). Each user action bumps the generation, and a restore
+// applies only if the generation it started at is still the current one.
+export type RestoreGuard = {
+  start: () => number;
+  touch: () => void;
+  shouldApply: (startedAt: number) => boolean;
+};
+
+export const createRestoreGuard = (): RestoreGuard => {
+  let generation = 0;
+  return {
+    start: () => generation,
+    touch: () => {
+      generation += 1;
+    },
+    shouldApply: (startedAt) => startedAt === generation,
+  };
+};

@@ -16,6 +16,8 @@
 #   CAPTURE_BOOT_TIMEOUT  seconds to wait for boot (default: 240)
 #   CAPTURE_DEVICE_WAIT   seconds to wait for the device to register (default: 120)
 #   CAPTURE_MAESTRO_ROOT  where Maestro writes test output (default: ~/.maestro/tests)
+#   CAPTURE_REUSE_ARTIFACTS  set to 1 to run into a non-empty artifact directory
+#                         (default: refuse, so a retry cannot reuse old screenshots)
 #
 # Artifacts (uploaded by the workflow, always):
 #   index.md              every cell with its locale, scheme and images
@@ -50,6 +52,19 @@ SERIAL="emulator-${EMULATOR_PORT}"
 cd "$ROOT"
 mkdir -p "$ARTIFACTS"
 ARTIFACTS="$(cd "$ARTIFACTS" && pwd)"
+
+# A retry in a reused workspace leaves the previous run's screenshots in
+# place, and the index counts a screenshot by presence rather than by this
+# invocation having produced it - so a failed collection could report the old
+# image as this run's (gate finding on PR #179, 8176187438). Refuse a
+# non-empty artifact root unless the caller explicitly says it wants to reuse
+# one; a fresh directory is the only state in which the index means what it
+# says.
+if [ -n "$(ls -A "$ARTIFACTS")" ] && [ "${CAPTURE_REUSE_ARTIFACTS:-0}" != "1" ]; then
+  printf 'refusing to run into a non-empty artifact directory: %s\n' "$ARTIFACTS" >&2
+  printf 'a retry there can reuse the previous run screenshots; clear it, or set CAPTURE_REUSE_ARTIFACTS=1 to accept that\n' >&2
+  exit 2
+fi
 
 log() { printf '== %s\n' "$*"; }
 

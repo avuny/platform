@@ -9,6 +9,9 @@ on:
       - "packages/mobile-capture/**"
       - "packages/mobile-ui/**"
       - "packages/ui-tokens/**"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "package.json"
       - ".github/workflows/mobile-capture.yml"
       - ".github/workflows/erp-mobile-capture.yml"
   workflow_dispatch:

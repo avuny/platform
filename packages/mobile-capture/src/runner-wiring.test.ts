@@ -96,3 +96,18 @@ describe("run-capture.sh wiring", () => {
     ]);
   });
 });
+
+describe("artifact freshness", () => {
+  it("refuses a non-empty artifact directory so a retry cannot reuse old screenshots", () => {
+    const dir = fixture();
+    const cli = writeFakeCli(dir);
+    const first = run(dir, cli);
+    expect(first.status).toBe(0);
+
+    writeFileSync(join(dir, "artifacts", "en-light.png"), "stale screenshot");
+    const second = run(dir, cli);
+    expect(second.status).not.toBe(0);
+    // It refuses before validating anything, so the CLI was never called.
+    expect(second.log).toEqual([]);
+  });
+});

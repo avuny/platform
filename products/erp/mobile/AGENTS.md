@@ -13,8 +13,13 @@ shell. No domain screens yet.
   stance as erp/web); an offline slice is a later, named decision.
   No SQLite/SQLCipher/PowerSync in this host (books offline store
   dropped in the #36 analysis, usage evidence there).
-- Stack is the books-proven set: Expo ~54 / RN 0.81 / expo-router
-  ~6 / Uniwind ^1.5 + Tailwind v4. Thin routes, features never
+- Stack is Books-aligned, not Books-proven: Expo ~54 / RN 0.81 /
+  expo-router ~6 / Uniwind ^1.5 + Tailwind v4, the same family as
+  books `apps/mobile`, whose own AGENTS file calls that app
+  "scaffold only, untested". The platform pins differ from books'
+  ranges (i18next/react-i18next, TypeScript, ESLint, Vitest) because
+  this host is built on current platform versions, and exact-head CI
+  is what proves them - not books' behaviour. Thin routes, features never
   navigate, only `*-api.ts` imports a generated client.
 - Theme values live only in `global.css` (role values re-derived
   from erp/web roles); code uses role classes. Brand values,
