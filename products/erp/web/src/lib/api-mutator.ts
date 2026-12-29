@@ -30,6 +30,7 @@ const refreshSession = (): Promise<boolean> =>
   withRefreshLock(refreshSessionOnce);
 
 const refreshSessionOnce = async (): Promise<boolean> => {
+  const generation = getSessionGeneration();
   try {
     const response = await fetch("/api/auth/refresh", {
       method: "POST",
@@ -46,6 +47,9 @@ const refreshSessionOnce = async (): Promise<boolean> => {
     if (typeof body.accessToken !== "string" || !body.accessToken) {
       return false;
     }
+    // Account switched while refresh was in flight: never install
+    // the old session's token over the new identity.
+    if (getSessionGeneration() !== generation) return false;
     setAccessToken(body.accessToken);
     return true;
   } catch {
@@ -59,6 +63,7 @@ export const customInstance = createFetchMutator({
   getSessionGeneration,
   getLocale: () => i18next.language,
   refreshSession,
+  requireSessionForWrites: true,
   // Refresh failed: the session is gone. Clear the memory token so
   // the route guard redirects to sign-in on next navigation; the
   // original 401 still surfaces to the caller as session-expired.

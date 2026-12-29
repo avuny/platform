@@ -39,6 +39,13 @@ export interface FetchMutatorOptions {
    */
   getSessionGeneration?: () => number | string;
   /**
+   * Pre-write session check (frontend-standards): when true, a
+   * mutating request with no access token (and no caller-supplied
+   * Authorization, non-credential path) fails locally with
+   * UNAUTHENTICATED instead of reaching the network tokenless.
+   */
+  requireSessionForWrites?: boolean;
+  /**
    * Called once per failed refresh attempt (not per queued
    * request) so the host can clear session state and route to
    * sign-in. The original 401 still throws to every caller.
@@ -108,23 +115,47 @@ export function createFetchMutator(options: FetchMutatorOptions) {
     }
   };
 
-  let refreshInFlight: Promise<boolean> | null = null;
+  // Refresh is single-flight per session generation and serialized
+  // across generations: a request from a replaced session never
+  // joins, overwrites or expires the new session, and two refresh
+  // round-trips never present the cookie concurrently.
+  let refreshInFlight: {
+    generation: number | string | undefined;
+    promise: Promise<boolean>;
+  } | null = null;
+  let refreshTail: Promise<unknown> = Promise.resolve();
 
-  const refreshOnce = (): Promise<boolean> => {
-    if (!refreshInFlight) {
-      refreshInFlight = (async () => {
-        try {
-          return (await options.refreshSession?.()) === true;
-        } catch {
-          return false;
-        }
-      })().then((refreshed) => {
-        refreshInFlight = null;
-        if (!refreshed) expireSession();
-        return refreshed;
-      });
+  const generationCurrent = (
+    generation: number | string | undefined,
+  ): boolean =>
+    generation === undefined ||
+    options.getSessionGeneration?.() === generation;
+
+  const refreshOnce = (
+    generation: number | string | undefined,
+  ): Promise<boolean> => {
+    if (refreshInFlight && refreshInFlight.generation === generation) {
+      return refreshInFlight.promise;
     }
-    return refreshInFlight;
+    const promise = refreshTail.then(async () => {
+      // Session replaced while queued: do not present the new
+      // session's credential for the old session's request.
+      if (!generationCurrent(generation)) return false;
+      let refreshed = false;
+      try {
+        refreshed = (await options.refreshSession?.()) === true;
+      } catch {
+        refreshed = false;
+      }
+      if (!refreshed && generationCurrent(generation)) expireSession();
+      return refreshed;
+    });
+    refreshTail = promise.catch(() => undefined);
+    refreshInFlight = { generation, promise };
+    void promise.then(() => {
+      if (refreshInFlight?.promise === promise) refreshInFlight = null;
+    });
+    return promise;
   };
 
   return async function customInstance<T>(
@@ -151,6 +182,7 @@ export function createFetchMutator(options: FetchMutatorOptions) {
       const headers = new Headers(config.headers);
       for (const [k, v] of new Headers(init.headers)) headers.set(k, v);
       const token = options.getAccessToken?.();
+      const generation = options.getSessionGeneration?.();
       if (token && !headers.has("authorization")) {
         headers.set("authorization", `Bearer ${token}`);
       }
@@ -175,12 +207,23 @@ export function createFetchMutator(options: FetchMutatorOptions) {
               (config.data === undefined ? undefined : JSON.stringify(config.data)),
           },
         );
-        return { response, token, generation: options.getSessionGeneration?.() };
+        return { response, token, generation };
       } catch (cause) {
         if (cause instanceof Error && cause.name === "AbortError") throw cause;
         throw new ApiError({ code: "NETWORK_ERROR" });
       }
     };
+
+    const method = (config.method ?? init.method ?? "GET").toUpperCase();
+    if (
+      options.requireSessionForWrites &&
+      !["GET", "HEAD", "OPTIONS"].includes(method) &&
+      !callerAuthorised &&
+      !isCredentialPath(config.url) &&
+      !options.getAccessToken?.()
+    ) {
+      throw new ApiError({ code: "UNAUTHENTICATED", status: 401 });
+    }
 
     const firstAttempt = await attempt();
     let { response } = firstAttempt;
@@ -226,7 +269,7 @@ export function createFetchMutator(options: FetchMutatorOptions) {
       const refreshed =
         currentToken && currentToken !== attemptedToken
           ? true
-          : await refreshOnce();
+          : await refreshOnce(firstAttempt.generation);
       if (refreshed && !signal?.aborted && sameSession()) {
         // Release the 401 body before replaying on a new request.
         await response.body?.cancel().catch(() => undefined);
@@ -235,7 +278,9 @@ export function createFetchMutator(options: FetchMutatorOptions) {
         // session revoked between refresh and replay). Clear the
         // host session instead of leaving it marked present; no
         // second refresh (advisory gate 8201842576).
-        if (response.status === 401) expireSession();
+        if (response.status === 401 && (await isExpiredSession())) {
+          expireSession();
+        }
       }
     }
 
