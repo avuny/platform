@@ -26,7 +26,7 @@ const readSharedGeneration = (): number => {
     if (!storage) throw new Error("no localStorage");
     const raw = storage.getItem(GENERATION_KEY);
     const parsed = raw === null ? NaN : Number(raw);
-    if (Number.isFinite(parsed)) {
+    if (Number.isSafeInteger(parsed) && parsed >= 0) {
       sessionGeneration = Math.max(sessionGeneration, parsed);
     }
     storageUnavailable = false;
@@ -34,6 +34,22 @@ const readSharedGeneration = (): number => {
     storageUnavailable = true;
   }
   return sessionGeneration;
+};
+
+export const assertGenerationPublishable = (): void => {
+  // Probe before a credential request sets the shared cookie: if
+  // the epoch cannot be published, identity replacement must not
+  // proceed at all (gate 8203568742).
+  const storage = globalThis.localStorage;
+  if (!storage) throw new Error("session generation unavailable");
+  const probe = `${GENERATION_KEY}.probe`;
+  storage.setItem(probe, "1");
+  if (storage.getItem(probe) !== "1") {
+    throw new Error("session generation unavailable");
+  }
+  storage.removeItem(probe);
+  readSharedGeneration();
+  if (storageUnavailable) throw new Error("session generation unavailable");
 };
 
 const bumpGeneration = (): void => {
@@ -48,8 +64,9 @@ const bumpGeneration = (): void => {
       throw new Error("generation write did not publish");
     }
     storageUnavailable = false;
-  } catch {
+  } catch (error) {
     storageUnavailable = true;
+    throw error;
   }
 };
 
@@ -66,7 +83,14 @@ if (typeof window !== "undefined") {
 }
 
 export const setAccessToken = (token: string | null): void => {
-  if (token === null) bumpGeneration();
+  if (token === null) {
+    try {
+      bumpGeneration();
+    } catch {
+      // Clearing locally must never fail; generation reads fail
+      // closed via storageUnavailable.
+    }
+  }
   accessToken = token;
 };
 

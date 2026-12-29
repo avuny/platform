@@ -7,7 +7,10 @@ import {
   useVerifyOtp,
 } from "../../api/index.js";
 import { withRefreshLock } from "../../lib/refresh-lock.js";
-import { replaceSession } from "../../lib/session.js";
+import {
+  assertGenerationPublishable,
+  replaceSession,
+} from "../../lib/session.js";
 import type { SignInValues } from "./sign-in-schema.js";
 
 // The one *-api.ts boundary for auth (#36 swap after #50 kit PR #73
@@ -82,6 +85,7 @@ export const signIn = async (
     // the refresh cookie, and a delayed refresh response must not
     // overwrite a newer sign-in cookie (gate 8202614036).
     const response = await withRefreshLock(async () => {
+      assertGenerationPublishable();
       const result = await signInRequest({
         identifier: values.email,
         password: values.password,
@@ -212,6 +216,7 @@ export const useSignUpWithOtp = () => {
     }): Promise<SignUpResult> => {
       try {
         const response = await withRefreshLock(async () => {
+          assertGenerationPublishable();
           const result = await mutation.mutateAsync({
             data: {
               identifier: input.email,

@@ -52,12 +52,20 @@ describe("sign-in adapter (generated client behind auth-api.ts)", () => {
     // Node has no Web Locks; sign-in serializes cookie writes
     // under the refresh lock and fails closed without one, so
     // supply a pass-through lock manager for the adapter tests.
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    });
     vi.stubGlobal("navigator", {
       locks: {
-        request: async <T>(
-          _name: string,
-          callback: () => Promise<T>,
-        ): Promise<T> => callback(),
+        request: vi.fn(
+          async <T>(
+            _name: string,
+            callback: () => Promise<T>,
+          ): Promise<T> => callback(),
+        ),
       },
     });
     request.mockReset();
@@ -77,6 +85,12 @@ describe("sign-in adapter (generated client behind auth-api.ts)", () => {
       password: values.password,
     });
     expect(getAccessToken()).toBe("token-1");
+    // Mutation proof: removing the cookie-writer lock wrapper in
+    // auth-api.ts turns this red (gate 8203568742).
+    expect(navigator.locks.request).toHaveBeenCalledWith(
+      "avuny-session-refresh",
+      expect.any(Function),
+    );
   });
 
   it("maps INVALID_CREDENTIALS to the host i18n key", async () => {

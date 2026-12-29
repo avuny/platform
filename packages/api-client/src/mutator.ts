@@ -260,6 +260,12 @@ export function createFetchMutator(options: FetchMutatorOptions) {
     const sameSession = (): boolean =>
       firstAttempt.generation === undefined ||
       options.getSessionGeneration?.() === firstAttempt.generation;
+    // Host convention: a generation string prefixed "unavailable-"
+    // means the shared epoch cannot be read; refresh/replay stay
+    // disabled but the local session still expires on canonical 401.
+    const generationUnavailable = (): boolean =>
+      typeof firstAttempt.generation === "string" &&
+      firstAttempt.generation.startsWith("unavailable-");
 
     if (
       response.status === 401 &&
@@ -268,9 +274,12 @@ export function createFetchMutator(options: FetchMutatorOptions) {
       replayable &&
       !isCredentialPath(config.url) &&
       !signal?.aborted &&
-      sameSession() &&
-      (await isExpiredSession())
+      (await isExpiredSession()) &&
+      (sameSession() || generationUnavailable())
     ) {
+      if (generationUnavailable()) {
+        expireSession();
+      } else {
       // Another request may already have refreshed while this one
       // was in flight: a changed token in the SAME session
       // generation means retry directly, without a second refresh
@@ -301,6 +310,7 @@ export function createFetchMutator(options: FetchMutatorOptions) {
         ) {
           expireSession();
         }
+      }
       }
     }
 

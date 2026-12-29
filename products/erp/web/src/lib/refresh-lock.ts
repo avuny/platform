@@ -5,7 +5,9 @@
 // session. The Web Locks API serializes across tabs of the same
 // origin: the second tab waits, then refreshes with the cookie
 // the first tab rotated to, never the retired one. Where Web
-// Locks is unavailable refresh fails closed: presenting the
+// Locks is unavailable refresh AND sign-in/sign-up fail closed
+// (supported floor: secure-context browsers with Web Locks +
+// localStorage; older environments cannot establish a session): presenting the
 // cookie unserialized is exactly the reuse-revocation path, so
 // the host treats it as a failed refresh and routes to sign-in
 // instead of risking the session (advisory gate 8201842576).
