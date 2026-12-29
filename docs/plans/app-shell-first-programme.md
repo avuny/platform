@@ -666,17 +666,33 @@ copied from named asset dir only.
   hash, every target path with its before-hash (or absence) and
   planned after-hash, and a backup copy of every file it will
   modify or delete. The journal and backups are flushed to disk
-  (fsync file and directory) before the first rename. It then
-  writes temp files beside their targets and renames them one
-  by one. Only after every rename succeeds does it write and
-  fsync a commit marker in the journal; cleanup of backups and
-  journal happens last. Startup recovery is deterministic and
-  idempotent: a journal without a commit marker means the
-  apply did not commit, so recovery restores every backup,
-  removes every created file, verifies before-hashes, and only
-  then deletes the journal; a journal with a commit marker
-  means the apply committed, so recovery verifies every
-  after-hash and finishes cleanup. Recovery may be re-run any
+  (fsync file and directory) before the first rename. Durability
+  order is explicit and total: each temp file is written beside
+  its target and fsynced (file, then its directory entry) before
+  it is renamed; after each rename the containing target
+  directory is fsynced (or a platform-supported equivalent
+  durability barrier is used) so the rename itself is durable,
+  not merely issued. Only after every rename and its directory
+  fsync succeed does it write the commit marker, fsync the
+  marker file, and fsync the journal directory — the commit
+  marker must never become durable before the renames it
+  commits. Cleanup of backups and journal happens last, with
+  the same file-then-directory fsync order. Startup recovery is
+  deterministic, idempotent and fail-closed: a journal without
+  a commit marker means the apply did not commit, so recovery
+  restores every backup, removes every created file, verifies
+  before-hashes, and only then deletes the journal; a journal
+  with a commit marker means the apply committed, so recovery
+  verifies every after-hash — and on any mismatch (a rename
+  that did not survive, a truncated or reverted target) it
+  repairs from the durable journal and backups to the exact
+  after-tree (re-applying the recorded after-content for
+  created/modified files and re-removing deleted ones, each
+  with the temp-fsync, rename, directory-fsync order above),
+  re-verifies every after-hash, and only then finishes
+  cleanup; if repair cannot reach the exact after-tree it
+  stops, keeps the journal, and reports the mismatch by path —
+  never silent cleanup over a mismatched tree. Recovery may be re-run any
   number of times with the same result, and a normal run
   refuses to start over an unrecovered journal. The lock file
   records owner pid, host and start time; a stale lock is
@@ -688,7 +704,14 @@ copied from named asset dir only.
   backups, after each rename boundary, after the commit
   marker and during cleanup, then prove recovery restores the
   exact before-tree or verifies the exact after-tree, twice in
-  a row. Line endings/executable bits preserved; human-modified
+  a row. A power-loss/durability model is also acceptance: a
+  fault-injection harness that drops every write not covered by
+  a completed fsync barrier (temp file, target directory,
+  marker, journal directory) at each protocol boundary must
+  prove recovery still reaches exactly the before-tree
+  (uncommitted) or exactly the after-tree (committed, via the
+  repair path above) — process-kill recovery alone does not
+  satisfy this contract. Line endings/executable bits preserved; human-modified
   generated files refuse. Result distinguishes `planned` /
   `applied-unproven` / `proof-passed` (proof only after named
   commands actually run). Post-steps printed, never silently
@@ -917,9 +940,14 @@ reconciliation. Anything beyond this is D24 scope ruling.
   ETA B/C. Blocked on: D6,D18. Waits behind: Q2, Q11 contract, Ready
   closure (#56/#57/#333 consumer). Consumer: Q10/Q11 nav source.
   Locks: api registry, OpenAPI snapshot, generated client.
-- **Q13 Route-registry generator (non-T3, app-local tooling
-  under Q7/Q14 conventions; any new normative template/convention
-  reclassifies it T3 per §1).** Goal: books-adapted scan/
+- **Q13 Route-registry generator (tier is path-derived at
+  filing, never assumed from this label: non-T3 only if its
+  actual diff is limited to app-local tooling under Q7/Q14
+  conventions plus existing non-normative test wiring; any
+  `.github/workflows/**` path, rule, skill, decision record or
+  normative registry/guard/template/convention in the diff
+  reclassifies it T3 per §1 and the review skill's tier
+  classifier, whatever this slice is called).** Goal: books-adapted scan/
   marker/override/mounts/drift (§4.3). Owner: server builder.
   Reviewer: server primary. ETA B. Blocked on: D10 (conventions must
   not fork Q14). Waits behind: Q12 shape, #50 drift serialisation.
