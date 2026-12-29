@@ -17,12 +17,12 @@ thirteen on 28 Dec, so that each pass's own press is counted by
 the next one rather than left out; the 29 Dec 14:21 pass re-dates
 them to `ae26681f`, with seven merges and six closures on the day.
 Git history holds the rest.
-**Live state is Fleet Sync issue #226 and the PR list; this file
-is a dated cache, never authority.** (#6 is frozen at 2,482
-comments; read #226.) If they disagree, fix this file.
+**Live state is Fleet Sync issue #343 and the PR list; this file is a
+dated cache, never authority.** (#226 is capped at 2,500 comments and
+archived; #6 stays frozen.) If they disagree, fix this file.
 
 Regenerate: open PRs to `dev` with head/CI; open issues with agent
-labels; newest #226 comments for assignments and blockers.
+labels; newest #343 comments for assignments and blockers.
 
 ## Open PR queue (as at the 29 Dec 14:21 pass)
 
