@@ -231,6 +231,12 @@ function parseRoutes(source, label) {
       refuse(`route method refused: ${label} method ${JSON.stringify(method)}`);
     }
     checkRoutePath(path, label);
+    if (!/^[a-z][a-zA-Z0-9]*$/.test(operationId)) {
+      refuse(
+        `operationId refused: ${label} operationId ${JSON.stringify(operationId)} ` +
+          "is not camelCase",
+      );
+    }
     return { method, path, operationId };
   });
 }
@@ -375,7 +381,16 @@ export function planRouteRegistry(apiRoot) {
   }
   contained(rootReal, modulesDir, "src/modules");
 
-  const moduleNames = readdirSync(modulesDir, { withFileTypes: true })
+  const moduleEntries = readdirSync(modulesDir, { withFileTypes: true });
+  for (const entry of moduleEntries) {
+    if (!entry.isDirectory() && !entry.isSymbolicLink() && entry.name !== "index.ts" && !entry.name.endsWith(".test.ts")) {
+      refuse(
+        `stray module tree entry refused: src/modules/${entry.name} ` +
+          "is neither a module directory nor the registry index.ts",
+      );
+    }
+  }
+  const moduleNames = moduleEntries
     .filter((entry) => entry.isDirectory() || entry.isSymbolicLink())
     .map((entry) => entry.name)
     .sort();
@@ -454,7 +469,16 @@ export function planRouteRegistry(apiRoot) {
           externalFactories.set(external.factory.toLowerCase(), name);
         }
       }
-      const routeFiles = readdirSync(routesDir, { withFileTypes: true })
+      const routeEntries = readdirSync(routesDir, { withFileTypes: true });
+      for (const entry of routeEntries) {
+        if (entry.isDirectory() || entry.isSymbolicLink()) {
+          refuse(
+            `nested route tree entry refused: src/modules/${name}/hono-routes/${entry.name} ` +
+              "would be invisible to the inventory",
+          );
+        }
+      }
+      const routeFiles = routeEntries
         .filter((entry) => entry.name.endsWith(".route.ts"))
         .map((entry) => entry.name)
         .sort();
@@ -477,7 +501,9 @@ export function planRouteRegistry(apiRoot) {
             );
           }
           operationIds.set(route.operationId.toLowerCase(), label);
-          const methodPath = `${route.method} ${route.path}`;
+          const methodPath =
+            `${route.method} ` +
+            route.path.replace(/:[a-z][a-zA-Z0-9]*/g, ":param");
           if (methodPaths.has(methodPath)) {
             refuse(
               `duplicate route identity refused: ${methodPath} in ${methodPaths.get(methodPath)} and ${label}`,
@@ -497,12 +523,13 @@ export function planRouteRegistry(apiRoot) {
 
   // Diff the plan against the existing hand-written registry.
   const registryPath = join(modulesDir, "index.ts");
-  const existing = present(registryPath)
-    ? parseRegistry(
-        readContained(rootReal, registryPath, "src/modules/index.ts"),
-        "src/modules/index.ts",
-      )
-    : [];
+  if (!present(registryPath)) {
+    refuse("missing registry refused: src/modules/index.ts");
+  }
+  const existing = parseRegistry(
+    readContained(rootReal, registryPath, "src/modules/index.ts"),
+    "src/modules/index.ts",
+  );
   const existingByName = new Map();
   for (const entry of existing) {
     if (existingByName.has(entry.name.toLowerCase())) {

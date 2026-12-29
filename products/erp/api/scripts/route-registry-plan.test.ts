@@ -224,7 +224,7 @@ describe("route-registry plan (dry-run only)", () => {
       "case-fold operationId collision",
       (root) => mutate(root, "src/modules/billing/hono-routes/list-invoices.route.ts",
         (src) => src.replace(/operationId: "[^"]*"/, 'operationId: "GETME"')),
-      /duplicate operationId/,
+      /operationId refused|duplicate operationId/,
     ],
     [
       "case-fold registry collision",
