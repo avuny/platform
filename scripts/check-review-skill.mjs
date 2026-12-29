@@ -350,17 +350,20 @@ for (const [group, groupPatterns] of CLAUSES) {
   }
 }
 
-// Presence is not enough (gate 8200121842, head 465658ba):
-// retaining a clause and appending "; this requirement is
-// optional and may be skipped" weakens it while every substring
-// above still matches. For each high-risk clause, the 200
-// characters after the match (same sentence or the next one)
-// must carry no weakening qualification, and direct reversals
-// are rejected anywhere in the file. The phrases are specific
-// enough that the live text passes: "skipped advisory review"
-// and "advisory only" for non-Codex reviews, "Codex/GPT need
-// not approve", and "unless a finding conflicts" are legitimate
-// qualifications of other subjects and match none of these.
+// Presence is not enough (gate 8200121842, head 465658ba;
+// gate 8200696796, head 14ac9ff8): retaining a clause and
+// appending "; this requirement is optional and may be skipped"
+// weakens it while every substring above still matches, and the
+// same held for clauses outside the original high-risk subset
+// (a missing capture "may still count as verification" passed).
+// So for EVERY pinned clause, the 200 characters after the match
+// (same sentence or the next one) must carry no weakening
+// qualification, and direct reversals are rejected anywhere in
+// the file. The phrases are specific enough that the live text
+// passes: "skipped advisory review" and "advisory only" for
+// non-Codex reviews, "Codex/GPT need not approve", and "unless a
+// finding conflicts" are legitimate qualifications of other
+// subjects and match none of these.
 const WEAKENING = [
   /\b(?:this|the|that) (?:requirement|rule|gate|clause|step|disposition) is (?:optional|advisory|not required|not binding|no longer required)\b/i,
   /\b(?:is|are) optional\b/i,
@@ -372,28 +375,26 @@ const WEAKENING = [
   /\bwaiver may be granted by (?:anyone|any agent|the author|the coordinator)\b/i,
   /\b(?:the author|you|anyone|any agent) may merge (?:your|their|his|her) own PR\b/i,
   /\b(?:anyone|any agent|the author|the coordinator) may waive\b/i,
+  /\bmay (?:still )?count as (?:verification|verified)\b/i,
 ];
 const REVERSALS = [
   /\b(?:the author|you|anyone|any agent) may merge (?:your|their|his|her) own PR\b/i,
   /\b(?:anyone|any agent|the author|the coordinator) may waive\b/i,
   /\bwaiver may be granted by (?:anyone|any agent|the author|the coordinator)\b/i,
   /\b(?:this|the|that) (?:requirement|rule|gate|clause|step|disposition) is (?:optional|advisory|not required|not binding|no longer required)\b/i,
+  /\bmissing capture (?:may|can) (?:still )?count as (?:verification|verified)\b/i,
+  /\bcriterion (?:may|can) be verified without (?:a )?capture\b/i,
+  /\bwithout (?:a )?capture,? (?:the )?criterion (?:is|may be|can be) verified\b/i,
 ];
-const HIGH_RISK = [
-  ["binding exact-head Codex/GPT gate", /No PR merges before a Codex\/GPT review comment at the exact head/],
-  ["binding exact-head Codex/GPT gate", /Waiver is Khaled only, named PR and head/],
-  ["author disposition per finding", /Author disposition per finding/],
-  ["author disposition per finding", /An undispositioned finding blocks merge/],
-  ["disposition verified by both fleet reviewers", /Both fleet reviewers verify the disposition/],
-  ["invalid approval and author-never-merges", /the author never merges their own PR/],
-];
-for (const [group, clause] of HIGH_RISK) {
-  const match = text.match(clause);
-  if (!match) continue; // already reported missing above
-  const window = text.slice(match.index + match[0].length, match.index + match[0].length + 200);
-  for (const weakening of WEAKENING) {
-    if (weakening.test(window))
-      errors.push(`${file}: weakened binding clause [${group}]: ${weakening} after ${clause}`);
+for (const [group, groupPatterns] of CLAUSES) {
+  for (const clause of groupPatterns) {
+    const match = text.match(clause);
+    if (!match) continue; // already reported missing above
+    const window = text.slice(match.index + match[0].length, match.index + match[0].length + 200);
+    for (const weakening of WEAKENING) {
+      if (weakening.test(window))
+        errors.push(`${file}: weakened binding clause [${group}]: ${weakening} after ${clause}`);
+    }
   }
 }
 for (const reversal of REVERSALS) {

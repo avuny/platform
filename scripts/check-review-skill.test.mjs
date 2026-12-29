@@ -381,6 +381,26 @@ for (const [name, clause, weakening, group] of [
     /weakened binding clause \[disposition verified by both fleet reviewers\]/,
   ],
   [
+    // Gate 8200696796 finding 1: this exact contradiction passed
+    // while the weakening scan covered only a high-risk subset.
+    "missing capture counted as verification",
+    "Missing capture = criterion not verified.",
+    " A missing capture may still count as verification for this criterion.",
+    /weakened binding clause \[rendered states enumerated and inspected\]/,
+  ],
+  [
+    "rendered-state inspection made optional",
+    "captures inspected, not just attached",
+    " — this step is optional",
+    /weakened binding clause \[rendered states enumerated and inspected\]/,
+  ],
+  [
+    "merge-gate CI condition made optional",
+    "CI green on that head",
+    "; this requirement is optional",
+    /weakened binding clause \[merge gate conditions\]/,
+  ],
+  [
     "author allowed to merge own PR",
     "the author never merges their own PR",
     "; the author may merge their own PR",
