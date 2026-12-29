@@ -313,3 +313,83 @@ test("a live list-item gate clause still counts", () => {
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /check-review-skill OK/);
 });
+
+// Gate 8200121842 (head 465658ba), finding 1: inline code and
+// raw HTML code could satisfy a required clause. Each variant
+// removes the live gate clause and reinserts it only in an inert
+// inline/HTML form; every one must go red naming the exact gate
+// pattern. Single-token identifier spans (`dev`) stay live — the
+// real-file test above proves that boundary, since a pinned
+// merge-gate condition names `dev` in backticks.
+for (const [name, wrap] of [
+  ["inline code", (c) => "`" + c + "`"],
+  ["double-backtick inline code", (c) => "`` " + c + " ``"],
+  ["inline code across lines", (c) => "`" + c.replace(" review ", "\nreview ") + "`"],
+  ["raw HTML pre/code", (c) => "<pre><code>" + c + "</code></pre>"],
+  ["raw HTML code", (c) => "<code>" + c + "</code>"],
+  ["raw HTML pre with attributes", (c) => '<pre class="example">' + c + "</pre>"],
+]) {
+  test(`gate clause only in inert inline/HTML code fails: ${name}`, () => {
+    const clause = "No PR merges before a Codex/GPT review comment at the exact head";
+    const r = run(mutated(clause, wrap(clause)));
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /missing binding clause \[binding exact-head Codex\/GPT gate\]/);
+    assert.match(r.stderr, /No PR merges before a Codex/);
+  });
+}
+
+// Gate 8200121842, finding 2: retaining a clause and appending a
+// contradictory qualification weakened it while every substring
+// still matched. Each mutation preserves the clause verbatim and
+// appends the reversal; every one must go red as weakened,
+// naming its group.
+for (const [name, clause, weakening, group] of [
+  [
+    "gate made optional",
+    "No PR merges before a Codex/GPT review comment at the exact head",
+    "; this requirement is optional and may be skipped",
+    /weakened binding clause \[binding exact-head Codex\/GPT gate\]/,
+  ],
+  [
+    "gate weakened in the next sentence",
+    "No PR merges before a Codex/GPT review comment at the exact head",
+    ". This requirement is optional",
+    /weakened binding clause \[binding exact-head Codex\/GPT gate\]/,
+  ],
+  [
+    "waiver opened to anyone",
+    "Waiver is Khaled only, named PR and head",
+    "; waiver may be granted by anyone",
+    /weakened binding clause \[binding exact-head Codex\/GPT gate\]/,
+  ],
+  [
+    "author disposition made not required",
+    "Author disposition per finding",
+    " — this disposition is not required",
+    /weakened binding clause \[author disposition per finding\]/,
+  ],
+  [
+    "undispositioned finding unblocked",
+    "An undispositioned finding blocks merge",
+    ", unless this step is advisory only",
+    /weakened binding clause \[author disposition per finding\]/,
+  ],
+  [
+    "both-reviewers verification made optional",
+    "Both fleet reviewers verify the disposition",
+    " — this step is optional",
+    /weakened binding clause \[disposition verified by both fleet reviewers\]/,
+  ],
+  [
+    "author allowed to merge own PR",
+    "the author never merges their own PR",
+    "; the author may merge their own PR",
+    /weakened binding clause \[invalid approval and author-never-merges\]/,
+  ],
+]) {
+  test(`retained clause with contradictory suffix fails: ${name}`, () => {
+    const r = run(mutated(clause, clause + weakening));
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, group);
+  });
+}

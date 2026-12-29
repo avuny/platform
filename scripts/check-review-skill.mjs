@@ -191,7 +191,58 @@ const stripInert = (raw) => {
     }
     kept.push(visible);
   }
-  return kept.join("\n");
+  return stripInlineAndHtmlCode(kept.join("\n"));
+};
+// Inline code and raw HTML code are inert too (gate 8200121842,
+// head 465658ba): a clause quoted in `code` or <pre>/<code> is an
+// example, not a live instruction. Every pinned pattern below is
+// multi-word, so any inline span that could satisfy one contains
+// whitespace and is stripped; a single-token span (`dev`,
+// `docs/quality-gates.md`) is an identifier named by live prose,
+// cannot satisfy a pattern on its own, and stays. Splitting a
+// clause into single-token spans leaves backticks between the
+// words, so no pattern matches across them either. HTML
+// pre/code/script/style elements are stripped whole, paired or
+// unclosed-to-end-of-file, after inline spans so a tag mentioned
+// inside backticks cannot swallow live text.
+const stripInlineAndHtmlCode = (joined) => {
+  let out = "";
+  let i = 0;
+  while (i < joined.length) {
+    if (joined[i] !== "`") {
+      out += joined[i];
+      i += 1;
+      continue;
+    }
+    let open = 0;
+    while (joined[i + open] === "`") open += 1;
+    // Find the next run of exactly the same length (CommonMark
+    // code-span close); a run of any other length is content.
+    let j = i + open;
+    let close = -1;
+    while (j < joined.length) {
+      if (joined[j] === "`") {
+        let run = 0;
+        while (joined[j + run] === "`") run += 1;
+        if (run === open) {
+          close = j;
+          break;
+        }
+        j += run;
+      } else j += 1;
+    }
+    if (close === -1) {
+      out += "`".repeat(open);
+      i += open;
+      continue;
+    }
+    const content = joined.slice(i + open, close);
+    out += /\s/.test(content.trim()) ? " " : joined.slice(i, close + open);
+    i = close + open;
+  }
+  return out
+    .replace(/<(pre|code|script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
+    .replace(/<(pre|code|script|style)\b[^>]*>[\s\S]*$/i, " ");
 };
 const text = stripInert(readFileSync(file, "utf8")).replace(/\s+/g, " ");
 
@@ -297,6 +348,57 @@ for (const [group, groupPatterns] of CLAUSES) {
     if (!pattern.test(text))
       errors.push(`${file}: missing binding clause [${group}]: ${pattern}`);
   }
+}
+
+// Presence is not enough (gate 8200121842, head 465658ba):
+// retaining a clause and appending "; this requirement is
+// optional and may be skipped" weakens it while every substring
+// above still matches. For each high-risk clause, the 200
+// characters after the match (same sentence or the next one)
+// must carry no weakening qualification, and direct reversals
+// are rejected anywhere in the file. The phrases are specific
+// enough that the live text passes: "skipped advisory review"
+// and "advisory only" for non-Codex reviews, "Codex/GPT need
+// not approve", and "unless a finding conflicts" are legitimate
+// qualifications of other subjects and match none of these.
+const WEAKENING = [
+  /\b(?:this|the|that) (?:requirement|rule|gate|clause|step|disposition) is (?:optional|advisory|not required|not binding|no longer required)\b/i,
+  /\b(?:is|are) optional\b/i,
+  /\b(?:may|can) be (?:skipped|omitted)\b/i,
+  /\bnot required\b/i,
+  /\bdoes not apply\b/i,
+  /\bno longer (?:applies|required|binding)\b/i,
+  /\badvisory only\b/i,
+  /\bwaiver may be granted by (?:anyone|any agent|the author|the coordinator)\b/i,
+  /\b(?:the author|you|anyone|any agent) may merge (?:your|their|his|her) own PR\b/i,
+  /\b(?:anyone|any agent|the author|the coordinator) may waive\b/i,
+];
+const REVERSALS = [
+  /\b(?:the author|you|anyone|any agent) may merge (?:your|their|his|her) own PR\b/i,
+  /\b(?:anyone|any agent|the author|the coordinator) may waive\b/i,
+  /\bwaiver may be granted by (?:anyone|any agent|the author|the coordinator)\b/i,
+  /\b(?:this|the|that) (?:requirement|rule|gate|clause|step|disposition) is (?:optional|advisory|not required|not binding|no longer required)\b/i,
+];
+const HIGH_RISK = [
+  ["binding exact-head Codex/GPT gate", /No PR merges before a Codex\/GPT review comment at the exact head/],
+  ["binding exact-head Codex/GPT gate", /Waiver is Khaled only, named PR and head/],
+  ["author disposition per finding", /Author disposition per finding/],
+  ["author disposition per finding", /An undispositioned finding blocks merge/],
+  ["disposition verified by both fleet reviewers", /Both fleet reviewers verify the disposition/],
+  ["invalid approval and author-never-merges", /the author never merges their own PR/],
+];
+for (const [group, clause] of HIGH_RISK) {
+  const match = text.match(clause);
+  if (!match) continue; // already reported missing above
+  const window = text.slice(match.index + match[0].length, match.index + match[0].length + 200);
+  for (const weakening of WEAKENING) {
+    if (weakening.test(window))
+      errors.push(`${file}: weakened binding clause [${group}]: ${weakening} after ${clause}`);
+  }
+}
+for (const reversal of REVERSALS) {
+  if (reversal.test(text))
+    errors.push(`${file}: weakened binding clause [direct reversal]: ${reversal}`);
 }
 
 if (errors.length) {
