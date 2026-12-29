@@ -1,5 +1,8 @@
 {
   "$schema": "https://turbo.build/schema.json",
+  "globalDependencies": [
+    "scripts/fixtures/capture-manifest/matrix.json"
+  ],
   "tasks": {
     "build": {
       "dependsOn": [
