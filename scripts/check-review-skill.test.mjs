@@ -498,6 +498,46 @@ for (const [name, sentence] of [
   });
 }
 
+// Gate 6552967881 (head 93368179, router 006): distant
+// optionality with a modified subject ("The Codex/GPT review gate
+// is optional.") passed green — the older reversal form required
+// "the" immediately before "gate" and the weakening window never
+// reached the appended sentence. Each variant appends after filler
+// with no clause removed or duplicated; every one must go red as
+// a direct reversal. Positive controls keep legitimate wording
+// green: "Codex/GPT need not approve" and CodeRabbit "advisory
+// only" are not optionality of the gate itself.
+for (const [name, sentence] of [
+  ["modified gate subject is optional", "The Codex/GPT review gate is optional."],
+  ["review requirement is not required", "The exact-head review requirement is not required for small PRs."],
+  ["disposition rule is no longer mandatory", "This disposition rule is no longer mandatory."],
+]) {
+  test(`distant optionality sentence fails: ${name}`, () => {
+    const filler = " Unrelated filler sentence for spacing.".repeat(10);
+    assert.ok(filler.length > 200);
+    const file = join(mkdtempSync(join(tmpdir(), "review-skill-")), "SKILL.md");
+    writeFileSync(file, real + "\n" + filler + "\n" + sentence + "\n");
+    const r = run(file);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /weakened binding clause \[direct reversal\]/);
+  });
+}
+
+for (const [name, sentence] of [
+  ["Codex/GPT need not approve", "Codex/GPT need not approve; it must add a comment at the exact head."],
+  ["CodeRabbit advisory only", "The CodeRabbit review is advisory only."],
+]) {
+  test(`legitimate distant wording stays green: ${name}`, () => {
+    const filler = " Unrelated filler sentence for spacing.".repeat(10);
+    assert.ok(filler.length > 200);
+    const file = join(mkdtempSync(join(tmpdir(), "review-skill-")), "SKILL.md");
+    writeFileSync(file, real + "\n" + filler + "\n" + sentence + "\n");
+    const r = run(file);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /check-review-skill OK/);
+  });
+}
+
 test("a live gate clause beside struck-through wording still counts", () => {
   const clause = "No PR merges before a Codex/GPT review comment at the exact head";
   const r = run(mutated(clause, clause + " ~~superseded wording~~"));
