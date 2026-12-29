@@ -112,6 +112,73 @@ describe("the memory sign-up store decides duplicates the way Postgres does", ()
     });
     expect(third.kind).toBe("proof_invalid"); // the proof was spent by the second call
   });
+
+  it("rejects a reused refresh-token hash the way the unique index does", async () => {
+    // Postgres enforces `auth_refresh_tokens_token_hash_uidx`; the
+    // memory double accepting a second redeem with the same hash
+    // would let a suite pass on state production cannot reach
+    // (issue #361, gate N-01 on PR #357). The drizzle redeem only
+    // catches the duplicate-identifier case, so a hash conflict
+    // throws and rolls the whole transaction back, consume included.
+    const otpMem = createMemoryOtpStore();
+    const mem = createMemorySignUpStore({ challenges: otpMem.challenges });
+    const now = new Date("2026-12-24T10:00:00Z");
+    const base = {
+      passwordHash: await hashPassword(password),
+      platform: "web" as const,
+      idleExpiresAt: new Date(now.getTime() + 60_000),
+      absoluteExpiresAt: new Date(now.getTime() + 120_000),
+      refreshTokenHash: "hash-shared",
+      ip,
+      userAgent: "test",
+      now,
+    };
+    const audit = { keyVersion: 1, requestId: null, metadata: {} };
+    for (const [id, hmac] of [["challenge-a", "h-a"], ["challenge-b", "h-b"]] as const) {
+      otpMem.challenges.set(id, {
+        id, purpose: "SIGN_UP", identifierHmac: hmac,
+        codeHmac: "c", keyVersion: 1, identityId: null, sessionId: null,
+        attempts: 0, maxAttempts: 5, expiresAt: new Date(now.getTime() + 900_000),
+        verifiedAt: now, consumedAt: null, createdAt: now,
+      });
+    }
+    const redeem = (challengeId: string, hmac: string, normalised: string, hash: string) =>
+      mem.store.redeemSignUp({
+        proof: { challengeId, purpose: "SIGN_UP", identifierHmac: hmac },
+        account: {
+          ...base, identifierType: "email", identifierNormalised: normalised,
+          refreshTokenHash: hash,
+        },
+        audit,
+        now,
+      });
+
+    const first = await redeem("challenge-a", "h-a", "a@example.com", "hash-shared");
+    expect(first.kind).toBe("created");
+
+    // Different identifier, same refresh-token hash: the unique index
+    // rejects it, so the double throws instead of creating state
+    // Postgres cannot hold.
+    await expect(
+      redeem("challenge-b", "h-b", "b@example.com", "hash-shared"),
+    ).rejects.toThrow("auth_refresh_tokens_token_hash_uidx");
+
+    // Nothing from the rejected redeem survives: no second identity,
+    // identifier, session, token or success audit, and the proof is
+    // unconsumed because the transaction rolled back.
+    expect(mem.identities.size).toBe(1);
+    expect(mem.identifiers).toHaveLength(1);
+    expect(mem.sessions.size).toBe(1);
+    expect(mem.refreshTokens.size).toBe(1);
+    expect(mem.audit).toHaveLength(1);
+    expect(mem.isProofConsumed("challenge-b")).toBe(false);
+
+    // The same proof with a fresh hash redeems cleanly, which is what
+    // a rolled-back transaction leaves possible in Postgres.
+    const retry = await redeem("challenge-b", "h-b", "b@example.com", "hash-fresh");
+    expect(retry.kind).toBe("created");
+    expect(mem.refreshTokens.size).toBe(2);
+  });
 });
 
 describe("the shared maps are load-bearing, not decoration", () => {
