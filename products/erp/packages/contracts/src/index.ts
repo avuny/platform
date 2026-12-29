@@ -1,3 +1,4 @@
+export * from "./email-delivery-event.js"
 export * from "./entitlements-register.js"
 export * from "./item-category.js"
 export * from "./item.js"
