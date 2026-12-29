@@ -208,6 +208,12 @@ describe("route-registry plan (dry-run only)", () => {
       /missing mount export/,
     ],
     [
+      "regex-literal fake mount export",
+      (root) => mutate(root, "src/modules/auth/index.ts",
+        () => "export const marker = /export { mountAuthModuleRoutes }/;\n"),
+      /missing mount export/,
+    ],
+    [
       "aliased app.route prefix",
       (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
         (src) => src.replace('app.route("/", createAuthRoutes(deps))',

@@ -86,6 +86,38 @@ function maskNonCode(source) {
       i -= 1;
       continue;
     }
+    if (ch === "/" && next !== "/" && next !== "*") {
+      // Regex literal in expression position: blank it so its text
+      // can never be mistaken for a declaration. A '/' after an
+      // identifier, number, string or closing bracket is division.
+      let prev = i - 1;
+      while (prev >= 0 && /\s/.test(chars[prev])) prev -= 1;
+      const prevCh = prev >= 0 ? chars[prev] : "";
+      const prevWord = source.slice(0, i).match(/([A-Za-z_$][\w$]*)\s*$/);
+      const regexAllowed =
+        prevCh === "" ||
+        "=(:,[!&|?{};+-*%<>^~".includes(prevCh) ||
+        (prevWord && ["return", "typeof", "case", "in", "of", "new", "delete", "void"].includes(prevWord[1]));
+      if (regexAllowed) {
+        let inClass = false;
+        chars[i] = " ";
+        i += 1;
+        while (i < chars.length && chars[i] !== "\n") {
+          const c = chars[i];
+          chars[i] = " ";
+          if (c === "\\") {
+            if (i + 1 < chars.length) chars[i + 1] = " ";
+            i += 2;
+            continue;
+          }
+          if (c === "[") inClass = true;
+          else if (c === "]") inClass = false;
+          else if (c === "/" && !inClass) break;
+          i += 1;
+        }
+        continue;
+      }
+    }
     if (ch === "/" && next === "*") {
       chars[i] = " ";
       chars[i + 1] = " ";
