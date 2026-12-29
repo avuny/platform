@@ -48,7 +48,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.timeout_minutes }}
     steps:
+      # Check out the exact head under capture, not the synthetic merge
+      # commit, so device.txt's head label is the tree actually built
+      # (gate finding on PR #179, 8170446478).
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.head_sha || github.sha }}
+
+      - name: Assert the checked-out head
+        if: inputs.head_sha != ''
+        run: |
+          actual="$(git rev-parse HEAD)"
+          echo "checked out $actual, requested ${{ inputs.head_sha }}"
+          test "$actual" = "${{ inputs.head_sha }}"
 
       - uses: pnpm/action-setup@v4
 

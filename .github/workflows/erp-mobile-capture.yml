@@ -7,6 +7,8 @@ on:
     paths:
       - "products/erp/mobile/**"
       - "packages/mobile-capture/**"
+      - "packages/mobile-ui/**"
+      - "packages/ui-tokens/**"
       - ".github/workflows/mobile-capture.yml"
       - ".github/workflows/erp-mobile-capture.yml"
   workflow_dispatch:
