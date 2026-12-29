@@ -443,3 +443,41 @@ for (const [name, clause, weakening, group] of [
     assert.match(r.stderr, group);
   });
 }
+
+// Gate 8201539715 (head 1b1ab49d), finding 1: Markdown
+// strike-through and HTML deletion markup rendered a required
+// clause as deleted text while the checker still counted it.
+// Each variant removes the live clause and reinserts it only as
+// deleted text; every one must go red naming its group. The
+// positive control keeps the clause live beside struck-through
+// unrelated wording and must stay green.
+for (const [name, wrap] of [
+  ["Markdown strike-through", (c) => "~~" + c + "~~"],
+  ["strike-through across lines", (c) => "~~" + c.replace(" review ", "\nreview ") + "~~"],
+  ["HTML del", (c) => "<del>" + c + "</del>"],
+  ["HTML del with attributes", (c) => '<del class="removed">' + c + "</del>"],
+  ["HTML s", (c) => "<s>" + c + "</s>"],
+  ["nested del inside strike-through", (c) => "~~<del>" + c + "</del>~~"],
+]) {
+  test(`gate clause only as deleted text fails: ${name}`, () => {
+    const clause = "No PR merges before a Codex/GPT review comment at the exact head";
+    const r = run(mutated(clause, wrap(clause)));
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /missing binding clause \[binding exact-head Codex\/GPT gate\]/);
+    assert.match(r.stderr, /No PR merges before a Codex/);
+  });
+}
+
+test("disposition clause only as struck-through text fails, naming its group", () => {
+  const clause = "Author disposition per finding";
+  const r = run(mutated(clause, "~~" + clause + "~~"));
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /missing binding clause \[author disposition per finding\]/);
+});
+
+test("a live gate clause beside struck-through wording still counts", () => {
+  const clause = "No PR merges before a Codex/GPT review comment at the exact head";
+  const r = run(mutated(clause, clause + " ~~superseded wording~~"));
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /check-review-skill OK/);
+});

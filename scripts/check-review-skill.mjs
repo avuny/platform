@@ -204,7 +204,14 @@ const stripInert = (raw) => {
 // words, so no pattern matches across them either. HTML
 // pre/code/script/style elements are stripped whole, paired or
 // unclosed-to-end-of-file, after inline spans so a tag mentioned
-// inside backticks cannot swallow live text.
+// inside backticks cannot swallow live text. Deleted text is
+// inert too (gate 8201539715, head 1b1ab49d): a clause wrapped
+// in Markdown ~~strike-through~~ or HTML <del>/<s>/<strike>
+// renders as removed, not as a live instruction, so those spans
+// are stripped the same way, iterated so nesting cannot leave a
+// live copy behind. An unclosed ~~ renders live in GFM and is
+// left alone; an escaped \~~ fails closed (false red, never a
+// false green).
 const stripInlineAndHtmlCode = (joined) => {
   let out = "";
   let i = 0;
@@ -240,9 +247,18 @@ const stripInlineAndHtmlCode = (joined) => {
     out += /\s/.test(content.trim()) ? " " : joined.slice(i, close + open);
     i = close + open;
   }
-  return out
-    .replace(/<(pre|code|script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
-    .replace(/<(pre|code|script|style)\b[^>]*>[\s\S]*$/i, " ");
+  let stripped = out;
+  for (;;) {
+    const next = stripped
+      .replace(/<(pre|code|script|style|del|s|strike)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
+      .replace(/~~[\s\S]*?~~/g, " ");
+    if (next === stripped) break;
+    stripped = next;
+  }
+  return stripped.replace(
+    /<(pre|code|script|style|del|s|strike)\b[^>]*>[\s\S]*$/i,
+    " ",
+  );
 };
 const text = stripInert(readFileSync(file, "utf8")).replace(/\s+/g, " ");
 
