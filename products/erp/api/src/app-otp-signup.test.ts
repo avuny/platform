@@ -315,13 +315,17 @@ describe("erp/api OTP + sign-up mount (in-memory proof)", () => {
     expect(body.refreshToken).not.toBe(createdBody.refreshToken);
   });
 
-  it("mounted app serves exactly the eleven auth paths in OpenAPI", async () => {
+  it("mounted app serves exactly the thirteen auth paths in OpenAPI", async () => {
     const { app } = setup();
     const doc = await app.request("/openapi.json");
     expect(doc.status).toBe(200);
     const body = await doc.json() as { paths: Record<string, unknown> };
     expect(Object.keys(body.paths).sort()).toEqual([
-      "/auth/me", "/auth/password", "/auth/refresh", "/auth/send-otp",
+      // The two S3 account routes (#12) are mounted by the same condition as
+      // the OTP mount: both need the proof keys the reset verifies with.
+      "/auth/identifiers/{identifierId}",
+      "/auth/me", "/auth/password", "/auth/password/reset", "/auth/refresh",
+      "/auth/send-otp",
       "/auth/sessions", "/auth/sessions/sign-out-all", "/auth/sessions/{sessionId}",
       "/auth/sign-in", "/auth/sign-out", "/auth/sign-up", "/auth/verify-otp",
     ]);

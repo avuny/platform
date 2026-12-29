@@ -153,3 +153,40 @@ export const revokeSessionParamsSchema = z.object({
   id: z.string().uuid(),
 });
 export type RevokeSessionParams = z.infer<typeof revokeSessionParamsSchema>;
+
+// S3 reset (issue #12, plan 4.4 FORGET_PASSWORD). The proof the
+// forgot-password flow issued for the identifier, the identifier it was issued
+// for, and the new password. The password's floor is the same literal as
+// change-password: the ceiling stays a service rule so a weak password is
+// refused before any proof is consumed (D-AUTH-05).
+export const resetPasswordRequestSchema = z.object({
+  verificationToken: z.string().min(1),
+  identifier: z.string().min(1),
+  newPassword: z.string().min(passwordMinLength),
+});
+export type ResetPasswordRequest = z.infer<typeof resetPasswordRequestSchema>;
+
+// The count of sessions the reset ended, including the caller's own: the
+// number a client shows as "signed out everywhere".
+export const resetPasswordResponseSchema = z.object({
+  revoked: z.number().int().nonnegative(),
+});
+export type ResetPasswordResponse = z.infer<typeof resetPasswordResponseSchema>;
+
+// S3 identifier removal (issue #12). The id travels in the path and the fresh
+// re-authentication proof travels in a header, so a credential never sits in a
+// body a proxy or an access log records.
+export const removeIdentifierParamsSchema = z.object({
+  identifierId: z.string().min(1),
+});
+export type RemoveIdentifierParams = z.infer<typeof removeIdentifierParamsSchema>;
+
+export const removeIdentifierHeadersSchema = z.object({
+  "x-reauth-proof": z.string().min(1),
+});
+export type RemoveIdentifierHeaders = z.infer<typeof removeIdentifierHeadersSchema>;
+
+export const removeIdentifierResponseSchema = z.object({
+  removed: z.literal(true),
+});
+export type RemoveIdentifierResponse = z.infer<typeof removeIdentifierResponseSchema>;

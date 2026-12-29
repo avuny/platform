@@ -1,6 +1,8 @@
 import type {
   AuthService,
+  IdentifierService,
   OtpService,
+  ResetService,
   SignUpService,
 } from "@avuny/auth";
 import type {
@@ -24,4 +26,12 @@ export interface AuthModuleDeps {
     OtpRoutesOptions,
     "delivery" | "scheduleAfterResponse"
   >;
+  /**
+   * S3 account management (issue #12). Present only when the root could build
+   * them, which needs the OTP proof keys: a reset is authorised by a
+   * forgotten-password proof, so a host without a proof secret has nothing to
+   * verify and mounts no reset route.
+   */
+  reset?: ResetService;
+  identifiers?: IdentifierService;
 }

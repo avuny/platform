@@ -14,6 +14,8 @@ import {
   setRefreshTokenCookie,
   type RefreshCookieOptions,
 } from "../cookies.js";
+import type { IdentifierService } from "../identifiers/service.js";
+import type { ResetService } from "../reset/service.js";
 import type { AuthService } from "../service.js";
 import type { SessionPlatform } from "../types.js";
 
@@ -131,10 +133,24 @@ export interface AuthRouteDeps {
   platformFor: (c: Context) => SessionPlatform;
 }
 
-export function createAuthRouteDeps(
-  service: AuthService,
+/** The parts of the deps that depend only on the route options. */
+export interface AuthRoutePlumbing {
+  errorBody: AuthRouteDeps["errorBody"];
+  respondError: AuthRouteDeps["respondError"];
+  clientIp: AuthRouteDeps["clientIp"];
+  originRefused: AuthRouteDeps["originRefused"];
+}
+
+/**
+ * The error plumbing every auth route family shares: one error body builder,
+ * one status mapping, one client address, one Origin check. Extracted so the
+ * S3 account routes answer a refusal in exactly the shape the rest of the auth
+ * surface does - a second copy of this would drift the moment one of them
+ * changed.
+ */
+export function createRoutePlumbing(
   options: AuthRoutesOptions,
-): AuthRouteDeps {
+): AuthRoutePlumbing {
   const errorBody = (
     error: AuthErrorCode,
     acceptLanguage: string | null,
@@ -156,12 +172,20 @@ export function createAuthRouteDeps(
       authErrorHttpStatus[result.error] as 401,
     ) as never;
   }
-  // The cookie itself lives in ../cookies.ts so sign-up sets the same one.
-  const setRefreshCookie = (c: Context, refreshToken: string) =>
-    setRefreshTokenCookie(c, refreshToken, options);
   const clientIp = (c: Context) =>
     getClientIp((n) => c.req.header(n), options.nodeEnv) ?? null;
   const originRefused = (c: Context) => requestOriginRefused(c, options);
+  return { errorBody, respondError, clientIp, originRefused };
+}
+
+export function createAuthRouteDeps(
+  service: AuthService,
+  options: AuthRoutesOptions,
+): AuthRouteDeps {
+  const plumbing = createRoutePlumbing(options);
+  // The cookie itself lives in ../cookies.ts so sign-up sets the same one.
+  const setRefreshCookie = (c: Context, refreshToken: string) =>
+    setRefreshTokenCookie(c, refreshToken, options);
   const platformFor = (c: Context) =>
     resolveClientPlatform({
       claimed: getClientPlatform((n) => c.req.header(n)),
@@ -171,12 +195,34 @@ export function createAuthRouteDeps(
   return {
     service,
     options,
-    errorBody,
-    respondError,
+    ...plumbing,
     setRefreshCookie,
-    clientIp,
-    originRefused,
     platformFor,
+  };
+}
+
+/**
+ * Deps for the S3 account routes. They answer the same refusals as the rest of
+ * the auth surface, so they take the same plumbing, and they need no
+ * AuthService of their own: the identifier service holds the one it was built
+ * with, which is what makes a proof bound to a session checkable at all.
+ */
+export interface AccountRouteDeps extends AuthRoutePlumbing {
+  reset: ResetService;
+  identifiers: IdentifierService;
+  options: AuthRoutesOptions;
+}
+
+export function createAccountRouteDeps(
+  reset: ResetService,
+  identifiers: IdentifierService,
+  options: AuthRoutesOptions,
+): AccountRouteDeps {
+  return {
+    reset,
+    identifiers,
+    options,
+    ...createRoutePlumbing(options),
   };
 }
 
