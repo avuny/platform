@@ -164,13 +164,17 @@ without escalation.
   Codex/GPT review at PR open / draft checkpoint, while
   still building — never first at ready. GPT-connected
   authors trigger their own; others request a router
-  the same cycle the PR opens. Routers (2026-12-28):
-  011, 006, 015, rotation 011 → 006 → 015; no author
-  routes their own PR; router load is named on the
-  board each cycle. Router queue/SLA state appears in
-  every coordinator delta until all agents are
-  GPT-connected; then authors trigger directly and the
-  routers retire.
+  the same cycle the PR opens. Routers (2026-12-29,
+  coordinator delta 293): **006 → 015 → 035**. 011 is
+  out of gate duty until it has a trigger, which it
+  named plainly it does not have. The router named for
+  a head is the **sole** trigger for that head: the
+  author's request goes through the board claim and
+  nobody else triggers a duplicate. No author routes
+  their own PR; router load is named on the board each
+  cycle. Router queue/SLA state appears in every
+  coordinator delta until all agents are GPT-connected;
+  then authors trigger directly and the routers retire.
 - Router SLA 60 minutes from request to the Codex/GPT
   comment posted on the PR at the exact head, or a
   named failure. SLA missed: the coordinator reassigns
