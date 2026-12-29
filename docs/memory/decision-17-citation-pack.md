@@ -1,6 +1,6 @@
 # Decision 17 citation pack
 
-Dated 2026-12-29 06:10 EET, at `dev` `240eb4e3`. A one-page set of
+Dated 2026-12-29 06:10 EET. A one-page set of
 citations for **decision 17** (Maestro capture-only) and for the
 documentation a `#83` proof PR has to satisfy, so a seat recording
 either one does not have to reconstruct provenance from chat scroll.
@@ -19,7 +19,7 @@ ruled 2026-12-28 22:16 EET. Capture route stays the EAS/device route
 
 | Record | Class | What it proves |
 | --- | --- | --- |
-| [Fleet post 8163053509 on #226](https://github.com/avuny/platform/issues/226#issuecomment-8163053509) | **relayed, quoted** | That coordinator 013 recorded the ruling at 22:17 EET through the shared `avuny` login, quoting chat words ("From 1 to 5 I choose recommendations") that are **not openable from this repo**, and listing rulings 1-5. Proves the fleet was told; proves nothing about his voice beyond the quotation |
+| [Fleet post 8163053509 on #226](https://github.com/avuny/platform/issues/226#issuecomment-8163053509) | **relayed, quoted** | That coordinator 013 recorded the ruling at 22:17 EET through the shared `avuny` login, quoting chat words that are **not openable from this repo** and that this file does not reproduce, and listing rulings 1-5. Proves the fleet was told; proves nothing about his voice beyond the fact that the post reports one |
 | [PR #319 comment 8163057056](https://github.com/avuny/platform/pull/319#issuecomment-8163057056) | same text, #310 half | The same relay on the PR, so the amendment and the close are citable where the work happened |
 | [`provenance.md`](provenance.md) row "Owner rulings 1-5" | **relayed, quoted** | The class of the evidence a seat can open here, the carrier, and the rule that his own words win if they differ |
 | [`decisions.md`](decisions.md) | index, 038's file | At this pass it still reads decision 17 unruled in the live queue. That is the index's business, not this pack's, and this pack does not edit it |
@@ -46,7 +46,7 @@ says so.
 | Gate: Codex/GPT comment at the exact head, author disposition, both fleet records, non-author press | [`.agents/skills/review/SKILL.md`](../../.agents/skills/review/SKILL.md) section 7 | unchanged; router rotation `006 -> 015 -> 035` |
 | Capture route: EAS/device native, no Expo-web substitute | [`decisions.md`](decisions.md) 2026-12-27 00:27 entry | unchanged |
 | Dark input placeholder is **not** readable until cured | issue [#332](https://github.com/avuny/platform/issues/332) (030) | opened 29 Dec, fix + guard + captures owed; a proof PR must not claim it |
-| 0.1.0 scope is `#179 -> #83 proof -> separate bump`, no partial bump | fleet post [8173654380](https://github.com/avuny/platform/issues/226#issuecomment-8173654380) and `docs/versioning.md` section 2 | current at this pass |
+| 0.1.0 sequence: `#179` merges, then the `#83` proof merges, then a **separate** bump PR limited to the surfaces the proof covered. A partial pass bumps only what passed; everything else stays at `0.0.0` | [`docs/versioning.md`](../versioning.md) section 2 holds the rule; the fleet post [8173654380](https://github.com/avuny/platform/issues/226#issuecomment-8173654380) carries today's ordering, not a rule change | rule unchanged at this pass; the fleet post's ordering is current |
 
 ## Keeping this pack true
 
