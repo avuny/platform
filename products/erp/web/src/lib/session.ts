@@ -39,12 +39,17 @@ const readSharedGeneration = (): number => {
 const bumpGeneration = (): void => {
   sessionGeneration = readSharedGeneration() + 1;
   try {
-    globalThis.localStorage?.setItem(
-      GENERATION_KEY,
-      String(sessionGeneration),
-    );
+    const storage = globalThis.localStorage;
+    if (!storage) throw new Error("no localStorage");
+    storage.setItem(GENERATION_KEY, String(sessionGeneration));
+    // Read back: a write that silently did not publish the epoch
+    // leaves other tabs on the old generation (gate 8203349728).
+    if (storage.getItem(GENERATION_KEY) !== String(sessionGeneration)) {
+      throw new Error("generation write did not publish");
+    }
+    storageUnavailable = false;
   } catch {
-    // In-tab counter still advances.
+    storageUnavailable = true;
   }
 };
 
