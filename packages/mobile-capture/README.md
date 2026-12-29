@@ -119,9 +119,19 @@ name the images inspected.
   this package does not pretend otherwise.
 - **Maestro.** The driver is Maestro because that is what the source
   harness used. `packages/test-support/README.md` records Maestro as
-  rejected under decision 4 — that conflict is real and is called out in
-  the pull request that added this package; it needs a ruling, not a quiet
-  substitution.
+  rejected under decision 4. The conflict is real. The reported
+  decision 17 is recorded `PROPOSED` in
+  `docs/decisions/D-0017-maestro-capture-only.md` and does not supersede
+  decision 4 until the owner's own message is cited there, so this
+  package claims no sanction for Maestro and a seat adopting it inherits
+  the conflict rather than a ruling.
+- **Home.** The package sits at root `packages/` with one caller
+  (the ERP workflow), which is short of the promotion rule in
+  `.agents/rules/30-boundaries.md` (second real need, not a guessed
+  future one). A root home exception has been **requested and not
+  granted**: no owner source approves it, and this README does not
+  assert one. Until an exception is recorded, treat the root home as
+  provisional and the promotion rule as the standard.
 - **No store credentials, no device.** The emulator path needs neither.
   TestFlight/Play uploads and real-device runs are a different job.
 - **The Android build is the app's.** The harness runs `gradleTask` in

@@ -128,7 +128,11 @@ empty and fails safe to the full expensive tier in the report.
   advisory reporter from S2a becomes the gate, `verify` untiered.
 - S5: captures workflow — EN/AR × light/dark, exact-head
   artifact, human-inspected, no pixel-diff; native captures stay
-  decision 4 (Maestro rejected, #134 fold).
+  decision 4 (Maestro rejected, #134 fold). The reported decision 17
+  is recorded `PROPOSED` in `docs/decisions/D-0017-maestro-capture-only.md`
+  and does not supersede decision 4 until the owner's own message is
+  cited there; this line and that record are the two halves of the same
+  open conflict.
 - Books must-not-copy list stands in TAKE/FIX/ABANDON above;
   every later slice re-checks it before porting.
 

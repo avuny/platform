@@ -83,14 +83,24 @@ cannot be found does not count.
 - 2026-12-27 21:23 EET: decision 16 ruled (Khaled, own
   voice; #129 8128643499) — OS PRs #255–#264 released
   and merged-all into dev 28 Dec (`e59ced7b`, delta 254
-  8138596045). Decision 17 stays unruled in live queue.
+  8138596045). Decision 17 was still unruled in the live queue at
+  this point.
 - 2026-12-28 10:10–10:15 EET: Codex/GPT review gate
   reinstated (Khaled, via coordinator delta 264 on #226,
   8143967494 + cure 8143972303; codification #286 / PR #291
   merged to `dev`). Binding home and full rule text:
   `.agents/skills/review/SKILL.md` — pointer only here,
-  no rule restated. Decision 17 stays unruled; silence
-  is not approval.
+  no rule restated. Decision 17 was unruled at this point;
+  silence is not approval.
+- 2026-12-28 22:16 EET: decision 17 reported ruled (Maestro
+  capture-only, sign-in scope, seed deferred) by coordinator
+  013's relay, 8163053509 on #226, quoting chat words not
+  openable here. Recorded as `PROPOSED` in
+  `docs/decisions/D-0017-maestro-capture-only.md`, because the
+  relay-citation rule in `docs/decisions/README.md` requires
+  Khaled's own message and timestamp for anything above that.
+  Decision 4's Maestro rejection therefore still stands; this
+  is the live status, not the queue's silence.
 
 ## Auth rulings D-AUTH-05..08 (2026-12-22)
 
