@@ -51,4 +51,4 @@ whose trigger has not fired is parked, however elegant.
 - The coordinator owns the review cadence and surfaces it
   in the digest; deleting a rule is a T3 change needing
   owner approval (`10-evidence.md`, `20-owner-only.md`).
-- Technical writing: [docs/standards/technical-writing.md](../../docs/standards/technical-writing.md) — the single home; link only, never copy.
+- Technical writing: [docs/standards/technical-writing.md](../../docs/standards/technical-writing.md) is the single home; its binding interpretations live in [technical-writing-amendments.md](../../docs/standards/technical-writing-amendments.md); link only, never copy.
