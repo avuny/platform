@@ -32,6 +32,8 @@ index line with a date and a link cannot silently contradict.
 - `decision-17-citation-pack.md` - what a seat can cite for
   decision 17, and the docs a `#83` proof PR must satisfy. Rules
   nothing; pointers only.
+- `d-0009-currency.md` - dated reading of the D-0009 rows that are
+  overdue or due, with live sources and proposed dates. Decides nothing.
 
 ## Discipline
 
