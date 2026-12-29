@@ -87,7 +87,7 @@ describe("sign-in adapter (generated client behind auth-api.ts)", () => {
     expect(getAccessToken()).toBe("token-1");
     // Mutation proof: removing the cookie-writer lock wrapper in
     // auth-api.ts turns this red (gate 8203568742).
-    expect(navigator.locks.request).toHaveBeenCalledWith(
+    expect(vi.mocked(navigator.locks.request)).toHaveBeenCalledWith(
       "avuny-session-refresh",
       expect.any(Function),
     );
@@ -115,5 +115,15 @@ describe("sign-in adapter (generated client behind auth-api.ts)", () => {
       code: "auth.signInFailed",
       fieldErrors: { email: "auth.emailInvalid" },
     });
+  });
+});
+
+describe("sign-in without Web Locks (supported-floor contract)", () => {
+  it("fails closed and never runs the credential request", async () => {
+    vi.stubGlobal("navigator", {});
+    request.mockReset();
+    await expect(signIn(values)).resolves.toMatchObject({ ok: false });
+    expect(request).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 });

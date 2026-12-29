@@ -8,8 +8,8 @@ import {
 } from "../../api/index.js";
 import { withRefreshLock } from "../../lib/refresh-lock.js";
 import {
-  assertGenerationPublishable,
-  replaceSession,
+  beginIdentityReplacement,
+  installSession,
 } from "../../lib/session.js";
 import type { SignInValues } from "./sign-in-schema.js";
 
@@ -85,7 +85,7 @@ export const signIn = async (
     // the refresh cookie, and a delayed refresh response must not
     // overwrite a newer sign-in cookie (gate 8202614036).
     const response = await withRefreshLock(async () => {
-      assertGenerationPublishable();
+      beginIdentityReplacement();
       const result = await signInRequest({
         identifier: values.email,
         password: values.password,
@@ -99,7 +99,7 @@ export const signIn = async (
         typeof resultBody.accessToken === "string" &&
         resultBody.accessToken
       ) {
-        replaceSession(resultBody.accessToken);
+        installSession(resultBody.accessToken);
       }
       return result;
     });
@@ -216,7 +216,7 @@ export const useSignUpWithOtp = () => {
     }): Promise<SignUpResult> => {
       try {
         const response = await withRefreshLock(async () => {
-          assertGenerationPublishable();
+          beginIdentityReplacement();
           const result = await mutation.mutateAsync({
             data: {
               identifier: input.email,
@@ -229,7 +229,7 @@ export const useSignUpWithOtp = () => {
             typeof resultBody.accessToken === "string" &&
             resultBody.accessToken
           ) {
-            replaceSession(resultBody.accessToken);
+            installSession(resultBody.accessToken);
           }
           return result;
         });

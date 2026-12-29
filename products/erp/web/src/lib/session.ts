@@ -25,8 +25,11 @@ const readSharedGeneration = (): number => {
     const storage = globalThis.localStorage;
     if (!storage) throw new Error("no localStorage");
     const raw = storage.getItem(GENERATION_KEY);
-    const parsed = raw === null ? NaN : Number(raw);
-    if (Number.isSafeInteger(parsed) && parsed >= 0) {
+    if (raw !== null) {
+      const parsed = Number(raw);
+      if (!Number.isSafeInteger(parsed) || parsed < 0) {
+        throw new Error("malformed session generation");
+      }
       sessionGeneration = Math.max(sessionGeneration, parsed);
     }
     storageUnavailable = false;
@@ -34,6 +37,16 @@ const readSharedGeneration = (): number => {
     storageUnavailable = true;
   }
   return sessionGeneration;
+};
+
+export const beginIdentityReplacement = (): void => {
+  // Publish the new epoch BEFORE the credential request can set
+  // the shared cookie, inside the cookie-writer lock: old tabs
+  // are invalidated first, so no later write failure can leave
+  // them regarding the old epoch as current (gate 8203744196).
+  // A failed sign-in after this point leaves other tabs locally
+  // signed out — fail-closed, named tradeoff.
+  bumpGeneration();
 };
 
 export const assertGenerationPublishable = (): void => {
@@ -53,7 +66,12 @@ export const assertGenerationPublishable = (): void => {
 };
 
 const bumpGeneration = (): void => {
-  sessionGeneration = readSharedGeneration() + 1;
+  const current = readSharedGeneration();
+  if (storageUnavailable || current >= Number.MAX_SAFE_INTEGER) {
+    storageUnavailable = true;
+    throw new Error("session generation unavailable");
+  }
+  sessionGeneration = current + 1;
   try {
     const storage = globalThis.localStorage;
     if (!storage) throw new Error("no localStorage");
@@ -97,6 +115,11 @@ export const setAccessToken = (token: string | null): void => {
 /** Sign-in/sign-up: a new identity replaces any previous session. */
 export const replaceSession = (token: string): void => {
   bumpGeneration();
+  accessToken = token;
+};
+
+/** Install token after beginIdentityReplacement published epoch. */
+export const installSession = (token: string): void => {
   accessToken = token;
 };
 
