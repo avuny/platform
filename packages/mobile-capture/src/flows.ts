@@ -11,9 +11,10 @@
 // unverified; an assertion may not carry `optional: true` or an
 // interpolated `when:`, because Maestro lets both continue without stopping
 // the flow, so the step would prove nothing while the index claimed it had;
-// and an assertion nested inside a `repeat` or `while` block is NOT
-// detected here - it sits above the screenshot and looks unconditional, but
-// it may never run. That last one is a known gap, not a covered case.
+// and a capture flow may not use `repeat` or `while`, because an assertion
+// nested inside one may never run while looking unconditional above the
+// screenshot - the checker does not parse their control flow, so it
+// rejects the constructs until it can (gate finding on PR #179).
 
 import type { CaptureCell } from "./config.js";
 
@@ -48,6 +49,17 @@ export const takeScreenshotLines = (flowText: string): number[] =>
   stepLines(flowText, "takeScreenshot");
 
 export const runFlowLines = (flowText: string): number[] => stepLines(flowText, "runFlow");
+
+export interface LoopStep {
+  readonly line: number;
+  readonly step: string;
+}
+
+/** `repeat`/`while` steps, whose nested assertions may never run. */
+export const loopSteps = (flowText: string): LoopStep[] => [
+  ...stepLines(flowText, "repeat").map((line) => ({ line, step: "repeat" })),
+  ...stepLines(flowText, "while").map((line) => ({ line, step: "while" })),
+];
 
 /**
  * Every `assertVisible` block with the line it starts on. A block is the
@@ -140,6 +152,12 @@ export const flowProblems = (cell: CaptureCell, flowText: string): string[] => {
   for (const line of runFlowLines(flowText)) {
     problems.push(
       `${cell.name}: ${cell.flow} uses runFlow at line ${line} - capture flows must be self-contained, because the checker does not resolve subflows and an assertion inside one would go unverified; inline the steps instead`,
+    );
+  }
+
+  for (const { line, step } of loopSteps(flowText)) {
+    problems.push(
+      `${cell.name}: ${cell.flow} uses ${step} at line ${line} - capture flows may not loop, because an assertion nested inside ${step} may never run and the checker does not parse its control flow; assert unconditionally instead`,
     );
   }
 

@@ -118,6 +118,20 @@ describe("flowProblems", () => {
     expect(flowProblems(cell("en-dark"), flow)[0]).toContain("inline the steps instead");
   });
 
+  it("rejects repeat/while, whose nested assertions may never run", () => {
+    const flow =
+      '---\n- repeat:\n    times: 2\n    commands:\n      - assertVisible: "Theme: Dark"\n- takeScreenshot: x\n';
+    const problems = flowProblems(cell("en-dark"), flow);
+    expect(problems.some((problem) => problem.includes("repeat at line 2"))).toBe(true);
+    const whileFlow =
+      '---\n- assertVisible: "Theme: Dark"\n- while:\n    visible: "x"\n- takeScreenshot: x\n';
+    expect(
+      flowProblems(cell("en-dark"), whileFlow).some((problem) =>
+        problem.includes("while at line 3"),
+      ),
+    ).toBe(true);
+  });
+
   it("rejects a flow with no screenshot at all", () => {
     const problems = flowProblems(cell("en-dark"), '---\n- assertVisible: "Theme: Dark"\n');
     expect(problems.some((problem) => problem.includes("no takeScreenshot step"))).toBe(true);
