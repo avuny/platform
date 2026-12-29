@@ -35,11 +35,26 @@ if (!existsSync(file)) {
   process.exit(1);
 }
 
-// Strip HTML comments first: a clause wrapped in <!-- ... --> is
-// removed from the rendered instructions, so it must not satisfy a
-// pattern. Then collapse whitespace so rewrapping a paragraph is
-// not a failure; removing or weakening a clause still is.
-const text = readFileSync(file, "utf8")
+// Strip inert text first: a clause wrapped in <!-- ... --> or
+// moved into a fenced code block is removed from the rendered
+// instructions, so it must not satisfy a pattern. Then collapse
+// whitespace so rewrapping a paragraph is not a failure; removing
+// or weakening a clause still is.
+const stripFences = (raw) => {
+  const kept = [];
+  let fence = null;
+  for (const line of raw.split("\n")) {
+    const marker = line.match(/^ {0,3}(`{3,}|~{3,})/);
+    if (marker) {
+      if (fence === null) fence = marker[1][0];
+      else if (marker[1][0] === fence) fence = null;
+      continue;
+    }
+    if (fence === null) kept.push(line);
+  }
+  return kept.join("\n");
+};
+const text = stripFences(readFileSync(file, "utf8"))
   .replace(/<!--[\s\S]*?(?:-->|$)/g, " ")
   .replace(/\s+/g, " ");
 
@@ -82,7 +97,7 @@ const CLAUSES = [
     [
       /Mutation pin \(tests\/proof\)/,
       /delete or disable the wiring call: a test must go red/,
-      /Runs by me: <commands \+ results/,
+      /Codex\/GPT comment link \+ disposition check/,
     ],
   ],
   [
@@ -112,7 +127,19 @@ const CLAUSES = [
   ],
   [
     "merge gate conditions",
-    [/Merge only when all hold, re-checked minutes before pressing/],
+    [
+      /Merge only when all hold, re-checked minutes before pressing/,
+      /the exact-head records the PR's risk tier requires \(table below; each record valid under step 8\)/,
+      /CI green on that head/,
+      /no hold on Fleet Sync #226 \(#6 frozen\)/,
+      /queue order respected/,
+      /sensitive second record present/,
+      /Codex\/GPT comment at the exact head with author disposition verified by both fleet reviewers \(step 7; or a Khaled waiver naming this PR\/head\)/,
+      /external P0\/P1 cured and P2 owned\/waived \(step 7\)/,
+      /`dev` left staging-releasable \(branch state defined in `docs\/quality-gates\.md`; the gate lives here\)/,
+      /author is not you — the author never merges their own PR/,
+      /Then merge, post merged \+ head \+ issue-closure owner on #226/,
+    ],
   ],
   [
     "invalid approval and author-never-merges",

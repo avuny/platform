@@ -119,3 +119,32 @@ test("removing missing-capture-equals-not-verified fails", () => {
   assert.equal(r.status, 1);
   assert.match(r.stderr, /missing binding clause \[rendered states enumerated and inspected\]/);
 });
+
+// Gate finding 1 (8198588927): every merge-gate condition is
+// pinned separately, so deleting any one condition while the
+// opening sentence remains must go red naming the group.
+for (const condition of [
+  "the exact-head records the PR's risk tier requires (table below; each record valid under step 8)",
+  "CI green on that head",
+  "no hold on Fleet Sync #226 (#6 frozen)",
+  "queue order respected",
+  "sensitive second record present",
+  "Codex/GPT comment at the exact head with author disposition verified by both fleet reviewers (step 7; or a Khaled waiver naming this PR/head)",
+  "external P0/P1 cured and P2 owned/waived (step 7)",
+  "`dev` left staging-releasable (branch state defined in `docs/quality-gates.md`; the gate lives here)",
+  "author is not you — the author never merges their own PR",
+  "Then merge, post merged + head + issue-closure owner on #226",
+]) {
+  test(`removing merge-gate condition fails: ${condition.slice(0, 48)}`, () => {
+    const r = run(mutated(condition));
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /missing binding clause \[merge gate conditions\]/);
+  });
+}
+
+test("moving the gate clause into a fenced code block fails", () => {
+  const clause = "No PR merges before a Codex/GPT review comment at the exact head";
+  const r = run(mutated(clause, "```text\n" + clause + "\n```"));
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /missing binding clause \[binding exact-head Codex\/GPT gate\]/);
+});
