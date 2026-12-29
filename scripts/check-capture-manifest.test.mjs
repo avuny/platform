@@ -8,7 +8,7 @@
 // (the build is a prerequisite: the CLI imports the package's dist).
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -80,10 +80,14 @@ test("a manifest that is not an object with entries fails structurally", () => {
 // still the only one the real CLI reads.
 const withPinnedMatrix = (matrixSource, runWith) => {
   const root = mkdtempSync(join(tmpdir(), "capture-matrix-"));
-  mkdirSync(join(root, "fixtures", "capture-manifest"), { recursive: true });
-  copyFileSync(guard, join(root, "check-capture-manifest.mjs"));
-  writeFileSync(join(root, "fixtures", "capture-manifest", "matrix.json"), matrixSource);
-  return runWith(join(root, "check-capture-manifest.mjs"));
+  try {
+    mkdirSync(join(root, "fixtures", "capture-manifest"), { recursive: true });
+    copyFileSync(guard, join(root, "check-capture-manifest.mjs"));
+    writeFileSync(join(root, "fixtures", "capture-manifest", "matrix.json"), matrixSource);
+    return runWith(join(root, "check-capture-manifest.mjs"));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 };
 
 test("a pinned matrix that is null fails structurally, not with a stack trace", () => {
