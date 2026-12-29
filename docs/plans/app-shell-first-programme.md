@@ -1,9 +1,12 @@
 # Platform app-shell-first programme — draft for Khaled's ruling
 
 Date: 2026-12-29, revised after two independent reviews
-(governance/sequencing; technical/production) and a final
-editorial review (F1–F5, M-a–M-g). Status: **draft PR for Codex review;
-D1–D24 unruled, nothing Ready**. Grounded in four read-only audits
+(governance/sequencing; technical/production), a final
+editorial review (F1–F5, M-a–M-g), and the advisory gate
+`8190947703` with author disposition `8191541424` and dual
+disposition-verify records `6547833859` (005) and `6548677801`
+(025), whose four blocking findings this revision cures in text.
+Status: **draft PR; D1–D25 unruled, nothing Ready**. Grounded in four read-only audits
 plus three independent reviews; all GitHub reads via the GitHub
 App helper as `avuny-agent-038[bot]`.
 This draft PR is the first GitHub write for the programme,
@@ -12,21 +15,30 @@ dispositions are mapped in Appendix A; every blocker/major is fixed
 in the body below or carried as a named owner decision in §2 —
 none is left as a later amendment.
 
-Khaled's direction (2026-12-29) rules the *direction*: stop doing
-contracts/docs for future versions (HR, tax, …) first; build clean,
-efficient app shells first — web navbar/sidebar + organization
-routes migrated/enhanced from books, server structure migrated from
-books, cleaner mobile shell from avuny-books — with canonical
-structure docs for every new server/web/mobile app, a per-app
-`AGENTS.md` (repo law is `AGENTS.md`, not `AGENT.md`) pointing at
-the structure plus skills/roles/workflow, and code generation so
-agents follow exact steps instead of guessing. It does **not** rule
-the generator engine, doc homes, canonical trees, the #53
-pause list, or any displacement of staging/#83. Those are proposed
-defaults in §2 awaiting Khaled's ruling; silence is not approval,
-and filing approval would not be approval of every default inside.
+The app-shell-first direction in this draft is a **proposal
+awaiting Khaled's ruling**, not a ruled direction. No citable
+owner-authored ruling for it is recorded on GitHub yet, and the
+instruction to open this draft and request review is not that
+ruling. Coordinator 013 records Khaled's own-voice citation
+(message and timestamp) on #129 when it exists; until then, no
+agent may treat this paragraph as authorisation to pause
+future-domain work or reorder product work. The proposed
+direction is: stop doing contracts/docs for future versions
+(HR, tax, …) first; build clean, efficient app shells first —
+web navbar/sidebar + organization routes migrated/enhanced from
+books, server structure migrated from books, cleaner mobile
+shell from avuny-books — with canonical structure docs for every
+new server/web/mobile app, a per-app `AGENTS.md` (repo law is
+`AGENTS.md`, not `AGENT.md`) pointing at the structure plus
+skills/roles/workflow, and code generation so agents follow
+exact steps instead of guessing. It does **not** rule the
+generator engine, doc homes, canonical trees, the #53 pause
+list, or any displacement of staging/#83. Those are proposed
+defaults in §2 awaiting Khaled's ruling; silence is not
+approval, and filing approval would not be approval of every
+default inside.
 
-**Counts in this revision:** 24 owner decisions (D1–D24, §2);
+**Counts in this revision:** 25 owner decisions (D1–D25, §2);
 29 queued slice entries (Q0–Q28, §7), of which Q10/Q11/Q18 are
 **criteria only** — filed as Delta A/B comments into #324/#36,
 never as new issues — plus 5 delta transfers (A–E, §7.3; A/B carry
@@ -154,8 +166,15 @@ are placeholders.
   generator or structure-doc slice is filed as implementable.
 - **#83/v0.1.0:** criteria fixed; freeze clause mechanised in
   every slice (§7.1), not asserted.
-- **D-0001:** workout + erp only. `product` generator is tooling;
-  creating HR/tax products amends D-0001 — explicit non-goal.
+- **D-0001 (accepted, owner, 2026-12-21):** workout + erp only;
+  "start with workout; empty structure before any migration."
+  This programme sequences the ERP web shell exemplar first
+  (§6 step 2, Q10–Q11) and defers workout regeneration to Q28,
+  which conflicts with that ordering, so the conflict is
+  registered as proposed decision **D25** (§2) and no Q0 or ERP
+  shell work proceeds before Khaled rules it. The `product`
+  generator is tooling; creating HR/tax products amends D-0001
+  — explicit non-goal.
 - **T3:** `docs/structure/**`, AGENTS templates, generator
   templates, new skills are classified **T3 up front** in Q0 (they
   bind every future app as rules do; doubt classifies up). T3 =
@@ -361,6 +380,19 @@ generators/skills, CRUD, db/migration generator, HR/tax
 contracts) needs explicit scope ruling naming what it displaces.
 Blocks: any Q21+ pull without named consumer.
 
+**D25 — D-0001 amendment / start-with-workout ordering.**
+Proposed: amend D-0001 narrowly so the ERP web shell exemplar
+(Q10–Q11, inside the existing #324 lane) may precede workout
+regeneration (Q28), while the workout + erp product limit and
+the empty-structure-before-migration clause stay in force for
+every new app or product. Alt A: honour D-0001 as written —
+workout structure and regeneration first, ERP shell exemplar
+after, with the delay to #324 stated by the coordinator. Alt B:
+keep D-0001 and drop the ERP-first exemplar from capped v1.
+Blocks: Q0 records the ruling; implementation start of Q10–Q11
+and any ERP migration slice. Silence is not approval, and the
+accepted D-0001 text governs until Khaled rules.
+
 ---
 
 ## 3. Contracts before shell code (decision artefacts Q2–Q4)
@@ -466,6 +498,15 @@ named. Settled marker = session + membership + sidebar + locale
 legacy nav; no legacy→mode swap in v1. Search/command-palette/
 workspace-switcher are later slices, not shell v1 acceptance.
 Mobile capture authority named explicitly per D9.
+
+Dark and light are both first-class, per
+`docs/frontend-standards.md` and `.agents/rules/70-frontend.md`.
+Shell acceptance requires measured AA contrast for both
+palettes and inspected exact-head captures in every
+EN/AR × dark/light combination (four combinations minimum).
+The settled marker proves the shell resolved; it never
+substitutes for inspecting the captures, and no shell slice
+passes on one theme, one locale, or token values alone.
 
 ---
 
@@ -616,22 +657,55 @@ copied from named asset dir only.
   keys, prototype pollution refused/tested). Marker-only append
   only in generator-owned formats, duplicate-identity tests after
   reformatting/sorting/human edit.
-- **Apply protocol:** lock for concurrent runs (concurrent run
-  refuses); dirty target paths refused or explicitly reported;
-  plan → temp files → rename; failure rolls back created/modified
-  files from backups (crash mid-apply leaves no half-app);
-  line endings/executable bits preserved; human-modified
+- **Apply protocol (recoverable, not atomic):** a sequence of
+  per-file renames is not a multi-file transaction, so this
+  contract promises deterministic recovery, never atomicity.
+  Before any target write, the generator takes the run lock,
+  refuses or explicitly reports dirty target paths, and writes
+  a durable journal under a generator-owned directory: the plan
+  hash, every target path with its before-hash (or absence) and
+  planned after-hash, and a backup copy of every file it will
+  modify or delete. The journal and backups are flushed to disk
+  (fsync file and directory) before the first rename. It then
+  writes temp files beside their targets and renames them one
+  by one. Only after every rename succeeds does it write and
+  fsync a commit marker in the journal; cleanup of backups and
+  journal happens last. Startup recovery is deterministic and
+  idempotent: a journal without a commit marker means the
+  apply did not commit, so recovery restores every backup,
+  removes every created file, verifies before-hashes, and only
+  then deletes the journal; a journal with a commit marker
+  means the apply committed, so recovery verifies every
+  after-hash and finishes cleanup. Recovery may be re-run any
+  number of times with the same result, and a normal run
+  refuses to start over an unrecovered journal. The lock file
+  records owner pid, host and start time; a stale lock is
+  broken only after journal recovery has run and the recorded
+  owner is demonstrably gone (dead pid on the same host, or a
+  coordinator-named takeover recorded in the journal) — never
+  by blind deletion or age alone. Kill/restart tests are
+  acceptance, not examples: kill after journal write, after
+  backups, after each rename boundary, after the commit
+  marker and during cleanup, then prove recovery restores the
+  exact before-tree or verifies the exact after-tree, twice in
+  a row. Line endings/executable bits preserved; human-modified
   generated files refuse. Result distinguishes `planned` /
   `applied-unproven` / `proof-passed` (proof only after named
   commands actually run). Post-steps printed, never silently
   run; generator never commits, never hand-edits lockfile, never
   writes secrets (`.env.example` keys only), never emits
-  placeholder scripts.
+  placeholder scripts. The Q14 T3 design approves this protocol
+  before Q13/Q14 implementation relies on the guarantee; the
+  protocol-design part of Q14 therefore pulls forward ahead of
+  Q13's apply path, and Q13's plan/dry-run work may proceed
+  meanwhile but its write path does not merge before that
+  approval.
 - **Refusals:** exit 2, named reason, **zero writes** — traversal,
   symlink, duplicate operationId/path, duplicate append identity,
   unknown spec key, reserved name, missing en/ar, universal
   package without ruling, existing different content, marker
-  missing/duplicated, concurrent run, dirty target. Idempotent
+  missing/duplicated, concurrent run, dirty target, unrecovered
+  journal from an interrupted apply. Idempotent
   re-run = empty plan, exit 0. `--dry-run` unified diff, writes
   nothing (asserted).
 
@@ -671,12 +745,14 @@ placeholder scripts, admin generator (D5), notifications build
 
 ## 6. Capped v1 sequence
 
-1. **Q0** D-0009 amendment merges (T3) → **Q1** canonical matrix
-   + **Q2–Q4** sidebar/org/session contracts ruled.
+1. **Q0** D-0009 amendment merges (T3), recording the D25
+   D-0001 ruling with it → **Q1** canonical matrix + **Q2–Q4**
+   sidebar/org/session contracts ruled.
 2. **Q10–Q11** ERP web shell exemplar hand-built into #324
-   (existing blocks, §3.1–§3.3/§3.5 proof), only after Q2+Q3
-   contracts are ruled (Q10; D4 waiver with expiry is the only
-   exception) and Q3 is ruled (Q11). No generator yet.
+   (existing blocks, §3.1–§3.3/§3.5 proof), only after D25 is
+   ruled, Q2+Q3 contracts are ruled (Q10; D4 waiver with expiry
+   is the only exception) and Q3 is ruled (Q11). No generator
+   yet.
 3. **Q12** server sidebar read-model module + **Q13** route-
    registry generator (books-adapted, mount/drift/int proof).
 4. **Q14** generator core (§5.2) + exactly three generators with
@@ -756,10 +832,11 @@ reconciliation. Anything beyond this is D24 scope ruling.
 ### 7.2 Q-slices (owner role / reviewer role / ETA class / blocked on / waits behind + consumer-expiry / shared locks)
 
 - **Q0 Amendment record (T3).** Goal: merged record amending
-  D-0009 sequence+engine (D1/D10), D2 pause list, D7 pin, T3
-  classification + approval cost, staging displacement stated.
+  D-0009 sequence+engine (D1/D10) and D-0001 ordering (D25),
+  D2 pause list, D7 pin, T3 classification + approval cost,
+  staging displacement stated.
   Owner: documentation. Reviewer: primary docs + second fleet.
-  ETA A. Blocks on: D1,D2,D7,D10,D11. Waits behind: #337 T3
+  ETA A. Blocks on: D1,D2,D7,D10,D11,D25. Waits behind: #337 T3
   approval queue. Consumer: all Q-slices; expiry: revalidate if
   unmerged 14 days after ruling. Locks: decision records, #129
   pointer only. Q0 scope explicitly excludes any root
@@ -815,9 +892,11 @@ reconciliation. Anything beyond this is D24 scope ruling.
   criteria only — filed as Delta A comment into #324, never a
   new issue).**
   Goal: `src/shell/` wired from web-ui blocks, static fixture nav
-  per D4, settled marker, §3.5 proof. Owner: web builder (032
+  per D4, settled marker, §3.5 proof including dark and light
+  first-class, measured AA contrast in both palettes, and
+  inspected exact-head EN/AR × dark/light captures. Owner: web builder (032
   lane, single-active named at pull). Reviewer: web primary +
-  second. ETA C. Blocked on: D4. Waits behind: **Q2+Q3 contracts
+  second. ETA C. Blocked on: D4, D25 (D-0001 ordering). Waits behind: **Q2+Q3 contracts
   ruled** (or a D4 ruling explicitly waiving Q2/Q3-first with a
   named expiry), #83 proof merge (or named-limit), #324 is the
   waited Ready item itself. Consumer:
@@ -828,7 +907,7 @@ reconciliation. Anything beyond this is D24 scope ruling.
   never a new issue).** Goal: org segment/picker/switcher/settings-layout,
   §3.2/§3.3 tests incl. race + multi-tab. Owner: web builder.
   Reviewer: web primary + second. ETA C. Blocked on: D3,D6 (data),
-  D19. Waits behind: **Q3 ruled**, Q10, #83. Consumer: Q12
+  D19, D25 (D-0001 ordering, via Q10). Waits behind: **Q3 ruled**, Q10, #83. Consumer: Q12
   wiring, Q16.
   Locks: erp/web routes, query cache, capture list.
 - **Q12 Server sidebar read-model module.** Goal: organization +
@@ -850,7 +929,9 @@ reconciliation. Anything beyond this is D24 scope ruling.
   human edit), duplicate-identity refusal, rollback on failure,
   exit-2 zero-writes, idempotent re-run — with tests, even though
   Q13 lands before Q14 core; Q14 later absorbs, never forks,
-  these conventions.
+  these conventions. Q13's write/apply path merges only after
+  the Q14 T3 protocol design (§5.2) is approved; plan/dry-run
+  parts may land earlier.
 - **Q14 Generator core (T3 — core conventions + templates).** Goal: §5.1+§5.2 core, fixture harness,
   `gen:check`; **no generators yet beyond harness proof**.
   Owner: generator builder. Reviewer: primary + second. ETA B/C.
@@ -886,7 +967,16 @@ reconciliation. Anything beyond this is D24 scope ruling.
 - **Q18 Mobile shell core (Delta B, #36/#179; criteria only —
   filed as Delta B comment into #36, never a new issue).** Goal: shell-
   config, gated tabs, header/switcher, guards, §3.3/§3.4/§3.5
-  proof; captures only per D9 (blocked-on-ruling stated).
+  proof including dark and light first-class with measured AA
+  contrast in both palettes; captures only per D9
+  (blocked-on-ruling stated), and where D9 authorises native
+  captures they cover EN/AR × dark/light at the exact head and
+  are inspected, never inferred from a settled marker. If D9
+  does not authorise those captures, Q18 does not pass shell
+  acceptance silently: it closes only with the capture
+  limitation named in the closing evidence and a follow-up
+  slice filed for the four inspected combinations, or it waits
+  for the ruling — §3.5 admits no one-theme pass.
   Owner: mobile builder (032/030 pattern, single-active named).
   Reviewer: mobile primary + second. ETA C. Blocked on: D7,D8,D9,
   D23. Waits behind: #179 press → #83, Q3,Q4,Q8. Consumer: Q23.
@@ -946,7 +1036,8 @@ reconciliation. Anything beyond this is D24 scope ruling.
 
 - **Delta A → #324 (032):** Q10/Q11 criteria only (never new
   issues); owner unchanged;
-  freeze clause; D3/D4/D19 proposed until ruled.
+  freeze clause; D3/D4/D19/D25 proposed until ruled, and no
+  ERP shell implementation before D25 is ruled.
 - **Delta B → #36/#179 (032/030):** Q18 criteria only (never a
   new issue) + comparison
   report at pinned `d5c5cdba`; capture parts blocked D9.
@@ -1018,7 +1109,8 @@ state; no new parent issue.
 ### What Khaled is asked to rule now
 
 D1 sequencing, D2 exact #53 pause list, D10 engine, D9
-finding-1 unblock most. D3–D8, D11–D24 can rule in same pass or
+finding-1 and D25 D-0001 ordering unblock most. D3–D8,
+D11–D24 can rule in same pass or
 slice-by-slice; each slice names its blocking decision. Proposed
 defaults stand as proposals — silence is not approval.
 
@@ -1034,7 +1126,7 @@ defaults stand as proposals — silence is not approval.
 | B2 D-0009 gate, engine contradiction | D10 one proposed default + alt/cost; Q0 merges before implementable slices (§6, §8) |
 | B3 #83 asserted not mechanised | §7.1 freeze clause + freeze list + shared reviewers/locks per slice |
 | B4 T3 understated, per-PR cost | §1 T3 classification + 22 approval cost (Q13 reclassification → 23); Delta E pointer sequencing |
-| B5 Owner decisions as exact defaults | §2 register D1–D24; exact = standing law only |
+| B5 Owner decisions as exact defaults | §2 register D1–D25; exact = standing law only |
 | B6 Duplication of live lanes | §1 duplicate map; Deltas A–E; Q-residue only |
 | B7 #53 pause not one decision | D2 exact pause/keep/reactivation/expiry/024 next lane; Delta D |
 | B8 Codex satisfied conflicts gate | §7.1 standing vocabulary; D15 cap = escalation only |
