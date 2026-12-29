@@ -35,3 +35,14 @@ export {
   playwrightDefaults,
   type PlaywrightDefaults,
 } from "./playwright-defaults.js"
+export {
+  CAPTURE_LOCALES,
+  CAPTURE_THEMES,
+  captureDirection,
+  captureFileName,
+  captureMatrix,
+  type CaptureDirection,
+  type CaptureLocale,
+  type CaptureMatrixEntry,
+  type CaptureTheme,
+} from "./capture-matrix.js"
