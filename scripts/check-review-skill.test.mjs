@@ -148,3 +148,38 @@ test("moving the gate clause into a fenced code block fails", () => {
   assert.equal(r.status, 1);
   assert.match(r.stderr, /missing binding clause \[binding exact-head Codex\/GPT gate\]/);
 });
+
+// CodeRabbit review 6550940149 (head 04968262): the closing fence
+// must be validated in full, and fences inside HTML comments must
+// not change fence state.
+const raw = (text) => {
+  const file = join(mkdtempSync(join(tmpdir(), "review-skill-")), "SKILL.md");
+  writeFileSync(file, text);
+  return file;
+};
+
+test("a shorter run does not close a longer fence around the gate clause", () => {
+  const clause = "No PR merges before a Codex/GPT review comment at the exact head";
+  const r = run(mutated(clause, "````\n```\n" + clause + "\n````"));
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /missing binding clause \[binding exact-head Codex\/GPT gate\]/);
+});
+
+test("a closing run followed by text does not close the fence", () => {
+  const clause = "No PR merges before a Codex/GPT review comment at the exact head";
+  const r = run(mutated(clause, "```\n```not-a-close\n" + clause + "\n```"));
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /missing binding clause \[binding exact-head Codex\/GPT gate\]/);
+});
+
+test("a fence marker inside an HTML comment does not strip live clauses", () => {
+  const r = run(raw("<!--\n```\n-->\n" + real));
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /check-review-skill OK/);
+});
+
+test("a comment marker inside a fence does not comment out live clauses", () => {
+  const r = run(raw("```\n<!--\n```\n" + real + "\n-->\n"));
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /check-review-skill OK/);
+});

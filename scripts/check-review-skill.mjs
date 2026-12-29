@@ -40,23 +40,60 @@ if (!existsSync(file)) {
 // instructions, so it must not satisfy a pattern. Then collapse
 // whitespace so rewrapping a paragraph is not a failure; removing
 // or weakening a clause still is.
-const stripFences = (raw) => {
+// Track fence and HTML-comment context together in one pass:
+// a fence marker inside a comment must not open a fence (it would
+// discard the live text after the comment), and a comment marker
+// inside a fence must not start a comment. A fence closes only on
+// a run of the same character at least as long as the opener with
+// nothing but whitespace after it, so a shorter run or a run
+// followed by text leaves the block fenced.
+const stripInert = (raw) => {
   const kept = [];
-  let fence = null;
+  let fence = null; // { char, length } of the opening run
+  let inComment = false;
   for (const line of raw.split("\n")) {
-    const marker = line.match(/^ {0,3}(`{3,}|~{3,})/);
-    if (marker) {
-      if (fence === null) fence = marker[1][0];
-      else if (marker[1][0] === fence) fence = null;
+    if (fence !== null) {
+      const close = line.match(/^ {0,3}(`{3,}|~{3,})[ \t]*$/);
+      if (close && close[1][0] === fence.char && close[1].length >= fence.length)
+        fence = null;
       continue;
     }
-    if (fence === null) kept.push(line);
+    let rest = line;
+    if (inComment) {
+      const end = rest.indexOf("-->");
+      if (end === -1) continue;
+      inComment = false;
+      rest = rest.slice(end + 3);
+      if (!rest.trim()) continue;
+    } else {
+      const open = rest.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+      // A backtick fence's info string cannot contain backticks.
+      if (open && !(open[1][0] === "`" && open[2].includes("`"))) {
+        fence = { char: open[1][0], length: open[1].length };
+        continue;
+      }
+    }
+    // Keep only the parts of the line outside HTML comments.
+    let visible = "";
+    while (rest) {
+      const start = rest.indexOf("<!--");
+      if (start === -1) {
+        visible += rest;
+        break;
+      }
+      visible += rest.slice(0, start) + " ";
+      const end = rest.indexOf("-->", start + 4);
+      if (end === -1) {
+        inComment = true;
+        break;
+      }
+      rest = rest.slice(end + 3);
+    }
+    kept.push(visible);
   }
   return kept.join("\n");
 };
-const text = stripFences(readFileSync(file, "utf8"))
-  .replace(/<!--[\s\S]*?(?:-->|$)/g, " ")
-  .replace(/\s+/g, " ");
+const text = stripInert(readFileSync(file, "utf8")).replace(/\s+/g, " ");
 
 // Each group names the audit ask / binding rule it pins; every
 // pattern in the group must match or the guard fails naming the
