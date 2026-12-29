@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 /**
@@ -378,10 +379,11 @@ describe("mobile-ui board host palette AA (issues #301, #306)", () => {
     // alongside an opaque placeholderTextColorClassName; whichever
     // mechanism Uniwind resolves on native, both must clear AA with
     // any alpha composited over the surface, in both schemes.
-    // Gate 8175140684 cures: (1) the census strips TS comments
-    // before matching and asserts the executable native branch and
-    // placeholderTextColorClassName independently, with a mutation
-    // pin below — a comment carrying the expected utility beside a
+    // Gate 8175140684 + 8177185985 cures: (1) the census is
+    // syntax-aware (TypeScript AST, below) and asserts the
+    // executable native branch and placeholderTextColorClassName
+    // independently by kind, with mutation pins — a comment or a
+    // dead string literal carrying the expected utility beside a
     // dynamic native branch censuses zero mechanisms, not one;
     // (2) surfaces include the actual dark input surface
     // dark:bg-input/30 (input token colour at its own alpha x 30%),
@@ -393,47 +395,122 @@ describe("mobile-ui board host palette AA (issues #301, #306)", () => {
     // composited in gamma-encoded sRGB. Native rendered proof is
     // still the owed 032-harness leg; this guard is source+token
     // proof and claims no native capture.
-    const stripTsComments = (source: string): string => {
-      const out = [...source];
-      let i = 0;
-      while (i < source.length) {
-        const ch = source[i]!;
-        if (ch === "'" || ch === '"' || ch === "`") {
-          i++;
-          while (i < source.length && source[i] !== ch) {
-            if (source[i] === "\\") i++;
-            i++;
+    // Gate 8177185985 finding 2 cure: syntax-aware census via the
+    // TypeScript AST. A mechanism counts only where it is
+    // executable: a string literal in a Platform.select web/native
+    // property (directly or as a cn() argument there), or the
+    // first cn() argument of the actual JSX
+    // placeholderTextColorClassName prop. Comments and dead string
+    // literals are not AST positions of either kind, so neither
+    // can spoof the census; a dynamic branch or a missing prop
+    // censuses nothing for that mechanism and the exact tally
+    // below fails closed.
+    type Mechanism = { kind: string; role: string; alpha: number };
+    const placeholderTokens = (text: string) =>
+      [...text.matchAll(/(?:^|\s)placeholder:text-([a-z-]+?)(?:\/(\d+))?(?=\s|$)/g)].map(
+        (m) => ({ role: m[1]!, alpha: m[2] === undefined ? 1 : Number(m[2]) / 100 }),
+      );
+    const censusOf = (source: string, file: string) => {
+      const ast = ts.createSourceFile(
+        file,
+        source,
+        ts.ScriptTarget.Latest,
+        true,
+        ts.ScriptKind.TSX,
+      );
+      const mechanisms: Mechanism[] = [];
+      const classStrings: string[] = [];
+      const stringArgsOf = (node: ts.Node): string[] => {
+        if (ts.isStringLiteral(node)) return [node.text];
+        if (
+          ts.isCallExpression(node) &&
+          ts.isIdentifier(node.expression) &&
+          node.expression.text === "cn"
+        )
+          return node.arguments.flatMap((arg) =>
+            ts.isStringLiteral(arg) ? [arg.text] : [],
+          );
+        return [];
+      };
+      const visit = (node: ts.Node): void => {
+        if (
+          ts.isCallExpression(node) &&
+          ts.isPropertyAccessExpression(node.expression) &&
+          node.expression.expression.getText(ast) === "Platform" &&
+          node.expression.name.text === "select" &&
+          node.arguments[0] &&
+          ts.isObjectLiteralExpression(node.arguments[0])
+        ) {
+          for (const prop of node.arguments[0].properties) {
+            if (!ts.isPropertyAssignment(prop)) continue;
+            const branch = prop.name.getText(ast);
+            for (const text of stringArgsOf(prop.initializer)) {
+              classStrings.push(text);
+              for (const token of placeholderTokens(text))
+                mechanisms.push({ kind: `platform-${branch}`, ...token });
+            }
           }
-          i++;
-        } else if (ch === "/" && source[i + 1] === "/") {
-          while (i < source.length && source[i] !== "\n") out[i++] = " ";
-        } else if (ch === "/" && source[i + 1] === "*") {
-          const end = source.indexOf("*/", i + 2);
-          if (end === -1) throw new Error("unterminated comment in component");
-          for (let j = i; j < end + 2; j++)
-            if (out[j] !== "\n") out[j] = " ";
-          i = end + 2;
-        } else i++;
-      }
-      return out.join("");
+        }
+        if (ts.isJsxAttribute(node) && node.initializer) {
+          const attr = node.name.getText(ast);
+          if (attr === "className" && ts.isJsxExpression(node.initializer) && node.initializer.expression)
+            classStrings.push(...stringArgsOf(node.initializer.expression));
+          if (
+            attr === "placeholderTextColorClassName" &&
+            ts.isJsxExpression(node.initializer) &&
+            node.initializer.expression &&
+            ts.isCallExpression(node.initializer.expression) &&
+            ts.isIdentifier(node.initializer.expression.expression) &&
+            node.initializer.expression.expression.text === "cn"
+          ) {
+            const first = node.initializer.expression.arguments[0];
+            if (first && ts.isStringLiteral(first)) {
+              const token = first.text.match(
+                /^text-([a-z-]+?)(?:\/(\d+))?$/,
+              );
+              if (token)
+                mechanisms.push({
+                  kind: "placeholderTextColorClassName",
+                  role: token[1]!,
+                  alpha: token[2] === undefined ? 1 : Number(token[2]) / 100,
+                });
+            }
+          }
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(ast);
+      return { mechanisms, classStrings };
     };
-    const mechanismsOf = (source: string) => {
-      const code = stripTsComments(source);
-      return [
-        ...code.matchAll(/placeholder:text-([a-z-]+?)(?:\/(\d+))?(?=[\s'"])/g),
-        ...code.matchAll(
-          /placeholderTextColorClassName=\{cn\('text-([a-z-]+?)(?:\/(\d+))?'/g,
-        ),
-      ];
-    };
-    // Mutation pin (gate 8175140684 finding 2): dynamic native
-    // branch + fake comment markers must census zero.
+    // Mutation pins: comment spoof (gate 8175140684) and
+    // string-literal spoof (gate 8177185985 finding 2) must both
+    // census zero; a component-shaped fixture with a dynamic
+    // native branch, no prop and a dead spoof string censuses
+    // only its real web mechanism.
     expect(
-      mechanismsOf(
+      censusOf(
         "Platform.select({ native: dynamicNativeClass }); // placeholder:text-muted-foreground\n/* placeholderTextColorClassName={cn('text-muted-foreground' */",
-      ).length,
+        "mutation.tsx",
+      ).mechanisms.length,
       "comment-spoof mutation censuses zero mechanisms",
     ).toBe(0);
+    expect(
+      censusOf(
+        'const ignored = "native: \'placeholder:text-muted-foreground\' placeholderTextColorClassName={cn(\'text-muted-foreground\')}";',
+        "mutation.tsx",
+      ).mechanisms.length,
+      "string-literal-spoof mutation censuses zero mechanisms",
+    ).toBe(0);
+    expect(
+      censusOf(
+        [
+          'const ignored = "native: \'placeholder:text-muted-foreground\' placeholderTextColorClassName={cn(\'text-muted-foreground\')} dark:bg-input/30";',
+          "const el = <TextInput className={cn('bg-background', Platform.select({ web: 'placeholder:text-muted-foreground', native: dynamicNativeClass }))} />;",
+        ].join("\n"),
+        "mutation.tsx",
+      ).mechanisms.map((m) => m.kind),
+      "dynamic native + dead spoof string censuses only the web mechanism",
+    ).toEqual(["platform-web"]);
     const schemes = {
       light: variantBlock("light"),
       dark: variantBlock("dark"),
@@ -469,25 +546,27 @@ describe("mobile-ui board host palette AA (issues #301, #306)", () => {
         join(__dirname, "..", "components", file),
         "utf8",
       );
-      const code = stripTsComments(source);
-      // The actual dark surface class must be present to measure it.
-      expect(code, `${file} dark:bg-input/30 surface`).toContain(
-        "dark:bg-input/30",
+      const { mechanisms, classStrings } = censusOf(source, file);
+      // The actual dark surface class must be present in an
+      // executable class string to measure it.
+      expect(
+        classStrings.some((text) => text.split(/\s+/).includes("dark:bg-input/30")),
+        `${file} dark:bg-input/30 surface in executable class string`,
+      ).toBe(true);
+      // Each mechanism asserted independently by kind, so a
+      // missing native branch or prop cannot hide behind a tally.
+      const kinds = mechanisms.map((m) => m.kind).sort();
+      expect(kinds, `${file} placeholder mechanism kinds`).toEqual(
+        file === "input.tsx"
+          ? ["placeholderTextColorClassName", "platform-native", "platform-web"]
+          : ["placeholderTextColorClassName", "platform-web"],
       );
-      if (file === "input.tsx") {
-        const native = code.match(/native:\s*'([^']*)'/);
-        expect(native?.[1] ?? "", "input executable native branch").toContain(
-          "placeholder:text-",
-        );
-      }
-      const mechanisms = mechanismsOf(source);
       expect(
         mechanisms.length,
         `${file} placeholder mechanisms censused`,
       ).toBe(expectedMechanisms[file]);
-      for (const match of mechanisms) {
-        const [, role, alphaText] = match;
-        const alpha = alphaText === undefined ? 1 : Number(alphaText) / 100;
+      for (const mechanism of mechanisms) {
+        const { role, alpha } = mechanism;
         for (const scheme of ["light", "dark"] as const) {
           const block = schemes[scheme];
           const surfaces: Array<[string, [number, number, number]]> = [
@@ -514,7 +593,7 @@ describe("mobile-ui board host palette AA (issues #301, #306)", () => {
             const ratio = (hi + 0.05) / (lo + 0.05);
             expect(
               ratio,
-              `${file} ${match[0]} on ${surfaceName} (${scheme})`,
+              `${file} ${mechanism.kind} text-${role} on ${surfaceName} (${scheme})`,
             ).toBeGreaterThanOrEqual(4.5);
             measured++;
           }
