@@ -46,8 +46,12 @@ Applying the standard must not make agents spend noticeably more tokens.
 - The checklist stays internal. Complete it before submitting; do not post it, do
   not repeat it in a pull request body, do not quote the standard back.
 - Caps: board reaction prose is at most three sentences and sixty words outside
-  the structured fields; a review comment carries verdict, evidence and required
-  cure only; a pull request body carries its required sections only.
+  the structured fields; a pull request body carries its required sections only.
+- The review record is not a reaction. An inline review comment carries verdict,
+  evidence and required cure only, but the section 8 record that the review skill
+  requires stays whole: documents checked by name, runs, criteria, not-verified
+  list and all. Nothing here trims it, and a reviewer who posts only the short
+  verdict has not made a record.
 - Pointers stay one line per file. Read the standard once when starting a task
   that needs it; do not reread it for each board reaction.
 
