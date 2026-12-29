@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { hashPassword } from "../crypto/password.js";
 import { createAuthService } from "../service.js";
 import { createMemoryAuthStore } from "../testing.js";
-import type { IdentifierRecord, Identity, SessionRecord } from "../types.js";
+import type {
+  IdentifierRecord, Identity, RefreshTokenRecord, SessionRecord,
+} from "../types.js";
 import { createOtpService } from "../otp/service.js";
 import { createMemoryOtpStore } from "../otp/testing.js";
 import { createSignUpService } from "./service.js";
@@ -133,6 +135,14 @@ describe("the shared maps are load-bearing, not decoration", () => {
       identifier, password, platform: "web", ip, userAgent: "test",
     });
     expect(signIn).toMatchObject({ ok: false, error: "INVALID_CREDENTIALS" });
+
+    // Same for the refresh token sign-up minted: without the shared
+    // row the auth store has never seen it.
+    if (!created.ok) throw new Error("sign-up failed");
+    const refreshed = await auth.refresh({
+      refreshToken: created.data.refreshToken, ip, userAgent: "test",
+    });
+    expect(refreshed).toMatchObject({ ok: false, error: "REFRESH_TOKEN_INVALID" });
   });
 
   it("sign-in succeeds when the maps are shared, which is what one database means", async () => {
@@ -147,6 +157,7 @@ describe("the shared maps are load-bearing, not decoration", () => {
       sessions: new Map<string, SessionRecord>(),
       identifiers: [] as IdentifierRecord[],
       passwords: new Map<string, string>(),
+      refreshTokens: new Map<string, RefreshTokenRecord>(),
     };
     const otpMem = createMemoryOtpStore();
     const authMem = createMemoryAuthStore(rows);
@@ -165,5 +176,19 @@ describe("the shared maps are load-bearing, not decoration", () => {
       identifier, password, platform: "web", ip, userAgent: "test",
     });
     expect(signIn.ok).toBe(true);
+
+    // Refresh after sign-up: the token sign-up minted rotates against
+    // the shared row, same session, a different token back. The
+    // drizzle redeem inserts that row in the sign-up transaction;
+    // the memory store dropping it left this unprovable (issue #83).
+    if (!created.ok) throw new Error("sign-up failed");
+    const refreshed = await auth.refresh({
+      refreshToken: created.data.refreshToken, ip, userAgent: "test",
+    });
+    expect(refreshed.ok).toBe(true);
+    if (!refreshed.ok) throw new Error("refresh failed");
+    expect(refreshed.data.sessionId).toBe(created.data.sessionId);
+    expect(refreshed.data.identityId).toBe(created.data.identityId);
+    expect(refreshed.data.refreshToken).not.toBe(created.data.refreshToken);
   });
 });
