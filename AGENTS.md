@@ -10,10 +10,8 @@ path you will touch. Nearest wins; exceptions are written explicitly.
 - Product-specific packages: `products/*/packages/*/AGENTS.md`
 - Rules (one home each): `.agents/rules/`
 - Procedures: `.agents/skills/` · Operating flow: `.agents/workflows/`
-- Roles: `.agents/roles/ROSTER.md` — find yourself, read your
-  role file + lane issue before each job; interim until
-  structured state is enabled (55-state.md): also latest
-  #226 delta
+- Roles: `.agents/roles/ROSTER.md` — find yourself, read your role file + lane
+  issue before each job; interim (55-state.md): also latest #226 delta
 - Decisions: `docs/decisions/INDEX.md` (one file per decision, generated index)
 - Auth: `docs/plans/auth-build-plan.md` + `docs/decisions/auth-divergence-log.md`
 - API routes: `.agents/skills/api-hono-routes/SKILL.md` (route checklist + target shape; any `*.route.ts` PR names it)
@@ -24,6 +22,7 @@ path you will touch. Nearest wins; exceptions are written explicitly.
 - Versioning/changelog/proof: `docs/versioning.md` (proof first, bump after; root `CHANGELOG.md` link index created in first bump PR, entries live beside bumped packages)
 - Repo memory: `docs/memory/` (roster/lanes, decisions index, lessons, dated board snapshot; pointers, never copies)
 - Enforcement: `.github/workflows/`, `packages/lint-config/`
+- Technical writing: `docs/standards/technical-writing.md` — binding for docs, issues, PRs, reviews, specs, agent reports; complete the readability/agent-compatibility checklist before submitting.
 
 ## Non-negotiables (details in rules)
 - Identity, evidence, owner-only areas: `.agents/rules/00-identity.md`,

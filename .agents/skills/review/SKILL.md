@@ -437,3 +437,4 @@ valid approval (step 8) when the PR shape matches.
   symbols named individually (#194: 5 omitted, 4 added
   unnamed). Consumer run paths enumerated — CI, e2e, fresh-
   clone dev — before export-shape changes approve (#206).
+- Technical writing: [docs/standards/technical-writing.md](../../../docs/standards/technical-writing.md) — the single home; link only, never copy.
