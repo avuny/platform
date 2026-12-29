@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  MAX_PLAUSIBLE_CAPTURE_BYTES,
   type CaptureManifest,
   validateCaptureManifest,
 } from "./capture-manifest.js"
@@ -31,20 +32,30 @@ describe("validateCaptureManifest", () => {
     })
     expect(result.ok).toBe(true)
     expect(result.failures).toEqual([])
-    expect(result.summary).toBe(`capture manifest OK: 2 cells at ${HEAD.slice(0, 8)}`)
+    expect(result.summary).toBe(`capture manifest OK: 2 filenames listed at ${HEAD.slice(0, 8)}`)
   })
 
-  // The validator proves a set is complete and consistent. It never
-  // proves an image shows what its name claims: that is the human
-  // inspection, and this test exists so no one "improves" it away.
-  it("does not claim a cell is satisfied, only that its file is present", () => {
+  // This module reads no files: it cannot establish that an image exists,
+  // hashes to the declared sha256, was captured at the declared head, or
+  // shows what its name says. The wording below is the boundary, and these
+  // two assertions exist so it is not widened by a later edit.
+  it("claims only that a filename is listed, never that a file exists or is correct", () => {
     const result = validateCaptureManifest({
       manifest: manifest([entry(required[0]!)]),
       requiredFiles: [required[0]!],
       expectedHead: HEAD,
     })
-    expect(result.summary).toContain("cells")
-    expect(result.summary).not.toContain("satisfied")
+    expect(result.summary).toContain("filenames listed")
+    expect(result.summary).not.toMatch(/exists|verified|satisfied/)
+  })
+
+  it("says an entry self-reports its head rather than proving it", () => {
+    const result = validateCaptureManifest({
+      manifest: manifest([entry(required[0]!, { head: OTHER }), entry(required[1]!)]),
+      requiredFiles: required,
+      expectedHead: HEAD,
+    })
+    expect(result.summary).toContain("self-reports")
   })
 
   it("fails on a missing cell", () => {
@@ -66,13 +77,22 @@ describe("validateCaptureManifest", () => {
     expect(result.failures).toEqual([{ kind: "unexpected-file", file: "extra--state--en--dark.png" }])
   })
 
-  it("fails on an entry captured at a different head", () => {
+  it("fails on an entry that self-reports a different head", () => {
     const result = validateCaptureManifest({
       manifest: manifest([entry(required[0]!), entry(required[1]!, { head: OTHER })]),
       requiredFiles: required,
       expectedHead: HEAD,
     })
     expect(result.failures).toEqual([{ kind: "wrong-head", file: required[1]!, entryHead: OTHER }])
+  })
+
+  it("fails when the manifest's own head differs from the expected head", () => {
+    const result = validateCaptureManifest({
+      manifest: manifest(required.map((file) => entry(file)), OTHER),
+      requiredFiles: required,
+      expectedHead: HEAD,
+    })
+    expect(result.failures).toEqual([{ kind: "wrong-manifest-head", manifestHead: OTHER }])
   })
 
   it("fails on a duplicate file name", () => {
@@ -84,13 +104,27 @@ describe("validateCaptureManifest", () => {
     expect(result.failures).toEqual([{ kind: "duplicate-file", file: required[0]! }])
   })
 
-  it("fails on an empty file", () => {
+  it("fails on an entry declaring zero bytes", () => {
     const result = validateCaptureManifest({
       manifest: manifest([entry(required[0]!, { bytes: 0 }), entry(required[1]!)]),
       requiredFiles: required,
       expectedHead: HEAD,
     })
     expect(result.failures).toEqual([{ kind: "empty-file", file: required[0]! }])
+  })
+
+  it("fails on an implausible size", () => {
+    const result = validateCaptureManifest({
+      manifest: manifest([
+        entry(required[0]!, { bytes: MAX_PLAUSIBLE_CAPTURE_BYTES + 1 }),
+        entry(required[1]!),
+      ]),
+      requiredFiles: required,
+      expectedHead: HEAD,
+    })
+    expect(result.failures).toEqual([
+      { kind: "implausible-size", file: required[0]!, bytes: MAX_PLAUSIBLE_CAPTURE_BYTES + 1 },
+    ])
   })
 
   it("fails on a malformed entry rather than trusting it", () => {

@@ -1,6 +1,7 @@
 // Exit proof for check-capture-manifest.mjs (#353): a complete manifest
-// passes, a manifest missing a required cell fails, and a manifest from a
-// different head fails. Run with `node --test scripts/check-capture-manifest.test.mjs`.
+// passes, and every way of lying about coverage or provenance fails.
+// The required list comes from the pinned matrix, never from the manifest.
+// Run with `node --test scripts/check-capture-manifest.test.mjs`.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
@@ -16,24 +17,36 @@ const run = (name, head = HEAD) =>
 
 test("complete manifest passes and prints one line", () => {
   const r = run("complete.json");
-  assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /capture manifest OK: 2 cells/);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /capture manifest OK: 368 filenames listed/);
 });
 
-test("missing cell fails with the missing file named", () => {
+test("missing cell fails with the missing filename named", () => {
   const r = run("missing.json");
   assert.equal(r.status, 1);
-  assert.match(r.stdout, /missing otp-block--default--ar--dark\.png/);
+  assert.match(r.stdout, /missing alert--[a-z-]+--[a-z]{2}--[a-z]+/);
 });
 
-test("entry from another head fails and names that head", () => {
+test("entry self-reporting another head fails", () => {
   const r = run("wrong-head.json");
   assert.equal(r.status, 1);
-  assert.match(r.stdout, /from bbbbbbbb/);
+  assert.match(r.stdout, /self-reports bbbbbbbb/);
 });
 
-test("a manifest with no requiredFiles proves nothing and fails", () => {
-  const r = run("no-required.json");
+test("manifest head differing from the expected head fails", () => {
+  const r = run("wrong-manifest-head.json");
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /nothing is proven/);
+  assert.match(r.stdout, /manifest declares bbbbbbbb/);
+});
+
+test("a manifest that declares its own short list fails, because the matrix decides", () => {
+  const r = run("self-declared-short.json");
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /the matrix decides, not the manifest/);
+});
+
+test("an implausible byte count fails", () => {
+  const r = run("implausible-size.json");
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /declares 900000000 bytes/);
 });

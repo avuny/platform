@@ -1,32 +1,34 @@
 /**
  * Capture manifest validation (issue #353).
  *
- * A proof pull request has to show that a capture set is complete and
- * honest about where it came from. The matrix itself is data, owned by
- * the surface that renders it: `packages/mobile-ui/src/board/capture-matrix.ts`
- * names every cell `<id>--<state>--<locale>--<theme>.png`. This module
- * consumes those file names; it never defines a cell and never claims
- * one is satisfied.
+ * A proof pull request has to show that its capture set covers every cell of
+ * the matrix and is honest about where it came from. The matrix is data owned
+ * by the surface that renders it: `packages/mobile-ui/src/board/capture-matrix.ts`
+ * names every cell `<id>--<state>--<locale>--<theme>.png`, and a pinned copy of
+ * that list lives at `scripts/fixtures/capture-manifest/matrix.json`, held to
+ * the matrix by a test in that package.
  *
- * What it proves: every required file is present once, every entry
- * records the exact head it was captured at, and no entry is empty.
- * What it cannot prove: that an image shows what its name says. That
- * stays a human inspection, and no function here may imply otherwise.
+ * What this proves: every required filename is listed once, the manifest and
+ * every entry self-report the expected head, and no entry declares an
+ * implausible size. What it cannot prove, and must never be read as proving:
+ * that a file exists, that its bytes hash to the declared sha256, that it was
+ * captured at the declared head, or that the image shows what its name says.
+ * Those are inspection and tooling elsewhere; this module reads no files.
  */
 
 export interface CaptureManifestEntry {
-  /** File name only, matching the matrix convention. */
+  /** Filename only, matching the matrix convention. */
   file: string
-  /** Lowercase hex sha256 of the file's bytes. */
+  /** Lowercase hex sha256 the entry declares for its bytes. */
   sha256: string
-  /** Size in bytes, as the manifest author measured it. */
+  /** Size in bytes the entry declares. */
   bytes: number
-  /** Full 40-character commit the capture was taken at. */
+  /** Full 40-character commit the entry declares it was captured at. */
   head: string
 }
 
 export interface CaptureManifest {
-  /** The commit the whole set was captured at. */
+  /** The commit the manifest declares for the whole set. */
   head: string
   entries: readonly CaptureManifestEntry[]
 }
@@ -36,7 +38,9 @@ export type CaptureManifestFailure =
   | { kind: "unexpected-file"; file: string }
   | { kind: "duplicate-file"; file: string }
   | { kind: "wrong-head"; file: string; entryHead: string }
+  | { kind: "wrong-manifest-head"; manifestHead: string }
   | { kind: "empty-file"; file: string }
+  | { kind: "implausible-size"; file: string; bytes: number }
   | { kind: "malformed-entry"; index: number; reason: string }
 
 export interface CaptureManifestResult {
@@ -48,6 +52,8 @@ export interface CaptureManifestResult {
 
 const SHA256 = /^[0-9a-f]{64}$/
 const COMMIT = /^[0-9a-f]{40}$/
+/** A capture larger than this is a broken record, not a screenshot. */
+export const MAX_PLAUSIBLE_CAPTURE_BYTES = 50_000_000
 
 function isEntry(value: unknown): value is CaptureManifestEntry {
   if (typeof value !== "object" || value === null) return false
@@ -61,9 +67,9 @@ function isEntry(value: unknown): value is CaptureManifestEntry {
 }
 
 /**
- * Validates a manifest against the required file names and the head the
- * proof claims. Pure: it reads no files, so a caller decides what the
- * bytes are and this decides whether the set is complete and consistent.
+ * Validates a manifest against the required filenames and the head the proof
+ * claims. Pure: it reads no files, so a caller decides what the bytes are and
+ * this decides whether the listed set is complete and self-consistent.
  */
 export function validateCaptureManifest(input: {
   manifest: CaptureManifest
@@ -79,6 +85,8 @@ export function validateCaptureManifest(input: {
   }
   if (!COMMIT.test(manifest.head)) {
     failures.push({ kind: "malformed-entry", index: -1, reason: "manifest.head is not a 40-character commit" })
+  } else if (manifest.head !== expectedHead) {
+    failures.push({ kind: "wrong-manifest-head", manifestHead: manifest.head })
   }
 
   manifest.entries.forEach((entry, index) => {
@@ -103,6 +111,8 @@ export function validateCaptureManifest(input: {
     }
     if (entry.bytes <= 0) {
       failures.push({ kind: "empty-file", file: entry.file })
+    } else if (entry.bytes > MAX_PLAUSIBLE_CAPTURE_BYTES) {
+      failures.push({ kind: "implausible-size", file: entry.file, bytes: entry.bytes })
     }
   })
 
@@ -116,7 +126,7 @@ export function validateCaptureManifest(input: {
 
   const ok = failures.length === 0
   const summary = ok
-    ? `capture manifest OK: ${requiredFiles.length} cells at ${expectedHead.slice(0, 8)}`
+    ? `capture manifest OK: ${requiredFiles.length} filenames listed at ${expectedHead.slice(0, 8)}`
     : `capture manifest FAILED: ${failures.length} problem(s) at ${expectedHead.slice(0, 8)}: ` +
       failures.map(describe).join("; ")
   return { ok, failures, summary }
@@ -131,9 +141,13 @@ function describe(failure: CaptureManifestFailure): string {
     case "duplicate-file":
       return `duplicate ${failure.file}`
     case "wrong-head":
-      return `${failure.file} from ${failure.entryHead.slice(0, 8)}`
+      return `${failure.file} self-reports ${failure.entryHead.slice(0, 8)}`
+    case "wrong-manifest-head":
+      return `manifest declares ${failure.manifestHead.slice(0, 8)}`
     case "empty-file":
-      return `${failure.file} is empty`
+      return `${failure.file} declares zero bytes`
+    case "implausible-size":
+      return `${failure.file} declares ${failure.bytes} bytes`
     case "malformed-entry":
       return `entry ${failure.index}: ${failure.reason}`
   }
