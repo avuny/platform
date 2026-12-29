@@ -248,8 +248,12 @@ describe("mobile-ui board host palette AA (issues #301, #306)", () => {
       join(__dirname, "..", "components", "button.tsx"),
       "utf8",
     );
+    // Scoped to the link variant mapping itself: a bare /\btext-primary\b/
+    // also matches text-primary-foreground in the default variant, so the
+    // link leg could regress to text-white with the guard still green
+    // (gate finding 8168391583).
     expect(button, "link variant stays the guarded text-primary pair").toMatch(
-      /\btext-primary\b/,
+      /link: cn\(\s*'text-primary group-active:underline'/,
     );
   });
 

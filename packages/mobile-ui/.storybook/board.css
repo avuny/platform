@@ -7,7 +7,12 @@
    the platform board palette (books globals.css verbatim via
    packages/web-ui/.storybook/board.css) for every role the mobile
    components use, so web and mobile boards photograph the same
-   palette. Web-rendered proof only — no native claim; native
+   palette — with one named divergence (#306, b1 accepted on Fleet
+   Sync #226 comment 8167912022): dark primary is L0.62 with a
+   dark-ink primary-foreground here, while web keeps its
+   brand-l + 0.04 primary (≈L0.54) with a white label, whose dark
+   link pair has the same AA failure shape and needs its own
+   slice/ruling. Web-rendered proof only — no native claim; native
    captures stay gated on PR #179 + the Khaled EAS/device route.
    Named pending Khaled decision 4 (digit/Arabic font/brand):
    proposed default is these books values + Noto Sans Arabic +
