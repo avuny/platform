@@ -23,7 +23,7 @@ path you will touch. Nearest wins; exceptions are written explicitly.
 - Repo memory: `docs/memory/` (roster/lanes, decisions index, lessons, dated board snapshot; pointers, never copies)
 - Enforcement: `.github/workflows/`, `packages/lint-config/`
 - Technical writing: `docs/standards/technical-writing.md` — binding for docs, issues, PRs, reviews, specs, agent reports; complete the readability/agent-compatibility checklist before submitting.
-- Technical writing amendments: `docs/standards/technical-writing-amendments.md` — the fleet's binding interpretations of that standard; read both before applying it.
+- Technical writing application notes: `docs/standards/technical-writing-application-notes.md` — how the fleet applies the standard above; the standard is the single home.
 
 ## Non-negotiables (details in rules)
 - Identity, evidence, owner-only areas: `.agents/rules/00-identity.md`,
