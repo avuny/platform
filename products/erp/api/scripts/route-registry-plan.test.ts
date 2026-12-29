@@ -214,6 +214,45 @@ describe("route-registry plan (dry-run only)", () => {
       /missing mount export/,
     ],
     [
+      "control-flow regex fake mount export",
+      (root) => mutate(root, "src/modules/auth/index.ts",
+        () => 'if (true) /export { mountAuthModuleRoutes }/.test("x");\nexport {};\n'),
+      /missing mount export/,
+    ],
+    [
+      "postfix division hiding external mount",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps))',
+          'let count = 4; count++ / 2; app.route("/admin", createAuthRoutes(deps))')),
+      /outside the auth owned prefix/,
+    ],
+    [
+      "spaced postfix division hiding external mount",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps))',
+          'let count = 4; count /*c*/ ++ / 2; app.route("/admin", createAuthRoutes(deps))')),
+      /outside the auth owned prefix/,
+    ],
+    [
+      "commented control-flow regex fake mount export",
+      (root) => mutate(root, "src/modules/auth/index.ts",
+        () => 'if /*c*/ (true) /export { mountAuthModuleRoutes }/.test("x");\nexport {};\n'),
+      /missing mount export/,
+    ],
+    [
+      "for-await regex fake mount export",
+      (root) => mutate(root, "src/modules/auth/index.ts",
+        () => 'async function f() { for await (const x of y) /export { mountAuthModuleRoutes }/.test("x"); }\nexport {};\n'),
+      /missing mount export/,
+    ],
+    [
+      "member-keyword division hiding external mount",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps))',
+          'helpers.if(true) / 2; app.route("/admin", createAuthRoutes(deps))')),
+      /outside the auth owned prefix/,
+    ],
+    [
       "aliased app.route prefix",
       (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
         (src) => src.replace('app.route("/", createAuthRoutes(deps))',
@@ -289,6 +328,25 @@ describe("route-registry plan (dry-run only)", () => {
       }
     });
   }
+
+  it("postfix division and control-flow regex beside real declarations still plan", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "route-registry-plan-"));
+    try {
+      const root = join(tmp, "api");
+      cpSync(fixture("valid-two-modules"), root, { recursive: true });
+      mutate(root, "src/modules/auth/hono-routes/index.ts", (src) =>
+        src.replace(
+          'app.route("/", createAuthRoutes(deps))',
+          'let count = 4; count ++ / 2; if (count) /ok/.test("x"); app.route("/", createAuthRoutes(deps))',
+        ),
+      );
+      const r = run(root, ["--json", "--check"]);
+      expect(r.status, r.stderr).toBe(0);
+      expect(planOf(r.stdout).inSync).toBe(true);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 
   it("registry entry key order and trailing comma still plan in sync", () => {
     const tmp = mkdtempSync(join(tmpdir(), "route-registry-plan-"));

@@ -93,11 +93,61 @@ function maskNonCode(source) {
       let prev = i - 1;
       while (prev >= 0 && /\s/.test(chars[prev])) prev -= 1;
       const prevCh = prev >= 0 ? chars[prev] : "";
-      const prevWord = source.slice(0, i).match(/([A-Za-z_$][\w$]*)\s*$/);
+      // Last significant word on masked text (comments/strings are
+      // already blank), so `else /*c*/ /re/` still reads as else.
+      // A word after '.' is a property name, never a keyword:
+      // `x.await / 2` divides.
+      const masked = chars.slice(0, i).join("");
+      const wordBefore = (text) => {
+        const m = text.match(/([A-Za-z_$][\w$]*)\s*$/);
+        if (!m) return null;
+        let k = m.index - 1;
+        while (k >= 0 && /\s/.test(text[k])) k -= 1;
+        return k >= 0 && text[k] === "." ? null : m[1];
+      };
+      const prevWord = wordBefore(masked);
+      // Postfix ++/-- ends an operand, so a following '/' divides:
+      // `count ++ / 2; app.route(...)` must stay visible. The pair
+      // itself must be adjacent (maximal munch: `a + +/re/` is two
+      // prefix pluses on a regex), but whitespace/comments between
+      // operand and pair are fine, and the operand end may be a
+      // unicode identifier.
+      let operand = prev - 2;
+      while (operand >= 0 && /\s/.test(chars[operand])) operand -= 1;
+      const postfix =
+        (prevCh === "+" || prevCh === "-") &&
+        chars[prev - 1] === prevCh &&
+        /[\w$)\]\p{L}]/u.test(chars[operand] ?? "");
+      // A regex may start a statement after a control-flow head:
+      // `if (ok) /re/.test(x);` — the ')' closing an if/while/for/
+      // with condition is not an operand end, unlike `foo() / 2`
+      // or `helpers.if(true) / 2`. `for await (...)` heads count.
+      let controlFlow = false;
+      if (prevCh === ")") {
+        let depth = 0;
+        for (let j = prev; j >= 0; j -= 1) {
+          if (chars[j] === ")") depth += 1;
+          else if (chars[j] === "(") {
+            depth -= 1;
+            if (depth === 0) {
+              const before = masked.slice(0, j);
+              const head = wordBefore(before);
+              controlFlow =
+                ["if", "while", "for", "with"].includes(head) ||
+                (head === "await" &&
+                  wordBefore(before.replace(/await\s*$/, "")) === "for");
+              break;
+            }
+          }
+        }
+      }
       const regexAllowed =
-        prevCh === "" ||
-        "=(:,[!&|?{};+-*%<>^~".includes(prevCh) ||
-        (prevWord && ["return", "typeof", "case", "in", "of", "new", "delete", "void"].includes(prevWord[1]));
+        !postfix &&
+        (prevCh === "" ||
+          controlFlow ||
+          "=(:,[!&|?{};+-*%<>^~".includes(prevCh) ||
+          (prevWord &&
+            ["return", "typeof", "case", "in", "of", "new", "delete", "void", "else", "do", "yield", "await", "throw"].includes(prevWord)));
       if (regexAllowed) {
         let inClass = false;
         chars[i] = " ";
