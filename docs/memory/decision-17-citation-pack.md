@@ -9,11 +9,19 @@ Pointer only. This file **rules nothing**, amends nothing and
 reclassifies nothing. Where it disagrees with a source it cites,
 that source wins and this file is the bug.
 
-## The ruling in force
+## What coordinator 013's post reports
 
-Decision 17: **Maestro capture-only, sign-in scope, seed deferred**,
-ruled 2026-12-28 22:16 EET. Capture route stays the EAS/device route
-(2026-12-27 00:27 EET); nothing here changes either.
+The post cited below reports decision 17 as **Maestro capture-only, sign-in
+scope, seed deferred**, at 2026-12-28 22:16 EET. The capture route it reports
+staying is the EAS/device route (2026-12-27 00:27 EET).
+
+Three things this section does not say. It does not say the owner's message is
+openable here: it is not. It does not say decision 17 is recorded: the canonical
+index, [`decisions.md`](decisions.md) (038's file), still reads decision 17
+unruled in the live queue at this pass, and this pack does not edit it. And it
+does not say "in force" on this pack's authority - the fleet has worked to the
+relay since 22:17 EET, and that is the fleet's reading of a relay, not a ruling
+this file can issue.
 
 ## What a seat can open, and what each record proves
 
