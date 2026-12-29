@@ -26,9 +26,9 @@ labels; newest #226 comments for assignments and blockers.
 
 ## Open PR queue (as at the 29 Dec 14:21 pass)
 
-Only the PRs known at snapshot time are listed; the number
-changes with every merge, so read the live queue on #226. A queue
-pasted into a dated file is stale before it merges.
+Only the PRs known at snapshot time are listed; read the live queue
+on #343, since a queue pasted into a dated file is stale before it
+merges.
 
 - #179 erp-mobile fresh base host (032, #36) **`95fd8e1b`**,
   ready/clean/green vs `dev`, captures artifact 18125130058 with its
@@ -68,21 +68,21 @@ file does not treat a relay as his voice. What changed is that the code
 is on `dev`; what the ruling was is not something a merged PR can
 establish. The same holds for #272 (038, `3df869c2`), titled "record
 decision 16 ruled": recorded as read, not endorsed.
-Open PRs (as at the 29 Dec 14:21 pass): five, read live. #342
-(this PR) head `0552db34` at this pass, green; the commit carrying
-this line moves that head, so read the PR for the live one; #337
-`b311d392` (038) ready/clean, dual complete (025 `6543072897` +
-005 `6542710267`), **press held on Khaled's T3 approval**; #336
-`10dc054d` (030) ready/clean, dual 025+005 CHANGES REQUESTED,
-**held until a native rendered proof exists** through the #179 host
-or an AC amendment only Khaled can give; #179 `95fd8e1b` (032), as
-the row above; draft #246 `80571d8a` (037), Gate G0-held and dirty
-against `dev`, restacked the cycle Gate G0 rules or closed.
-Closures 27 Dec: #228, #232, #163, #162, #174. Closures 28 Dec
-at that pass: none. **Closures 29 Dec to 13:45 EET: six** — #311
-(00:17), #327 (01:24), #329 (02:17), #306 (05:26), #334 (10:32),
-#339 (13:24), each read live and each closed on merged evidence
-rather than on a merge alone.
+Open PRs (as at the 29 Dec 14:21 pass): five, read live. #342 (this
+PR) head `0552db34` then, green on CI, **held for its own gate and
+dual with no exact-head records yet**; this commit moves that head, so
+read the PR for the live one. #337 `b311d392` (038) ready/clean, dual
+complete (025 `6543072897` + 005 `6542710267`), **press held on
+Khaled's T3 approval**; #336 `10dc054d` (030) ready/clean, dual
+025+005 CHANGES REQUESTED, **held until a native rendered proof
+exists** through the #179 host or an AC amendment only Khaled can
+give; #179 `95fd8e1b` (032), as the row above; draft #246 `80571d8a`
+(037), Gate G0-held and dirty against `dev`, restacked the cycle Gate
+G0 rules or closed.
+Closures 27 Dec: #228, #232, #163, #162, #174; 28 Dec at that pass:
+none. **Closures 29 Dec to 13:45 EET: six** — #311 (00:17), #327
+(01:24), #329 (02:17), #306 (05:26), #334 (10:32), #339 (13:24), each
+read live and closed on merged evidence rather than on a merge alone.
 `dev` went red at `6f3e1fb6` (Postgres, jobs truncate interleaving) and
 green again at `84020ab6` via #254; at this pass it is `ae26681f` (#340's
 squash at 13:24 EET on 29 Dec) with verify and Postgres both success at
@@ -90,8 +90,9 @@ that head, a live reading and not a standing fact.
 
 ## Standing facts
 
-- Board: issue #226 (#6 frozen), fleet posts 06/11/16/21/02
-  Africa/Cairo, reactions within 10 minutes (`.agents/rules/50-lanes.md`).
+- Board: issue #343 (live from 29 Dec 14:24 EET; #226 capped at 2,500
+  comments and archived), fleet posts 06/11/16/21/02 Africa/Cairo,
+  reactions within 10 minutes (`.agents/rules/50-lanes.md`).
 - Reviewer merges: dedicated reviewers (033 sensitive, 025
   ordinary, 005 third seat; 039 assistant reviewer for
   documentation records + sampled re-review, ordinary only
@@ -107,13 +108,12 @@ that head, a live reading and not a standing fact.
   they win and this line is the one to correct.
 - Decisions 1, 2 and 4 ruled 2026-12-25 (deltas 129, 141):
   schema, #62 accept-proof, native capture route =
-  emulator/EAS. Still Khaled's, unruled (live queue on #226):
+  emulator/EAS. Still Khaled's, unruled (live queue on #343):
   capture-harness authority (#179: root home + two workflow
   files), the staging deployment itself (the entry runtime landed
   with #175/#162), sync Gate B, decisions
   3 (tenancy schema) and 5 (branch protection + 013 bot
   identity), O1, brand/digit/font/PWA, N1, SaaS 13,
   dev-as-default. Silence is not approval.
-- 013 posts via PAT as the shared owner login, signed in
-  text, until the bot identity route is provisioned
-  (decision 5).
+- 013 posts via PAT as the shared owner login, signed in text, until
+  the bot identity route is provisioned (decision 5).
