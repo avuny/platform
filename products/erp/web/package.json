@@ -20,6 +20,7 @@
   "devDependencies": {
     "@avuny/test-support": "workspace:*",
     "@avuny/tsconfig": "workspace:*",
+    "@avuny/ui-tokens": "workspace:*",
     "@axe-core/playwright": "4.10.2",
     "@playwright/test": "^1.65.1",
     "@tailwindcss/vite": "catalog:",
