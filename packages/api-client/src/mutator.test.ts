@@ -265,8 +265,11 @@ describe("createFetchMutator session refresh (#50)", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(3);
   });
 
-  it("a second 401 after replay does not refresh again", async () => {
+  it("a second 401 after replay does not refresh again and expires the session", async () => {
     let token = "old";
+    const onSessionExpired = vi.fn(() => {
+      token = null as unknown as string;
+    });
     const fetchImpl = vi.fn(async () => unauthenticated());
     const refreshSession = vi.fn(async () => {
       token = "new";
@@ -276,10 +279,13 @@ describe("createFetchMutator session refresh (#50)", () => {
       baseUrl: "/api",
       getAccessToken: () => token,
       refreshSession,
+      onSessionExpired,
       fetchImpl: fetchImpl as unknown as typeof fetch,
     });
     await expect(mutator({ url: "/auth/me" })).rejects.toMatchObject({ status: 401 });
     expect(refreshSession).toHaveBeenCalledTimes(1);
     expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(onSessionExpired).toHaveBeenCalledTimes(1);
+    expect(token).toBeNull();
   });
 });

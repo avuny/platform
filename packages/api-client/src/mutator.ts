@@ -91,6 +91,14 @@ export function createFetchMutator(options: FetchMutatorOptions) {
   const fetchImpl = options.fetchImpl ?? fetch;
   // Single-flight refresh: concurrent 401s share one attempt, and
   // `onSessionExpired` fires once for that attempt, not per caller.
+  const expireSession = (): void => {
+    try {
+      options.onSessionExpired?.();
+    } catch {
+      // Host routing must never mask the original 401.
+    }
+  };
+
   let refreshInFlight: Promise<boolean> | null = null;
 
   const refreshOnce = (): Promise<boolean> => {
@@ -103,13 +111,7 @@ export function createFetchMutator(options: FetchMutatorOptions) {
         }
       })().then((refreshed) => {
         refreshInFlight = null;
-        if (!refreshed) {
-          try {
-            options.onSessionExpired?.();
-          } catch {
-            // Host routing must never mask the original 401.
-          }
-        }
+        if (!refreshed) expireSession();
         return refreshed;
       });
     }
@@ -195,6 +197,11 @@ export function createFetchMutator(options: FetchMutatorOptions) {
         // Release the 401 body before replaying on a new request.
         await response.body?.cancel().catch(() => undefined);
         ({ response } = await attempt());
+        // Terminal 401: the fresh token was also rejected (e.g.
+        // session revoked between refresh and replay). Clear the
+        // host session instead of leaving it marked present; no
+        // second refresh (advisory gate 8201842576).
+        if (response.status === 401) expireSession();
       }
     }
 

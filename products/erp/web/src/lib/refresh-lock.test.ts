@@ -48,10 +48,18 @@ describe("withRefreshLock", () => {
     expect(events).toEqual(["a-start", "a-end", "b-start"]);
   });
 
-  it("runs directly when Web Locks is unavailable", async () => {
-    await expect(withRefreshLock(async () => true, undefined)).resolves.toBe(
-      true,
-    );
+  it("fails closed when Web Locks is unavailable", async () => {
+    // No lock manager: refresh must not run unserialized, or two
+    // tabs could present the same cookie and trigger reuse
+    // revocation. The callback never fires.
+    let ran = false;
+    await expect(
+      withRefreshLock(async () => {
+        ran = true;
+        return true;
+      }, undefined),
+    ).rejects.toThrow("Web Locks unavailable");
+    expect(ran).toBe(false);
   });
 
   it("releases the lock when refresh throws", async () => {

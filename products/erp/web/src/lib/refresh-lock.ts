@@ -5,9 +5,10 @@
 // session. The Web Locks API serializes across tabs of the same
 // origin: the second tab waits, then refreshes with the cookie
 // the first tab rotated to, never the retired one. Where Web
-// Locks is unavailable the refresh runs directly (same-tab
-// single-flight still applies); that fallback is a named limit,
-// not silent cross-tab safety.
+// Locks is unavailable refresh fails closed: presenting the
+// cookie unserialized is exactly the reuse-revocation path, so
+// the host treats it as a failed refresh and routes to sign-in
+// instead of risking the session (advisory gate 8201842576).
 export interface RefreshLockManager {
   request<T>(name: string, callback: () => Promise<T>): Promise<T>;
 }
@@ -18,6 +19,8 @@ export const withRefreshLock = async <T>(
   run: () => Promise<T>,
   locks: RefreshLockManager | undefined = globalThis.navigator?.locks,
 ): Promise<T> => {
-  if (!locks) return run();
+  if (!locks) {
+    throw new Error("Web Locks unavailable: refresh not attempted");
+  }
   return locks.request(REFRESH_LOCK_NAME, run);
 };
