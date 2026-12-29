@@ -58,6 +58,40 @@ if (!existsSync(file)) {
 // closer may sit at most three spaces past the list content
 // column. An unclosed blockquote fence ends at the blockquote
 // boundary, so live text after the quote is not stripped.
+// Indented code blocks are inert too: a clause indented four or
+// more spaces past its container (blockquote layers, or a list
+// marker followed by five or more spaces) renders as code, not
+// as a live instruction, so it must not satisfy a pattern. Tabs
+// expand to the next four-column stop before any of this is
+// measured, so a tab cannot smuggle an indented clause past.
+const expandTabs = (line) => {
+  let out = "";
+  for (const ch of line) {
+    if (ch === "\t") out += " ".repeat(4 - (out.length % 4));
+    else out += ch;
+  }
+  return out;
+};
+const isIndentedCode = (line) => {
+  let rest = line;
+  for (;;) {
+    const quote = rest.match(/^ {0,3}> ?/);
+    if (quote) {
+      rest = rest.slice(quote[0].length);
+      continue;
+    }
+    const item = rest.match(/^ {0,3}(?:[-*+]|\d{1,9}[.)])( +)(?=\S)/);
+    if (item) {
+      // Five or more spaces after a list marker: the marker takes
+      // one, the remaining four make the content indented code.
+      if (item[1].length >= 5) return true;
+      rest = rest.slice(item[0].length);
+      continue;
+    }
+    break;
+  }
+  return /^ {4,}\S/.test(rest);
+};
 const parseFence = (line) => {
   let rest = line;
   const tokens = [];
@@ -107,7 +141,8 @@ const stripInert = (raw) => {
   const kept = [];
   let fence = null; // parseFence result of the opening line
   let inComment = false;
-  for (const line of raw.replace(/\r\n?/g, "\n").split("\n")) {
+  for (const rawLine of raw.replace(/\r\n?/g, "\n").split("\n")) {
+    const line = expandTabs(rawLine);
     if (fence !== null) {
       if (closesFence(parseFence(line), fence)) {
         fence = null;
@@ -131,7 +166,7 @@ const stripInert = (raw) => {
       // code, not a fence: strip the line, open nothing, so the
       // live text after it still counts. The same holds for a
       // plain indented-code line at top level.
-      if ((open && open.indent >= 4) || /^ {4,}\S/.test(rest)) continue;
+      if ((open && open.indent >= 4) || isIndentedCode(rest)) continue;
       // A backtick fence's info string cannot contain backticks.
       if (open && !(open.char === "`" && open.info.includes("`"))) {
         fence = open;

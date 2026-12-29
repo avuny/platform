@@ -273,3 +273,43 @@ test("a valid blockquote closer leaves the following quoted gate clause live", (
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /check-review-skill OK/);
 });
+
+// Gate supplement 8199793673 (head 587f0789, still open at cure
+// head 5f6cf17): an indented Markdown code block could satisfy a
+// required-clause pattern. Each variant below removes the live
+// gate clause and reinserts it only as indented code; every one
+// must go red naming the exact gate pattern. The positive cases
+// pin the boundary: the same clause live in a quote or list item
+// still counts.
+for (const [name, wrap] of [
+  ["top-level four spaces", (c) => "    " + c],
+  ["a leading tab", (c) => "\t" + c],
+  ["two spaces and a tab", (c) => "  \t" + c],
+  ["blockquote indented code", (c) => ">     " + c],
+  ["nested blockquote indented code", (c) => "> >     " + c],
+  ["blockquote double tab", (c) => ">\t\t" + c],
+  ["five spaces after a list marker", (c) => "-     " + c],
+  ["list continuation indented code", (c) => "- item\n\n      " + c],
+]) {
+  test(`gate clause only in indented code fails: ${name}`, () => {
+    const clause = "No PR merges before a Codex/GPT review comment at the exact head";
+    const r = run(mutated(clause, wrap(clause)));
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /missing binding clause \[binding exact-head Codex\/GPT gate\]/);
+    assert.match(r.stderr, /No PR merges before a Codex/);
+  });
+}
+
+test("a live quoted gate clause still counts", () => {
+  const clause = "No PR merges before a Codex/GPT review comment at the exact head";
+  const r = run(mutated(clause, "> " + clause));
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /check-review-skill OK/);
+});
+
+test("a live list-item gate clause still counts", () => {
+  const clause = "No PR merges before a Codex/GPT review comment at the exact head";
+  const r = run(mutated(clause, "- " + clause));
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /check-review-skill OK/);
+});
