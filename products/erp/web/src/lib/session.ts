@@ -8,20 +8,64 @@ let accessToken: string | null = null;
 // on refresh. The api-client mutator binds each request to the
 // generation it started in, so a delayed request from a previous
 // account is never refreshed or replayed under the new identity.
+// The generation is shared across tabs (localStorage counter):
+// the refresh cookie is origin-shared, so an identity replacement
+// in one tab must invalidate in-flight requests in every tab, or
+// a delayed request from the old account could refresh with the
+// new account's cookie and replay under it (gate 8202890242).
+// Only the counter is stored, never the token.
+const GENERATION_KEY = "avuny.session-generation";
 let sessionGeneration = 0;
 
+const readSharedGeneration = (): number => {
+  try {
+    const raw = globalThis.localStorage?.getItem(GENERATION_KEY);
+    const parsed = raw === null || raw === undefined ? NaN : Number(raw);
+    if (Number.isFinite(parsed)) {
+      sessionGeneration = Math.max(sessionGeneration, parsed);
+    }
+  } catch {
+    // Storage unavailable: fall back to the in-tab counter.
+  }
+  return sessionGeneration;
+};
+
+const bumpGeneration = (): void => {
+  sessionGeneration = readSharedGeneration() + 1;
+  try {
+    globalThis.localStorage?.setItem(
+      GENERATION_KEY,
+      String(sessionGeneration),
+    );
+  } catch {
+    // In-tab counter still advances.
+  }
+};
+
+// Identity replaced in another tab: drop this tab's token so the
+// route guard redirects instead of acting as the old account.
+// (The storage event does not fire in the tab that wrote it.)
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (event) => {
+    if (event.key === GENERATION_KEY) {
+      readSharedGeneration();
+      accessToken = null;
+    }
+  });
+}
+
 export const setAccessToken = (token: string | null): void => {
-  if (token === null) sessionGeneration += 1;
+  if (token === null) bumpGeneration();
   accessToken = token;
 };
 
 /** Sign-in/sign-up: a new identity replaces any previous session. */
 export const replaceSession = (token: string): void => {
-  sessionGeneration += 1;
+  bumpGeneration();
   accessToken = token;
 };
 
-export const getSessionGeneration = (): number => sessionGeneration;
+export const getSessionGeneration = (): number => readSharedGeneration();
 
 export const getAccessToken = (): string | null => accessToken;
 

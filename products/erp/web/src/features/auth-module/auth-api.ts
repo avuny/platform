@@ -138,8 +138,7 @@ export const useSendOtpCode = () => {
     isPending: mutation.isPending,
     sendOtpCode: async (email: string): Promise<SendOtpResult> => {
       try {
-        const response = await withRefreshLock(() =>
-          mutation.mutateAsync({
+        const response = await mutation.mutateAsync({
           data: { identifier: email },
         });
         const body = unwrapBody<{
@@ -173,8 +172,7 @@ export const useVerifyOtpCode = () => {
       code: string,
     ): Promise<VerifyOtpResult> => {
       try {
-        const response = await withRefreshLock(() =>
-          mutation.mutateAsync({
+        const response = await mutation.mutateAsync({
           data: { challengeId, code },
         });
         const body = unwrapBody<{ verificationToken?: unknown }>(response);
