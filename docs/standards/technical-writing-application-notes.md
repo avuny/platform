@@ -12,13 +12,11 @@ fleet's own decisions about how to apply it, so those decisions would otherwise
 live only in a pull request description that no reader following the pointers
 would ever open. What is here is how the fleet applies the standard, and where
 the exceptions that bind it sit. Two sources produced them: coordinator review
-of
-the supplied file on 2026-12-29 (issue #347), and the token-neutral amendment
-carried in
-[#347 comment
-8193322272](https://github.com/avuny/platform/issues/347#issuecomment-8193322272).
-Where a later owner instruction disagrees with a note here, the instruction wins
-and the note is corrected.
+of the supplied file on 2026-12-29 (issue #347), and the token-neutral
+amendment carried in [comment 8193322272 on
+#347](https://github.com/avuny/platform/issues/347#issuecomment-8193322272).
+Where a later owner instruction disagrees with a note here, the instruction
+wins and the note is corrected.
 
 ## 1. Structured fields are exempt from prose rules
 
