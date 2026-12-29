@@ -1,3 +1,5 @@
+import { z } from "@avuny/zod"
+
 /**
  * ERP email delivery event vocabulary prep (#72). Values verbatim
  * from avuny/books per accepted spec `8063031885` (033 ACCEPTED
@@ -7,12 +9,6 @@
  * derives from (spec items 2/6) — no table, migration or ingestion
  * here; those stay behind decision 3 + prerequisite tables (#56
  * erp organizations, email sends/recipients).
- *
- * Named divergence from spec item 3: no `EmailDeliveryEventTypeSchema`
- * zod runtime in this slice — this package has no schema dependency
- * and adding one is a promotion decision, not assumed (same named
- * divergence as party.ts). The type + guard below carry the
- * vocabulary until that decision lands.
  */
 
 export const EMAIL_DELIVERY_EVENT_TYPES = [
@@ -26,11 +22,12 @@ export const EMAIL_DELIVERY_EVENT_TYPES = [
 export type EmailDeliveryEventType =
   (typeof EMAIL_DELIVERY_EVENT_TYPES)[number]
 
+export const EmailDeliveryEventTypeSchema = z.enum(
+  EMAIL_DELIVERY_EVENT_TYPES
+)
+
 export function isEmailDeliveryEventType(
   value: unknown
 ): value is EmailDeliveryEventType {
-  return (
-    typeof value === "string" &&
-    (EMAIL_DELIVERY_EVENT_TYPES as readonly string[]).includes(value)
-  )
+  return EmailDeliveryEventTypeSchema.safeParse(value).success
 }

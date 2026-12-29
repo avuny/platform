@@ -880,6 +880,9 @@ importers:
       '@avuny/entitlements':
         specifier: workspace:*
         version: link:../../../../packages/entitlements
+      '@avuny/zod':
+        specifier: workspace:*
+        version: link:../../../../packages/zod
     devDependencies:
       '@avuny/tsconfig':
         specifier: workspace:*
