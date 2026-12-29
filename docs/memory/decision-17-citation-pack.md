@@ -39,11 +39,15 @@ this file can issue.
 
 ## What a D-0017 entry may and may not claim
 
-May claim: the coordinator recorded the ruling at 22:16 EET; the fleet
-acted on it from 22:17; the readable source is the post above; and the
-owner's own words win if they differ.
+May claim: coordinator 013 published a relay at 22:17 EET (the comment's
+own timestamp, 22:17:27 EET) that reports an owner utterance at 22:16 EET;
+the fleet has worked to that relay since 22:17; the readable source is the
+post above; and the owner's own words win if they differ.
 
-May not claim: that this repo holds his own voice for it, that the
+May not claim: that decision 17 is ruled, recorded, accepted or "in force".
+It stays `PROPOSED` in `docs/decisions/` until Khaled's own message exists
+with a named sender and a timestamp, and a fleet working to a relay is not
+that. Nor may it claim that this repo holds his own voice for it, that the
 relay **is** his words, or that a merged PR title establishes a ruling.
 
 If D-0017 classifies the 22:16 utterance as his own voice, it should
