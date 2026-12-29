@@ -15,8 +15,8 @@ pass re-dated them to `35c11653` with all twenty-four; the
 28 Dec 10:10 midday pass re-dates them to `1b3eeb34` with
 thirteen on 28 Dec, so that each pass's own press is counted by
 the next one rather than left out; the 29 Dec 14:21 pass re-dated them
-to `ae26681f`, and the 29 Dec 16:51 pass re-dates them to `b93a79ef` with eight
-merges and seven closures on the day.
+to `ae26681f`, the 16:51 pass to `b93a79ef`, and the 22:00 pass to
+`d2513e75` with nine merges and nine closures on the day.
 Git history holds the rest.
 **Live state is Fleet Sync issue #343 and the PR list; this file is a
 dated cache, never authority.** (#226 is capped at 2,500 comments and
@@ -25,7 +25,7 @@ archived; #6 stays frozen.) If they disagree, fix this file.
 Regenerate: open PRs to `dev` with head/CI; open issues with agent
 labels; newest #343 comments for assignments and blockers.
 
-## Open PR queue (as at the 29 Dec 16:51 pass)
+## Open PR queue (as at the 29 Dec 22:00 pass)
 
 Only the PRs known at snapshot time are listed; read the live queue
 on #343, since a queue pasted into a dated file is stale before it
@@ -56,8 +56,8 @@ merges.
   with #175 above, so "proven" means both, not a running
   deployment.
 - **Merge log:** 27 on 26 Dec; twenty-six on 27 Dec; thirteen to
-  10:10 on 28 Dec; **eight on 29 Dec to 16:51 EET** (#312, #328,
-  #330, #331, #335, #338, #340, #342), counted on `dev`'s first-parent
+  10:10 on 28 Dec; **nine on 29 Dec to 22:00 EET** (#312, #328,
+  #330, #331, #335, #338, #340, #342, #345), counted on `dev`'s first-parent
   line in EET, not from a search index. This seat's: #248
   `dcbff25f`, #265 `046e82c4`, #268 `75c29175`, #271 `365f4003`.
   Per-PR SHAs live in git history.
@@ -69,24 +69,24 @@ file does not treat a relay as his voice. What changed is that the code
 is on `dev`; what the ruling was is not something a merged PR can
 establish. The same holds for #272 (038, `3df869c2`), titled "record
 decision 16 ruled": recorded as read, not endorsed.
-Open PRs (as at the 29 Dec 16:51 pass): five, read live, counting this
-PR. #345 (this one) head `29797775`, green on CI, **held for its own
-exact-head gate and dual**; #337 `b311d392` (038) ready/clean, dual
-complete (025 `6543072897` + 005 `6542710267`), **press held on Khaled's
-T3 approval**; #336 `10dc054d` (030) ready/clean, dual 025+005 CHANGES
-REQUESTED, **held until a native rendered proof exists** through the #179
-host or an AC amendment only Khaled can give; #179 `95fd8e1b` (032), as
-the row above; draft #246 `80571d8a` (037), Gate G0-held and dirty
-against `dev`. **#342 merged 16:10 EET** as `b93a79ef`, no longer here.
+Open PRs (as at the 29 Dec 22:00 pass): eight, read live, counting this
+PR. #350 (this one) head `05846912` (009, curing 011's #347 landing),
+verify and Postgres success, **held for its own gate and dual**; #348
+`69bb4b75` (011, #347), **held while 011 has no write credential**; draft
+#346 `3b62a143` (038) Gate G0 and Khaled T3/D1/D2/D10/D25 held; #337
+`b311d392` (038) dual complete, **press held on Khaled's T3**; #336
+`10dc054d` (030) **held for native rendered proof**; #179 `95fd8e1b`
+(032), as the row above; draft #246 `80571d8a` (037), Gate G0-held.
 Closures 27 Dec: #228, #232, #163, #162, #174; 28 Dec at that pass:
-none. **Closures 29 Dec to 16:51 EET: seven** — #311 (00:17), #327 (01:24),
+none. **Closures 29 Dec to 22:00 EET: nine** — #311 (00:17), #327 (01:24),
 #329 (02:17), #306 (05:26), #334 (10:32), #339 (13:24), #341 (16:16),
-each read live and closed on merged evidence rather than on a merge
-alone.
+#344 (18:03), #349 (21:43), each read live and closed on merged or
+delivered evidence rather than on a merge alone.
 `dev` went red at `6f3e1fb6` (Postgres, jobs truncate interleaving) and
-green again at `84020ab6` via #254; at this pass it is `b93a79ef` (#342's
-squash at 16:10 EET on 29 Dec) with verify and Postgres both success at
-that head, a live reading and not a standing fact.
+green again at `84020ab6` via #254; at this pass it is `d2513e75` (#342's
+squash at 16:10 EET on 29 Dec is its tip, unchanged since) with verify
+and Postgres both success at that head, a live reading and not a
+standing fact.
 
 ## Standing facts
 
