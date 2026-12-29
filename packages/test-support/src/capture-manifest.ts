@@ -42,6 +42,8 @@ export type CaptureManifestFailure =
   | { kind: "empty-file"; file: string }
   | { kind: "implausible-size"; file: string; bytes: number }
   | { kind: "malformed-entry"; index: number; reason: string }
+  | { kind: "empty-required-list" }
+  | { kind: "duplicate-required-cell"; file: string }
 
 export interface CaptureManifestResult {
   ok: boolean
@@ -55,9 +57,17 @@ const COMMIT = /^[0-9a-f]{40}$/
 /** A capture larger than this is a broken record, not a screenshot. */
 export const MAX_PLAUSIBLE_CAPTURE_BYTES = 50_000_000
 
-/** Escapes control characters so a summary stays one line whatever the input says. */
+/**
+ * Escapes control characters and the Unicode line separators so a summary stays
+ * one line whatever the input says. U+2028 and U+2029 break lines in editors and
+ * terminals even though they are not C0 controls, so a filename carrying one
+ * would split the "one line" summary without this.
+ */
 function oneLine(value: string): string {
-  return value.replace(/[\u0000-\u001f\u007f]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`)
+  return value.replace(
+    /[\u0000-\u001f\u007f\u0085\u2028\u2029]/g,
+    (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  )
 }
 
 function isEntry(value: unknown): value is CaptureManifestEntry {
@@ -91,6 +101,26 @@ export function validateCaptureManifest(input: {
       failures: [{ kind: "malformed-entry", index: -1, reason: "manifest has no entries array" }],
       summary: "capture manifest FAILED: 1 problem(s): manifest has no entries array",
     }
+  }
+
+  // The required list is the caller's trusted input, and it is checked as
+  // input: an empty list proves nothing, and a repeated name would collapse in
+  // the set comparison below while the count kept the array length, so a
+  // complete set could be reported over fewer distinct cells than it claims.
+  const requiredCells = new Set<string>()
+  const repeatedRequired: string[] = []
+  for (const file of requiredFiles) {
+    if (requiredCells.has(file)) {
+      if (!repeatedRequired.includes(file)) repeatedRequired.push(file)
+      continue
+    }
+    requiredCells.add(file)
+  }
+  if (requiredCells.size === 0) {
+    failures.push({ kind: "empty-required-list" })
+  }
+  for (const file of repeatedRequired) {
+    failures.push({ kind: "duplicate-required-cell", file })
   }
 
   if (!COMMIT.test(expectedHead)) {
@@ -131,18 +161,17 @@ export function validateCaptureManifest(input: {
     }
   })
 
-  for (const file of requiredFiles) {
+  for (const file of requiredCells) {
     if (!seen.has(file)) failures.push({ kind: "missing-cell", file })
   }
-  const required = new Set(requiredFiles)
   for (const file of seen) {
-    if (!required.has(file)) failures.push({ kind: "unexpected-file", file })
+    if (!requiredCells.has(file)) failures.push({ kind: "unexpected-file", file })
   }
 
   const ok = failures.length === 0
   const head = oneLine(String(expectedHead)).slice(0, 8)
   const summary = ok
-    ? `capture manifest OK: ${requiredFiles.length} filenames listed at ${head}`
+    ? `capture manifest OK: ${requiredCells.size} filenames listed at ${head}`
     : `capture manifest FAILED: ${failures.length} problem(s) at ${head}: ` +
       failures.map(describe).join("; ")
   return { ok, failures, summary }
@@ -166,5 +195,9 @@ function describe(failure: CaptureManifestFailure): string {
       return `${oneLine(failure.file)} declares ${failure.bytes} bytes`
     case "malformed-entry":
       return `entry ${failure.index}: ${failure.reason}`
+    case "empty-required-list":
+      return "the required list is empty, so nothing is proven"
+    case "duplicate-required-cell":
+      return `required cell listed twice: ${oneLine(failure.file)}`
   }
 }

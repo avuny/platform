@@ -176,6 +176,41 @@ describe("validateCaptureManifest", () => {
     expect(result.summary).toContain("no entries array")
   })
 
+  it("fails when the required list is empty, instead of reporting a complete set", () => {
+    const result = validateCaptureManifest({
+      manifest: manifest([]),
+      requiredFiles: [],
+      expectedHead: HEAD,
+    })
+    expect(result.ok).toBe(false)
+    expect(result.failures).toEqual([{ kind: "empty-required-list" }])
+    expect(result.summary).toContain("the required list is empty")
+    expect(result.summary).not.toContain("capture manifest OK")
+  })
+
+  it("fails when the required list names the same cell twice", () => {
+    const result = validateCaptureManifest({
+      manifest: manifest([entry(required[0]!)]),
+      requiredFiles: [required[0]!, required[0]!],
+      expectedHead: HEAD,
+    })
+    expect(result.ok).toBe(false)
+    expect(result.failures).toEqual([{ kind: "duplicate-required-cell", file: required[0]! }])
+    expect(result.summary).toContain("required cell listed twice")
+  })
+
+  it("escapes Unicode line separators, not just C0 controls", () => {
+    const nasty = "evil\u2028--default--en--dark.png"
+    const result = validateCaptureManifest({
+      manifest: manifest([entry(nasty, { bytes: 0 })]),
+      requiredFiles: [nasty],
+      expectedHead: HEAD,
+    })
+    expect(result.ok).toBe(false)
+    expect(result.summary).not.toContain("\u2028")
+    expect(result.summary).toContain("\\u2028")
+  })
+
   it("fails when the expected head is not a commit", () => {
     const result = validateCaptureManifest({
       manifest: manifest(required.map((file) => entry(file))),
