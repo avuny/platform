@@ -12,8 +12,13 @@ that source wins and this file is the bug.
 ## What coordinator 013's post reports
 
 The post cited below reports decision 17 as **Maestro capture-only, sign-in
-scope, seed deferred**, at 2026-12-28 22:16 EET. The capture route it reports
-staying is the EAS/device route (2026-12-27 00:27 EET).
+scope, seed deferred**. Two times, kept apart on purpose: the owner utterance
+it reports is at **22:16 EET**, and coordinator 013 **published the relay at
+22:17 EET** (the comment's own timestamp, 2026-12-28T20:17:27Z). A later record
+must not take the post time for the utterance time or the reverse.
+
+The capture route it reports staying is the EAS/device route
+(2026-12-27 00:27 EET).
 
 Three things this section does not say. It does not say the owner's message is
 openable here: it is not. It does not say decision 17 is recorded: the canonical
@@ -27,7 +32,7 @@ this file can issue.
 
 | Record | Class | What it proves |
 | --- | --- | --- |
-| [Fleet post 8163053509 on #226](https://github.com/avuny/platform/issues/226#issuecomment-8163053509) | **relayed, quoted** | That coordinator 013 recorded the ruling at 22:17 EET through the shared `avuny` login, quoting chat words that are **not openable from this repo** and that this file does not reproduce, and listing rulings 1-5. Proves the fleet was told; proves nothing about his voice beyond the fact that the post reports one |
+| [Fleet post 8163053509 on #226](https://github.com/avuny/platform/issues/226#issuecomment-8163053509) | **relayed, quoted** | That coordinator 013 published the relay at 22:17 EET through the shared `avuny` login, reporting an owner utterance at 22:16 EET, quoting chat words that are **not openable from this repo** and that this file does not reproduce, and listing rulings 1-5. Proves the fleet was told; proves nothing about his voice beyond the fact that the post reports one |
 | [PR #319 comment 8163057056](https://github.com/avuny/platform/pull/319#issuecomment-8163057056) | same text, #310 half | The same relay on the PR, so the amendment and the close are citable where the work happened |
 | [`provenance.md`](provenance.md) row "Owner rulings 1-5" | **relayed, quoted** | The class of the evidence a seat can open here, the carrier, and the rule that his own words win if they differ |
 | [`decisions.md`](decisions.md) | index, 038's file | At this pass it still reads decision 17 unruled in the live queue. That is the index's business, not this pack's, and this pack does not edit it |
