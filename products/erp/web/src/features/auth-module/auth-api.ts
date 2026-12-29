@@ -81,12 +81,24 @@ export const signIn = async (
     // Serialize with refresh under one origin-wide lock: both set
     // the refresh cookie, and a delayed refresh response must not
     // overwrite a newer sign-in cookie (gate 8202614036).
-    const response = await withRefreshLock(() =>
-      signInRequest({
+    const response = await withRefreshLock(async () => {
+      const result = await signInRequest({
         identifier: values.email,
         password: values.password,
-      }),
-    );
+      });
+      // Publish the new generation inside the cookie-writer lock,
+      // before a queued refresh in another tab can acquire it.
+      const resultBody = (
+        "accessToken" in result ? result : result.data
+      ) as { accessToken?: unknown };
+      if (
+        typeof resultBody.accessToken === "string" &&
+        resultBody.accessToken
+      ) {
+        replaceSession(resultBody.accessToken);
+      }
+      return result;
+    });
     // The fetch mutator returns the unwrapped body; the generated
     // type wraps it as { data, status }. Accept the mutator shape
     // first, fall back to the generated wrapper.
@@ -96,7 +108,6 @@ export const signIn = async (
     if (typeof body.accessToken !== "string" || !body.accessToken) {
       return { ok: false, code: "auth.signInFailed" };
     }
-    replaceSession(body.accessToken);
     return { ok: true };
   } catch (error) {
     const apiError = parseApiError(error);
@@ -200,15 +211,23 @@ export const useSignUpWithOtp = () => {
       verificationToken: string;
     }): Promise<SignUpResult> => {
       try {
-        const response = await withRefreshLock(() =>
-          mutation.mutateAsync({
-          data: {
-            identifier: input.email,
-            password: input.password,
-            verificationToken: input.verificationToken,
+        const response = await withRefreshLock(async () => {
+          const result = await mutation.mutateAsync({
+            data: {
+              identifier: input.email,
+              password: input.password,
+              verificationToken: input.verificationToken,
             },
-          }),
-        );
+          });
+          const resultBody = unwrapBody<{ accessToken?: unknown }>(result);
+          if (
+            typeof resultBody.accessToken === "string" &&
+            resultBody.accessToken
+          ) {
+            replaceSession(resultBody.accessToken);
+          }
+          return result;
+        });
         const body = unwrapBody<{
           accessToken?: unknown;
           identityId?: unknown;
@@ -221,7 +240,6 @@ export const useSignUpWithOtp = () => {
         ) {
           return { ok: false, code: "auth.signUpFailed" };
         }
-        replaceSession(body.accessToken);
         return {
           ok: true,
           identityId: body.identityId,

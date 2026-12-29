@@ -17,15 +17,21 @@ let accessToken: string | null = null;
 const GENERATION_KEY = "avuny.session-generation";
 let sessionGeneration = 0;
 
+let storageUnavailable = false;
+let unavailableCounter = 0;
+
 const readSharedGeneration = (): number => {
   try {
-    const raw = globalThis.localStorage?.getItem(GENERATION_KEY);
-    const parsed = raw === null || raw === undefined ? NaN : Number(raw);
+    const storage = globalThis.localStorage;
+    if (!storage) throw new Error("no localStorage");
+    const raw = storage.getItem(GENERATION_KEY);
+    const parsed = raw === null ? NaN : Number(raw);
     if (Number.isFinite(parsed)) {
       sessionGeneration = Math.max(sessionGeneration, parsed);
     }
+    storageUnavailable = false;
   } catch {
-    // Storage unavailable: fall back to the in-tab counter.
+    storageUnavailable = true;
   }
   return sessionGeneration;
 };
@@ -65,7 +71,18 @@ export const replaceSession = (token: string): void => {
   accessToken = token;
 };
 
-export const getSessionGeneration = (): number => readSharedGeneration();
+export const getSessionGeneration = (): number | string => {
+  const generation = readSharedGeneration();
+  // Fail closed: without shared storage this tab cannot observe
+  // identity replacement in other tabs, so every read is a fresh
+  // generation and no request is ever refreshed/replayed across
+  // reads (gate 8203108002). Sign-in still works; refresh does not.
+  if (storageUnavailable) {
+    unavailableCounter += 1;
+    return `unavailable-${unavailableCounter}`;
+  }
+  return generation;
+};
 
 export const getAccessToken = (): string | null => accessToken;
 

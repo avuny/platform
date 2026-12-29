@@ -49,6 +49,17 @@ describe("sign-in schema (email-only, D-AUTH-06)", () => {
 
 describe("sign-in adapter (generated client behind auth-api.ts)", () => {
   beforeEach(() => {
+    // Node has no Web Locks; sign-in serializes cookie writes
+    // under the refresh lock and fails closed without one, so
+    // supply a pass-through lock manager for the adapter tests.
+    vi.stubGlobal("navigator", {
+      locks: {
+        request: async <T>(
+          _name: string,
+          callback: () => Promise<T>,
+        ): Promise<T> => callback(),
+      },
+    });
     request.mockReset();
     setAccessToken(null);
   });
