@@ -15,7 +15,13 @@ import { describe, expect, it } from "vitest";
  * `text-primary` on background/card, and the destructive label
  * (now the guarded `text-destructive-foreground` token, no longer
  * bypass `text-white`) — a source census below fails if either
- * bypass returns. Still no "every text pair" claim beyond the
+ * bypass returns. Gate 8169822037 + independent check 8170128478:
+ * the guard also measures every translucent filled state the
+ * button/badge actually render (bg-<role>/<alpha> in source),
+ * composited in gamma-encoded sRGB over background and card the
+ * way a browser composites it — opaque-token pairs alone passed
+ * while dark destructive/60 measured 2.73:1. Still no "every
+ * text pair" claim beyond the
  * pairs named here. Mirrors the web-ui guard
  * (packages/web-ui/src/styles/board-contrast.test.ts, issue #35)
  * for the roles the mobile components use; success/warning/info
@@ -194,6 +200,59 @@ function contrast(one: Oklch, two: Oklch): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
+/** oklch -> gamma-encoded sRGB channels (browser compositing space). */
+function srgb({ l, c, h }: Oklch): [number, number, number] {
+  const rad = (h * Math.PI) / 180;
+  const a = c * Math.cos(rad);
+  const b = c * Math.sin(rad);
+  const lp = l + 0.3963377774 * a + 0.2158037573 * b;
+  const mp = l - 0.1055613458 * a - 0.0638541728 * b;
+  const sp = l - 0.0894841775 * a - 1.291485548 * b;
+  const l3 = lp ** 3;
+  const m3 = mp ** 3;
+  const s3 = sp ** 3;
+  const linear = [
+    4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3,
+    -1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3,
+    -0.0041960863 * l3 - 0.7034186147 * m3 + 1.707614701 * s3,
+  ];
+  const encode = (n: number) => {
+    const clamped = Math.min(1, Math.max(0, n));
+    return clamped <= 0.0031308
+      ? 12.92 * clamped
+      : 1.055 * clamped ** (1 / 2.4) - 0.055;
+  };
+  return [encode(linear[0]!), encode(linear[1]!), encode(linear[2]!)];
+}
+
+function srgbLuminance(rgb: [number, number, number]): number {
+  const decode = (n: number) =>
+    n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4;
+  return (
+    0.2126 * decode(rgb[0]) + 0.7152 * decode(rgb[1]) + 0.0722 * decode(rgb[2])
+  );
+}
+
+/** Label contrast on a bg-<role>/<alpha> state composited over a backdrop. */
+function compositedContrast(
+  label: Oklch,
+  fill: Oklch,
+  alpha: number,
+  backdrop: Oklch,
+): number {
+  const f = srgb(fill);
+  const back = srgb(backdrop);
+  const composited: [number, number, number] = [
+    alpha * f[0] + (1 - alpha) * back[0],
+    alpha * f[1] + (1 - alpha) * back[1],
+    alpha * f[2] + (1 - alpha) * back[2],
+  ];
+  const a = luminance(label);
+  const b = srgbLuminance(composited);
+  const [hi, lo] = a > b ? [a, b] : [b, a];
+  return (hi + 0.05) / (lo + 0.05);
+}
+
 function foregroundRoles(source: string): string[] {
   return [
     ...maskStringsAndComments(source).matchAll(
@@ -255,6 +314,61 @@ describe("mobile-ui board host palette AA (issues #301, #306)", () => {
     expect(button, "link variant stays the guarded text-primary pair").toMatch(
       /link: cn\(\s*'text-primary group-active:underline'/,
     );
+  });
+
+  it("every rendered filled button/badge state clears 4.5:1 composited (#306 gate 8169822037)", () => {
+    // Scan the actual class strings: every bg-<role>[/<alpha>] fill in
+    // button/badge is measured with its variant label token, alpha
+    // composited over background and card. A dark: prefix scopes the
+    // state to dark; unprefixed states render in both schemes, so a
+    // cure must hold in both (no dark: override is modelled — keep
+    // states scheme-safe or scope them). bg-background/bg-input are
+    // the outline surface (label foreground, already guarded opaque;
+    // input itself is an alpha token), named unmeasured here.
+    const labelFor: Record<string, string> = {
+      primary: "primary-foreground",
+      destructive: "destructive-foreground",
+      secondary: "secondary-foreground",
+      accent: "accent-foreground",
+    };
+    const schemes = {
+      light: variantBlock("light"),
+      dark: variantBlock("dark"),
+    } as const;
+    let measured = 0;
+    for (const file of ["button.tsx", "badge.tsx"]) {
+      const source = readFileSync(
+        join(__dirname, "..", "components", file),
+        "utf8",
+      );
+      for (const match of source.matchAll(
+        /((?:[a-z-]+:)*)bg-(primary|destructive|secondary|accent)(?:\/(\d+))?\b/g,
+      )) {
+        const [, prefixes, role, alphaText] = match;
+        const alpha = alphaText === undefined ? 1 : Number(alphaText) / 100;
+        const applicable = prefixes!.includes("dark:")
+          ? (["dark"] as const)
+          : (["light", "dark"] as const);
+        for (const scheme of applicable) {
+          const block = schemes[scheme];
+          for (const backdrop of ["background", "card"]) {
+            const ratio = compositedContrast(
+              tokenColor(block, labelFor[role!]!),
+              tokenColor(block, role!),
+              alpha,
+              tokenColor(block, backdrop),
+            );
+            expect(
+              ratio,
+              `${file} ${match[0]} label on ${backdrop} (${scheme})`,
+            ).toBeGreaterThanOrEqual(4.5);
+            measured++;
+          }
+        }
+      }
+    }
+    // Fail closed if the scan stops seeing the states it guards.
+    expect(measured).toBeGreaterThanOrEqual(20);
   });
 
   it.each([

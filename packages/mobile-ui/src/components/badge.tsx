@@ -16,7 +16,7 @@ const badgeVariants = cva(
       variant: {
         default: cn(
           'bg-primary border-transparent',
-          Platform.select({ web: '[a&]:hover:bg-primary/90' })
+          Platform.select({ web: '[a&]:hover:bg-primary' })
         ),
         secondary: cn(
           'bg-secondary border-transparent',
@@ -24,7 +24,7 @@ const badgeVariants = cva(
         ),
         destructive: cn(
           'bg-destructive border-transparent',
-          Platform.select({ web: '[a&]:hover:bg-destructive/90' })
+          Platform.select({ web: '[a&]:hover:bg-destructive/95' })
         ),
         outline: Platform.select({ web: '[a&]:hover:bg-accent [a&]:hover:text-accent-foreground' }),
       },
