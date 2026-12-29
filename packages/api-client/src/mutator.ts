@@ -186,6 +186,17 @@ export function createFetchMutator(options: FetchMutatorOptions) {
       if (token && !headers.has("authorization")) {
         headers.set("authorization", `Bearer ${token}`);
       }
+      // CSRF hardening (frontend-standards): every mutation
+      // carries X-Requested-With, not only refresh.
+      const attemptMethod = (
+        config.method ?? init.method ?? "GET"
+      ).toUpperCase();
+      if (
+        !["GET", "HEAD", "OPTIONS"].includes(attemptMethod) &&
+        !headers.has("x-requested-with")
+      ) {
+        headers.set("x-requested-with", "XMLHttpRequest");
+      }
       const locale = options.getLocale?.();
       if (locale && !headers.has("accept-language")) {
         headers.set("accept-language", locale);
@@ -273,12 +284,21 @@ export function createFetchMutator(options: FetchMutatorOptions) {
       if (refreshed && !signal?.aborted && sameSession()) {
         // Release the 401 body before replaying on a new request.
         await response.body?.cancel().catch(() => undefined);
+        // Generation may have changed during the awaited cancel:
+        // never replay under a replacement identity.
+        if (!sameSession()) {
+          throw new ApiError({ code: "UNAUTHENTICATED", status: 401 });
+        }
         ({ response } = await attempt());
         // Terminal 401: the fresh token was also rejected (e.g.
         // session revoked between refresh and replay). Clear the
         // host session instead of leaving it marked present; no
         // second refresh (advisory gate 8201842576).
-        if (response.status === 401 && (await isExpiredSession())) {
+        if (
+          response.status === 401 &&
+          (await isExpiredSession()) &&
+          sameSession()
+        ) {
           expireSession();
         }
       }

@@ -6,6 +6,7 @@ import {
   useSignUp,
   useVerifyOtp,
 } from "../../api/index.js";
+import { withRefreshLock } from "../../lib/refresh-lock.js";
 import { replaceSession } from "../../lib/session.js";
 import type { SignInValues } from "./sign-in-schema.js";
 
@@ -77,10 +78,15 @@ export const signIn = async (
   values: SignInValues,
 ): Promise<SignInResult> => {
   try {
-    const response = await signInRequest({
-      identifier: values.email,
-      password: values.password,
-    });
+    // Serialize with refresh under one origin-wide lock: both set
+    // the refresh cookie, and a delayed refresh response must not
+    // overwrite a newer sign-in cookie (gate 8202614036).
+    const response = await withRefreshLock(() =>
+      signInRequest({
+        identifier: values.email,
+        password: values.password,
+      }),
+    );
     // The fetch mutator returns the unwrapped body; the generated
     // type wraps it as { data, status }. Accept the mutator shape
     // first, fall back to the generated wrapper.
@@ -132,7 +138,8 @@ export const useSendOtpCode = () => {
     isPending: mutation.isPending,
     sendOtpCode: async (email: string): Promise<SendOtpResult> => {
       try {
-        const response = await mutation.mutateAsync({
+        const response = await withRefreshLock(() =>
+          mutation.mutateAsync({
           data: { identifier: email },
         });
         const body = unwrapBody<{
@@ -166,7 +173,8 @@ export const useVerifyOtpCode = () => {
       code: string,
     ): Promise<VerifyOtpResult> => {
       try {
-        const response = await mutation.mutateAsync({
+        const response = await withRefreshLock(() =>
+          mutation.mutateAsync({
           data: { challengeId, code },
         });
         const body = unwrapBody<{ verificationToken?: unknown }>(response);
@@ -194,13 +202,15 @@ export const useSignUpWithOtp = () => {
       verificationToken: string;
     }): Promise<SignUpResult> => {
       try {
-        const response = await mutation.mutateAsync({
+        const response = await withRefreshLock(() =>
+          mutation.mutateAsync({
           data: {
             identifier: input.email,
             password: input.password,
             verificationToken: input.verificationToken,
-          },
-        });
+            },
+          }),
+        );
         const body = unwrapBody<{
           accessToken?: unknown;
           identityId?: unknown;

@@ -413,4 +413,20 @@ describe("createFetchMutator session refresh (#50)", () => {
     expect(onSessionExpired).not.toHaveBeenCalled();
     expect(token).toBe("new");
   });
+  it("mutations carry X-Requested-With, reads do not", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({ ok: true }));
+    const mutator = createFetchMutator({
+      baseUrl: "/api",
+      getAccessToken: () => "tok",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    await mutator({ url: "/things", method: "POST", data: { x: 1 } });
+    await mutator({ url: "/things" });
+    const [, writeInit] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    const [, readInit] = fetchImpl.mock.calls[1] as unknown as [string, RequestInit];
+    expect(new Headers(writeInit.headers).get("x-requested-with")).toBe(
+      "XMLHttpRequest",
+    );
+    expect(new Headers(readInit.headers).has("x-requested-with")).toBe(false);
+  });
 });
