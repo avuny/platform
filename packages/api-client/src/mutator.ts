@@ -4,6 +4,16 @@
 // Native hosts from one implementation. Hosts inject base URL,
 // token provider and locale; screens never see this module — only
 // a surface's *-api.ts wrappers import the generated client.
+//
+// Session integration (#50, auth/app-shell first): the host may
+// inject `refreshSession`, which calls the refresh endpoint through
+// its own storage (cookie on web, SecureStore token on mobile) and
+// resolves true only when a fresh access token is available via
+// `getAccessToken`. On a 401 the mutator refreshes once
+// (single-flight across concurrent requests) and replays the
+// original request once with the new token. The mutator never
+// navigates: when refresh fails it calls `onSessionExpired` once
+// per refresh attempt and the host owns routing to sign-in.
 import { ApiError, parseApiError, parseRetryAfter } from "./errors.js";
 
 export interface FetchMutatorOptions {
@@ -12,6 +22,19 @@ export interface FetchMutatorOptions {
   getAccessToken?: () => string | null | undefined;
   getLocale?: () => string | null | undefined;
   fetchImpl?: typeof fetch;
+  /**
+   * Host-owned session refresh (e.g. POST /auth/refresh). Resolve
+   * true only after the new access token is readable through
+   * `getAccessToken`; resolve false or throw when the session is
+   * gone. Never called for credential-establishing endpoints.
+   */
+  refreshSession?: () => Promise<boolean>;
+  /**
+   * Called once per failed refresh attempt (not per queued
+   * request) so the host can clear session state and route to
+   * sign-in. The original 401 still throws to every caller.
+   */
+  onSessionExpired?: () => void;
 }
 
 /** Orval passes either (url, RequestInit) or one config object. */
@@ -41,8 +64,58 @@ function withParams(url: string, params?: Record<string, unknown>): string {
   return qs ? `${url}${url.includes("?") ? "&" : "?"}${qs}` : url;
 }
 
+/**
+ * A 401 from these endpoints means the credentials themselves were
+ * rejected (or, for refresh, that there is nothing to refresh with);
+ * refreshing and replaying would resend credentials or loop.
+ * Session-reading endpoints (/auth/me, /auth/sessions, password
+ * change) are deliberately not listed: their 401 is exactly the
+ * expired-access-token case refresh exists for.
+ */
+const CREDENTIAL_PATHS = [
+  "/auth/sign-in",
+  "/auth/sign-up",
+  "/auth/send-otp",
+  "/auth/verify-otp",
+  "/auth/refresh",
+] as const;
+
+function isCredentialPath(url: string): boolean {
+  const path = url.split(/[?#]/, 1)[0].replace(/\/$/, "");
+  return CREDENTIAL_PATHS.some(
+    (suffix) => path === suffix || path.endsWith(suffix),
+  );
+}
+
 export function createFetchMutator(options: FetchMutatorOptions) {
   const fetchImpl = options.fetchImpl ?? fetch;
+  // Single-flight refresh: concurrent 401s share one attempt, and
+  // `onSessionExpired` fires once for that attempt, not per caller.
+  let refreshInFlight: Promise<boolean> | null = null;
+
+  const refreshOnce = (): Promise<boolean> => {
+    if (!refreshInFlight) {
+      refreshInFlight = (async () => {
+        try {
+          return (await options.refreshSession?.()) === true;
+        } catch {
+          return false;
+        }
+      })().then((refreshed) => {
+        refreshInFlight = null;
+        if (!refreshed) {
+          try {
+            options.onSessionExpired?.();
+          } catch {
+            // Host routing must never mask the original 401.
+          }
+        }
+        return refreshed;
+      });
+    }
+    return refreshInFlight;
+  };
+
   return async function customInstance<T>(
     configOrUrl: MutatorRequestConfig | string,
     init: RequestInit = {},
@@ -51,38 +124,78 @@ export function createFetchMutator(options: FetchMutatorOptions) {
       typeof configOrUrl === "string"
         ? { url: configOrUrl, method: init.method, signal: init.signal ?? undefined }
         : configOrUrl;
-    const headers = new Headers(config.headers);
-    for (const [k, v] of new Headers(init.headers)) headers.set(k, v);
-    const token = options.getAccessToken?.();
-    if (token && !headers.has("authorization")) {
-      headers.set("authorization", `Bearer ${token}`);
+    const signal = config.signal ?? init.signal ?? undefined;
+    // A caller-supplied Authorization header is the caller's own
+    // credential; refreshing the host session must not rewrite it.
+    const callerAuthorised = new Headers(config.headers).has("authorization") ||
+      new Headers(init.headers).has("authorization");
+    // Only replayable bodies may be resent after a refresh: JSON
+    // `data` re-serialises, a string body replays verbatim. Streams
+    // and other BodyInit shapes are consumed by the first attempt.
+    const replayable =
+      init.body === undefined || init.body === null ||
+      typeof init.body === "string";
+
+    const attempt = async (): Promise<{ response: Response; token: string | null | undefined }> => {
+      const headers = new Headers(config.headers);
+      for (const [k, v] of new Headers(init.headers)) headers.set(k, v);
+      const token = options.getAccessToken?.();
+      if (token && !headers.has("authorization")) {
+        headers.set("authorization", `Bearer ${token}`);
+      }
+      const locale = options.getLocale?.();
+      if (locale && !headers.has("accept-language")) {
+        headers.set("accept-language", locale);
+      }
+      const hasBody = config.data !== undefined || init.body !== undefined;
+      if (hasBody && !headers.has("content-type")) {
+        headers.set("content-type", "application/json");
+      }
+      try {
+        const response = await fetchImpl(
+          withParams(joinUrl(options.baseUrl, config.url), config.params),
+          {
+            ...init,
+            method: config.method ?? init.method ?? "GET",
+            headers,
+            signal,
+            body:
+              init.body ??
+              (config.data === undefined ? undefined : JSON.stringify(config.data)),
+          },
+        );
+        return { response, token };
+      } catch (cause) {
+        if (cause instanceof Error && cause.name === "AbortError") throw cause;
+        throw new ApiError({ code: "NETWORK_ERROR" });
+      }
+    };
+
+    let { response, token: attemptedToken } = await attempt();
+
+    if (
+      response.status === 401 &&
+      options.refreshSession &&
+      !callerAuthorised &&
+      replayable &&
+      !isCredentialPath(config.url) &&
+      !signal?.aborted
+    ) {
+      // Another request may already have refreshed while this one
+      // was in flight: a changed token means retry directly,
+      // without a second refresh round-trip.
+      const currentToken = options.getAccessToken?.();
+      const refreshed =
+        currentToken && currentToken !== attemptedToken
+          ? true
+          : await refreshOnce();
+      if (refreshed && !signal?.aborted) {
+        // Release the 401 body before replaying on a new request.
+        await response.body?.cancel().catch(() => undefined);
+        ({ response } = await attempt());
+      }
     }
-    const locale = options.getLocale?.();
-    if (locale && !headers.has("accept-language")) {
-      headers.set("accept-language", locale);
-    }
-    const hasBody = config.data !== undefined || init.body !== undefined;
-    if (hasBody && !headers.has("content-type")) {
-      headers.set("content-type", "application/json");
-    }
-    let response: Response;
-    try {
-      response = await fetchImpl(
-        withParams(joinUrl(options.baseUrl, config.url), config.params),
-        {
-          ...init,
-          method: config.method ?? init.method ?? "GET",
-          headers,
-          signal: config.signal ?? init.signal,
-          body:
-            init.body ??
-            (config.data === undefined ? undefined : JSON.stringify(config.data)),
-        },
-      );
-    } catch (cause) {
-      if (cause instanceof Error && cause.name === "AbortError") throw cause;
-      throw new ApiError({ code: "NETWORK_ERROR" });
-    }
+
     if (response.status === 204) return undefined as T;
     const text = await response.text();
     let body: unknown;

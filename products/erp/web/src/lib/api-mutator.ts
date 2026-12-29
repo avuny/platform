@@ -1,6 +1,6 @@
 import { createFetchMutator } from "@avuny/api-client/mutator";
 import { i18next } from "../i18n/index.js";
-import { getAccessToken } from "./session.js";
+import { getAccessToken, setAccessToken } from "./session.js";
 
 // Host wiring for the generated erp/api client (issue #50): the
 // kit mutator owns envelope/error normalisation; this host injects
@@ -8,8 +8,47 @@ import { getAccessToken } from "./session.js";
 // token and the current host language, so the server fills `msg`
 // per Accept-Language; screens still render host i18n keys mapped
 // from the stable server code, never the server `msg`.
+//
+// Session refresh (#50): on a 401 the kit mutator calls
+// `refreshSession` once (single-flight) and replays the request
+// with the new token. Refresh is a direct fetch, not the generated
+// client: the generated client imports this mutator, so routing
+// refresh through it would cycle (the mutator also refuses to
+// refresh credential endpoints, /auth/refresh included). Web
+// refresh is the httpOnly cookie (never read here) plus the
+// X-Requested-With CSRF header the api requires on the cookie
+// path; the response carries only the new access token.
+const refreshSession = async (): Promise<boolean> => {
+  try {
+    const response = await fetch("/api/auth/refresh", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: {
+        "content-type": "application/json",
+        "x-requested-with": "XMLHttpRequest",
+        "accept-language": i18next.language,
+      },
+      body: "{}",
+    });
+    if (!response.ok) return false;
+    const body = (await response.json()) as { accessToken?: unknown };
+    if (typeof body.accessToken !== "string" || !body.accessToken) {
+      return false;
+    }
+    setAccessToken(body.accessToken);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 export const customInstance = createFetchMutator({
   baseUrl: "/api",
   getAccessToken,
   getLocale: () => i18next.language,
+  refreshSession,
+  // Refresh failed: the session is gone. Clear the memory token so
+  // the route guard redirects to sign-in on next navigation; the
+  // original 401 still surfaces to the caller as session-expired.
+  onSessionExpired: () => setAccessToken(null),
 });
