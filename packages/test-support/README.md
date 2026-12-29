@@ -29,7 +29,13 @@ exists yet. First consumer: `products/erp/web` spreads
   own config; the harness itself stays with the product (#115
   erp/web first) so there is no duplicate harness.
 - **Captures** — real app + real test DB, EN/AR × light/dark,
-  exact-head artifact, human-inspected, no pixel-diff (S5).
+  exact-head artifact, human-inspected, no pixel-diff (S5). The
+  matrix itself is shared code, not per-harness convention:
+  `captureMatrix()` in `src/capture-matrix.ts` yields the four
+  locale/theme entries with direction and capture naming
+  (`captureFileName`), unit-tested so a dropped combination fails
+  a test instead of a review. Harnesses iterate it; erp/web smoke
+  is the first consumer.
 
 Capture, never send: no tier has a real message sender. The
 `createCaptureSink` shape records what the app tried to deliver.
