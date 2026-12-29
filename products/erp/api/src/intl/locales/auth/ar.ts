@@ -22,4 +22,6 @@ export const authErrorsAr: Record<AuthErrorCode, string> = {
   OTP_RATE_LIMITED: "تم طلب رموز كثيرة جدًا. يرجى المحاولة لاحقًا.",
   OTP_DELIVERY_FAILED: "تعذّر إرسال الرمز. يرجى المحاولة مرة أخرى.",
   VERIFICATION_TOKEN_INVALID: "انتهت صلاحية هذا التحقق. اطلب رمزًا جديدًا.",
+  LAST_IDENTIFIER:
+    "هذه وسيلة تسجيل الدخول الوحيدة لديك. أضف وسيلة أخرى قبل حذفها.",
 };

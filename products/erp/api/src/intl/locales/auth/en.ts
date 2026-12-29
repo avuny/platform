@@ -22,4 +22,6 @@ export const authErrorsEn: Record<AuthErrorCode, string> = {
   OTP_RATE_LIMITED: "Too many codes requested. Please try again later.",
   OTP_DELIVERY_FAILED: "We could not send the code. Please try again.",
   VERIFICATION_TOKEN_INVALID: "That verification has expired. Request a new code.",
+  LAST_IDENTIFIER:
+    "This is your only sign-in method. Add another one before removing it.",
 };
