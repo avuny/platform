@@ -70,13 +70,13 @@ is on `dev`; what the ruling was is not something a merged PR can
 establish. The same holds for #272 (038, `3df869c2`), titled "record
 decision 16 ruled": recorded as read, not endorsed.
 Open PRs (as at the 29 Dec 22:00 pass): eight, read live, counting this
-PR. #350 (this one) head `05846912` (009, curing 011's #347 landing),
-verify and Postgres success, **held for its own gate and dual**; #348
-`69bb4b75` (011, #347), **held while 011 has no write credential**; draft
-#346 `3b62a143` (038) Gate G0 and Khaled T3/D1/D2/D10/D25 held; #337
-`b311d392` (038) dual complete, **press held on Khaled's T3**; #336
-`10dc054d` (030) **held for native rendered proof**; #179 `95fd8e1b`
-(032), as the row above; draft #246 `80571d8a` (037), Gate G0-held.
+PR. #351 (this one, `427181b1`) and #350 (`05846912`), both 009 and both
+CI green, **held for their own gates and duals**; #348 `69bb4b75` (011,
+#347), **held while 011 has no write credential**; draft #346 `3b62a143`
+(038) Gate G0 and Khaled T3/D1/D2/D10/D25 held; #337 `b311d392` (038)
+dual complete, **press held on Khaled's T3**; #336 `10dc054d` (030)
+**held for native rendered proof**; #179 `95fd8e1b` (032), as above;
+draft #246 `80571d8a` (037), Gate G0-held.
 Closures 27 Dec: #228, #232, #163, #162, #174; 28 Dec at that pass:
 none. **Closures 29 Dec to 22:00 EET: nine** — #311 (00:17), #327 (01:24),
 #329 (02:17), #306 (05:26), #334 (10:32), #339 (13:24), #341 (16:16),
