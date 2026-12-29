@@ -29,12 +29,18 @@ export function createMemoryAuthStore(deps: {
    */
   identifiers?: IdentifierRecord[];
   passwords?: Map<string, string>;
+  /**
+   * Shared refresh-token rows, same one-database argument: passing
+   * the sign-up store's map here is what makes refresh after
+   * sign-up provable in tests (issue #83).
+   */
+  refreshTokens?: Map<string, RefreshTokenRecord>;
 } = {}) {
   const identities = deps.identities ?? new Map<string, Identity>();
   const identifiers = deps.identifiers ?? [];
   const passwords = deps.passwords ?? new Map<string, string>();
   const sessions = deps.sessions ?? new Map<string, SessionRecord>();
-  const refreshTokens = new Map<string, RefreshTokenRecord>();
+  const refreshTokens = deps.refreshTokens ?? new Map<string, RefreshTokenRecord>();
   const throttle = new Map<string, number>();
   const audit: AuditEventInput[] = [];
   const tKey = (scope: string, key: string, ws: Date) => `${scope}:${key}:${ws.getTime()}`;
@@ -276,6 +282,7 @@ export function createMemoryAuthStore(deps: {
   return {
     store,
     audit,
+    refreshTokens,
     passwordHashOf: (identityId: string) => passwords.get(identityId) ?? null,
     /** Reservation counts per scope, so a test can see the counters. */
     throttleCounts: (scope: "identifier" | "ip") =>

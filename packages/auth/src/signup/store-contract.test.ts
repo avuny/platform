@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { hashPassword } from "../crypto/password.js";
 import { createAuthService } from "../service.js";
 import { createMemoryAuthStore } from "../testing.js";
-import type { IdentifierRecord, Identity, SessionRecord } from "../types.js";
+import type {
+  IdentifierRecord, Identity, RefreshTokenRecord, SessionRecord,
+} from "../types.js";
 import { createOtpService } from "../otp/service.js";
 import { createMemoryOtpStore } from "../otp/testing.js";
 import { createSignUpService } from "./service.js";
@@ -53,7 +55,10 @@ describe("the memory sign-up store decides duplicates the way Postgres does", ()
       platform: "web" as const,
       idleExpiresAt: new Date(now.getTime() + 60_000),
       absoluteExpiresAt: new Date(now.getTime() + 120_000),
-      refreshTokenHash: "hash",
+      // Distinct per redeem below: Postgres' unique index on the
+      // refresh-token hash would reject a reuse, so the fixtures must
+      // not rely on the memory store accepting one.
+      refreshTokenHash: "hash-email",
       ip,
       userAgent: "test",
       now,
@@ -91,6 +96,7 @@ describe("the memory sign-up store decides duplicates the way Postgres does", ()
       proof: { challengeId: usernameProof, purpose: "SIGN_UP", identifierHmac: "h-username" },
       account: {
         ...base, identifierType: "username", identifierNormalised: "12345",
+        refreshTokenHash: "hash-username",
       },
       audit,
       now,
@@ -133,6 +139,59 @@ describe("the shared maps are load-bearing, not decoration", () => {
       identifier, password, platform: "web", ip, userAgent: "test",
     });
     expect(signIn).toMatchObject({ ok: false, error: "INVALID_CREDENTIALS" });
+
+    // Same for the refresh token sign-up minted: without the shared
+    // row the auth store has never seen it.
+    if (!created.ok) throw new Error("sign-up failed");
+    const refreshed = await auth.refresh({
+      refreshToken: created.data.refreshToken, ip, userAgent: "test",
+    });
+    expect(refreshed).toMatchObject({ ok: false, error: "REFRESH_TOKEN_INVALID" });
+  });
+
+  it("refresh fails when only the refresh-token rows are unshared", async () => {
+    const clock = { at: new Date("2026-12-24T10:00:00Z") };
+    const now = () => clock.at;
+    const identifier = "refresh-unshared@example.com";
+
+    // Every row shared except refreshTokens: the session and identity
+    // are visible to the auth store, so a refresh failure here can
+    // only be the missing refresh-token row. The fully-unshared case
+    // above cannot isolate that — it would fail on the session too.
+    const rows = {
+      identities: new Map<string, Identity>(),
+      sessions: new Map<string, SessionRecord>(),
+      identifiers: [] as IdentifierRecord[],
+      passwords: new Map<string, string>(),
+    };
+    const otpMem = createMemoryOtpStore();
+    const signupMem = createMemorySignUpStore({
+      challenges: otpMem.challenges, ...rows,
+      refreshTokens: new Map<string, RefreshTokenRecord>(),
+    });
+    const authMem = createMemoryAuthStore(rows);
+    const otp = createOtpService({ store: otpMem.store, keys, now });
+    const signUp = createSignUpService({ store: signupMem.store, keys, now });
+    const auth = createAuthService({ store: authMem.store, keys, now });
+
+    const token = await mintProof(otp, identifier, clock);
+    const created = await signUp.signUp({
+      verificationToken: token, identifier, password, platform: "web", ip, userAgent: "test",
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) throw new Error("sign-up failed");
+
+    // Sign-in works: identifiers, passwords, identities and sessions
+    // are all shared. Only the refresh-token row is missing.
+    const signIn = await auth.signIn({
+      identifier, password, platform: "web", ip, userAgent: "test",
+    });
+    expect(signIn.ok).toBe(true);
+
+    const refreshed = await auth.refresh({
+      refreshToken: created.data.refreshToken, ip, userAgent: "test",
+    });
+    expect(refreshed).toMatchObject({ ok: false, error: "REFRESH_TOKEN_INVALID" });
   });
 
   it("sign-in succeeds when the maps are shared, which is what one database means", async () => {
@@ -147,6 +206,7 @@ describe("the shared maps are load-bearing, not decoration", () => {
       sessions: new Map<string, SessionRecord>(),
       identifiers: [] as IdentifierRecord[],
       passwords: new Map<string, string>(),
+      refreshTokens: new Map<string, RefreshTokenRecord>(),
     };
     const otpMem = createMemoryOtpStore();
     const authMem = createMemoryAuthStore(rows);
@@ -165,5 +225,19 @@ describe("the shared maps are load-bearing, not decoration", () => {
       identifier, password, platform: "web", ip, userAgent: "test",
     });
     expect(signIn.ok).toBe(true);
+
+    // Refresh after sign-up: the token sign-up minted rotates against
+    // the shared row, same session, a different token back. The
+    // drizzle redeem inserts that row in the sign-up transaction;
+    // the memory store dropping it left this unprovable (issue #83).
+    if (!created.ok) throw new Error("sign-up failed");
+    const refreshed = await auth.refresh({
+      refreshToken: created.data.refreshToken, ip, userAgent: "test",
+    });
+    expect(refreshed.ok).toBe(true);
+    if (!refreshed.ok) throw new Error("refresh failed");
+    expect(refreshed.data.sessionId).toBe(created.data.sessionId);
+    expect(refreshed.data.identityId).toBe(created.data.identityId);
+    expect(refreshed.data.refreshToken).not.toBe(created.data.refreshToken);
   });
 });
