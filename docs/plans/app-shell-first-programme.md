@@ -102,7 +102,7 @@ heads above; that re-verification is in each slice's acceptance.
 | Mobile shell (avuny-books) | **#36** (032) + PR #179; #332/#336 placeholder/session | Delta B into #36/#179. Capture slices blocked on D9 in slice text. |
 | Server structure | #174/#313/#314 landed (020/011); #322/#323 guards Ready | Document landed shape + named gaps (Q7, Q12); code only as named deltas. |
 | Admin shell | **#39** (024, shape unruled) | Delta C; admin generator/flavour **blocked on D5**, removed from web-app spec until ruled. |
-| Org/membership data | #333 (024 prep, parent #53), #56/#57 (035, Gate G0), draft #246 | Keep #333 org/membership as shell consumer (D2); shell must not pre-decide Gate G0 (D6). |
+| Org/membership data | #333 (024 prep, parent #53), #56/#57 (035, Gate G0), draft #246 | #333 org/membership prep paused with #53 (D2); shell consumes only named boot/session code; shell must not pre-decide Gate G0 (D6). |
 | Future HR/tax contracts | **#53** train (024 prep); tax #311/#312 merged prep | Exact pause list D2 / Delta D. Merged prep stays, unconsumed, expiry review named. |
 | Web feature creation | **#50** (006, headless kit + codegen drift) | `web-feature` generator (Q16) proven against #50 consumer; shared-file serialisation named. |
 | Hono route creation | `api-hono-routes` skill + #314 guard (011), landed | `hono-route` generator (Q15) generates **to** that skill/guard. |
@@ -216,9 +216,13 @@ Proposed pause list: (a) new HR contracts/db/api/web prep;
 (b) new tax work beyond merged #311/#312; (c) #53 party/unit/item
 contract+db+api+web prep beyond what the org shell consumes;
 (d) any future-domain contract prep without a named shell
-consumer. **Keep running:** #333 organization + membership prep,
-descoped to the shell data seam (identity, membership, sidebar
-inputs) as named consumer of Q3/Q12. Merged prep (#311/#312,
+consumer. **Paused, no carve-out:** #333 organization + membership
+contract preparation and tenancy/RBAC expansion pause with #53
+under Khaled's auth/app-shell reprioritisation; the only
+exception is a specifically named, demonstrably required
+auth/session or app-shell boot code change, recorded by a
+primary owner-authored ruling via coordinator 013 — no broader
+prep is claimed on a relayed or inferred approval. Merged prep (#311/#312,
 #188, #194, #298, #338) stays, unconsumed, with expiry review at
 the earlier of shell-exemplar proof or 30 days after Q0 merges.
 Reactivation trigger: ERP web shell exemplar merged + sidebar
@@ -664,9 +668,25 @@ copied from named asset dir only.
   refuses or explicitly reports dirty target paths, and writes
   a durable journal under a generator-owned directory: the plan
   hash, every target path with its before-hash (or absence) and
-  planned after-hash, and a backup copy of every file it will
-  modify or delete. The journal and backups are flushed to disk
-  (fsync file and directory) before the first rename. Durability
+  planned after-hash, a backup copy of every file it will
+  modify or delete, and the complete final after-image of every
+  file it will create or modify (or an immutable
+  content-addressed staged blob plus the exact template, spec
+  and version that reproduce it) — a planned after-hash alone
+  cannot reconstruct after-content once a staged temp file has
+  been renamed into its target, so committed recovery repairs
+  from the persisted after-images, never from hashes. The
+  journal, backups and after-images are flushed to disk (fsync
+  each file and its directory) before the first rename, and
+  after-images are retained until every after-hash verifies
+  and cleanup itself is durable. Deletion is explicit: a file
+  slated for removal is first renamed to a durable tombstone
+  name beside its target (temp-fsync, rename, directory-fsync
+  order), the tombstone is unlinked only after the commit
+  marker is durable, and the containing directory is fsynced
+  after the unlink; uncommitted recovery renames tombstones
+  back, committed recovery re-removes any tombstone or target
+  that reappears, each step idempotent. Durability
   order is explicit and total: each temp file is written beside
   its target and fsynced (file, then its directory entry) before
   it is renamed; after each rename the containing target
@@ -694,20 +714,29 @@ copied from named asset dir only.
   stops, keeps the journal, and reports the mismatch by path —
   never silent cleanup over a mismatched tree. Recovery may be re-run any
   number of times with the same result, and a normal run
-  refuses to start over an unrecovered journal. The lock file
-  records owner pid, host and start time; a stale lock is
-  broken only after journal recovery has run and the recorded
-  owner is demonstrably gone (dead pid on the same host, or a
-  coordinator-named takeover recorded in the journal) — never
-  by blind deletion or age alone. Kill/restart tests are
+  refuses to start over an unrecovered journal. The run lock
+  is acquired atomically — exclusive-create (`O_EXCL`) semantics
+  or a supported OS advisory lock, never check-then-create —
+  and held across planning, apply and recovery; pid/host/start
+  metadata is diagnostic only and proves nothing about
+  ownership. A stale lock is taken over only through the same
+  atomic primitive after journal recovery has run and the
+  recorded owner is demonstrably gone (dead pid on the same
+  host, or a coordinator-named takeover recorded in the
+  journal), so takeover cannot race a live owner — never by
+  blind deletion or age alone. A two-simultaneous-writers test
+  is acceptance: exactly one writer acquires the lock and the
+  other exits with a named refusal and zero writes. Kill/restart tests are
   acceptance, not examples: kill after journal write, after
   backups, after each rename boundary, after the commit
   marker and during cleanup, then prove recovery restores the
   exact before-tree or verifies the exact after-tree, twice in
   a row. A power-loss/durability model is also acceptance: a
   fault-injection harness that drops every write not covered by
-  a completed fsync barrier (temp file, target directory,
-  marker, journal directory) at each protocol boundary must
+  a completed fsync barrier (after-image blob, temp file,
+  target directory, tombstone rename, tombstone unlink, marker,
+  journal directory) at each protocol boundary — every file,
+  rename, delete and directory boundary — must
   prove recovery still reaches exactly the before-tree
   (uncommitted) or exactly the after-tree (committed, via the
   repair path above) — process-kill recovery alone does not
@@ -1071,8 +1100,10 @@ reconciliation. Anything beyond this is D24 scope ruling.
   report at pinned `d5c5cdba`; capture parts blocked D9.
 - **Delta C → #39 (024):** shape question D5; blocked, prep
   report only; no admin flavour anywhere until ruled.
-- **Delta D → #53/#333 (024):** D2 exact pause list, keep
-  org/membership consumer, reactivation + expiry, 024 next lane.
+- **Delta D → #53/#333 (024):** D2 exact pause list including
+  #333 (no org/membership prep carve-out; named boot/session
+  code only, owner-recorded), reactivation + expiry, 024 next
+  lane.
   No PR → coordinator records disposition; silence ≠ pause.
 - **Delta E → #142/#144 + docs trains:** transfer delta criteria
   to live owners and close #142/#144, or explicit queue reason on
