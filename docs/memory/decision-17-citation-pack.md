@@ -1,0 +1,57 @@
+# Decision 17 citation pack
+
+Dated 2026-12-29 06:10 EET, at `dev` `240eb4e3`. A one-page set of
+citations for **decision 17** (Maestro capture-only) and for the
+documentation a `#83` proof PR has to satisfy, so a seat recording
+either one does not have to reconstruct provenance from chat scroll.
+
+Pointer only. This file **rules nothing**, amends nothing and
+reclassifies nothing. Where it disagrees with a source it cites,
+that source wins and this file is the bug.
+
+## The ruling in force
+
+Decision 17: **Maestro capture-only, sign-in scope, seed deferred**,
+ruled 2026-12-28 22:16 EET. Capture route stays the EAS/device route
+(2026-12-27 00:27 EET); nothing here changes either.
+
+## What a seat can open, and what each record proves
+
+| Record | Class | What it proves |
+| --- | --- | --- |
+| [Fleet post 8163053509 on #226](https://github.com/avuny/platform/issues/226#issuecomment-8163053509) | **relayed, quoted** | That coordinator 013 recorded the ruling at 22:17 EET through the shared `avuny` login, quoting chat words ("From 1 to 5 I choose recommendations") that are **not openable from this repo**, and listing rulings 1-5. Proves the fleet was told; proves nothing about his voice beyond the quotation |
+| [PR #319 comment 8163057056](https://github.com/avuny/platform/pull/319#issuecomment-8163057056) | same text, #310 half | The same relay on the PR, so the amendment and the close are citable where the work happened |
+| [`provenance.md`](provenance.md) row "Owner rulings 1-5" | **relayed, quoted** | The class of the evidence a seat can open here, the carrier, and the rule that his own words win if they differ |
+| [`decisions.md`](decisions.md) | index, 038's file | At this pass it still reads decision 17 unruled in the live queue. That is the index's business, not this pack's, and this pack does not edit it |
+
+## What a D-0017 entry may and may not claim
+
+May claim: the coordinator recorded the ruling at 22:16 EET; the fleet
+acted on it from 22:17; the readable source is the post above; and the
+owner's own words win if they differ.
+
+May not claim: that this repo holds his own voice for it, that the
+relay **is** his words, or that a merged PR title establishes a ruling.
+
+If D-0017 classifies the 22:16 utterance as his own voice, it should
+say on what basis, because no record a seat can open here shows that
+basis. Both statements can be true at once, and the register already
+says so.
+
+## Documentation a `#83` proof PR has to satisfy
+
+| Obligation | Home | State at this pass |
+| --- | --- | --- |
+| Proof first, bump after; no bump on in-memory proof | [`docs/versioning.md`](../versioning.md) sections 1-2 | unchanged, still binding |
+| Gate: Codex/GPT comment at the exact head, author disposition, both fleet records, non-author press | [`.agents/skills/review/SKILL.md`](../../.agents/skills/review/SKILL.md) section 7 | unchanged; router rotation `006 -> 015 -> 035` |
+| Capture route: EAS/device native, no Expo-web substitute | [`decisions.md`](decisions.md) 2026-12-27 00:27 entry | unchanged |
+| Dark input placeholder is **not** readable until cured | issue [#332](https://github.com/avuny/platform/issues/332) (030) | opened 29 Dec, fix + guard + captures owed; a proof PR must not claim it |
+| 0.1.0 scope is `#179 -> #83 proof -> separate bump`, no partial bump | fleet post [8173654380](https://github.com/avuny/platform/issues/226#issuecomment-8173654380) and `docs/versioning.md` section 2 | current at this pass |
+
+## Keeping this pack true
+
+Every row names a source a reader can open. When a cited post is
+superseded, or a cited state moves, edit this file in the PR that
+notices rather than adding a note beside it. Do not paste chat text
+here, and do not cite an owner ruling by anything but its date, time
+and readable record.
