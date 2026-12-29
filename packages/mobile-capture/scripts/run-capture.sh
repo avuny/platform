@@ -60,6 +60,15 @@ node "$CLI" validate --config "$CONFIG"
 # assert that state on the device, or the index would print a claim the
 # run never checked. Fail here, before the build, not in the review.
 node "$CLI" verify-flows --config "$CONFIG"
+
+# The runner-wiring test in src/runner-wiring.test.ts executes this script
+# with this set, so the two validation calls above are proved by running the
+# script rather than by reading it. It stops here and never reaches the build.
+if [ "${CAPTURE_VALIDATE_ONLY:-0}" = "1" ]; then
+  log "validate-only: stopping after config validation and flow verification"
+  exit 0
+fi
+
 eval "$(node "$CLI" env --config "$CONFIG")"
 
 log "app: $CAP_APP ($CAP_APP_DIR) package: $CAP_PACKAGE_NAME"
