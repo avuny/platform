@@ -1,5 +1,8 @@
 // Exit proof for check-capture-manifest.mjs (#353): a complete manifest
-// passes, and every way of lying about coverage or provenance fails.
+// passes, and every listed way of lying about coverage or about the heads an
+// entry declares fails. This does not prove capture provenance: the module
+// reads no files, so a manifest can self-report a matching head for a
+// screenshot that was never taken there.
 // The required list comes from the pinned matrix, never from the manifest.
 // Run with `pnpm --filter @avuny/test-support build && node --test scripts/check-capture-manifest.test.mjs`
 // (the build is a prerequisite: the CLI imports the package's dist).
@@ -16,10 +19,17 @@ const HEAD = "a".repeat(40);
 const run = (name, head = HEAD) =>
   spawnSync(process.execPath, [guard, fixture(name), head], { encoding: "utf8" });
 
-test("complete manifest passes and prints one line", () => {
+test("complete manifest passes and prints exactly one line", () => {
   const r = run("complete.json");
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /capture manifest OK: 368 filenames listed/);
+  assert.equal(r.stdout.trimEnd().split("\n").length, 1);
+});
+
+test("an invalid expected head still yields a one-line summary", () => {
+  const r = spawnSync(process.execPath, [guard, fixture("complete.json"), "not\na-commit"], { encoding: "utf8" });
+  assert.equal(r.status, 1);
+  assert.equal(r.stdout.trimEnd().split("\n").length, 1);
 });
 
 test("missing cell fails with the missing filename named", () => {

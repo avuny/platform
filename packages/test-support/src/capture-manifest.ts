@@ -140,9 +140,10 @@ export function validateCaptureManifest(input: {
   }
 
   const ok = failures.length === 0
+  const head = oneLine(String(expectedHead)).slice(0, 8)
   const summary = ok
-    ? `capture manifest OK: ${requiredFiles.length} filenames listed at ${expectedHead.slice(0, 8)}`
-    : `capture manifest FAILED: ${failures.length} problem(s) at ${expectedHead.slice(0, 8)}: ` +
+    ? `capture manifest OK: ${requiredFiles.length} filenames listed at ${head}`
+    : `capture manifest FAILED: ${failures.length} problem(s) at ${head}: ` +
       failures.map(describe).join("; ")
   return { ok, failures, summary }
 }
