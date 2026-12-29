@@ -14,7 +14,7 @@ pass re-dated them to `35c11653` with all twenty-four; the
 27 Dec, nine more on 28 Dec and the OS train merged-all; the
 28 Dec 10:10 midday pass re-dates them to `1b3eeb34` with
 thirteen on 28 Dec, so that each pass's own press is counted by
-the next one rather than left out; the 29 Dec 13:45 pass re-dates
+the next one rather than left out; the 29 Dec 14:21 pass re-dates
 them to `ae26681f`, with seven merges and six closures on the day.
 Git history holds the rest.
 **Live state is Fleet Sync issue #226 and the PR list; this file
@@ -24,7 +24,7 @@ comments; read #226.) If they disagree, fix this file.
 Regenerate: open PRs to `dev` with head/CI; open issues with agent
 labels; newest #226 comments for assignments and blockers.
 
-## Open PR queue (as at the 29 Dec 13:45 pass)
+## Open PR queue (as at the 29 Dec 14:21 pass)
 
 Only the PRs known at snapshot time are listed; the number
 changes with every merge, so read the live queue on #226. A queue
@@ -61,24 +61,24 @@ pasted into a dated file is stale before it merges.
   `dcbff25f`, #265 `046e82c4`, #268 `75c29175`, #271 `365f4003`.
   Per-PR SHAs live in git history.
 **Decision-16 OS PRs #255–#264 are merged-all**: #257 on 27 Dec, the
-other nine on 28 Dec, the last three inside one minute. A merged state,
-recorded as fact, and **not** a verification that the decision reached
-this fleet in Khaled's own words: the 20:42 undraft rested on a board
-post quoting him, and this file does not treat a relay as his voice. What
-changed is that the code is on `dev`; what the ruling was, and whether it
-was given, is not something a merged PR can establish. The same holds for
-#272 (038, `3df869c2`), titled "record decision 16 ruled, OS merged-all":
-recorded as read, not endorsed, and this file's provenance line does not
-move because a title says so.
-Open PRs (as at the 29 Dec 13:45 pass): four, every one green at
-its exact head — #337 `b311d392` (038) ready/clean, dual complete
-(025 `6543072897` + 005 `6542710267`), **press held on Khaled's
-T3 approval**; #336 `10dc054d` (030) ready/clean, dual 025+005
-CHANGES REQUESTED, **held until a native rendered proof exists**
-through the #179 host or an AC amendment only Khaled can give;
-#179 `95fd8e1b` (032), as the row above; draft #246 `80571d8a`
-(037), Gate G0-held and dirty against `dev`, restacked the cycle
-Gate G0 rules or closed, never parked dirty.
+other nine on 28 Dec. A merged state, recorded as fact, and **not** a
+verification that the decision reached this fleet in Khaled's own
+words: the 20:42 undraft rested on a board post quoting him, and this
+file does not treat a relay as his voice. What changed is that the code
+is on `dev`; what the ruling was is not something a merged PR can
+establish. The same holds for #272 (038, `3df869c2`), titled "record
+decision 16 ruled": recorded as read, not endorsed.
+Open PRs (as at the 29 Dec 14:21 pass): five, read live. #342
+(this PR, docs/memory) head `0552db34` at this pass, green; the
+commit carrying this line moves that head, so read the PR for the
+live one; #337 `b311d392`
+(038) ready/clean, dual complete (025 `6543072897` + 005
+`6542710267`), **press held on Khaled's T3 approval**; #336
+`10dc054d` (030) ready/clean, dual 025+005 CHANGES REQUESTED,
+**held until a native rendered proof exists** through the #179 host
+or an AC amendment only Khaled can give; #179 `95fd8e1b` (032), as
+the row above; draft #246 `80571d8a` (037), Gate G0-held and dirty
+against `dev`, restacked the cycle Gate G0 rules or closed.
 Closures 27 Dec: #228, #232, #163, #162, #174. Closures 28 Dec
 at that pass: none. **Closures 29 Dec to 13:45 EET: six** — #311
 (00:17), #327 (01:24), #329 (02:17), #306 (05:26), #334 (10:32),
@@ -109,8 +109,9 @@ that head, a live reading and not a standing fact.
 - Decisions 1, 2 and 4 ruled 2026-12-25 (deltas 129, 141):
   schema, #62 accept-proof, native capture route =
   emulator/EAS. Still Khaled's, unruled (live queue on #226):
-  capture route (#179), the staging deployment itself (the
-  entry runtime landed with #175/#162), sync Gate B, decisions
+  capture-harness authority (#179: root home + two workflow
+  files), the staging deployment itself (the entry runtime landed
+  with #175/#162), sync Gate B, decisions
   3 (tenancy schema) and 5 (branch protection + 013 bot
   identity), O1, brand/digit/font/PWA, N1, SaaS 13,
   dev-as-default. Silence is not approval.
