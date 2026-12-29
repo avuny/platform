@@ -371,6 +371,75 @@ describe("mobile-ui board host palette AA (issues #301, #306)", () => {
     expect(measured).toBeGreaterThanOrEqual(20);
   });
 
+  it("native placeholder colour clears 4.5:1 composited, every mechanism (#332)", () => {
+    // Issue #332: dark native Input placeholders rendered near-black
+    // while the opaque muted-foreground token pair passed on paper.
+    // The native class carried placeholder:text-muted-foreground/50
+    // alongside an opaque placeholderTextColorClassName; whichever
+    // mechanism Uniwind resolves on native, both must clear AA with
+    // any alpha composited over the surface, in both schemes. Census
+    // every placeholder mechanism in input/textarea source (web
+    // placeholder: class, native placeholder: class, and the
+    // placeholderTextColorClassName default) and measure each one;
+    // a translucent placeholder token cannot hide behind the opaque
+    // pair guard above. Surfaces: background and card (the input
+    // sits on both; dark:bg-input/30 only lightens the dark surface
+    // slightly and the opaque cure clears both with margin).
+    const schemes = {
+      light: variantBlock("light"),
+      dark: variantBlock("dark"),
+    } as const;
+    let measured = 0;
+    for (const file of ["input.tsx", "textarea.tsx"]) {
+      const source = readFileSync(
+        join(__dirname, "..", "components", file),
+        "utf8",
+      );
+      const mechanisms = [
+        ...source.matchAll(
+          /placeholder:text-([a-z-]+?)(?:\/(\d+))?(?=[\s'"])/g,
+        ),
+        ...source.matchAll(
+          /placeholderTextColorClassName=\{cn\('text-([a-z-]+?)(?:\/(\d+))?'/g,
+        ),
+      ];
+      expect(
+        mechanisms.length,
+        `${file} placeholder mechanisms censused`,
+      ).toBeGreaterThanOrEqual(2);
+      for (const match of mechanisms) {
+        const [, role, alphaText] = match;
+        const alpha = alphaText === undefined ? 1 : Number(alphaText) / 100;
+        for (const scheme of ["light", "dark"] as const) {
+          const block = schemes[scheme];
+          for (const backdrop of ["background", "card"]) {
+            const fg = srgb(tokenColor(block, role!));
+            const back = srgb(tokenColor(block, backdrop));
+            const composited: [number, number, number] = [
+              alpha * fg[0] + (1 - alpha) * back[0],
+              alpha * fg[1] + (1 - alpha) * back[1],
+              alpha * fg[2] + (1 - alpha) * back[2],
+            ];
+            const a = srgbLuminance(composited);
+            const b = luminance(tokenColor(block, backdrop));
+            const [hi, lo] = a > b ? [a, b] : [b, a];
+            const ratio = (hi + 0.05) / (lo + 0.05);
+            expect(
+              ratio,
+              `${file} ${match[0]} on ${backdrop} (${scheme})`,
+            ).toBeGreaterThanOrEqual(4.5);
+            measured++;
+          }
+        }
+      }
+    }
+    // Fail closed if the census stops seeing the mechanisms it guards:
+    // input web + native + placeholderTextColorClassName, textarea
+    // web + placeholderTextColorClassName = 5 mechanisms x 2 schemes
+    // x 2 surfaces.
+    expect(measured).toBeGreaterThanOrEqual(20);
+  });
+
   it.each([
     ["light", variantBlock("light")],
     ["dark", variantBlock("dark")],
