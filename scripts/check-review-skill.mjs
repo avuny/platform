@@ -400,6 +400,15 @@ const REVERSALS = [
   /\b(?:anyone|any agent|the author|the coordinator) may waive\b/i,
   /\bwaiver may be granted by (?:anyone|any agent|the author|the coordinator)\b/i,
   /\b(?:this|the|that) (?:requirement|rule|gate|clause|step|disposition) is (?:optional|advisory|not required|not binding|no longer required)\b/i,
+  // 005 second record 6552863127 (head 1c013824): a standalone
+  // weakening sentence far from every clause occurrence, with no
+  // duplicated clause, passed green ("The exact-head gate step
+  // may be skipped when inconvenient." appended at end of file).
+  // The subject+skippable form is therefore a direct reversal
+  // anywhere in the file, not only inside a clause's 200-char
+  // window. Checked against the live file: no "may be"/"can be"
+  // phrasing exists there today, so this cannot false-red it.
+  /\b(?:step|gate|requirement|clause|disposition|rule|review|check|verification) (?:may|can) be (?:skipped|omitted|waived|bypassed|ignored)\b/i,
   /\bmissing capture (?:may|can) (?:still )?count as (?:verification|verified)\b/i,
   /\bcriterion (?:may|can) be verified without (?:a )?capture\b/i,
   /\bwithout (?:a )?capture,? (?:the )?criterion (?:is|may be|can be) verified\b/i,

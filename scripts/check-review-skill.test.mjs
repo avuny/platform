@@ -475,6 +475,29 @@ test("disposition clause only as struck-through text fails, naming its group", (
   assert.match(r.stderr, /missing binding clause \[author disposition per finding\]/);
 });
 
+// 005 second record 6552863127 (head 1c013824): appending a
+// standalone weakening sentence far from every clause occurrence,
+// with no duplicated clause, passed green — the 200-char window
+// never saw it and no direct-reversal pattern matched the
+// subject+skippable form. Each variant appends the sentence after
+// filler at the end of the file; every one must go red as a
+// direct reversal.
+for (const [name, sentence] of [
+  ["gate step may be skipped", "The exact-head gate step may be skipped when inconvenient."],
+  ["disposition can be omitted", "The disposition can be omitted for small PRs."],
+  ["requirement may be waived", "This requirement may be waived by the author."],
+]) {
+  test(`distant weakening sentence with no duplicated clause fails: ${name}`, () => {
+    const filler = " Unrelated filler sentence for spacing.".repeat(10);
+    assert.ok(filler.length > 200);
+    const file = join(mkdtempSync(join(tmpdir(), "review-skill-")), "SKILL.md");
+    writeFileSync(file, real + "\n" + filler + "\n" + sentence + "\n");
+    const r = run(file);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /weakened binding clause \[direct reversal\]/);
+  });
+}
+
 test("a live gate clause beside struck-through wording still counts", () => {
   const clause = "No PR merges before a Codex/GPT review comment at the exact head";
   const r = run(mutated(clause, clause + " ~~superseded wording~~"));
