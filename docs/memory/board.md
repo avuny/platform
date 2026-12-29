@@ -69,11 +69,10 @@ is on `dev`; what the ruling was is not something a merged PR can
 establish. The same holds for #272 (038, `3df869c2`), titled "record
 decision 16 ruled": recorded as read, not endorsed.
 Open PRs (as at the 29 Dec 14:21 pass): five, read live. #342
-(this PR, docs/memory) head `0552db34` at this pass, green; the
-commit carrying this line moves that head, so read the PR for the
-live one; #337 `b311d392`
-(038) ready/clean, dual complete (025 `6543072897` + 005
-`6542710267`), **press held on Khaled's T3 approval**; #336
+(this PR) head `0552db34` at this pass, green; the commit carrying
+this line moves that head, so read the PR for the live one; #337
+`b311d392` (038) ready/clean, dual complete (025 `6543072897` +
+005 `6542710267`), **press held on Khaled's T3 approval**; #336
 `10dc054d` (030) ready/clean, dual 025+005 CHANGES REQUESTED,
 **held until a native rendered proof exists** through the #179 host
 or an AC amendment only Khaled can give; #179 `95fd8e1b` (032), as
