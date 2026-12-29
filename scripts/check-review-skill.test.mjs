@@ -163,6 +163,10 @@ test("a shorter run does not close a longer fence around the gate clause", () =>
   const r = run(mutated(clause, "````\n```\n" + clause + "\n````"));
   assert.equal(r.status, 1);
   assert.match(r.stderr, /missing binding clause \[binding exact-head Codex\/GPT gate\]/);
+  // The specific pattern, not just the group: accepting the short
+  // run as a close would expose this clause and hide later ones,
+  // which would still name the same group.
+  assert.match(r.stderr, /No PR merges before a Codex/);
 });
 
 test("a closing run followed by text does not close the fence", () => {
@@ -170,6 +174,43 @@ test("a closing run followed by text does not close the fence", () => {
   const r = run(mutated(clause, "```\n```not-a-close\n" + clause + "\n```"));
   assert.equal(r.status, 1);
   assert.match(r.stderr, /missing binding clause \[binding exact-head Codex\/GPT gate\]/);
+  assert.match(r.stderr, /No PR merges before a Codex/);
+});
+
+// CodeRabbit review 6551072480 (head 8de5e7ed): CRLF endings and
+// container-prefixed fences must not smuggle a fenced clause past
+// the guard.
+test("a fenced gate clause in a CRLF file fails", () => {
+  const clause = "No PR merges before a Codex/GPT review comment at the exact head";
+  const fenced = readFileSync(mutated(clause, "```\n" + clause + "\n```"), "utf8");
+  const r = run(raw(fenced.replace(/\n/g, "\r\n")));
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /missing binding clause \[binding exact-head Codex\/GPT gate\]/);
+  assert.match(r.stderr, /No PR merges before a Codex/);
+});
+
+test("a gate clause fenced inside a blockquote fails", () => {
+  const clause = "No PR merges before a Codex/GPT review comment at the exact head";
+  const r = run(mutated(clause, "> ```\n> " + clause + "\n> ```"));
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /missing binding clause \[binding exact-head Codex\/GPT gate\]/);
+  assert.match(r.stderr, /No PR merges before a Codex/);
+});
+
+test("a gate clause fenced at four-space list-item indent fails", () => {
+  const clause = "No PR merges before a Codex/GPT review comment at the exact head";
+  const r = run(mutated(clause, "    ```\n    " + clause + "\n    ```"));
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /missing binding clause \[binding exact-head Codex\/GPT gate\]/);
+  assert.match(r.stderr, /No PR merges before a Codex/);
+});
+
+test("a gate clause fenced behind a list marker fails", () => {
+  const clause = "No PR merges before a Codex/GPT review comment at the exact head";
+  const r = run(mutated(clause, "- ```\n  " + clause + "\n  ```"));
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /missing binding clause \[binding exact-head Codex\/GPT gate\]/);
+  assert.match(r.stderr, /No PR merges before a Codex/);
 });
 
 test("a fence marker inside an HTML comment does not strip live clauses", () => {

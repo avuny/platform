@@ -46,16 +46,52 @@ if (!existsSync(file)) {
 // inside a fence must not start a comment. A fence closes only on
 // a run of the same character at least as long as the opener with
 // nothing but whitespace after it, so a shorter run or a run
-// followed by text leaves the block fenced.
+// followed by text leaves the block fenced. Line endings are
+// normalised first, so a CRLF file cannot smuggle a fenced clause
+// past the opener pattern. A fence may sit inside a container —
+// blockquote `>` layers, a list marker, or the four-space indent
+// of a list-item continuation — and its closing line must carry
+// the same container prefix; a bare list marker never closes a
+// fence, because a list-marker line inside an open fence is code.
+const parseFence = (line) => {
+  let rest = line;
+  const tokens = [];
+  for (;;) {
+    const quote = rest.match(/^ {0,3}> ?/);
+    if (quote) {
+      tokens.push(">");
+      rest = rest.slice(quote[0].length);
+      continue;
+    }
+    const item = rest.match(/^ {0,3}(?:[-*+]|\d{1,9}[.)]) {1,4}(?=`{3,}|~{3,})/);
+    if (item) {
+      tokens.push("list");
+      rest = rest.slice(item[0].length);
+      continue;
+    }
+    break;
+  }
+  const run = rest.match(/^( *)(`{3,}|~{3,})(.*)$/);
+  if (!run) return null;
+  return { tokens, indent: run[1].length, char: run[2][0], length: run[2].length, info: run[3] };
+};
+const closesFence = (candidate, fence) => {
+  if (!candidate || candidate.info.trim()) return false;
+  if (candidate.char !== fence.char || candidate.length < fence.length) return false;
+  if (candidate.tokens.includes("list")) return false;
+  const openerTokens = fence.tokens.filter((token) => token !== "list");
+  if (candidate.tokens.join() !== openerTokens.join()) return false;
+  if (fence.indent >= 4) return candidate.indent >= 4;
+  if (fence.tokens.includes("list")) return candidate.indent >= 1;
+  return candidate.indent <= 3;
+};
 const stripInert = (raw) => {
   const kept = [];
-  let fence = null; // { char, length } of the opening run
+  let fence = null; // parseFence result of the opening line
   let inComment = false;
-  for (const line of raw.split("\n")) {
+  for (const line of raw.replace(/\r\n?/g, "\n").split("\n")) {
     if (fence !== null) {
-      const close = line.match(/^ {0,3}(`{3,}|~{3,})[ \t]*$/);
-      if (close && close[1][0] === fence.char && close[1].length >= fence.length)
-        fence = null;
+      if (closesFence(parseFence(line), fence)) fence = null;
       continue;
     }
     let rest = line;
@@ -66,10 +102,10 @@ const stripInert = (raw) => {
       rest = rest.slice(end + 3);
       if (!rest.trim()) continue;
     } else {
-      const open = rest.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+      const open = parseFence(rest);
       // A backtick fence's info string cannot contain backticks.
-      if (open && !(open[1][0] === "`" && open[2].includes("`"))) {
-        fence = { char: open[1][0], length: open[1].length };
+      if (open && !(open.char === "`" && open.info.includes("`"))) {
+        fence = open;
         continue;
       }
     }
