@@ -12,7 +12,9 @@ disagrees with a source it cites, that source wins and this file is the bug.
 
 Every sentence below is either a link to something a reader can open, or a rule
 about what this file may say. Nothing here describes what any seat or the fleet
-did at any point: this file does not survey board activity and cites none of it.
+did at any point. This file does not survey board activity; the board posts it
+does cite are named where they appear - the relay below, and the fleet post that
+names the current `#83` ordering.
 
 ## What this repository records
 
@@ -25,7 +27,7 @@ did at any point: this file does not survey board activity and cites none of it.
 | [`.agents/skills/review/SKILL.md`](../../.agents/skills/review/SKILL.md) section 7 | The review gate: comment at the exact head, author disposition per finding, both fleet records, non-author press; router rotation `006 -> 015 -> 035` |
 | [Issue #332](https://github.com/avuny/platform/issues/332) | Open, owned by 030: the dark native placeholder is not readable until it is cured |
 
-## The one outside record this file cites
+## The relay sources for the 22:16 report
 
 | Record | Class | What it is |
 | --- | --- | --- |
