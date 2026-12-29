@@ -471,7 +471,10 @@ export function planRouteRegistry(apiRoot) {
       }
       const routeEntries = readdirSync(routesDir, { withFileTypes: true });
       for (const entry of routeEntries) {
-        if (entry.isDirectory() || entry.isSymbolicLink()) {
+        if (
+          entry.isDirectory() ||
+          (entry.isSymbolicLink() && !entry.name.endsWith(".route.ts"))
+        ) {
           refuse(
             `nested route tree entry refused: src/modules/${name}/hono-routes/${entry.name} ` +
               "would be invisible to the inventory",
