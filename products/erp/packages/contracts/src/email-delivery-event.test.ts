@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest"
 import {
   EMAIL_DELIVERY_EVENT_TYPES,
   EmailDeliveryEventTypeSchema,
-  isEmailDeliveryEventType,
 } from "./email-delivery-event.js"
 
 /** Vocabulary parity against books, per accepted spec 8063031885. */
@@ -40,10 +39,4 @@ describe("email delivery event vocabulary", () => {
     expect(EmailDeliveryEventTypeSchema.safeParse(42).success).toBe(false)
   })
 
-  it("guard agrees with the schema", () => {
-    for (const type of EMAIL_DELIVERY_EVENT_TYPES)
-      expect(isEmailDeliveryEventType(type)).toBe(true)
-    expect(isEmailDeliveryEventType("delivered")).toBe(false)
-    expect(isEmailDeliveryEventType(null)).toBe(false)
-  })
 })

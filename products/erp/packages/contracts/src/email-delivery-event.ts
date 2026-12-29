@@ -26,8 +26,3 @@ export const EmailDeliveryEventTypeSchema = z.enum(
   EMAIL_DELIVERY_EVENT_TYPES
 )
 
-export function isEmailDeliveryEventType(
-  value: unknown
-): value is EmailDeliveryEventType {
-  return EmailDeliveryEventTypeSchema.safeParse(value).success
-}
