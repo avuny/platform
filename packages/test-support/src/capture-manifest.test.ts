@@ -143,6 +143,39 @@ describe("validateCaptureManifest", () => {
     })
   })
 
+  it("fails on a fractional byte count", () => {
+    const result = validateCaptureManifest({
+      manifest: manifest([entry(required[0]!, { bytes: 0.5 }), entry(required[1]!)]),
+      requiredFiles: required,
+      expectedHead: HEAD,
+    })
+    expect(result.failures).toEqual([
+      { kind: "malformed-entry", index: 0, reason: "bytes is not a safe integer" },
+    ])
+  })
+
+  it("keeps the summary on one line when a filename carries a newline", () => {
+    const nasty = "evil\n--state--en--dark.png"
+    const result = validateCaptureManifest({
+      manifest: manifest([entry(required[0]!), entry(required[1]!), entry(nasty)]),
+      requiredFiles: required,
+      expectedHead: HEAD,
+    })
+    expect(result.ok).toBe(false)
+    expect(result.summary).not.toContain("\n")
+    expect(result.summary).toContain("\\u000a")
+  })
+
+  it("returns a structured failure when entries is not an array", () => {
+    const result = validateCaptureManifest({
+      manifest: { head: HEAD, entries: {} } as unknown as CaptureManifest,
+      requiredFiles: required,
+      expectedHead: HEAD,
+    })
+    expect(result.ok).toBe(false)
+    expect(result.summary).toContain("no entries array")
+  })
+
   it("fails when the expected head is not a commit", () => {
     const result = validateCaptureManifest({
       manifest: manifest(required.map((file) => entry(file))),

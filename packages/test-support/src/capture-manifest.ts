@@ -55,6 +55,11 @@ const COMMIT = /^[0-9a-f]{40}$/
 /** A capture larger than this is a broken record, not a screenshot. */
 export const MAX_PLAUSIBLE_CAPTURE_BYTES = 50_000_000
 
+/** Escapes control characters so a summary stays one line whatever the input says. */
+function oneLine(value: string): string {
+  return value.replace(/[\u0000-\u001f\u007f]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`)
+}
+
 function isEntry(value: unknown): value is CaptureManifestEntry {
   if (typeof value !== "object" || value === null) return false
   const entry = value as Record<string, unknown>
@@ -79,6 +84,14 @@ export function validateCaptureManifest(input: {
   const { manifest, requiredFiles, expectedHead } = input
   const failures: CaptureManifestFailure[] = []
   const seen = new Set<string>()
+
+  if (typeof manifest !== "object" || manifest === null || !Array.isArray(manifest.entries)) {
+    return {
+      ok: false,
+      failures: [{ kind: "malformed-entry", index: -1, reason: "manifest has no entries array" }],
+      summary: "capture manifest FAILED: 1 problem(s): manifest has no entries array",
+    }
+  }
 
   if (!COMMIT.test(expectedHead)) {
     failures.push({ kind: "malformed-entry", index: -1, reason: "expectedHead is not a 40-character commit" })
@@ -109,7 +122,9 @@ export function validateCaptureManifest(input: {
     if (entry.head !== expectedHead) {
       failures.push({ kind: "wrong-head", file: entry.file, entryHead: entry.head })
     }
-    if (entry.bytes <= 0) {
+    if (!Number.isSafeInteger(entry.bytes)) {
+      failures.push({ kind: "malformed-entry", index, reason: "bytes is not a safe integer" })
+    } else if (entry.bytes <= 0) {
       failures.push({ kind: "empty-file", file: entry.file })
     } else if (entry.bytes > MAX_PLAUSIBLE_CAPTURE_BYTES) {
       failures.push({ kind: "implausible-size", file: entry.file, bytes: entry.bytes })
@@ -135,19 +150,19 @@ export function validateCaptureManifest(input: {
 function describe(failure: CaptureManifestFailure): string {
   switch (failure.kind) {
     case "missing-cell":
-      return `missing ${failure.file}`
+      return `missing ${oneLine(failure.file)}`
     case "unexpected-file":
-      return `unexpected ${failure.file}`
+      return `unexpected ${oneLine(failure.file)}`
     case "duplicate-file":
-      return `duplicate ${failure.file}`
+      return `duplicate ${oneLine(failure.file)}`
     case "wrong-head":
-      return `${failure.file} self-reports ${failure.entryHead.slice(0, 8)}`
+      return `${oneLine(failure.file)} self-reports ${failure.entryHead.slice(0, 8)}`
     case "wrong-manifest-head":
       return `manifest declares ${failure.manifestHead.slice(0, 8)}`
     case "empty-file":
-      return `${failure.file} declares zero bytes`
+      return `${oneLine(failure.file)} declares zero bytes`
     case "implausible-size":
-      return `${failure.file} declares ${failure.bytes} bytes`
+      return `${oneLine(failure.file)} declares ${failure.bytes} bytes`
     case "malformed-entry":
       return `entry ${failure.index}: ${failure.reason}`
   }

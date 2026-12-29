@@ -2,12 +2,13 @@
 /**
  * Capture manifest check (issue #353).
  *
- *   node scripts/check-capture-manifest.mjs <manifest.json> <expected-head> [matrix.json]
+ *   node scripts/check-capture-manifest.mjs <manifest.json> <expected-head>
  *
- * The required cell list never comes from the manifest under test: it comes
- * from a pinned copy of the matrix (`scripts/fixtures/capture-manifest/matrix.json`,
- * default), which a test in `@avuny/mobile-ui` holds to `captureMatrix`. A
- * manifest that declares its own short list is a failure, not a pass.
+ * The required cell list never comes from the manifest under test and cannot
+ * be overridden on the command line: it comes from the pinned copy of the
+ * matrix at `scripts/fixtures/capture-manifest/matrix.json`, which a test in
+ * `@avuny/mobile-ui` holds to `captureMatrix`. A manifest that declares its
+ * own short list is a failure, not a pass.
  *
  * What this proves: every required filename is listed once, the manifest and
  * every entry self-report the expected head, and no entry declares an
@@ -20,13 +21,19 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const here = dirname(fileURLToPath(import.meta.url))
-const [manifestPath, expectedHead, matrixPath = join(here, "fixtures", "capture-manifest", "matrix.json")] =
-  process.argv.slice(2)
+const [manifestPath, expectedHead, extra] = process.argv.slice(2)
 
 if (!manifestPath || !expectedHead) {
-  console.error("usage: check-capture-manifest.mjs <manifest.json> <expected-head> [matrix.json]")
+  console.error("usage: check-capture-manifest.mjs <manifest.json> <expected-head>")
   process.exit(2)
 }
+if (extra !== undefined) {
+  console.error(
+    "capture manifest FAILED: this check takes no matrix override; the pinned matrix is the only authority for coverage",
+  )
+  process.exit(1)
+}
+const matrixPath = join(here, "fixtures", "capture-manifest", "matrix.json")
 
 function readJson(path, label) {
   try {
@@ -45,6 +52,11 @@ if (requiredFiles.length === 0) {
 }
 
 const raw = readJson(manifestPath, "capture manifest")
+
+if (typeof raw !== "object" || raw === null || !Array.isArray(raw.entries)) {
+  console.error("capture manifest FAILED: the manifest is not an object with an entries array")
+  process.exit(1)
+}
 
 if (Array.isArray(raw.requiredFiles)) {
   const same =
