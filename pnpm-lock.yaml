@@ -982,6 +982,9 @@ importers:
       '@avuny/tsconfig':
         specifier: workspace:*
         version: link:../../../packages/tsconfig
+      '@avuny/ui-tokens':
+        specifier: workspace:*
+        version: link:../../../packages/ui-tokens
       '@axe-core/playwright':
         specifier: 4.10.2
         version: 4.10.2(playwright-core@1.66.1)
