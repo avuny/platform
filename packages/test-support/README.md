@@ -138,3 +138,26 @@ No integration rig, no e2e journey run, and the tier decision
 gates no job yet. Proof for this slice: this package's unit
 tests (rule + CLI adapter) and the advisory step's job summary
 on the PR's exact head.
+
+## Capture manifest check (#353)
+
+`validateCaptureManifest` decides whether a proof's capture manifest lists every
+cell of the matrix, once, at the head it claims. It is the API contract for
+`scripts/check-capture-manifest.mjs`; both are slice #353, owner 009, package
+contract owner 037.
+
+- **Shape:** `{ head: string, entries: Array<{ file, sha256, bytes, head }> }`.
+  `file` is a filename only, matching the matrix convention
+  `<id>--<state>--<locale>--<theme>.png`.
+- **Inputs:** the manifest, the required filenames, and the expected head. The
+  caller supplies the required filenames from a trusted source; the CLI reads
+  them from the pinned `scripts/fixtures/capture-manifest/matrix.json`, which a
+  test in `@avuny/mobile-ui` holds to `captureMatrix`.
+- **Failure vocabulary:** `missing-cell`, `unexpected-file`, `duplicate-file`,
+  `wrong-head`, `wrong-manifest-head`, `empty-file`, `implausible-size`,
+  `malformed-entry`.
+- **Self-reported only:** this reads no files. It cannot establish that a
+  capture exists, that its bytes hash to the declared sha256, that it was taken
+  at the declared head, or that the image shows what its name says. Those stay
+  human inspection and tooling elsewhere, and no result from this package may be
+  cited as proof of them.
