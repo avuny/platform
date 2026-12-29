@@ -6,7 +6,7 @@ import {
   useSignUp,
   useVerifyOtp,
 } from "../../api/index.js";
-import { setAccessToken } from "../../lib/session.js";
+import { replaceSession } from "../../lib/session.js";
 import type { SignInValues } from "./sign-in-schema.js";
 
 // The one *-api.ts boundary for auth (#36 swap after #50 kit PR #73
@@ -90,7 +90,7 @@ export const signIn = async (
     if (typeof body.accessToken !== "string" || !body.accessToken) {
       return { ok: false, code: "auth.signInFailed" };
     }
-    setAccessToken(body.accessToken);
+    replaceSession(body.accessToken);
     return { ok: true };
   } catch (error) {
     const apiError = parseApiError(error);
@@ -213,7 +213,7 @@ export const useSignUpWithOtp = () => {
         ) {
           return { ok: false, code: "auth.signUpFailed" };
         }
-        setAccessToken(body.accessToken);
+        replaceSession(body.accessToken);
         return {
           ok: true,
           identityId: body.identityId,

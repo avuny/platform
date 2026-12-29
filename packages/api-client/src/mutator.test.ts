@@ -288,4 +288,53 @@ describe("createFetchMutator session refresh (#50)", () => {
     expect(onSessionExpired).toHaveBeenCalledTimes(1);
     expect(token).toBeNull();
   });
+  it("never replays under a different session generation (account switch)", async () => {
+    let token = "token-a";
+    let generation = 1;
+    let resolveFirst!: (r: Response) => void;
+    const fetchImpl = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveFirst = resolve;
+        }),
+    );
+    const refreshSession = vi.fn(async () => true);
+    const onSessionExpired = vi.fn();
+    const mutator = createFetchMutator({
+      baseUrl: "/api",
+      getAccessToken: () => token,
+      getSessionGeneration: () => generation,
+      refreshSession,
+      onSessionExpired,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    const pending = mutator({ url: "/things", method: "POST", data: { x: 1 } });
+    // Account switch while A's request is in flight, then A's 401 lands.
+    token = "token-b";
+    generation = 2;
+    resolveFirst(unauthenticated());
+    await expect(pending).rejects.toMatchObject({ status: 401 });
+    expect(refreshSession).not.toHaveBeenCalled();
+    expect(onSessionExpired).not.toHaveBeenCalled();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("refresh is code-gated: non-UNAUTHENTICATED 401 neither refreshes nor expires", async () => {
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse({ error: "REFRESH_TOKEN_REUSED" }, 401),
+    );
+    const refreshSession = vi.fn(async () => true);
+    const onSessionExpired = vi.fn();
+    const mutator = createFetchMutator({
+      baseUrl: "/api",
+      getAccessToken: () => "old",
+      refreshSession,
+      onSessionExpired,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    await expect(mutator({ url: "/things" })).rejects.toMatchObject({ status: 401 });
+    expect(refreshSession).not.toHaveBeenCalled();
+    expect(onSessionExpired).not.toHaveBeenCalled();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
 });

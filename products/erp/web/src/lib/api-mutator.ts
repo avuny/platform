@@ -1,7 +1,11 @@
 import { createFetchMutator } from "@avuny/api-client/mutator";
 import { i18next } from "../i18n/index.js";
 import { withRefreshLock } from "./refresh-lock.js";
-import { getAccessToken, setAccessToken } from "./session.js";
+import {
+  getAccessToken,
+  getSessionGeneration,
+  setAccessToken,
+} from "./session.js";
 
 // Host wiring for the generated erp/api client (issue #50): the
 // kit mutator owns envelope/error normalisation; this host injects
@@ -52,6 +56,7 @@ const refreshSessionOnce = async (): Promise<boolean> => {
 export const customInstance = createFetchMutator({
   baseUrl: "/api",
   getAccessToken,
+  getSessionGeneration,
   getLocale: () => i18next.language,
   refreshSession,
   // Refresh failed: the session is gone. Clear the memory token so

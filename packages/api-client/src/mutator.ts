@@ -30,6 +30,15 @@ export interface FetchMutatorOptions {
    */
   refreshSession?: () => Promise<boolean>;
   /**
+   * Stable identity of the current host session (e.g. a generation
+   * counter bumped on sign-in/sign-up/sign-out, never on refresh).
+   * A request is bound to the generation it started in: if the
+   * generation changes before its 401 is handled, the request is
+   * never refreshed or replayed under the new identity (advisory
+   * gate 8202105093). Hosts with account switching must provide it.
+   */
+  getSessionGeneration?: () => number | string;
+  /**
    * Called once per failed refresh attempt (not per queued
    * request) so the host can clear session state and route to
    * sign-in. The original 401 still throws to every caller.
@@ -138,7 +147,7 @@ export function createFetchMutator(options: FetchMutatorOptions) {
       init.body === undefined || init.body === null ||
       typeof init.body === "string";
 
-    const attempt = async (): Promise<{ response: Response; token: string | null | undefined }> => {
+    const attempt = async (): Promise<{ response: Response; token: string | null | undefined; generation: number | string | undefined }> => {
       const headers = new Headers(config.headers);
       for (const [k, v] of new Headers(init.headers)) headers.set(k, v);
       const token = options.getAccessToken?.();
@@ -166,7 +175,7 @@ export function createFetchMutator(options: FetchMutatorOptions) {
               (config.data === undefined ? undefined : JSON.stringify(config.data)),
           },
         );
-        return { response, token };
+        return { response, token, generation: options.getSessionGeneration?.() };
       } catch (cause) {
         if (cause instanceof Error && cause.name === "AbortError") throw cause;
         throw new ApiError({ code: "NETWORK_ERROR" });
@@ -177,23 +186,48 @@ export function createFetchMutator(options: FetchMutatorOptions) {
     let { response } = firstAttempt;
     const attemptedToken = firstAttempt.token;
 
+    // Code-gated refresh (frontend-standards): only the canonical
+    // expired-session code refreshes. Other 401 codes (invalid
+    // credentials, refresh reuse, ...) surface as-is, without a
+    // refresh round-trip or session expiry. Read a clone so the
+    // original body still reaches the error parser below.
+    const isExpiredSession = async (): Promise<boolean> => {
+      try {
+        const body: unknown = await response.clone().json();
+        if (body && typeof body === "object") {
+          const record = body as Record<string, unknown>;
+          return (record.error ?? record.code) === "UNAUTHENTICATED";
+        }
+      } catch {
+        // Non-JSON 401: not the canonical code, do not refresh.
+      }
+      return false;
+    };
+    const sameSession = (): boolean =>
+      firstAttempt.generation === undefined ||
+      options.getSessionGeneration?.() === firstAttempt.generation;
+
     if (
       response.status === 401 &&
       options.refreshSession &&
       !callerAuthorised &&
       replayable &&
       !isCredentialPath(config.url) &&
-      !signal?.aborted
+      !signal?.aborted &&
+      sameSession() &&
+      (await isExpiredSession())
     ) {
       // Another request may already have refreshed while this one
-      // was in flight: a changed token means retry directly,
-      // without a second refresh round-trip.
+      // was in flight: a changed token in the SAME session
+      // generation means retry directly, without a second refresh
+      // round-trip. A changed generation is an account switch,
+      // never a refresh (sameSession above already refused it).
       const currentToken = options.getAccessToken?.();
       const refreshed =
         currentToken && currentToken !== attemptedToken
           ? true
           : await refreshOnce();
-      if (refreshed && !signal?.aborted) {
+      if (refreshed && !signal?.aborted && sameSession()) {
         // Release the 401 body before replaying on a new request.
         await response.body?.cancel().catch(() => undefined);
         ({ response } = await attempt());
