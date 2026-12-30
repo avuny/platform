@@ -44,6 +44,18 @@ export function createMemoryAuthStore(deps: {
   const throttle = new Map<string, number>();
   const audit: AuditEventInput[] = [];
   const tKey = (scope: string, key: string, ws: Date) => `${scope}:${key}:${ws.getTime()}`;
+  // Postgres enforces `auth_refresh_tokens_token_hash_uidx`; a hash
+  // conflict is not a typed port result, so the drizzle inserts throw
+  // and their transactions roll back (issue #364, same class as #361).
+  // Mirror that: throw before any write, leaving no partial state.
+  const assertRefreshHashUnique = (tokenHash: string) => {
+    if ([...refreshTokens.values()].some((t) => t.tokenHash === tokenHash)) {
+      throw new Error(
+        'duplicate key value violates unique constraint ' +
+          '"auth_refresh_tokens_token_hash_uidx"',
+      );
+    }
+  };
 
   const store: AuthStore = {
     async findIdentifier(type, valueNormalised) {
@@ -79,6 +91,7 @@ export function createMemoryAuthStore(deps: {
       const identity = identities.get(input.identityId);
       if (!identity || identity.status !== "active" ||
           identity.securityVersion !== input.expectedSecurityVersion) return null;
+      assertRefreshHashUnique(input.refreshTokenHash);
       const session: SessionRecord = {
         id: randomUUID(), identityId: input.identityId, platform: input.platform,
         idleExpiresAt: input.idleExpiresAt, absoluteExpiresAt: input.absoluteExpiresAt,
@@ -143,6 +156,7 @@ export function createMemoryAuthStore(deps: {
       const isUsed = Boolean(presented.usedAt);
       if (expectation === "current" && isUsed) return null;
       if (expectation === "used" && !isUsed) return null;
+      assertRefreshHashUnique(newTokenHash);
       if (!isUsed) presented.usedAt = now;
       // 6A sliding expiry: the rotation moves the session's idle window,
       // which the service has already clamped to the absolute expiry.
