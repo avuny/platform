@@ -324,11 +324,11 @@ describe("erp/api OTP + sign-up mount (in-memory proof)", () => {
       // The two S3 account routes (#12) are mounted by the same condition as
       // the OTP mount: both need the proof keys the reset verifies with.
       "/auth/identifiers/{identifierId}",
-      // #383: the two issuance routes, mounted with the same account routes
-      // because without them those two cannot be reached by a client at all.
-      "/auth/password/forgot",
-      "/auth/re-auth",
-      "/auth/me", "/auth/password", "/auth/password/reset", "/auth/refresh",
+      "/auth/me", "/auth/password", "/auth/password/forgot", "/auth/password/reset",
+      "/auth/re-auth", "/auth/refresh",
+      // #383: the two issuance routes above, mounted with the account routes
+      // because without them the reset and removal endpoints cannot be reached
+      // by a client at all.
       "/auth/send-otp",
       "/auth/sessions", "/auth/sessions/sign-out-all", "/auth/sessions/{sessionId}",
       "/auth/sign-in", "/auth/sign-out", "/auth/sign-up", "/auth/verify-otp",

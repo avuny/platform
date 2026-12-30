@@ -128,7 +128,7 @@ describe("#383 issuance, end to end through the mounted ERP app", () => {
   });
 
   it("a re-authentication proof removes a second identifier over HTTP", async () => {
-    const { post, proofFor, sink, mem } = await setup();
+    const { app, post, proofFor, sink, mem } = await setup();
 
     const signedIn = await post("/auth/sign-in", {
       identifier: primary, password, platform: "web",
@@ -149,11 +149,16 @@ describe("#383 issuance, end to end through the mounted ERP app", () => {
     const found = await mem.store.findIdentifier("email", secondary);
     expect(found).not.toBeNull();
 
-    const removed = await post(
-      `/auth/identifiers/${found!.identifier.id}`,
-      {},
-      { authorization: `Bearer ${session.accessToken}`, "x-reauth-proof": proof },
-    );
+    // DELETE, not the POST helper: the removal route is a DELETE, and posting
+    // to it answers 404 because no such POST path exists.
+    const removed = await app.request(`/auth/identifiers/${found!.identifier.id}`, {
+      method: "DELETE",
+      headers: {
+        origin,
+        authorization: `Bearer ${session.accessToken}`,
+        "x-reauth-proof": proof,
+      },
+    });
     expect(removed.status).toBe(200);
     expect(await mem.store.findIdentifier("email", secondary)).toBeNull();
   });
