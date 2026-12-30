@@ -176,11 +176,14 @@ export type ResetPasswordResponse = z.infer<typeof resetPasswordResponseSchema>;
 // S3 identifier removal (issue #12). The id travels in the path and the fresh
 // re-authentication proof travels in a header, so a credential never sits in a
 // body a proxy or an access log records.
-// Still `.min(1)`, not `.uuid()`: pinning it changes the generated OpenAPI
-// snapshot and clients, and `pnpm codegen` cannot run in the sandbox that
-// writes this branch (no install). The cure for review finding 2 lands on its
-// own head, with the regenerated snapshot, rather than leaving this one red on
-// the drift check.
+// Still `.min(1)`, not `.uuid()`, and the shape is enforced where it belongs
+// for now: `identifiers/service.ts` checks it before the store and answers the
+// same VALIDATION_ERROR an unknown id gets, so a malformed id never reaches the
+// uuid column (review finding 2, cured there). Pinning the schema here would
+// also be correct and would make the contract say it, but it changes the
+// generated OpenAPI snapshot and clients, which needs a `pnpm codegen` run that
+// this sandbox cannot do - so that pin, if it is wanted, rides a codegen-
+// carrying slice rather than this one.
 export const removeIdentifierParamsSchema = z.object({
   identifierId: z.string().min(1),
 });
