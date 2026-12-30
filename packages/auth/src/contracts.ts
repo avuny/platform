@@ -90,6 +90,25 @@ export const verifyOtpResponseSchema = z.object({
 });
 export type VerifyOtpResponse = z.infer<typeof verifyOtpResponseSchema>;
 
+// #383: proof issuance for the account endpoints. The forgot-password send
+// takes the identifier the person typed and answers exactly what the sign-up
+// send answers - the challenge and never the code - so a caller cannot tell a
+// registered address from an unregistered one by the response.
+export const forgotPasswordRequestSchema = z.object({
+  identifier: z.string().min(1),
+});
+export type ForgotPasswordRequest = z.infer<typeof forgotPasswordRequestSchema>;
+
+// The re-auth send is authenticated, and the identity and session come from
+// the bearer, never from this body. `identifier` names which of the caller's
+// own verified identifiers the code goes to; it is required, because naming it
+// is also what proves the caller knows which address they are re-authenticating
+// from, and an identifier that is not theirs, or is unverified, is refused.
+export const reAuthRequestSchema = z.object({
+  identifier: z.string().min(1),
+});
+export type ReAuthRequest = z.infer<typeof reAuthRequestSchema>;
+
 // Sign-up redeems a proof and submits the identifier the code was sent
 // to. The proof carries only the destination's HMAC, never the
 // plaintext, so the identifier cannot be recovered from it and the body
@@ -153,3 +172,53 @@ export const revokeSessionParamsSchema = z.object({
   id: z.string().uuid(),
 });
 export type RevokeSessionParams = z.infer<typeof revokeSessionParamsSchema>;
+
+// S3 reset (issue #12, plan 4.4 FORGET_PASSWORD). The proof the
+// forgot-password flow issued for the identifier, the identifier it was issued
+// for, and the new password. The password's floor is the same literal as
+// change-password: the ceiling stays a service rule so a weak password is
+// refused before any proof is consumed (D-AUTH-05).
+export const resetPasswordRequestSchema = z.object({
+  verificationToken: z.string().min(1),
+  identifier: z.string().min(1),
+  // Non-empty, not the strength floor: a seven-character password used to die
+  // in the validation hook as VALIDATION_ERROR, so D-AUTH-05's WEAK_PASSWORD
+  // answer was unreachable on this route. Strength is a service rule and it
+  // stays one - the service validates before any proof is consumed, which is
+  // the property that matters (dual 6560393933 and 6560415054, blocking 2).
+  newPassword: z.string().min(1),
+});
+export type ResetPasswordRequest = z.infer<typeof resetPasswordRequestSchema>;
+
+// The count of sessions the reset ended, including the caller's own: the
+// number a client shows as "signed out everywhere".
+export const resetPasswordResponseSchema = z.object({
+  revoked: z.number().int().nonnegative(),
+});
+export type ResetPasswordResponse = z.infer<typeof resetPasswordResponseSchema>;
+
+// S3 identifier removal (issue #12). The id travels in the path and the fresh
+// re-authentication proof travels in a header, so a credential never sits in a
+// body a proxy or an access log records.
+// Still `.min(1)`, not `.uuid()`, and the shape is enforced where it belongs
+// for now: `identifiers/service.ts` checks it before the store and answers the
+// same VALIDATION_ERROR an unknown id gets, so a malformed id never reaches the
+// uuid column (review finding 2, cured there). Pinning the schema here would
+// also be correct and would make the contract say it, but it changes the
+// generated OpenAPI snapshot and clients, which needs a `pnpm codegen` run that
+// this sandbox cannot do - so that pin, if it is wanted, rides a codegen-
+// carrying slice rather than this one.
+export const removeIdentifierParamsSchema = z.object({
+  identifierId: z.string().min(1),
+});
+export type RemoveIdentifierParams = z.infer<typeof removeIdentifierParamsSchema>;
+
+export const removeIdentifierHeadersSchema = z.object({
+  "x-reauth-proof": z.string().min(1),
+});
+export type RemoveIdentifierHeaders = z.infer<typeof removeIdentifierHeadersSchema>;
+
+export const removeIdentifierResponseSchema = z.object({
+  removed: z.literal(true),
+});
+export type RemoveIdentifierResponse = z.infer<typeof removeIdentifierResponseSchema>;

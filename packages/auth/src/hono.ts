@@ -4,6 +4,7 @@
 // importing @avuny/auth/hono gets auth + OTP + sign-up routes and
 // the package root stays free of Hono.
 export {
+  createAccountRoutes,
   createAuthRoutes,
   createOtpRoutes,
   createSignUpRoutes,

@@ -43,7 +43,14 @@ export function createOtpRouteDeps(
   service: OtpService,
   options: OtpRoutesOptions,
 ): OtpRouteDeps {
-  const schedule = options.scheduleAfterResponse ?? ((task) => { void task(); });
+  // Same rule as the issuance service: a detached task's rejection is an audit
+  // write failing after the code has gone out, not a reason to end the process
+  // (CodeRabbit at f283656, the identical default next door).
+  const schedule =
+    options.scheduleAfterResponse ??
+    ((task) => {
+      void task().catch(() => {});
+    });
   // Books #1685, shared with the sign-in routes rather than
   // re-implemented: cf-connecting-ip in production, XFF only outside
   // production, and a non-literal address becomes the fail-closed

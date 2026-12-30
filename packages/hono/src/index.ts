@@ -18,6 +18,11 @@ export { requestLogger } from "./middlewares/request-logger.js"
 export { handleResult } from "./utils/handle-result.js"
 export { createNotFound, createOnError, getRequestId, BEARER_AUTH, bearerAuthScheme } from "./handlers/app-handlers.js"
 export { domainErrorEnvelope, successEnvelope } from "./response/envelope.js"
+// Re-exported for the route convention: a route declares its 500 through
+// `...globalErrorResponses` (tests/route-conventions.mjs), and the route files
+// that follow the convention import their response helpers from this package,
+// so the spread comes from here too rather than from a second dependency.
+export { globalErrorResponses } from "@avuny/utils"
 export {
   honoPath,
   jsonError,

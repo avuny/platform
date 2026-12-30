@@ -24,6 +24,9 @@ export {
   UNKNOWN_CLIENT_ADDRESS,
   type AuthRoutesOptions,
 } from "./route-deps.js";
+export {
+  createAccountRoutes,
+} from "./account-routes.js";
 export { createOtpRoutes, type OtpRoutesOptions } from "./otp-routes.js";
 export {
   createSignUpRoutes,
