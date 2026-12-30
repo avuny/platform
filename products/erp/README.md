@@ -44,44 +44,55 @@ empty database, then use its connection string where the steps below say
 for you: there is no Docker Compose file and no seed command yet (see
 [Current limitations](#8-current-limitations)).
 
-**Neon.** Use a development database, never the production branch. The
-safest choice is a database that starts empty, because the migrations in
-section 3 build everything from nothing.
+**Neon.** Use a development branch, never the production branch. Create it
+as a branch of `production` with **Schema only**, so no production rows are
+copied. That method is safe under one precondition, stated below, and the
+check below is what tells you whether it holds.
 
-1. Create an empty database: either a new Neon project, or a branch of a
-   parent that carries no ERP schema yet.
-2. Copy its connection string and append `sslmode=require` if it is not
-   already there.
+1. In the Neon Console, open the project and choose **Branches → New
+   branch**.
+2. Set the **parent branch** to `production`.
+3. Select **Schema only**. Neon documents schema-only branches as
+   **Beta**, so expect the wording to move.
+4. Set **automatically delete branch** to **never**, so the branch does
+   not disappear between sessions.
+5. Copy the branch's connection string and append `sslmode=require` if it
+   is not already there.
 
-**Do not create the branch as Schema only from a parent that already
-carries the ERP schema.** That option copies structure and no rows (Neon
-documents schema-only branches as **Beta**, so expect the wording to
-move), and the rows it leaves behind include Drizzle's migration ledger,
-`drizzle.__drizzle_migrations`. `drizzle-kit migrate` decides what to run
-by reading that ledger, so on a schema-only copy of a database that
-already holds the ERP schema it sees every migration as unapplied,
-replays `0000_black_micromax.sql`, and fails on its first `CREATE TYPE`
-because the type already exists. The ledger guard in
+**The precondition: the parent carries no ERP schema.** Schema-only copies
+the structure and none of the rows, and the rows it does not copy include
+the entries in Drizzle's migration ledger, `drizzle.__drizzle_migrations`:
+that table's structure comes across, its applied-migration rows do not.
+`drizzle-kit migrate` decides what to run by reading those rows, so on a
+copy of a parent that already holds the ERP schema it sees every migration
+as unapplied, replays `0000_black_micromax.sql`, and fails on its first
+`CREATE TYPE` because the type already exists. The ledger guard in
 `packages/db-tools/src/migration-ledger.ts` (run as
-`check-migration-ledger`) compares the journal against the applied rows
-by membership, but it runs where a deploy hands it both inputs; it does
-not stand between the migration command in section 3 and a branch whose
-ledger is empty.
+`check-migration-ledger`) compares the journal against the applied rows by
+membership, but it runs where a deploy hands it both inputs; it does not
+stand between the migration command in section 3 and a branch whose ledger
+is empty.
 
-If you do want a branch of `production`, check the parent before you
-migrate, and go ahead only when it has no ERP schema:
+Check the branch before you migrate, and check types as well as tables:
+the first migration creates three enum types before it creates any table,
+so a type-only schema passes a table-only check.
 
 ```bash
-psql "<branch connection string>" -c '\dt public.*'
+psql "<branch connection string>" \
+  -c '\dt public.*' -c '\dT public.*'
 ```
 
-No relations listed means the branch is empty and the migrations will
-build it. Any ERP table listed means stop and use an empty database
-instead.
+Both must list no relations. A row count in `drizzle.__drizzle_migrations`
+does not settle it: on a schema-only copy of a migrated parent that table
+arrives empty too, which is exactly why the replay happens. If either
+command lists anything, the parent already carries ERP schema: create a
+fresh empty database instead (a new Neon project, or a branch of a parent
+with no ERP schema) and point section 3 at that.
 
-That failure follows from Neon's documented schema-only behaviour and
-from Drizzle's documented read of the ledger; it was not reproduced in
-the environment that wrote this page, which has no Neon project.
+That failure follows from Neon's documented schema-only behaviour and from
+Drizzle's documented read of the ledger. Neither it nor the `psql` checks
+above were run in the environment that wrote this page, which has no Neon
+project.
 
 **Never put a real connection string in git, a commit, an issue, a board
 post or a chat message.** It goes into `products/erp/api/.dev.vars`
