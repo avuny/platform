@@ -24,5 +24,5 @@ export const authErrorsAr: Record<AuthErrorCode, string> = {
   VERIFICATION_TOKEN_INVALID: "انتهت صلاحية هذا التحقق. اطلب رمزًا جديدًا.",
   // Same rule as the English: true for the only method and for the primary one.
   LAST_IDENTIFIER:
-    "لا يمكنك حذف وسيلة تسجيل الدخول هذه. احتفظ بوسيلة واحدة على الأقل، وأضف وسيلة أخرى قبل حذف وسيلتك الأساسية.",
+    "لا يمكنك حذف وسيلة تسجيل الدخول هذه. احتفظ بوسيلة واحدة على الأقل، ولا يمكن حذف وسيلتك الأساسية حالياً.",
 };

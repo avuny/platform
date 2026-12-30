@@ -59,7 +59,15 @@ export function createIssuanceService(deps: {
   schedule?: (task: () => Promise<void>) => void;
 }) {
   const { otp, auth, store, delivery } = deps;
-  const schedule = deps.schedule ?? ((task: () => Promise<void>) => { void task(); });
+  // A detached task's rejection must not take the process down: the delivery
+  // attempt is already caught inside the task, so a rejection that reaches here
+  // is the audit write failing, and Node's default mode turns that into a
+  // terminated process with the code already sent (CodeRabbit at f283656).
+  const schedule =
+    deps.schedule ??
+    ((task: () => Promise<void>) => {
+      void task().catch(() => {});
+    });
 
   /**
    * Delivery is the route's job in the OTP family, and it is this service's
