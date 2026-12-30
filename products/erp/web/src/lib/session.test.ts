@@ -97,6 +97,24 @@ describe("session generation boundaries", () => {
     expect(store.get("avuny.session-replacement-pending")).toBeUndefined();
   });
 
+  it("pending marker never expires: an ancient marker still fails closed", async () => {
+    // Gate 8219687707 finding 1: a TTL reopened the old epoch
+    // while the cookie outcome was unknown. A marker stamped
+    // long ago must still tag snapshots unrefreshable.
+    stubStorage({
+      "avuny.session-generation": "7",
+      "avuny.session-replacement-pending": "1",
+    });
+    const { getSessionSnapshot, installRefreshedToken, replaceSession } =
+      await import("./session.js");
+    replaceSession("token-alice");
+    expect(getSessionSnapshot()).toEqual({
+      token: "token-alice",
+      generation: "pending-1",
+    });
+    expect(installRefreshedToken("token-bob", 8)).toBe(false);
+  });
+
   it("assertGenerationPublishable probes without publishing an epoch", async () => {
     const store = stubStorage({ "avuny.session-generation": "7" });
     const { assertGenerationPublishable } = await import("./session.js");

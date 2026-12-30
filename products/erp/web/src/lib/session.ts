@@ -27,24 +27,25 @@ let invalidatedGeneration: number | null = null;
 // new account's cookie and replay under it (gate 8202890242).
 // Only the counter is stored, never the token.
 const GENERATION_KEY = "avuny.session-generation";
-// Identity-replacement pending marker (advisory gate 8219274385
-// finding 1): written BEFORE a credential request replaces the
-// shared cookie, so other tabs fail closed for refresh even if
-// the post-success epoch write and the compensating sign-out
-// both fail. Value is an expiry timestamp: a marker abandoned
-// by a crashed tab stops blocking after the TTL instead of
-// wedging every tab's refresh forever.
+// Identity-replacement pending marker (advisory gates 8219274385
+// finding 1, 8219687707 finding 1): written BEFORE a credential
+// request replaces the shared cookie, so other tabs fail closed
+// for refresh even if the post-success epoch write and the
+// compensating sign-out both fail. The marker does not expire:
+// a client-side TTL would reopen the old epoch while the cookie
+// outcome is still unknown, which is the identity-crossover
+// hazard itself. It clears only on a proven resolution — epoch
+// published, replacement cookie revoked, or a definitive
+// credential rejection — and a fresh sign-in/sign-up overwrites
+// it, so an abandoned marker blocks refresh (fail closed) but
+// never blocks signing in again. Value is the start timestamp,
+// used only to tag snapshots with a never-matching generation.
 const PENDING_KEY = "avuny.session-replacement-pending";
-export const REPLACEMENT_PENDING_TTL_MS = 5 * 60_000;
 
-const readPendingExpiry = (): number | null => {
+const readPendingMarker = (): string | null => {
   try {
     const raw = globalThis.localStorage?.getItem(PENDING_KEY);
-    if (raw === null || raw === undefined) return null;
-    const expiry = Number(raw);
-    return Number.isSafeInteger(expiry) && expiry > Date.now()
-      ? expiry
-      : null;
+    return raw ? raw : null;
   } catch {
     return null;
   }
@@ -60,23 +61,27 @@ export const beginIdentityReplacement = (): void => {
   assertGenerationPublishable();
   const storage = globalThis.localStorage;
   if (!storage) throw new Error("session generation unavailable");
-  const expiry = String(Date.now() + REPLACEMENT_PENDING_TTL_MS);
-  storage.setItem(PENDING_KEY, expiry);
-  if (storage.getItem(PENDING_KEY) !== expiry) {
+  const marker = String(Date.now());
+  storage.setItem(PENDING_KEY, marker);
+  if (storage.getItem(PENDING_KEY) !== marker) {
     throw new Error("session generation unavailable");
   }
 };
 
 /** Whether an identity replacement is pending in any tab. */
 export const isIdentityReplacementPending = (): boolean =>
-  readPendingExpiry() !== null;
+  readPendingMarker() !== null;
 
-/** Clear the pending marker (best-effort; TTL bounds failure). */
+/**
+ * Clear the pending marker after a proven resolution. Best
+ * effort: if the removal itself fails the marker stays and
+ * refresh stays fail-closed until a fresh sign-in resolves it.
+ */
 export const endIdentityReplacement = (): void => {
   try {
     globalThis.localStorage?.removeItem(PENDING_KEY);
   } catch {
-    // Expiry bounds a marker that cannot be removed.
+    // Marker stays; fail closed, never silently reopen.
   }
 };
 let sessionGeneration = 0;
@@ -210,7 +215,7 @@ export const installRefreshedToken = (
   if (
     storageUnavailable ||
     generation !== expectedGeneration ||
-    readPendingExpiry() !== null
+    readPendingMarker() !== null
   ) {
     return false;
   }
@@ -293,10 +298,10 @@ export const getSessionSnapshot = (): SessionSnapshot => {
   // the token for already-authorised reads, but tag the
   // snapshot with a generation that can never match, so a 401
   // neither refreshes with the replacement cookie nor expires
-  // the session. Fail closed until the marker clears/expires.
-  const pendingExpiry = readPendingExpiry();
-  if (pendingExpiry !== null) {
-    return { token: accessToken, generation: `pending-${pendingExpiry}` };
+  // the session. Fail closed until the marker is resolved.
+  const pendingMarker = readPendingMarker();
+  if (pendingMarker !== null) {
+    return { token: accessToken, generation: `pending-${pendingMarker}` };
   }
   return { token: accessToken, generation };
 };

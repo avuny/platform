@@ -1,4 +1,4 @@
-import { parseApiError } from "@avuny/api-client/errors";
+import { ApiError, parseApiError } from "@avuny/api-client/errors";
 import {
   signIn as signInRequest,
   useGetMe,
@@ -96,6 +96,42 @@ const formFieldByWireField: Record<string, keyof SignInValues> = {
 const hostFieldKey = (field: keyof SignInValues): string =>
   field === "email" ? "auth.emailInvalid" : "auth.passwordRequired";
 
+/** Per-attempt bound on the compensating sign-out fetch, which
+ * runs while holding the cookie-writer lock (gate 8219687707
+ * finding 6): a stalled fetch must not hold the lock forever. */
+export const COMPENSATION_TIMEOUT_MS = 10_000;
+
+/**
+ * Revoke whichever session the shared refresh cookie names,
+ * verifying the response: an attempted sign-out is not proof
+ * of revocation (gate 8219274385 finding 1). Direct fetch, no
+ * Authorization header, so the refresh cookie itself is the
+ * credential and the cookie is deleted. JSON content type +
+ * empty JSON body per auth plan §4.6 (gate 8219687707
+ * finding 3, client leg). Bounded retries, each time-bounded,
+ * inside the cookie-writer lock.
+ */
+const compensateReplacement = async (): Promise<boolean> => {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      const response = await fetch("/api/auth/sign-out", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "content-type": "application/json",
+          "x-requested-with": "XMLHttpRequest",
+        },
+        body: "{}",
+        signal: AbortSignal.timeout(COMPENSATION_TIMEOUT_MS),
+      });
+      if (response.ok) return true;
+    } catch {
+      // Retry within the bound; marker stays if all fail.
+    }
+  }
+  return false;
+};
+
 /**
  * Install the new session, or compensate (advisory gate
  * 8219134519 finding 1): the preflight probe cannot reserve
@@ -127,42 +163,59 @@ const installSessionOrCompensate = async (token: string): Promise<void> => {
     } catch {
       // Fall through to compensation.
     }
-    // Revoke the replacement session, verifying the response:
-    // an attempted sign-out is not proof of revocation
-    // (advisory gate 8219274385 finding 1). Bounded retries
-    // inside the cookie-writer lock.
-    let compensated = false;
-    for (let attempt = 0; attempt < 3 && !compensated; attempt += 1) {
-      try {
-        const response = await fetch("/api/auth/sign-out", {
-          method: "POST",
-          credentials: "same-origin",
-          headers: { "x-requested-with": "XMLHttpRequest" },
-        });
-        compensated = response.ok;
-      } catch {
-        compensated = false;
-      }
-    }
+    const compensated = await compensateReplacement();
     const published = expireLocalSession();
     if (compensated || published) {
       // Replacement credential revoked, or an invalidation
       // epoch published: other tabs are safe, clear the marker.
       endIdentityReplacement();
     }
-    // Otherwise leave the pending marker: other tabs stay
-    // fail-closed for refresh until it expires, instead of
+    // Otherwise leave the pending marker (it does not expire):
+    // other tabs stay fail-closed for refresh instead of
     // refreshing with the replacement cookie under the old
-    // epoch. Residual after expiry is named in the PR body.
+    // epoch, until a fresh sign-in resolves it.
     throw error;
   }
 };
 
 /**
+ * A credential failure is definitive only when the server
+ * answered with a 4xx rejection (invalid credentials, suspended,
+ * rate-limited): the mutator throws ApiError with the status,
+ * and no cookie is set on a rejection. Everything else — a
+ * transport failure, a 5xx, or a body-stream failure after the
+ * response headers (the mutator awaits response.text() before
+ * returning) — is ambiguous: the server may already have
+ * replaced the shared cookie (gate 8219687707 finding 2).
+ */
+const isDefinitiveCredentialFailure = (error: unknown): boolean =>
+  error instanceof ApiError &&
+  error.status !== undefined &&
+  error.status >= 400 &&
+  error.status < 500;
+
+/**
+ * Ambiguous outcome: the cookie may already name the
+ * replacement identity while other tabs still hold the old
+ * epoch. Revoke via verified compensation; only then expire
+ * locally and clear the marker. If compensation cannot be
+ * verified the marker stays (it does not expire) and refresh
+ * stays fail-closed until a fresh sign-in resolves it.
+ */
+const resolveAmbiguousReplacement = async (): Promise<void> => {
+  if (await compensateReplacement()) {
+    expireLocalSession();
+    endIdentityReplacement();
+  }
+};
+
+/**
  * Run a credential request under the pending marker: begin
- * before the server can replace the shared cookie, clear on
- * credential failure (failed sign-in invalidates nobody), and
- * let install/compensation decide clearing on success.
+ * before the server can replace the shared cookie, clear only
+ * on a definitive rejection (failed sign-in invalidates
+ * nobody), compensate on an ambiguous failure, and let
+ * install/compensation decide clearing on success. A 2xx with
+ * no token is ambiguous too: the cookie may have been set.
  */
 const runCredentialRequest = async <T>(
   request: () => Promise<T>,
@@ -173,14 +226,18 @@ const runCredentialRequest = async <T>(
   try {
     result = await request();
   } catch (error) {
-    endIdentityReplacement();
+    if (isDefinitiveCredentialFailure(error)) {
+      endIdentityReplacement();
+    } else {
+      await resolveAmbiguousReplacement();
+    }
     throw error;
   }
   const token = extractToken(result);
   if (typeof token === "string" && token) {
     await installSessionOrCompensate(token);
   } else {
-    endIdentityReplacement();
+    await resolveAmbiguousReplacement();
   }
   return result;
 };

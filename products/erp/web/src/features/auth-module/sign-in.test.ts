@@ -1,3 +1,4 @@
+import { ApiError } from "@avuny/api-client/errors";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   signIn as signInRequest,
@@ -115,16 +116,66 @@ describe("sign-in adapter (generated client behind auth-api.ts)", () => {
     // request must leave it (and the existing session) untouched.
     store.set("avuny.session-generation", "1000");
     setAccessToken("token-other-tab");
-    request.mockRejectedValue({
-      code: "INVALID_CREDENTIALS",
-      messageKey: "auth:errors.INVALID_CREDENTIALS",
-    });
+    // The wire shape: the mutator throws ApiError with the HTTP
+    // status on a definitive 4xx rejection (no cookie set).
+    request.mockRejectedValue(
+      new ApiError({
+        code: "INVALID_CREDENTIALS",
+        messageKey: "auth:errors.INVALID_CREDENTIALS",
+        status: 401,
+      }),
+    );
     await expect(signIn(values)).resolves.toEqual({
       ok: false,
       code: "auth.invalidCredentials",
     });
     expect(store.get("avuny.session-generation")).toBe("1000");
     expect(getAccessToken()).toBe("token-other-tab");
+    // Definitive rejection clears the pending marker.
+    expect(
+      store.get("avuny.session-replacement-pending"),
+    ).toBeUndefined();
+  });
+
+  it("ambiguous credential failure compensates instead of clearing the marker", async () => {
+    // Gate 8219687707 finding 2: a transport/body-read failure
+    // may follow a committed sign-in (cookie already replaced).
+    // The marker must not clear on the throw alone: verified
+    // compensating sign-out first, then expire + clear.
+    store.set("avuny.session-generation", "1100");
+    setAccessToken("token-alice");
+    const fetchImpl = vi.fn(
+      async () => new Response("true", { status: 200 }),
+    );
+    vi.stubGlobal("fetch", fetchImpl);
+    request.mockRejectedValue(new TypeError("body stream failed"));
+    const result = await signIn(values);
+    expect(result.ok).toBe(false);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(getAccessToken()).toBeNull();
+    expect(
+      store.get("avuny.session-replacement-pending"),
+    ).toBeUndefined();
+    vi.unstubAllGlobals();
+  });
+
+  it("ambiguous failure with undelivered compensation leaves the marker", async () => {
+    store.set("avuny.session-generation", "1200");
+    setAccessToken("token-alice");
+    const fetchImpl = vi
+      .fn()
+      .mockRejectedValue(new Error("offline"));
+    vi.stubGlobal("fetch", fetchImpl);
+    request.mockRejectedValue(new TypeError("network failed"));
+    const result = await signIn(values);
+    expect(result.ok).toBe(false);
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    // Marker stays (no expiry): refresh stays fail-closed.
+    expect(
+      store.get("avuny.session-replacement-pending"),
+    ).toBeDefined();
+    store.delete("avuny.session-replacement-pending");
+    vi.unstubAllGlobals();
   });
 
   it("publishes the epoch only after the server confirms success", async () => {
@@ -199,6 +250,13 @@ describe("sign-in adapter (generated client behind auth-api.ts)", () => {
     expect(
       new Headers(init.headers).has("authorization"),
     ).toBe(false);
+    // Plan §4.6 JSON leg + bounded fetch while holding the lock
+    // (gate 8219687707 findings 3 and 6).
+    expect(new Headers(init.headers).get("content-type")).toBe(
+      "application/json",
+    );
+    expect(init.body).toBe("{}");
+    expect(init.signal).toBeInstanceOf(AbortSignal);
     vi.unstubAllGlobals();
   });
 
