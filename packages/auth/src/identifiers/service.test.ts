@@ -30,7 +30,10 @@ const password = "correct-horse-9";
 const ip = "203.0.113.11";
 
 async function setup() {
-  const mem = createMemoryAuthStore();
+  // Shared challenge map, same one-database argument as the reset suite: the
+  // removal spends the re-auth proof's challenge (plan 4.4).
+  const otpMem = createMemoryOtpStore();
+  const mem = createMemoryAuthStore({ challenges: otpMem.challenges });
   const identity = mem.seedIdentity({
     identifier: {
       type: "email", valueNormalised: primary, isPrimary: true, verifiedAt: new Date(),
@@ -40,7 +43,6 @@ async function setup() {
     ],
     passwordHash: await hashPassword(password),
   });
-  const otpMem = createMemoryOtpStore();
   const clock = { at: new Date("2026-12-29T19:30:00Z") };
   const now = () => clock.at;
   const otp = createOtpService({ store: otpMem.store, keys, now });

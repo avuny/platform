@@ -176,8 +176,12 @@ export type ResetPasswordResponse = z.infer<typeof resetPasswordResponseSchema>;
 // S3 identifier removal (issue #12). The id travels in the path and the fresh
 // re-authentication proof travels in a header, so a credential never sits in a
 // body a proxy or an access log records.
+// A non-UUID identifierId used to reach Postgres and raise 22P02, which
+// surfaced as a 500 instead of the route's declared 422. The session route
+// already pins its id this way (revokeSessionParamsSchema); same rule here,
+// so an id that cannot be a row is answered as validation, not as a crash.
 export const removeIdentifierParamsSchema = z.object({
-  identifierId: z.string().min(1),
+  identifierId: z.string().uuid(),
 });
 export type RemoveIdentifierParams = z.infer<typeof removeIdentifierParamsSchema>;
 

@@ -87,6 +87,17 @@ export function createResetService(deps: {
       expectedSecurityVersion: found.identity.securityVersion,
       hash,
       now: at,
+      // Plan 4.4: the proof is single use, so the store spends it in the same
+      // transaction as the write. `proof.identifier` is the binding this path
+      // already compared above, so the consume is conditional on the same
+      // purpose and identifier the mint used. Every refusal above returned
+      // before this point, so a weak password or a missing account leaves the
+      // proof usable.
+      proof: {
+        challengeId: proof.jti,
+        purpose: FORGET_PASSWORD_PURPOSE,
+        identifierHmac: proof.identifier,
+      },
       event: {
         eventType: AuthAuditEvent.PASSWORD_RESET,
         outcome: "success",
@@ -100,6 +111,9 @@ export function createResetService(deps: {
     // credential decision was taken against a version that has since moved,
     // so the proof is no longer usable and the caller requests a new code.
     if (outcome === "version_conflict") return fail(AuthErrorCode.VERIFICATION_TOKEN_INVALID);
+    // Already spent: the same answer as a forged proof, because that is what
+    // a replayed proof is.
+    if (outcome === "proof_invalid") return fail(AuthErrorCode.VERIFICATION_TOKEN_INVALID);
     return ok(outcome);
   }
 

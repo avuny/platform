@@ -75,6 +75,15 @@ export function createIdentifierService(deps: {
     const outcome = await store.removeIdentifierGuarded({
       identityId: caller.data.identityId,
       identifierId: input.identifierId,
+      // Plan 4.4: one re-auth proof authorises one sensitive action. The store
+      // spends it in the same transaction as the delete, after the missing and
+      // last-method refusals, so those change nothing and leave it usable.
+      proof: {
+        challengeId: proof.jti,
+        purpose: "REAUTHENTICATE",
+        identifierHmac: proof.identifier,
+      },
+      now: at,
       event: {
         eventType: AuthAuditEvent.IDENTIFIER_REMOVED,
         outcome: "success",
@@ -87,6 +96,8 @@ export function createIdentifierService(deps: {
     });
     if (outcome === "last") return fail(AuthErrorCode.LAST_IDENTIFIER);
     if (outcome === "missing") return fail(AuthErrorCode.VALIDATION_ERROR);
+    // Already spent: the same answer as a forged proof.
+    if (outcome === "proof_invalid") return fail(AuthErrorCode.VERIFICATION_TOKEN_INVALID);
     return ok({ removed: true });
   }
 

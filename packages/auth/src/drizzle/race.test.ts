@@ -54,6 +54,19 @@ withDatabase("drizzle store races against Postgres", () => {
       restart identity cascade`);
   });
 
+  // Plan 4.4: a reset or a removal spends the proof's challenge inside its
+  // transaction, so a direct store test has to seed the row the spend matches.
+  async function seedChallenge(purpose: "FORGET_PASSWORD" | "REAUTHENTICATE", hmac: string) {
+    const id = uuidv7();
+    await client.query(
+      `insert into auth_otp_challenges
+         (id, purpose, identifier_hmac, code_hmac, key_version, max_attempts, expires_at, verified_at)
+       values ($1, $2, $3, 'code-hmac', 1, 5, now() + interval '15 minutes', now())`,
+      [id, purpose, hmac],
+    );
+    return { challengeId: id, purpose, identifierHmac: hmac };
+  }
+
   it("admits exactly cap concurrent throttle reservations, never one more", async () => {
     const store = createDrizzleAuthStore(db as never);
     const windowStart = new Date("2026-12-25T00:00:00Z");
@@ -688,9 +701,15 @@ withDatabase("drizzle store races against Postgres", () => {
       subjectIdentityId: identityId, ipAddress: null, userAgent: null,
       requestId: null,
     };
+    const proofs = await Promise.all(
+      ids.map((_, index) => seedChallenge("REAUTHENTICATE", `race-hmac-${index}`)),
+    );
     const outcomes = await Promise.all(
-      ids.map((identifierId) =>
-        store.removeIdentifierGuarded({ identityId, identifierId, event })),
+      ids.map((identifierId, index) =>
+        store.removeIdentifierGuarded({
+          identityId, identifierId, event,
+          proof: proofs[index]!, now: new Date(),
+        })),
     );
 
     // Exactly one removal wins; the other is refused as the last method.
@@ -713,6 +732,7 @@ withDatabase("drizzle store races against Postgres", () => {
     const remaining = String(left.rows[0].id);
     expect(await store.removeIdentifierGuarded({
       identityId, identifierId: remaining, event,
+      proof: await seedChallenge("REAUTHENTICATE", "race-hmac-last"), now: new Date(),
     })).toBe("last");
     const after = await client.query(
       "select count(*)::int as n from auth_identity_identifiers where identity_id = $1",
@@ -829,6 +849,7 @@ withDatabase("drizzle store races against Postgres", () => {
         expectedSecurityVersion: 1,
         hash: "new-hash",
         now: new Date("2026-12-29T19:10:00Z"),
+        proof: await seedChallenge("FORGET_PASSWORD", "audit-failure-hmac"),
         event: {
           eventType: "auth.password_reset", outcome: "success",
           subjectIdentityId: identityId, ipAddress: null, userAgent: null,
@@ -881,6 +902,7 @@ withDatabase("drizzle store races against Postgres", () => {
     const first = await store.resetPasswordRevokingAll({
       identityId, expectedSecurityVersion: 1, hash: "new-hash",
       now: new Date("2026-12-29T19:10:00Z"), event,
+      proof: await seedChallenge("FORGET_PASSWORD", "reset-first-hmac"),
     });
     expect(first).toEqual({ revoked: sessions.length });
 
@@ -892,6 +914,7 @@ withDatabase("drizzle store races against Postgres", () => {
     const second = await store.resetPasswordRevokingAll({
       identityId, expectedSecurityVersion: 1, hash: "third-hash",
       now: new Date("2026-12-29T19:11:00Z"), event,
+      proof: await seedChallenge("FORGET_PASSWORD", "reset-second-hmac"),
     });
     expect(second).toBe("version_conflict");
     const password = await client.query(

@@ -30,14 +30,18 @@ const newPassword = "another-horse-9";
 const ip = "203.0.113.9";
 
 async function setup() {
-  const mem = createMemoryAuthStore();
+  // One challenge map shared between the OTP store and the auth store, as
+  // production shares one database: the reset path spends the proof's
+  // challenge, so a twin without that map answers "proof_invalid" for a
+  // proof that was never spent (plan 4.4).
+  const otpMem = createMemoryOtpStore();
+  const mem = createMemoryAuthStore({ challenges: otpMem.challenges });
   mem.seedIdentity({
     identifier: {
       type: "email", valueNormalised: identifier, isPrimary: true, verifiedAt: new Date(),
     },
     passwordHash: await hashPassword(password),
   });
-  const otpMem = createMemoryOtpStore();
   const clock = { at: new Date("2026-12-29T19:00:00Z") };
   const now = () => clock.at;
   const otp = createOtpService({ store: otpMem.store, keys, now });
