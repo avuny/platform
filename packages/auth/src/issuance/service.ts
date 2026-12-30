@@ -113,8 +113,9 @@ export function createIssuanceService(deps: {
   /**
    * A FORGET_PASSWORD code for the identifier the person typed.
    *
-   * #383 scope 1, the policy the coordinator took at 14:00 EET 30 Dec 2026
-   * (default, awaiting the owner's product ruling): a code is DELIVERED only to
+   * #383 scope 1, the policy the relay seat took at 14:00 EET 30 Dec 2026 -
+   * main acting for Khaled, not the fleet coordinator, and recorded as a
+   * default awaiting Khaled's own product ruling: a code is DELIVERED only to
    * an identifier that belongs to an account and is verified. Every other
    * destination - unknown, unverified, or not even classifiable - gets a decoy
    * challenge: the same 202, the same body shape, the same single lookup, and
