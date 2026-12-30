@@ -377,6 +377,39 @@ describe("createFetchMutator session refresh (#50)", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 
+  it("request captured before pending marker is fenced when marker appears", async () => {
+    // Advisory gate 8219500989 finding 1: snapshot generation
+    // moves numeric -> pending-* while the request is in
+    // flight; its 401 must not refresh with the replacement
+    // cookie even though the numeric generation never changed.
+    let snapshot = { token: "token-alice", generation: 8 as number | string };
+    let resolveFirst!: (r: Response) => void;
+    const fetchImpl = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveFirst = resolve;
+        }),
+    );
+    const refreshSession = vi.fn(async () => true);
+    const onSessionExpired = vi.fn();
+    const mutator = createFetchMutator({
+      baseUrl: "/api",
+      getAccessToken: () => snapshot.token,
+      getSessionGeneration: () => 8,
+      getSessionSnapshot: () => snapshot,
+      refreshSession,
+      onSessionExpired,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    const pending = mutator({ url: "/things" });
+    snapshot = { token: "token-alice", generation: "pending-999" };
+    resolveFirst(unauthenticated());
+    await expect(pending).rejects.toMatchObject({ status: 401 });
+    expect(refreshSession).not.toHaveBeenCalled();
+    expect(onSessionExpired).not.toHaveBeenCalled();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
   it("refresh is code-gated: non-UNAUTHENTICATED 401 neither refreshes nor expires", async () => {
     const fetchImpl = vi.fn(async () =>
       jsonResponse({ error: "REFRESH_TOKEN_REUSED" }, 401),

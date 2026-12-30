@@ -67,6 +67,10 @@ export const beginIdentityReplacement = (): void => {
   }
 };
 
+/** Whether an identity replacement is pending in any tab. */
+export const isIdentityReplacementPending = (): boolean =>
+  readPendingExpiry() !== null;
+
 /** Clear the pending marker (best-effort; TTL bounds failure). */
 export const endIdentityReplacement = (): void => {
   try {

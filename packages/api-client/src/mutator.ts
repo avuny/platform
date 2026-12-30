@@ -328,7 +328,13 @@ export function createFetchMutator(options: FetchMutatorOptions) {
     };
     const sameSession = (): boolean =>
       firstAttempt.generation === undefined ||
-      options.getSessionGeneration?.() === firstAttempt.generation;
+      // Snapshot hosts: compare against the snapshot generation,
+      // not the bare counter, so a request captured before a
+      // pending identity replacement is fenced when the marker
+      // appears (advisory gate 8219500989 finding 1).
+      (options.getSessionSnapshot
+        ? options.getSessionSnapshot().generation
+        : options.getSessionGeneration?.()) === firstAttempt.generation;
     // Host convention: a generation string prefixed "unavailable-"
     // means the shared epoch cannot be read; refresh/replay stay
     // disabled but the local session still expires on canonical 401.

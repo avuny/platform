@@ -9,6 +9,7 @@ import {
   getSessionGeneration,
   getSessionSnapshot,
   installRefreshedToken,
+  isIdentityReplacementPending,
   setAccessToken,
 } from "./session.js";
 
@@ -87,6 +88,11 @@ const refreshSessionOnce = async (
   // nothing. "expired" is for the stale request only; the
   // mutator's generation guard leaves the new session intact.
   if (getSessionGeneration() !== expectedGeneration) return "expired";
+  // Identity replacement pending in another tab (advisory gate
+  // 8219500989 finding 1): never present the possibly-replaced
+  // cookie, even for a request captured before the marker.
+  // "expired" is for the stale request only.
+  if (isIdentityReplacementPending()) return "expired";
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REFRESH_TIMEOUT_MS);
   try {
