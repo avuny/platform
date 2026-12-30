@@ -4,7 +4,11 @@ import {
   useSignUp,
 } from "../../api/index.js";
 import { getAccessToken, setAccessToken } from "../../lib/session.js";
-import { signIn, useSignUpWithOtp } from "./auth-api.js";
+import {
+  AUTH_LOCK_WAIT_TIMEOUT_MS,
+  signIn,
+  useSignUpWithOtp,
+} from "./auth-api.js";
 import { signInSchema } from "./sign-in-schema.js";
 
 // The generated client is mocked at the *-api.ts boundary: this
@@ -22,8 +26,14 @@ const request = vi.mocked(signInRequest);
 // Captured so tests assert the lock call without reading the
 // `navigator` global directly (lint bans it).
 const lockRequest = vi.fn(
-  async <T>(_name: string, callback: () => Promise<T>): Promise<T> =>
-    callback(),
+  async <T>(
+    _name: string,
+    optionsOrCallback: { signal: AbortSignal } | (() => Promise<T>),
+    maybeCallback?: () => Promise<T>,
+  ): Promise<T> =>
+    (typeof optionsOrCallback === "function"
+      ? optionsOrCallback
+      : maybeCallback!)(),
 );
 const values = { email: "you@company.com", password: "long-enough" };
 
@@ -62,9 +72,8 @@ describe("sign-in adapter (generated client behind auth-api.ts)", () => {
   // the cross-tab invalidation signal.
   let store = new Map<string, string>();
   beforeEach(() => {
-    // Node has no Web Locks; supply a pass-through lock manager
-    // for the adapter tests (the no-Web-Locks fallback has its
-    // own describe below).
+    // Supply a pass-through lock manager for the adapter tests
+    // (the no-Web-Locks refusal has its own describe below).
     store = new Map<string, string>();
     vi.stubGlobal("localStorage", {
       getItem: (k: string) => store.get(k) ?? null,
@@ -94,6 +103,7 @@ describe("sign-in adapter (generated client behind auth-api.ts)", () => {
     // auth-api.ts turns this red (gate 8203568742).
     expect(lockRequest).toHaveBeenCalledWith(
       "avuny-session-refresh",
+      { signal: expect.any(AbortSignal) },
       expect.any(Function),
     );
   });
@@ -171,6 +181,7 @@ describe("sign-in adapter (generated client behind auth-api.ts)", () => {
     expect(getAccessToken()).toBe("token-signup");
     expect(lockRequest).toHaveBeenCalledWith(
       "avuny-session-refresh",
+      { signal: expect.any(AbortSignal) },
       expect.any(Function),
     );
   });
@@ -222,11 +233,8 @@ describe("sign-in adapter (generated client behind auth-api.ts)", () => {
   });
 });
 
-describe("sign-in without Web Locks (fallback serialization)", () => {
-  it("still signs in via the lease fallback", async () => {
-    // Gate 8205178719 finding 6: Web Locks must not be a silent
-    // browser floor. Without it, the localStorage-lease fallback
-    // serializes the cookie write and sign-in proceeds.
+describe("cookie writers without Web Locks (fail closed)", () => {
+  const stubNoLocks = () => {
     const store = new Map<string, string>();
     vi.stubGlobal("localStorage", {
       getItem: (k: string) => store.get(k) ?? null,
@@ -238,22 +246,125 @@ describe("sign-in without Web Locks (fallback serialization)", () => {
       key: (index: number) => [...store.keys()][index] ?? null,
     });
     vi.stubGlobal("navigator", {});
+    return store;
+  };
+
+  it("sign-in refuses without Web Locks: retryable, session preserved", async () => {
+    // Author disposition 8212572211 of gate 8212051671: no
+    // storage fallback. The credential request must not run
+    // unserialized; the refusal is retryable and must not
+    // expire the existing session.
+    stubNoLocks();
+    setAccessToken("token-existing");
     request.mockReset();
-    request.mockResolvedValue({
-      accessToken: "token-fallback",
-      accessTokenExpiresAt: "2026-12-23T06:00:00Z",
-      identityId: "id-1",
-      sessionId: "session-1",
-    } as never);
-    await expect(signIn(values)).resolves.toEqual({ ok: true });
-    expect(request).toHaveBeenCalledTimes(1);
-    expect(getAccessToken()).toBe("token-fallback");
-    // Intent released after the cookie write.
-    expect(
-      [...store.keys()].filter((key) =>
-        key.startsWith("avuny.session-refresh-lock"),
-      ),
-    ).toEqual([]);
+    await expect(signIn(values)).resolves.toEqual({
+      ok: false,
+      code: "auth.networkError",
+    });
+    expect(request).not.toHaveBeenCalled();
+    expect(getAccessToken()).toBe("token-existing");
+    vi.unstubAllGlobals();
+  });
+
+  it("sign-up refuses without Web Locks: retryable, session preserved", async () => {
+    stubNoLocks();
+    setAccessToken("token-existing");
+    const mutateAsync = vi.fn(async () => ({
+      accessToken: "token-signup",
+      identityId: "id-signup",
+      sessionId: "session-signup",
+    }));
+    vi.mocked(useSignUp).mockReturnValue({ mutateAsync } as never);
+    const { signUpWithOtp } = useSignUpWithOtp();
+    await expect(
+      signUpWithOtp({
+        email: values.email,
+        password: values.password,
+        verificationToken: "verification-1",
+      }),
+    ).resolves.toEqual({ ok: false, code: "auth.networkError" });
+    expect(mutateAsync).not.toHaveBeenCalled();
+    expect(getAccessToken()).toBe("token-existing");
+    vi.unstubAllGlobals();
+  });
+});
+
+describe("cookie-writer lock wait bound (sign-in/sign-up)", () => {
+  // A holder in another tab that never releases: acquisition
+  // must time out bounded, map to the retryable host error,
+  // never run the credential request, and never expire the
+  // existing session.
+  const stubStalledLock = () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    });
+    vi.stubGlobal("navigator", {
+      locks: {
+        request: <T>(
+          _name: string,
+          options: { signal: AbortSignal },
+        ): Promise<T> =>
+          new Promise<T>((_resolve, reject) => {
+            options.signal.addEventListener("abort", () => {
+              const error = new Error("aborted");
+              error.name = "AbortError";
+              reject(error);
+            });
+          }),
+      },
+    });
+  };
+
+  it("sign-in lock wait times out as retryable, session preserved", async () => {
+    stubStalledLock();
+    setAccessToken("token-existing");
+    request.mockReset();
+    vi.useFakeTimers();
+    try {
+      const pending = signIn(values);
+      await vi.advanceTimersByTimeAsync(AUTH_LOCK_WAIT_TIMEOUT_MS);
+      await expect(pending).resolves.toEqual({
+        ok: false,
+        code: "auth.networkError",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(request).not.toHaveBeenCalled();
+    expect(getAccessToken()).toBe("token-existing");
+    vi.unstubAllGlobals();
+  });
+
+  it("sign-up lock wait times out as retryable, session preserved", async () => {
+    stubStalledLock();
+    setAccessToken("token-existing");
+    const mutateAsync = vi.fn(async () => ({
+      accessToken: "token-signup",
+      identityId: "id-signup",
+      sessionId: "session-signup",
+    }));
+    vi.mocked(useSignUp).mockReturnValue({ mutateAsync } as never);
+    const { signUpWithOtp } = useSignUpWithOtp();
+    vi.useFakeTimers();
+    try {
+      const pending = signUpWithOtp({
+        email: values.email,
+        password: values.password,
+        verificationToken: "verification-1",
+      });
+      await vi.advanceTimersByTimeAsync(AUTH_LOCK_WAIT_TIMEOUT_MS);
+      await expect(pending).resolves.toEqual({
+        ok: false,
+        code: "auth.networkError",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(mutateAsync).not.toHaveBeenCalled();
+    expect(getAccessToken()).toBe("token-existing");
     vi.unstubAllGlobals();
   });
 });

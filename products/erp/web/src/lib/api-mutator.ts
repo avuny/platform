@@ -29,7 +29,8 @@ import {
 // access token. Serialized across tabs (auth plan section 4.3):
 // same-tab single-flight is the kit mutator; the refresh lock
 // stops two tabs presenting the same refresh cookie
-// simultaneously (Web Locks, with a lease fallback).
+// simultaneously (Web Locks, fail-closed without it:
+// refresh-lock.ts).
 //
 // Outcome classification (gate 8205178719 findings 1+7; gate
 // 8210527481 finding 1): a canonical refresh 401 confirms the
@@ -69,8 +70,9 @@ export const refreshWebSession = (
     undefined,
     { waitTimeoutMs: REFRESH_LOCK_WAIT_TIMEOUT_MS },
   ).catch(
-    // Lock wait timeout / storage failure: infrastructure, not
-    // proof the credential is invalid.
+    // Lock unavailable / wait timeout: infrastructure, not
+    // proof the credential is invalid; the refresh request
+    // never ran.
     (): SessionRefreshOutcome => "transient",
   );
 

@@ -6,7 +6,10 @@ import {
   useSignUp,
   useVerifyOtp,
 } from "../../api/index.js";
-import { withRefreshLock } from "../../lib/refresh-lock.js";
+import {
+  RefreshLockError,
+  withRefreshLock,
+} from "../../lib/refresh-lock.js";
 import {
   assertGenerationPublishable,
   replaceSession,
@@ -50,6 +53,20 @@ const hostKeyByServerCode: Record<string, string> = {
 /** Server code -> host i18n key; unknown codes use the fallback. */
 export const hostAuthErrorKey = (error: unknown, fallback: string): string =>
   hostKeyByServerCode[parseApiError(error).code] ?? fallback;
+
+/**
+ * Bound on waiting for the cross-tab cookie-writer lock during
+ * sign-in/sign-up: a stalled holder in another tab must not
+ * queue a credential request unbounded. On expiry — and when
+ * Web Locks is unavailable at all — the request never reaches
+ * the server, so the failure maps to the retryable
+ * `auth.networkError` key and the existing session is left
+ * untouched (never expired).
+ */
+export const AUTH_LOCK_WAIT_TIMEOUT_MS = 15_000;
+
+const isRefreshLockError = (error: unknown): error is RefreshLockError =>
+  error instanceof RefreshLockError;
 
 /**
  * The fetch mutator returns the unwrapped body; generated types wrap
@@ -109,7 +126,7 @@ export const signIn = async (
         replaceSession(resultBody.accessToken);
       }
       return result;
-    });
+    }, undefined, { waitTimeoutMs: AUTH_LOCK_WAIT_TIMEOUT_MS });
     // The fetch mutator returns the unwrapped body; the generated
     // type wraps it as { data, status }. Accept the mutator shape
     // first, fall back to the generated wrapper.
@@ -121,6 +138,12 @@ export const signIn = async (
     }
     return { ok: true };
   } catch (error) {
+    // Lock unavailable / acquisition timeout: the credential
+    // request never ran, so this is retryable and the current
+    // session (if any) is preserved, not expired.
+    if (isRefreshLockError(error)) {
+      return { ok: false, code: "auth.networkError" };
+    }
     const apiError = parseApiError(error);
     const fieldErrors: Partial<Record<keyof SignInValues, string>> = {};
     for (const wireField of Object.keys(apiError.fieldErrors ?? {})) {
@@ -242,7 +265,7 @@ export const useSignUpWithOtp = () => {
             replaceSession(resultBody.accessToken);
           }
           return result;
-        });
+        }, undefined, { waitTimeoutMs: AUTH_LOCK_WAIT_TIMEOUT_MS });
         const body = unwrapBody<{
           accessToken?: unknown;
           identityId?: unknown;
@@ -261,6 +284,11 @@ export const useSignUpWithOtp = () => {
           sessionId: body.sessionId,
         };
       } catch (error) {
+        // Same lock contract as sign-in: retryable, session
+        // preserved, request never reached the server.
+        if (isRefreshLockError(error)) {
+          return { ok: false, code: "auth.networkError" };
+        }
         return { ok: false, code: hostAuthErrorKey(error, "auth.signUpFailed") };
       }
     },

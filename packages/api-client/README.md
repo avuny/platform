@@ -34,11 +34,18 @@ Mutator host options (`createFetchMutator`, `./mutator`):
   non-replayable bodies. It resolves a `SessionRefreshOutcome`:
   `"refreshed"` (fresh token readable via `getAccessToken`; the
   original request replays exactly once), `"expired"` (refresh
-  credential confirmed invalid, e.g. canonical refresh 401; the
-  session expires), or `"transient"` (5xx/403/network/timeout;
-  the local session is preserved, nothing replays, and callers
-  receive a retryable `NETWORK_ERROR` instead of the original
-  401). Legacy booleans still work (`true` = refreshed,
+  credential confirmed invalid, e.g. canonical refresh 401, or
+  a refresh 403 whose structured code is a definitive
+  revocation such as `ACCOUNT_SUSPENDED` — the server has
+  already revoked the session before answering it; the session
+  expires), or `"transient"` (5xx/network/timeout, and a
+  refresh 403 that is a security refusal rather than a
+  revocation — e.g. the Origin/CSRF check, which carries
+  `INVALID_CREDENTIALS`; the local session is preserved,
+  nothing replays, and callers receive a retryable
+  `NETWORK_ERROR` instead of the original 401). Classify a
+  refresh 403 by its structured error code only, never by
+  status alone or message text. Legacy booleans still work (`true` = refreshed,
   `false` = expired); a thrown error counts as transient. Hosts
   should bound the refresh fetch with a timeout and classify
   timeout as transient.
