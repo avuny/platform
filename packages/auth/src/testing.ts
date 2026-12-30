@@ -267,6 +267,29 @@ export function createMemoryAuthStore(deps: {
       identifiers.splice(index, 1);
       return "removed";
     },
+    // S3: the in-memory twin of the guarded add. Synchronous, so the duplicate
+    // check and the insert cannot interleave; the drizzle twin gets the same
+    // guarantee from the partial unique index instead.
+    async addIdentifierGuarded({ identityId, type, valueNormalised, event, proof, now }) {
+      const clash = identifiers.find(
+        (i) => i.type === type && i.valueNormalised === valueNormalised,
+      );
+      // A refusal that changes nothing must not spend the proof.
+      if (clash) return { outcome: "duplicate" };
+      if (!consumeProof(proof, now)) return { outcome: "proof_invalid" };
+      audit.push(event);
+      const id = randomUUID();
+      identifiers.push({
+        id,
+        identityId,
+        type,
+        valueNormalised,
+        isPrimary: false,
+        // Conservative default awaiting Khaled's ruling (issue #12 decision 2).
+        verifiedAt: null,
+      });
+      return { outcome: "added", identifierId: id };
+    },
     // S3: the in-memory twin of the password change. Synchronous, so the
     // version check, the password write and the revocations cannot
     // interleave; the race proof lives in the drizzle suite.

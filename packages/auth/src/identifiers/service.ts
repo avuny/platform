@@ -1,6 +1,7 @@
 import { verifyProof } from "../crypto/otp.js";
 import { AuthErrorCode, fail, ok, type AuthResult } from "../errors.js";
 import type { AuthStore } from "../ports.js";
+import { classifyIdentifier } from "../rules.js";
 import { AuthAuditEvent } from "../types.js";
 import type { AuthService } from "../service.js";
 
@@ -43,6 +44,17 @@ export interface RemoveIdentifierInput {
   requestId?: string | null;
 }
 
+export interface AddIdentifierInput {
+  accessToken: string;
+  /** One raw value; the rules module classifies it, as sign-in and reset do. */
+  identifier: string;
+  /** The proof the caller earned from a REAUTHENTICATE challenge. */
+  reauthProof: string | null | undefined;
+  ip: string | null;
+  userAgent: string | null;
+  requestId?: string | null;
+}
+
 /** The id column is a uuid; anything else is not a row and not an error to crash on. */
 const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -54,6 +66,29 @@ export function createIdentifierService(deps: {
 }) {
   const now = deps.now ?? (() => new Date());
   const { store, auth, keys } = deps;
+
+  /**
+   * One answer for absent, expired, mistyped, wrong-purpose and wrong-identity
+   * proofs: the caller either holds a fresh proof for this identity in this
+   * session or the action does not happen. Removing a sign-in method and
+   * adding one ask the same question, so they ask it here once.
+   */
+  function verifyReauthProof(
+    reauthProof: string | null | undefined,
+    caller: { identityId: string; sessionId: string },
+    at: Date,
+  ) {
+    const proof = reauthProof
+      ? verifyProof(keys.proofSecret, reauthProof, at)
+      : null;
+    if (
+      !proof || proof.purpose !== "REAUTHENTICATE" ||
+      proof.sub !== caller.identityId || proof.sid !== caller.sessionId
+    ) {
+      return null;
+    }
+    return proof;
+  }
 
   async function removeIdentifier(
     input: RemoveIdentifierInput,
@@ -71,18 +106,8 @@ export function createIdentifierService(deps: {
     if (!UUID_SHAPE.test(input.identifierId)) return fail(AuthErrorCode.VALIDATION_ERROR);
 
     const at = now();
-    const proof = input.reauthProof
-      ? verifyProof(keys.proofSecret, input.reauthProof, at)
-      : null;
-    // One answer for absent, expired, mistyped, wrong-purpose and
-    // wrong-identity proofs: the caller either holds a fresh proof for this
-    // identity in this session or the action does not happen.
-    if (
-      !proof || proof.purpose !== "REAUTHENTICATE" ||
-      proof.sub !== caller.data.identityId || proof.sid !== caller.data.sessionId
-    ) {
-      return fail(AuthErrorCode.VERIFICATION_TOKEN_INVALID);
-    }
+    const proof = verifyReauthProof(input.reauthProof, caller.data, at);
+    if (!proof) return fail(AuthErrorCode.VERIFICATION_TOKEN_INVALID);
 
     const outcome = await store.removeIdentifierGuarded({
       identityId: caller.data.identityId,
@@ -113,6 +138,65 @@ export function createIdentifierService(deps: {
     return ok({ removed: true });
   }
 
-  return { removeIdentifier };
+  // S3 criterion "sensitive actions refused without fresh re-auth", applied
+  // to the other direction (issue #12): adding a sign-in method is as
+  // sensitive as removing one - it is how a caller who already holds a session
+  // keeps it - so it takes the same REAUTHENTICATE proof, bound to this
+  // identity and to this session.
+  //
+  // Conservative defaults awaiting Khaled's ruling (board 8236068698, decision
+  // 2 escalated): (1) a fresh re-auth proof is required; (2) the identifier is
+  // stored unverified and can neither sign in nor reset until it is verified;
+  // (3) a value somebody already holds is refused as a validation error rather
+  // than reported as success. Each is the stricter, reversible direction, and a
+  // ruling can loosen any of them in one line.
+  async function addIdentifier(
+    input: AddIdentifierInput,
+  ): Promise<AuthResult<{ id: string; type: string; verified: false }>> {
+    const caller = await auth.requireAuth(input.accessToken);
+    if (!caller.ok) return caller;
+
+    // Refused before the proof is spent: the add path must not accept a value
+    // sign-in would refuse, and a refusal changes nothing.
+    const classified = classifyIdentifier(input.identifier);
+    if (!classified) return fail(AuthErrorCode.VALIDATION_ERROR);
+
+    const at = now();
+    const proof = verifyReauthProof(input.reauthProof, caller.data, at);
+    if (!proof) return fail(AuthErrorCode.VERIFICATION_TOKEN_INVALID);
+
+    const outcome = await store.addIdentifierGuarded({
+      identityId: caller.data.identityId,
+      type: classified.type,
+      valueNormalised: classified.valueNormalised,
+      proof: {
+        challengeId: proof.jti,
+        purpose: "REAUTHENTICATE",
+        identifierHmac: proof.identifier,
+      },
+      now: at,
+      event: {
+        eventType: AuthAuditEvent.IDENTIFIER_ADDED,
+        outcome: "success",
+        subjectIdentityId: caller.data.identityId,
+        ipAddress: input.ip,
+        userAgent: input.userAgent,
+        requestId: input.requestId ?? null,
+        keyVersion: keys.keyVersion,
+      },
+    });
+    if (outcome.outcome === "duplicate") return fail(AuthErrorCode.VALIDATION_ERROR);
+    // Already spent: the same answer as a forged proof.
+    if (outcome.outcome === "proof_invalid") {
+      return fail(AuthErrorCode.VERIFICATION_TOKEN_INVALID);
+    }
+    return ok({
+      id: outcome.identifierId,
+      type: classified.type,
+      verified: false as const,
+    });
+  }
+
+  return { removeIdentifier, addIdentifier };
 }
 export type IdentifierService = ReturnType<typeof createIdentifierService>;

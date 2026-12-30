@@ -222,3 +222,29 @@ export const removeIdentifierResponseSchema = z.object({
   removed: z.literal(true),
 });
 export type RemoveIdentifierResponse = z.infer<typeof removeIdentifierResponseSchema>;
+
+// S3 identifier add (issue #12). Same shape as removal: the fresh
+// re-authentication proof travels in a header, so a credential never sits in a
+// body a proxy or an access log records. The identifier is one raw string and
+// the rules module classifies it, exactly as sign-up, sign-in and reset do, so
+// the add path cannot accept a value those paths would refuse.
+export const addIdentifierRequestSchema = z.object({
+  identifier: z.string().min(1),
+});
+export type AddIdentifierRequest = z.infer<typeof addIdentifierRequestSchema>;
+
+export const addIdentifierHeadersSchema = z.object({
+  "x-reauth-proof": z.string().min(1),
+});
+export type AddIdentifierHeaders = z.infer<typeof addIdentifierHeadersSchema>;
+
+// Conservative default awaiting Khaled's ruling (issue #12 decision 2): a new
+// identifier is stored unverified and cannot sign in or reset until it is
+// verified, so the response says `verified: false` rather than implying the
+// method already works. A ruling can loosen this in one line.
+export const addIdentifierResponseSchema = z.object({
+  id: z.string(),
+  type: z.string(),
+  verified: z.literal(false),
+});
+export type AddIdentifierResponse = z.infer<typeof addIdentifierResponseSchema>;

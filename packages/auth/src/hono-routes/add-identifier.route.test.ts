@@ -1,0 +1,239 @@
+import { describe, expect, it } from "vitest";
+import { hashPassword } from "../crypto/password.js";
+import { createIdentifierService, type IdentifierKeys } from "../identifiers/service.js";
+import { createIssuanceService } from "../issuance/service.js";
+import { createOtpService, type OtpKeys } from "../otp/service.js";
+import { createMemoryDelivery, createMemoryOtpStore } from "../otp/testing.js";
+import { createResetService } from "../reset/service.js";
+import { createAuthService } from "../service.js";
+import { createMemoryAuthStore } from "../testing.js";
+import { createAccountRoutes } from "../hono.js";
+
+// The HTTP surface of POST /auth/identifiers: the same two credentials the
+// removal route takes (a bearer token for who is calling, a re-authentication
+// proof for how recently they proved it), the session binding that makes a
+// proof from one device useless on another, and the three conservative
+// defaults awaiting Khaled's ruling (board 8236068698) - the proof is
+// required, the row lands unverified and cannot sign in, and a value somebody
+// already holds is refused rather than reported as success.
+
+const keys: IdentifierKeys & OtpKeys & { accessTokenKey: string; accessTokenKid: string } = {
+  otpSecret: "test-otp-secret",
+  keyVersion: 1,
+  proofSecret: "test-proof-secret",
+  proofKid: "p1",
+  identifierHmacKey: "test-hmac-key",
+  accessTokenKey: "test-signing-key",
+  accessTokenKid: "k1",
+};
+
+const primary = "add-route@example.com";
+const secondary = "add-route-secondary@example.com";
+const fresh = "add-route-fresh@example.com";
+const password = "correct-horse-9";
+const origin = "https://erp.example.com";
+const ip = "203.0.113.23";
+
+async function setup() {
+  const otpMem = createMemoryOtpStore();
+  const mem = createMemoryAuthStore({ challenges: otpMem.challenges });
+  mem.seedIdentity({
+    identifier: {
+      type: "email", valueNormalised: primary, isPrimary: true, verifiedAt: new Date(),
+    },
+    extraIdentifiers: [
+      { type: "email", valueNormalised: secondary, isPrimary: false, verifiedAt: new Date() },
+    ],
+    passwordHash: await hashPassword(password),
+  });
+  const sink = createMemoryDelivery();
+  const pending: Array<() => Promise<void>> = [];
+  const clock = { at: new Date("2026-12-29T20:10:00Z") };
+  const now = () => clock.at;
+  const otp = createOtpService({ store: otpMem.store, keys, now });
+  const auth = createAuthService({ store: mem.store, keys, now });
+  const reset = createResetService({ store: mem.store, keys, now });
+  const identifiers = createIdentifierService({ store: mem.store, auth, keys, now });
+  const issuance = createIssuanceService({
+    otp, auth, store: mem.store, delivery: sink.delivery,
+    schedule: (task) => { pending.push(task); },
+  });
+  const app = createAccountRoutes(reset, identifiers, issuance, {
+    allowedOrigins: [origin],
+  });
+
+  async function signIn(platform: "web" | "mobile" = "web") {
+    const result = await auth.signIn({
+      identifier: primary, password, platform, ip: null, userAgent: null,
+    });
+    if (!result.ok) throw new Error(`sign-in failed: ${result.error}`);
+    return result.data;
+  }
+
+  async function reauthProof(sessionId: string, identityId: string) {
+    const issued = await otp.issue({
+      purpose: "REAUTHENTICATE", identifier: primary, identityId, sessionId,
+      ip, userAgent: "test",
+    });
+    if (!issued.ok) throw new Error(issued.error);
+    const verified = await otp.verify({
+      challengeId: issued.data.challengeId, code: issued.data.code, ip, userAgent: "test",
+    });
+    if (!verified.ok) throw new Error(verified.error);
+    return verified.data.verificationToken;
+  }
+
+  return { mem, auth, app, signIn, reauthProof };
+}
+
+type Setup = Awaited<ReturnType<typeof setup>>;
+
+function add(
+  app: Setup["app"],
+  identifier: string,
+  headers: Record<string, string>,
+) {
+  return app.request("/auth/identifiers", {
+    method: "POST",
+    headers: { "content-type": "application/json", ...headers },
+    body: JSON.stringify({ identifier }),
+  });
+}
+
+describe("POST /auth/identifiers", () => {
+  it("adds a sign-in method behind a fresh re-auth proof, stored unverified", async () => {
+    const { app, signIn, reauthProof, mem } = await setup();
+    const session = await signIn();
+    const res = await add(app, fresh, {
+      origin,
+      authorization: `Bearer ${session.accessToken}`,
+      "x-reauth-proof": await reauthProof(session.sessionId, session.identityId),
+    });
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as { id: string; type: string; verified: boolean };
+    expect(body.type).toBe("email");
+    // Default 2, awaiting Khaled's ruling: the row is not a sign-in method yet.
+    expect(body.verified).toBe(false);
+    const stored = await mem.store.findIdentifier("email", fresh);
+    expect(stored?.identifier.identityId).toBe(session.identityId);
+    expect(stored?.identifier.verifiedAt).toBeNull();
+    expect(stored?.identifier.isPrimary).toBe(false);
+  });
+
+  it("does not let the new identifier sign in before it is verified", async () => {
+    const { app, auth, signIn, reauthProof } = await setup();
+    const session = await signIn();
+    const res = await add(app, fresh, {
+      origin,
+      authorization: `Bearer ${session.accessToken}`,
+      "x-reauth-proof": await reauthProof(session.sessionId, session.identityId),
+    });
+    expect(res.status).toBe(201);
+    // The whole point of storing it unverified: holding the password is not
+    // enough to sign in through a method that was never proved.
+    const attempt = await auth.signIn({
+      identifier: fresh, password, platform: "web", ip: null, userAgent: null,
+    });
+    expect(attempt.ok).toBe(false);
+    if (!attempt.ok) expect(attempt.error).toBe("INVALID_CREDENTIALS");
+  });
+
+  it("refuses without a bearer token", async () => {
+    const { app, signIn, reauthProof } = await setup();
+    const session = await signIn();
+    const res = await add(app, fresh, {
+      origin,
+      "x-reauth-proof": await reauthProof(session.sessionId, session.identityId),
+    });
+    expect(res.status).toBe(401);
+    expect(((await res.json()) as { error: string }).error).toBe("UNAUTHENTICATED");
+  });
+
+  it("answers 400 without a proof", async () => {
+    const { app, signIn } = await setup();
+    const session = await signIn();
+    const res = await add(app, fresh, {
+      origin,
+      authorization: `Bearer ${session.accessToken}`,
+    });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toBe(
+      "VERIFICATION_TOKEN_INVALID",
+    );
+  });
+
+  it("refuses a proof minted for another session", async () => {
+    const { app, signIn, reauthProof } = await setup();
+    const session = await signIn();
+    const other = await signIn("mobile");
+    const res = await add(app, fresh, {
+      origin,
+      authorization: `Bearer ${session.accessToken}`,
+      "x-reauth-proof": await reauthProof(other.sessionId, other.identityId),
+    });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toBe(
+      "VERIFICATION_TOKEN_INVALID",
+    );
+  });
+
+  it("spends the proof: one proof adds one identifier", async () => {
+    const { app, signIn, reauthProof } = await setup();
+    const session = await signIn();
+    const proof = await reauthProof(session.sessionId, session.identityId);
+    const first = await add(app, fresh, {
+      origin, authorization: `Bearer ${session.accessToken}`, "x-reauth-proof": proof,
+    });
+    expect(first.status).toBe(201);
+    const second = await add(app, "add-route-second-fresh@example.com", {
+      origin, authorization: `Bearer ${session.accessToken}`, "x-reauth-proof": proof,
+    });
+    expect(second.status).toBe(400);
+    expect(((await second.json()) as { error: string }).error).toBe(
+      "VERIFICATION_TOKEN_INVALID",
+    );
+  });
+
+  it("refuses a value somebody already holds, and leaves the proof usable", async () => {
+    const { app, signIn, reauthProof } = await setup();
+    const session = await signIn();
+    const proof = await reauthProof(session.sessionId, session.identityId);
+    const duplicate = await add(app, secondary, {
+      origin, authorization: `Bearer ${session.accessToken}`, "x-reauth-proof": proof,
+    });
+    expect(duplicate.status).toBe(422);
+    expect(((await duplicate.json()) as { error: string }).error).toBe("VALIDATION_ERROR");
+    // Default 3: a refusal that changes nothing must not burn the proof, or a
+    // caller loses the whole flow to a typo'd address.
+    const retry = await add(app, fresh, {
+      origin, authorization: `Bearer ${session.accessToken}`, "x-reauth-proof": proof,
+    });
+    expect(retry.status).toBe(201);
+  });
+
+  it("refuses a malformed identifier before spending the proof", async () => {
+    const { app, signIn, reauthProof } = await setup();
+    const session = await signIn();
+    const proof = await reauthProof(session.sessionId, session.identityId);
+    const malformed = await add(app, "not an identifier", {
+      origin, authorization: `Bearer ${session.accessToken}`, "x-reauth-proof": proof,
+    });
+    expect(malformed.status).toBe(422);
+    expect(((await malformed.json()) as { error: string }).error).toBe("VALIDATION_ERROR");
+    const retry = await add(app, fresh, {
+      origin, authorization: `Bearer ${session.accessToken}`, "x-reauth-proof": proof,
+    });
+    expect(retry.status).toBe(201);
+  });
+
+  it("refuses a request from an origin that is not allowed", async () => {
+    const { app, signIn, reauthProof } = await setup();
+    const session = await signIn();
+    const res = await add(app, fresh, {
+      origin: "https://evil.example.com",
+      authorization: `Bearer ${session.accessToken}`,
+      "x-reauth-proof": await reauthProof(session.sessionId, session.identityId),
+    });
+    expect(res.status).toBe(403);
+  });
+});

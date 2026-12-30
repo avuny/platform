@@ -515,6 +515,66 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
       }
     },
 
+    // S3 criterion: adding a sign-in method is a sensitive action, so the
+    // re-auth proof is spent in the same transaction as the insert, after the
+    // duplicate refusal and before the write - the ordering the guarded
+    // removal uses, so a refusal leaves the proof usable.
+    //
+    // The insert is the duplicate check. The partial unique index on
+    // (type, value_normalised) is what decides it, so two concurrent adds of
+    // one value cannot both land, and "on conflict do nothing" turns the
+    // loser into "duplicate" instead of a raw unique violation surfacing as a
+    // 500. The index is partial on tombstoned_until, so an erased
+    // identifier's value is claimable again.
+    //
+    // The row is inserted unverified and never primary: conservative default
+    // awaiting Khaled's ruling (issue #12 decision 2). Nothing can sign in or
+    // reset through it until a verify step sets verified_at.
+    async addIdentifierGuarded({ identityId, type, valueNormalised, event, proof, now }) {
+      try {
+        return await db.transaction(async (tx) => {
+          await tx.execute(sql`
+            select pg_advisory_xact_lock(hashtextextended(${"identifier:" + identityId}, 0))`);
+          const clash = await tx.execute(sql`
+            select id from auth_identity_identifiers
+            where type = ${type} and value_normalised = ${valueNormalised}
+              and tombstoned_until is null limit 1`);
+          if (clash.rows.length > 0) return { outcome: "duplicate" as const };
+          // Plan 4.4: one re-auth proof authorises one sensitive action. Spent
+          // in one statement, so two concurrent adds holding the same proof
+          // cannot both consume it.
+          const consumed = await tx.execute(sql`
+            update auth_otp_challenges set consumed_at = ${now.toISOString()}
+            where id = ${proof.challengeId}
+              and verified_at is not null and consumed_at is null
+              and purpose = ${proof.purpose}
+              and identifier_hmac = ${proof.identifierHmac}
+            returning id`);
+          if (consumed.rows.length === 0) throw new Refused("proof_invalid");
+          const inserted = await tx.execute(sql`
+            insert into auth_identity_identifiers
+              (identity_id, type, value_normalised, is_primary, verified_at, created_at)
+            values (${identityId}, ${type}, ${valueNormalised}, false, null, ${now.toISOString()})
+            on conflict do nothing
+            returning id`);
+          if (inserted.rows.length === 0) throw new Refused("duplicate");
+          await writeAudit(tx as never, event);
+          return {
+            outcome: "added" as const,
+            identifierId: String((inserted.rows[0] as Row).id),
+          };
+        });
+      } catch (error) {
+        if (
+          error instanceof Refused &&
+          (error.outcome === "duplicate" || error.outcome === "proof_invalid")
+        ) {
+          return { outcome: error.outcome };
+        }
+        throw error;
+      }
+    },
+
     // S3 criterion 1: the password write and the revocation of every
     // other session are one transaction, and the whole thing is
     // conditional on the security version the caller was authorised
@@ -900,7 +960,7 @@ class DuplicateIdentifier extends Error {}
  * database untouched, and the caller maps the sentinel to its outcome.
  */
 class Refused extends Error {
-  constructor(readonly outcome: "version_conflict" | "proof_invalid" | "missing") {
+  constructor(readonly outcome: "version_conflict" | "proof_invalid" | "missing" | "duplicate") {
     super(outcome);
   }
 }
