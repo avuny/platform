@@ -45,6 +45,7 @@
     "@types/pg": "catalog:",
     "eslint": "catalog:",
     "typescript": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "wrangler": "^4.177.0"
   }
 }
