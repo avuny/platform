@@ -28,7 +28,13 @@
 // External factories are listed with their mount point only; the
 // mount point must be the root (delegated: the factory carries its
 // own prefix, unscanned) or inside the owning module's prefix —
-// anything else is refused, there is no override syntax yet.
+// anything else is refused, there is no override syntax yet. Local
+// routes likewise must sit inside their owning module's prefix
+// (§4.3): an out-of-prefix local route refuses, it is never
+// inventoried as owned. Mount syntax the scanner cannot prove —
+// optional chaining, computed members, aliases, comment-separated
+// or Unicode-escaped identifiers — refuses fail-closed instead of
+// being silently omitted from the inventory.
 // --check additionally exits 1 when the plan drifts from the
 // registry (§4.3 drift failure); plain plan mode exits 0.
 //
@@ -178,7 +184,19 @@ function maskNonCode(source) {
         depth -= 1;
         if (depth === 0) {
           const inner = chars.slice(start + 2, j).join("");
-          if (DECLARATION.test(maskNonCode(inner))) {
+          const innerMasked = maskNonCode(inner);
+          refuseEscapedDeclaration(innerMasked, "template interpolation", [
+            "app",
+            "route",
+            "createRoute",
+            "export",
+            "moduleMounts",
+          ]);
+          if (
+            DECLARATION.test(innerMasked) ||
+            /\[\s*(["'`])route\1\s*\]/.test(inner) ||
+            /(?<![\p{ID_Continue}$#.])route\s*(?:\(|\.)/u.test(innerMasked)
+          ) {
             refuse(
               "unparseable source refused: declaration-shaped template interpolation " +
                 "cannot be inventoried statically",
@@ -550,9 +568,92 @@ function checkRoutePath(path, label) {
   }
 }
 
-function parseRoutes(source, label) {
+/**
+ * A Unicode-escaped identifier (`\u0061pp`, `app.\u0072oute`) is
+ * the same identifier to the runtime but invisible to the plain
+ * declaration scans, so a mount spelled that way would be silently
+ * omitted. Masked source has strings/comments/regexes blanked, so
+ * a remaining `\u` escape is identifier spelling: decode escapes
+ * and refuse when decoding creates a declaration keyword the plain
+ * scan did not see. Escapes forming no keyword stay harmless.
+ */
+function refuseEscapedDeclaration(masked, label, keywords) {
+  // Any surviving backslash in masked code is identifier spelling
+  // (strings/comments/regexes are blanked): refuse outright, so
+  // escaped duplicate keys and unlisted keywords cannot slip past.
+  if (masked.includes("\\")) {
+    refuse(
+      `unparseable source refused: ${label} uses a Unicode-escaped identifier, ` +
+        "which cannot be inventoried statically",
+    );
+  }
+  if (!masked.includes("\\u")) return;
+  const decoded = masked.replace(
+    /\\u\{([0-9a-fA-F]+)\}|\\u([0-9a-fA-F]{4})/g,
+    (_, braced, plain) => {
+      const code = Number.parseInt(braced ?? plain, 16);
+      return code <= 0x10ffff ? String.fromCodePoint(code) : "�";
+    },
+  );
+  for (const keyword of keywords) {
+    const pattern = new RegExp(`(?<![\\p{ID_Continue}$#])${keyword}(?![\\p{ID_Continue}$])`, "gu");
+    const seen = [...masked.matchAll(pattern)].length;
+    const actual = [...decoded.matchAll(pattern)].length;
+    if (actual > seen) {
+      refuse(
+        `unparseable source refused: ${label} spells ${keyword} with a ` +
+          "Unicode-escaped identifier, which cannot be inventoried statically",
+      );
+    }
+  }
+}
+
+function parseRoutes(source, label, moduleName) {
   const masked = maskNonCode(source);
-  const starts = [...masked.matchAll(/\bcreateRoute\s*\(/g)].map((m) => m.index);
+  refuseEscapedDeclaration(masked, label, ["createRoute", "route"]);
+  // Mounts belong in hono-routes/index.ts, the one file the
+  // external-mount scan inventories; a `.route` mount spelled in a
+  // route file would be invisible to the plan.
+  if (/\.\s*route(?![\p{ID_Continue}$])/u.test(masked)) {
+    refuse(
+      `unparseable external mount refused: ${label} references .route ` +
+        "in a route file, where a mount cannot be inventoried",
+    );
+  }
+  if (/\bReflect\s*\.|\beval\s*\(|\bimport\s*\(/.test(masked)) {
+    refuse(
+      `unparseable source refused: ${label} uses Reflect/eval/dynamic import, ` +
+        "so a route cannot be proven absent",
+    );
+  }
+  const starts = [
+    ...masked.matchAll(
+      /(?<![\p{ID_Continue}$#.])createRoute(?![\p{ID_Continue}$])\s*\(/gu,
+    ),
+  ].map((m) => m.index);
+  // Every createRoute token must be the named import or a canonical
+  // call: an alias (`createRoute as cr`, `const cr = createRoute`),
+  // optional call or member call could declare an unscanned route.
+  for (const token of masked.matchAll(
+    /(?<![\p{ID_Continue}$])createRoute(?![\p{ID_Continue}$])/gu,
+  )) {
+    const before = masked.slice(Math.max(0, token.index - 200), token.index);
+    const after = masked.slice(token.index + "createRoute".length);
+    const inImport =
+      /\bimport\b[^;{}]*\{[^}]*$/.test(before) && !/\bas\s*$/.test(before);
+    const canonicalCall = /^\s*\(/.test(after) && !/[.#]\s*$/.test(before);
+    if (!inImport && !canonicalCall) {
+      refuse(
+        `unparseable route identity refused: ${label} references createRoute ` +
+          "outside its named import and canonical calls",
+      );
+    }
+    if (inImport && /^\s+as\b/.test(after)) {
+      refuse(
+        `unparseable route identity refused: ${label} aliases the createRoute import`,
+      );
+    }
+  }
   if (starts.length === 0) {
     refuse(`unparseable route identity refused: ${label} declares no createRoute`);
   }
@@ -560,6 +661,13 @@ function parseRoutes(source, label) {
     const open = masked.indexOf("{", start);
     if (open === -1) {
       refuse(`unparseable route identity refused: ${label} createRoute #${i + 1}`);
+    }
+    const paren = masked.indexOf("(", start);
+    if (masked.slice(paren + 1, open).trim() !== "") {
+      refuse(
+        `unparseable route identity refused: ${label} createRoute #${i + 1} ` +
+          "does not take one inline object literal",
+      );
     }
     const [from, to] = balancedSlice(masked, open, label);
     const objectMasked = masked.slice(from, to);
@@ -571,6 +679,25 @@ function parseRoutes(source, label) {
       );
     }
     const field = (name) => {
+      const tokens = [
+        ...objectMasked.matchAll(
+          new RegExp(`(?<![\\p{ID_Continue}$])${name}(?![\\p{ID_Continue}$])`, "gu"),
+        ),
+      ];
+      if (tokens.length !== 1) {
+        refuse(
+          `unparseable route identity refused: ${label} createRoute #${i + 1} ` +
+            `mentions ${name} ${tokens.length} times, so its identity is not statically provable`,
+        );
+      }
+      if (
+        new RegExp(`\\[\\s*(["'\`])${name}\\1\\s*\\]\\s*:`).test(object)
+      ) {
+        refuse(
+          `unparseable route identity refused: ${label} createRoute #${i + 1} ` +
+            `uses a computed ${name} key`,
+        );
+      }
       const keys = [...objectMasked.matchAll(new RegExp(`\\b${name}\\s*:`, "g"))];
       if (keys.length !== 1) {
         refuse(
@@ -599,6 +726,12 @@ function parseRoutes(source, label) {
       refuse(`route method refused: ${label} method ${JSON.stringify(method)}`);
     }
     checkRoutePath(path, label);
+    if (path !== `/${moduleName}` && !path.startsWith(`/${moduleName}/`)) {
+      refuse(
+        `route ownership refused: ${label} declares ${method} ${JSON.stringify(path)} ` +
+          `outside the ${moduleName} owned prefix and no override reason is recorded`,
+      );
+    }
     if (!/^[a-z][a-zA-Z0-9]*$/.test(operationId)) {
       refuse(
         `operationId refused: ${label} operationId ${JSON.stringify(operationId)} ` +
@@ -611,6 +744,24 @@ function parseRoutes(source, label) {
 
 function parseMountExport(source, label) {
   const clean = maskNonCode(source);
+  refuseEscapedDeclaration(clean, label, ["export"]);
+  if (/\bexport\s+default\b/.test(clean) || /\bexport\s*\*/.test(clean)) {
+    refuse(
+      `unparseable mount export refused: ${label} uses a default or star export, ` +
+        "so a second mount cannot be proven absent",
+    );
+  }
+  for (const reExport of source.matchAll(
+    /\bexport\s+(type\s+)?\{[^}]*\}\s*from\s*"([^"]*)"/g,
+  )) {
+    if (clean[reExport.index] !== "e") continue;
+    if (!reExport[1] && !/^\.\/hono-routes(\/index)?(\.js)?$/.test(reExport[2])) {
+      refuse(
+        `unparseable mount export refused: ${label} re-exports values from ` +
+          `${JSON.stringify(reExport[2])}, outside the scanned hono-routes index`,
+      );
+    }
+  }
   const exported = new Set();
   for (const match of clean.matchAll(/\bexport\s*\{([^}]*)\}/g)) {
     for (const part of match[1].split(",")) {
@@ -634,7 +785,151 @@ function parseMountExport(source, label) {
 
 function parseExternalMounts(source, label, moduleName) {
   const masked = maskNonCode(source);
-  const calls = [...masked.matchAll(/\b([A-Za-z_$][\w$]*)\.route\s*\(/g)];
+  refuseEscapedDeclaration(masked, label, ["app", "route"]);
+  if (
+    /(?<![\p{ID_Continue}$#.])app\s*(?:\?\s*)?\.\s*(?:get|post|put|patch|delete|head|options|all|use|on|basePath|openapi)(?![\p{ID_Continue}$])/u.test(
+      masked,
+    ) ||
+    /(?<![\p{ID_Continue}$])createRoute(?![\p{ID_Continue}$])/u.test(masked) ||
+    /\bReflect\s*\.|\beval\s*\(|\bimport\s*\(/.test(masked)
+  ) {
+    refuse(
+      `unparseable external mount refused: ${label} registers routes outside ` +
+        "canonical app.route factory mounts, so a mount cannot be proven absent",
+    );
+  }
+  // Detection is wider than the canonical form it inventories:
+  // whitespace/comment separation (comments mask to spaces),
+  // optional chaining (`app?.route(`, `app.route?.(`) and any
+  // receiver are all detected, then refused below unless the
+  // source is exactly the canonical app.route("...", factory()
+  // shape (whitespace separation alone still inventories). A mount
+  // spelled any other way refuses; it is never silently omitted.
+  const calls = [
+    ...masked.matchAll(
+      /(?<![\p{ID_Continue}$#.])((?:[\p{ID_Start}$_][\p{ID_Continue}$\u200C\u200D]*))\s*(?:\?\s*)?\.\s*route(?![\p{ID_Continue}$])\s*(?:\?\s*\.\s*)?\(/gu,
+    ),
+  ];
+  // A `.route` reference that is not one of those calls — an alias
+  // (`const r = app.route`), `.call`/`.bind`, Reflect — could mount
+  // invisibly, so it refuses rather than passing uninventoried.
+  const routeRefs = [...masked.matchAll(/\.\s*route(?![\p{ID_Continue}$])/gu)];
+  if (routeRefs.length > calls.length) {
+    refuse(
+      `unparseable external mount refused: ${label} references .route ` +
+        "outside a canonical app.route call, so a mount cannot be proven absent",
+    );
+  }
+  // Computed members: `app[...]` in any spelling, and any
+  // `["route"]` literal member (escapes decoded), can mount
+  // invisibly and refuse. The masked text proves the bracket is
+  // code, not string/comment content.
+  if (/(?<![\p{ID_Continue}$#.])app\s*(?:\?\s*\.\s*)?\[/u.test(masked)) {
+    refuse(
+      `unparseable external mount refused: ${label} uses a computed ` +
+        "member on app, so a mount cannot be proven absent",
+    );
+  }
+  const decodeLiteral = (raw) =>
+    raw
+      .replace(/\\u\{([0-9a-fA-F]+)\}/g, (_, h) =>
+        String.fromCodePoint(Number.parseInt(h, 16)),
+      )
+      .replace(/\\u([0-9a-fA-F]{4})/g, (_, h) =>
+        String.fromCharCode(Number.parseInt(h, 16)),
+      )
+      .replace(/\\x([0-9a-fA-F]{2})/g, (_, h) =>
+        String.fromCharCode(Number.parseInt(h, 16)),
+      )
+      .replace(/\\(.)/g, "$1");
+  for (let i = 0; i < masked.length; i += 1) {
+    if (masked[i] !== "[") continue;
+    // Parse a static string-literal member key at this bracket:
+    // one literal, or literals joined by +, escapes decoded.
+    let j = i + 1;
+    let key = "";
+    let staticKey = true;
+    const skipSpace = () => {
+      for (;;) {
+        while (j < source.length && /\s/.test(source[j])) j += 1;
+        if (source.startsWith("//", j)) {
+          while (j < source.length && source[j] !== "\n") j += 1;
+          continue;
+        }
+        if (source.startsWith("/*", j)) {
+          const end = source.indexOf("*/", j + 2);
+          j = end === -1 ? source.length : end + 2;
+          continue;
+        }
+        return;
+      }
+    };
+    for (;;) {
+      skipSpace();
+      const quote = source[j];
+      if (quote !== '"' && quote !== "'" && quote !== "`") {
+        staticKey = false;
+        break;
+      }
+      let raw = "";
+      j += 1;
+      while (j < source.length && source[j] !== quote) {
+        if (source[j] === "\\") {
+          raw += source.slice(j, j + 2);
+          j += 2;
+          continue;
+        }
+        raw += source[j];
+        j += 1;
+      }
+      if (j >= source.length) {
+        staticKey = false;
+        break;
+      }
+      j += 1; // closing quote
+      if (quote === "`" && raw.includes("${")) {
+        // Interpolated template key: refuse when its static parts
+        // could assemble "route" around the interpolation.
+        const parts = raw.split(/\$\{[^}]*\}/).map(decodeLiteral);
+        let rest = "route";
+        let couldBeRoute = parts.some((part) => part !== "");
+        for (const part of parts) {
+          const at = rest.indexOf(part);
+          if (part !== "" && at === -1) couldBeRoute = false;
+          else if (part !== "") rest = rest.slice(at + part.length);
+        }
+        if (couldBeRoute) {
+          refuse(
+            `unparseable external mount refused: ${label} uses a computed ` +
+              "template member that could spell route, so a mount cannot be proven absent",
+          );
+        }
+        staticKey = false;
+        break;
+      }
+      key += decodeLiteral(raw);
+      skipSpace();
+      if (source[j] === "+") {
+        j += 1;
+        continue;
+      }
+      break;
+    }
+    if (staticKey && source[j] === "]" && key === "route") {
+      refuse(
+        `unparseable external mount refused: ${label} uses a computed ` +
+          '["route"] member, so a mount cannot be proven absent',
+      );
+    }
+  }
+  // Destructuring the mount method off app (`const { route } = app`)
+  // leaves no `.route` reference to catch above.
+  if (/\{[^}]*\broute\b[^}]*\}\s*=\s*app(?![\p{ID_Continue}$])/u.test(masked)) {
+    refuse(
+      `unparseable external mount refused: ${label} destructures route ` +
+        "from app, so a mount cannot be proven absent",
+    );
+  }
   const mounts = [];
   for (const call of calls) {
     if (call[1] !== "app") {
@@ -645,7 +940,7 @@ function parseExternalMounts(source, label, moduleName) {
     }
     const match = source
       .slice(call.index)
-      .match(/^app\.route\(\s*"([^"]*)"\s*,\s*([A-Za-z_$][\w$]*)\s*\(/);
+      .match(/^app\s*\.\s*route\s*\(\s*"([^"]*)"\s*,\s*([A-Za-z_$][\w$]*)\s*\(/);
     if (!match) {
       refuse(
         `unparseable external mount refused: ${label} app.route call ` +
@@ -675,6 +970,18 @@ function parseExternalMounts(source, label, moduleName) {
 
 function parseRegistry(source, label) {
   const masked = maskNonCode(source);
+  refuseEscapedDeclaration(masked, label, ["moduleMounts"]);
+  const registryTokens = [
+    ...masked.matchAll(
+      /(?<![\p{ID_Continue}$])moduleMounts(?![\p{ID_Continue}$])/gu,
+    ),
+  ];
+  if (registryTokens.length !== 1) {
+    refuse(
+      `unparseable registry refused: ${label} mentions moduleMounts ` +
+        `${registryTokens.length} times, so registry mutation cannot be proven absent`,
+    );
+  }
   const decl = masked.match(/\bmoduleMounts\b[^=]*=/);
   if (!decl) {
     refuse(`unparseable registry refused: ${label} declares no moduleMounts array`);
@@ -840,6 +1147,18 @@ export function planRouteRegistry(apiRoot) {
       const routeEntries = readdirSync(routesDir, { withFileTypes: true });
       for (const entry of routeEntries) {
         if (
+          !entry.isDirectory() &&
+          entry.name !== "index.ts" &&
+          !entry.name.endsWith(".route.ts") &&
+          !entry.name.endsWith(".test.ts") &&
+          /\.(ts|tsx|js|jsx|mts|cts|mjs|cjs)$/.test(entry.name)
+        ) {
+          refuse(
+            `stray route tree entry refused: src/modules/${name}/hono-routes/${entry.name} ` +
+              "is code the inventory does not scan",
+          );
+        }
+        if (
           entry.isDirectory() ||
           (entry.isSymbolicLink() && !entry.name.endsWith(".route.ts"))
         ) {
@@ -864,7 +1183,13 @@ export function planRouteRegistry(apiRoot) {
         }
         foldedFiles.set(folded, file);
         const label = `src/modules/${name}/hono-routes/${file}`;
-        for (const route of parseRoutes(readContained(rootReal, join(routesDir, file), label), label)) {
+        if (!KEBAB.test(file.slice(0, -".route.ts".length))) {
+          refuse(
+            `route filename refused: ${label} is not a kebab-case ` +
+              "<verb-resource>.route.ts filename",
+          );
+        }
+        for (const route of parseRoutes(readContained(rootReal, join(routesDir, file), label), label, name)) {
           if (operationIds.has(route.operationId.toLowerCase())) {
             refuse(
               `duplicate operationId refused: ${route.operationId} in ` +

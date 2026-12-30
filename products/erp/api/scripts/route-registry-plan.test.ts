@@ -461,6 +461,137 @@ describe("route-registry plan (dry-run only)", () => {
         (src) => src.replace('app.route("/",', 'app.route("/admin",')),
       /ownership refused/,
     ],
+    // Gate 8206596165 cure proof: F-01 local prefix ownership,
+    // F-02 unsupported external-mount syntax refuses instead of
+    // being silently omitted, F-04 kebab route filenames.
+    [
+      "local route outside owned prefix",
+      (root) => mutate(root, "src/modules/auth/hono-routes/get-me.route.ts",
+        (src) => src.replace('path: "/auth/me"', 'path: "/admin/users"')),
+      /route ownership refused: .* outside the auth owned prefix/,
+    ],
+    [
+      "local route at root outside owned prefix",
+      (root) => mutate(root, "src/modules/auth/hono-routes/get-me.route.ts",
+        (src) => src.replace('path: "/auth/me"', 'path: "/"')),
+      /route ownership refused/,
+    ],
+    [
+      "local route sharing module name as segment prefix",
+      (root) => mutate(root, "src/modules/auth/hono-routes/get-me.route.ts",
+        (src) => src.replace('path: "/auth/me"', 'path: "/authx/me"')),
+      /route ownership refused/,
+    ],
+    [
+      "optional-chain external mount",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps))',
+          'app?.route("/admin", createAuthRoutes(deps))')),
+      /unparseable external mount/,
+    ],
+    [
+      "optional-call external mount",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps))',
+          'app.route?.("/admin", createAuthRoutes(deps))')),
+      /unparseable external mount/,
+    ],
+    [
+      "unicode-escaped app receiver",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps))',
+          '\\u0061pp.route("/admin", createAuthRoutes(deps))')),
+      /Unicode-escaped identifier/,
+    ],
+    [
+      "unicode-escaped route property",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps))',
+          'app.\\u0072oute("/admin", createAuthRoutes(deps))')),
+      /Unicode-escaped identifier/,
+    ],
+    [
+      "comment-separated external mount",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps))',
+          'app /*c*/ . /*c*/ route("/admin", createAuthRoutes(deps))')),
+      /unparseable external mount/,
+    ],
+    [
+      "computed route member mount",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps))',
+          'app["route"]("/admin", createAuthRoutes(deps))')),
+      /computed/,
+    ],
+    [
+      "concatenated computed route member on other receiver",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps))',
+          'router["rou" + "te"]("/admin", createAuthRoutes(deps))')),
+      /computed/,
+    ],
+    [
+      "aliased route method mount",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps))',
+          'const mountRoute = app.route; mountRoute("/admin", createAuthRoutes(deps))')),
+      /references \.route outside a canonical/,
+    ],
+    [
+      "destructured route method mount",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps))',
+          'const { route } = app; route("/admin", createAuthRoutes(deps))')),
+      /destructures route from app/,
+    ],
+    [
+      "mount spelled in a route file",
+      (root) => mutate(root, "src/modules/auth/hono-routes/get-me.route.ts",
+        (src) => `${src}\napp.route("/admin", createAdminRoutes(deps));\n`),
+      /references \.route in a route file/,
+    ],
+    [
+      "direct app.get registration in route index",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps))',
+          'app.get("/admin/users", handler); app.route("/", createAuthRoutes(deps))')),
+      /registers routes outside canonical/,
+    ],
+    [
+      "stray helper code file in route tree",
+      (root) => writeFileSync(
+        join(root, "src/modules/auth/hono-routes/helper.ts"),
+        'export const mountAdmin = (app: any) => app.route("/admin", createAdminRoutes());\n',
+      ),
+      /stray route tree entry refused/,
+    ],
+    [
+      "registry mutation after declaration",
+      (root) => mutate(root, "src/modules/index.ts",
+        (src) => `${src}\nmoduleMounts.push({ name: "admin", mount: mountAuthModuleRoutes });\n`),
+      /mentions moduleMounts 2 times/,
+    ],
+    [
+      "aliased createRoute import",
+      (root) => mutate(root, "src/modules/auth/hono-routes/get-me.route.ts",
+        (src) => `import { createRoute as cr } from "@hono/zod-openapi";\n${src}`),
+      /aliases the createRoute import|references createRoute outside/,
+    ],
+    [
+      "computed duplicate path key",
+      (root) => mutate(root, "src/modules/auth/hono-routes/get-me.route.ts",
+        (src) => src.replace('path: "/auth/me"', 'path: "/auth/me", ["path"]: "/admin"')),
+      /mentions path 2 times|computed path key/,
+    ],
+    [
+      "non-kebab route filename",
+      (root) => renameSync(
+        join(root, "src/modules/auth/hono-routes/get-me.route.ts"),
+        join(root, "src/modules/auth/hono-routes/Get-Me.route.ts"),
+      ),
+      /route filename refused: .* is not a kebab-case/,
+    ],
   ];
 
   function mutate(root: string, rel: string, fn: (src: string) => string): void {
@@ -508,6 +639,37 @@ describe("route-registry plan (dry-run only)", () => {
       ).toEqual([
         { mountPath: "/", factory: "createAuthRoutes", ownership: "delegated-root" },
       ]);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("whitespace-separated mount and module-root local route still plan", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "route-registry-plan-"));
+    try {
+      const root = join(tmp, "api");
+      cpSync(fixture("valid-two-modules"), root, { recursive: true });
+      mutate(root, "src/modules/auth/hono-routes/index.ts", (src) =>
+        src.replace(
+          'app.route("/", createAuthRoutes(deps))',
+          'app\n    .route(\n      "/",\n      createAuthRoutes(deps),\n    )',
+        ),
+      );
+      mutate(root, "src/modules/auth/hono-routes/get-me.route.ts", (src) =>
+        src.replace('path: "/auth/me"', 'path: "/auth"'),
+      );
+      const r = run(root, ["--json", "--check"]);
+      expect(r.status, r.stderr).toBe(0);
+      const plan = planOf(r.stdout);
+      expect(plan.inSync).toBe(true);
+      expect(
+        plan.modules.find((m) => m.name === "auth")?.externalMounts,
+      ).toEqual([
+        { mountPath: "/", factory: "createAuthRoutes", ownership: "delegated-root" },
+      ]);
+      expect(
+        plan.modules.find((m) => m.name === "auth")?.routes.map((x) => x.path),
+      ).toEqual(["/auth"]);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
