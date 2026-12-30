@@ -58,6 +58,21 @@
       "import": "./dist/blocks/multi-step/hooks/use-multi-step.js",
       "default": "./dist/blocks/multi-step/hooks/use-multi-step.js"
     },
+    "./blocks/app-sidebar/app-sidebar": {
+      "types": "./dist/blocks/app-sidebar/app-sidebar.d.ts",
+      "import": "./dist/blocks/app-sidebar/app-sidebar.js",
+      "default": "./dist/blocks/app-sidebar/app-sidebar.js"
+    },
+    "./blocks/app-sidebar/sidebar-provider": {
+      "types": "./dist/blocks/app-sidebar/sidebar-provider.d.ts",
+      "import": "./dist/blocks/app-sidebar/sidebar-provider.js",
+      "default": "./dist/blocks/app-sidebar/sidebar-provider.js"
+    },
+    "./blocks/app-sidebar/types": {
+      "types": "./dist/blocks/app-sidebar/types.d.ts",
+      "import": "./dist/blocks/app-sidebar/types.js",
+      "default": "./dist/blocks/app-sidebar/types.js"
+    },
     "./blocks/*": {
       "types": "./dist/blocks/*.d.ts",
       "import": "./dist/blocks/*.js",
