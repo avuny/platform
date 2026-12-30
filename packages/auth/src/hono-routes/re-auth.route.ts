@@ -2,7 +2,6 @@ import { createRoute } from "@hono/zod-openapi";
 import { getRequestId, globalErrorResponses, jsonError, jsonOk } from "@avuny/hono";
 import { reAuthRequestSchema, sendOtpResponseSchema } from "../contracts.js";
 import { AuthErrorCode } from "../errors.js";
-import { requireAuthFromHeader } from "./route-deps.js";
 import type { AccountRouteDeps, AuthRouter } from "./route-deps.js";
 
 // #383, the issuance half of a sensitive action: a fresh re-authentication
@@ -50,8 +49,8 @@ export function registerReAuthRoute(app: AuthRouter, deps: AccountRouteDeps) {
       );
     }
     const { identifier } = c.req.valid("json");
-    const caller = await requireAuthFromHeader(deps.auth, c.req.header("authorization"));
-    if (!caller.ok) return deps.respondError(c, caller);
+    // One verification, in the service: it proves the caller and issues in the
+    // same call, so a second requireAuth here could only disagree with it.
     const result = await deps.issuance.sendReAuth({
       accessToken: c.req.header("authorization")?.slice(7).trim() ?? "",
       identifier,
