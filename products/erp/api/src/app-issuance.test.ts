@@ -69,16 +69,21 @@ async function setup() {
     },
   );
 
+  // Every request flushes the scheduled delivery first: a send is only real
+  // once the delivery port has run.
   const flush = async () => {
     for (const task of pending.splice(0)) await task();
   };
 
-  const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
-    app.request(path, {
+  const post = async (path: string, body: unknown, headers: Record<string, string> = {}) => {
+    const res = await app.request(path, {
       method: "POST",
       headers: { "content-type": "application/json", origin, ...headers },
       body: JSON.stringify(body),
     });
+    await flush();
+    return res;
+  };
 
   /**
    * Verify the newest delivered code into a proof. The challenge id comes from
