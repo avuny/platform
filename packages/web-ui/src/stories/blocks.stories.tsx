@@ -142,6 +142,15 @@ export const AppSidebarBlock: Story = {
     const locale = useContext(BoardLocaleContext)
     const [workspaceId, setWorkspaceId] = useState("acme")
     return (
+      <UiLabelsProvider
+        closeLabel={t("Close", "إغلاق")}
+        sidebarTitle={t("Sidebar", "الشريط الجانبي")}
+        sidebarDescription={t(
+          "Displays the mobile sidebar.",
+          "يعرض الشريط الجانبي للجوال."
+        )}
+        toggleSidebarLabel={t("Toggle Sidebar", "تبديل الشريط الجانبي")}
+      >
       <SidebarProvider>
         <div className="flex h-[calc(100svh-3rem)] overflow-hidden rounded-lg border border-border">
           <AppSidebar
@@ -227,6 +236,7 @@ export const AppSidebarBlock: Story = {
           </div>
         </div>
       </SidebarProvider>
+      </UiLabelsProvider>
     )
   },
 }

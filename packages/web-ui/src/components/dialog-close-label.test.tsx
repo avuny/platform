@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { Dialog, DialogContent, DialogTitle } from "./dialog.js"
 import { Sheet, SheetContent, SheetTitle } from "./sheet.js"
@@ -9,11 +9,12 @@ import { UiLabelsProvider } from "@avuny/web-ui/providers/ui-labels-provider"
 afterEach(cleanup)
 
 /**
- * #1208: the icon-only close button of the shared dialog and sheet took its
- * accessible name from a hardcoded English string. It now follows the label an
- * app provides, and keeps "Close" when no provider is mounted.
+ * #1208 + #387: the icon-only close button of the shared dialog and
+ * sheet takes its accessible name from the host-supplied `closeLabel`.
+ * There is no English fallback: without a provider the primitive throws
+ * instead of rendering "Close".
  */
-describe("dialog and sheet close label (#1208)", () => {
+describe("dialog and sheet close label (#1208, #387)", () => {
   const dialog = (
     <Dialog open>
       <DialogContent>
@@ -29,9 +30,29 @@ describe("dialog and sheet close label (#1208)", () => {
     </Sheet>
   )
 
-  it("keeps the English name without a provider", () => {
-    render(dialog)
-    expect(screen.getByRole("button", { name: "Close" })).toBeTruthy()
+  it("throws without a provider instead of falling back to English", () => {
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined)
+    try {
+      expect(() => render(dialog)).toThrow(/UiLabelsProvider is required/)
+      expect(screen.queryByRole("button", { name: "Close" })).toBeNull()
+    } finally {
+      consoleError.mockRestore()
+    }
+  })
+
+  it("throws on an empty closeLabel instead of falling back to English", () => {
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined)
+    try {
+      expect(() =>
+        render(<UiLabelsProvider closeLabel="">{dialog}</UiLabelsProvider>)
+      ).toThrow(/closeLabel must be a non-empty/)
+    } finally {
+      consoleError.mockRestore()
+    }
   })
 
   it("uses the provided label on the dialog", () => {
