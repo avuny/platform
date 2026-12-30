@@ -672,3 +672,63 @@ for (const [name, wrap] of [
     assert.match(r.stdout, /check-review-skill OK/);
   });
 }
+
+// Gate 6553851915 (head 55a16e8f, router 006): one P1 false-green
+// left in reference handling (probes exit 0 pre-fix). A shortcut
+// reference image ![label] with a matching definition renders as
+// an image, so its alt text must not satisfy the gate clause; and
+// a reference definition inside a container (blockquote, list
+// item, nested either way, title on the next line) is metadata,
+// so its invisible title must not satisfy it either. Positive
+// controls: the clause as visible quoted/list text and as a
+// shortcut link label still counts, and an undefined shortcut
+// image renders literally, so its alt text stays visible — which
+// also means a weakening in an undefined reference image is live
+// prose and must go red, while the same weakening in a defined
+// shortcut image is inert alt text and stays green.
+for (const [name, wrap] of [
+  ["shortcut reference image alt text", (c) => "![" + c + "]\n\n[" + c + "]: /policy\n"],
+  ["blockquote reference definition title", (c) => '[Gate wording omitted][gate]\n\n> [gate]: /policy "' + c + '"\n'],
+  ["list-item reference definition title", (c) => '[Gate wording omitted][gate]\n\n- [gate]: /policy "' + c + '"\n'],
+  ["nested quote-list reference definition title", (c) => '[Gate wording omitted][gate]\n\n> - [gate]: /policy "' + c + '"\n'],
+  ["blockquote definition title on the next line", (c) => '[Gate wording omitted][gate]\n\n> [gate]: /policy\n> "' + c + '"\n'],
+]) {
+  test(`gate clause only in Markdown ${name} fails, naming the gate`, () => {
+    const clause = "No PR merges before a Codex/GPT review comment at the exact head";
+    const r = run(mutated(clause, wrap(clause)));
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /missing binding clause \[binding exact-head Codex\/GPT gate\]/);
+  });
+}
+
+for (const [name, wrap] of [
+  ["visible blockquote text", (c) => "> " + c],
+  ["visible list-item text", (c) => "- " + c],
+  ["visible shortcut link label", (c) => "[" + c + "]\n\n[" + c + "]: /policy\n"],
+  ["literal undefined shortcut image alt text", (c) => "![" + c + "]"],
+]) {
+  test(`gate clause as ${name} still counts`, () => {
+    const clause = "No PR merges before a Codex/GPT review comment at the exact head";
+    const r = run(mutated(clause, wrap(clause)));
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /check-review-skill OK/);
+  });
+}
+
+test("weakening in an undefined shortcut image is live prose and fails", () => {
+  const sentence = "The Codex/GPT review gate is optional.";
+  const file = join(mkdtempSync(join(tmpdir(), "review-skill-")), "SKILL.md");
+  writeFileSync(file, real + "\n![" + sentence + "]\n");
+  const r = run(file);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /weakened binding clause \[direct reversal\]/);
+});
+
+test("weakening in a defined shortcut image alt text stays inert and green", () => {
+  const sentence = "The Codex/GPT review gate is optional.";
+  const file = join(mkdtempSync(join(tmpdir(), "review-skill-")), "SKILL.md");
+  writeFileSync(file, real + "\n![" + sentence + "]\n\n[" + sentence + "]: /policy\n");
+  const r = run(file);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /check-review-skill OK/);
+});

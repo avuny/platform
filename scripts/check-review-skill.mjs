@@ -314,15 +314,40 @@ const stripInlineAndHtmlCode = (joined) => {
 // parentheses destination is still metadata. Labels are scanned
 // recursively so a nested image inside a link label is stripped
 // before the outer label counts. An escaped \[ or \! renders
-// literally and stays.
-const stripMarkdownLinkMetadata = (input) => {
+// literally and stays. Reference definitions may sit inside
+// containers — blockquote layers and/or list markers, nested in
+// either order (gate 6553851915, head 55a16e8f) — and their
+// destination or title may continue on the next line, with or
+// without the container prefix (lazy continuation); the whole
+// definition is metadata wherever it sits. The same gate: a
+// shortcut reference image ![label] with a matching definition
+// has neither an inline tail nor a second bracket, yet renders
+// as an image, so its alt text is stripped too — but only when
+// the label is actually defined, because an undefined reference
+// renders as literal visible text and must stay (a weakening
+// written that way is live prose). Full/collapsed reference
+// images follow the same defined-label rule.
+const normalizeLabel = (label) =>
+  label
+    .replace(/\\([!"#$%&'()*+,\-.\/:;<=>?@\[\\\]^_`{|}~])/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+const stripMarkdownLinkMetadata = (input, defined = null) => {
   const title = String.raw`(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\))`;
+  // One container layer: a blockquote marker or a list marker,
+  // each with its following spaces; layers nest in either order.
+  const container = String.raw`(?: {0,3}> ?| {0,3}(?:[-+*]|\d{1,9}[.)]) {1,4})`;
+  const labels = defined ?? new Set();
   const text = input.replace(
     new RegExp(
-      String.raw`^ {0,3}\[(?!\^)[^\]]+\]:[ \t]*(?:<[^>\n]*>|\S+)?(?:[ \t]+${title})?[ \t]*(?:\n[ \t]+${title}[ \t]*)?$`,
+      String.raw`^(?:${container})* {0,3}\[(?!\^)((?:\\.|[^\]\\])+)\]:[ \t]*(?:\n(?:${container})*[ \t]*)?(?:<[^>\n]*>|\S+)?(?:[ \t]+${title})?[ \t]*(?:\n(?:${container})*[ \t]*${title}[ \t]*)?$`,
       "gm",
     ),
-    " ",
+    (_match, label) => {
+      labels.add(normalizeLabel(label));
+      return " ";
+    },
   );
   // Index just past the bracket matching text[start] === "[",
   // honouring escapes and nested brackets; -1 if unmatched.
@@ -400,8 +425,31 @@ const stripMarkdownLinkMetadata = (input) => {
     const labelEnd = closeBracket(labelStart - 1);
     let end = -1;
     if (labelEnd !== -1) {
-      if (text[labelEnd] === "(") end = closeInline(labelEnd);
-      else if (text[labelEnd] === "[") end = closeBracket(labelEnd);
+      if (text[labelEnd] === "(") {
+        end = closeInline(labelEnd);
+      } else if (text[labelEnd] === "[") {
+        const refEnd = closeBracket(labelEnd);
+        if (refEnd !== -1) {
+          // Full reference names its label; collapsed [] reuses
+          // the link text / alt text. An image token counts as
+          // an image only when that label is defined; undefined
+          // it renders literally, so fall through and let the
+          // bracketed text be scanned as visible prose.
+          const ref = text.slice(labelEnd + 1, refEnd - 1);
+          const target = ref.trim()
+            ? ref
+            : text.slice(labelStart, labelEnd - 1);
+          if (!image || labels.has(normalizeLabel(target))) end = refEnd;
+        }
+      }
+      if (end === -1 && image) {
+        // Shortcut reference image: no tail at all (or a tail
+        // that turned out not to be a valid inline/reference
+        // form, which then renders literally after the image).
+        // Strip the token only when its alt label is defined.
+        const alt = text.slice(labelStart, labelEnd - 1);
+        if (labels.has(normalizeLabel(alt))) end = labelEnd;
+      }
     }
     if (end === -1) {
       out += text[i];
@@ -413,7 +461,10 @@ const stripMarkdownLinkMetadata = (input) => {
     // scanned again for nested images/links inside it.
     out += image
       ? " "
-      : stripMarkdownLinkMetadata(text.slice(labelStart, labelEnd - 1));
+      : stripMarkdownLinkMetadata(
+          text.slice(labelStart, labelEnd - 1),
+          labels,
+        );
     i = end;
   }
   return out;
