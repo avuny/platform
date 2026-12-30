@@ -30,9 +30,11 @@ export type { SignUpStore } from "./signup/ports.js";
 // behind a session-bound re-authentication proof.
 export {
   createResetService,
+  createIssuanceService,
   type ResetInput,
   type ResetKeys,
   type ResetService,
+  type IssuanceService,
 } from "./reset/service.js";
 export {
   createIdentifierService,

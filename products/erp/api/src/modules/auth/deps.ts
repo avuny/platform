@@ -34,4 +34,6 @@ export interface AuthModuleDeps {
    */
   reset?: ResetService;
   identifiers?: IdentifierService;
+  /** #383: proof issuance for the two account endpoints. */
+  issuance?: IssuanceService;
 }

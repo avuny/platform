@@ -46,10 +46,10 @@ export function mountAuthModuleRoutes(
       }),
     );
   }
-  if (deps.reset && deps.identifiers) {
+  if (deps.reset && deps.identifiers && deps.issuance) {
     app.route(
       "/",
-      createAccountRoutes(deps.reset, deps.identifiers, {
+      createAccountRoutes(deps.reset, deps.identifiers, deps.issuance, deps.auth, {
         ...deps.routeOptions,
         translateError: translateAuthError,
       }),

@@ -1,5 +1,5 @@
 import {
-  createAuthService, createIdentifierService, createOtpService,
+  createAuthService, createIdentifierService, createIssuanceService, createOtpService,
   createResetService, createSignUpService,
   type AuthDeps, type AuthService, type IdentifierService, type OtpDelivery,
   type OtpKeys, type OtpService, type OtpStore, type ResetService,
@@ -97,6 +97,7 @@ export function createErpApiApp(
   let signUp: ReturnType<typeof createSignUpService> | undefined;
   let reset: ReturnType<typeof createResetService> | undefined;
   let identifiers: ReturnType<typeof createIdentifierService> | undefined;
+  let issuance: ReturnType<typeof createIssuanceService> | undefined;
   if (otpSignUpDeps) {
     otp = createOtpService({
       store: otpSignUpDeps.otpStore,
@@ -126,6 +127,11 @@ export function createErpApiApp(
       },
       now: otpSignUpDeps.now,
     });
+    // #383: issuance is what makes the account endpoints reachable at all.
+    // Without it the mount could issue SIGN_UP proofs only, so no client could
+    // obtain the FORGET_PASSWORD proof a reset redeems or the session-bound
+    // REAUTHENTICATE proof a removal requires.
+    issuance = createIssuanceService({ otp, auth, store: authDeps.store });
     identifiers = createIdentifierService({
       store: authDeps.store,
       auth,
@@ -153,6 +159,7 @@ export function createErpApiApp(
       signUp,
       reset,
       identifiers,
+      issuance,
       otpRouteOptions: otpSignUpDeps
         ? {
             delivery: otpSignUpDeps.delivery,
@@ -180,5 +187,5 @@ export function createErpApiApp(
     );
     app.get("/docs", swaggerUI({ url: "/openapi.json" }));
   }
-  return { app, auth, otp, signUp, reset, identifiers };
+  return { app, auth, otp, signUp, reset, identifiers, issuance };
 }
