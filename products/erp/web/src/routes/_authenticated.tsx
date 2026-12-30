@@ -1,5 +1,5 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { AuthenticatedLayout } from "../features/shell-module/authenticated-layout.js";
+import { AuthenticatedLayout } from "../adapters/authenticated-layout.js";
 import { resolveGuard } from "../lib/guard.js";
 import { hasSession } from "../lib/session.js";
 

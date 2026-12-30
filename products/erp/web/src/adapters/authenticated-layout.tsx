@@ -10,8 +10,8 @@ import type {
 import { Link, Outlet, useLocation } from "@tanstack/react-router";
 import { LayoutDashboard } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { directionForLocale } from "../../lib/language.js";
-import { useLanguage } from "../../providers/index.js";
+import { directionForLocale } from "../lib/language.js";
+import { useLanguage } from "../providers/index.js";
 
 // TanStack adapter for the block's router-agnostic nav links. Nav
 // hrefs are host-owned route paths from the sections below; the
@@ -32,9 +32,10 @@ const RouterNavLink: NavLinkComponent = ({ href, ref, ...props }) => (
 // in this layout (relative wrapper) so its desktop panel cannot
 // cover the root header; a full-bleed shell replaces the root
 // container with the auth proof/captures. The layout lives in the
-// shell feature module, not the route file: routes are glue with
-// no translation (surfaces/web/AGENTS.md), matching the books
-// features/organization/dashboard layout placement.
+// host adapter layer, not the route file: routes are glue with no
+// translation (surfaces/web/AGENTS.md), and features never
+// navigate, so the router-bound shell composition is an adapter
+// (thin host: routes, providers, adapters, env).
 export const AuthenticatedLayout = () => {
   const { t } = useTranslation();
   const { locale } = useLanguage();
