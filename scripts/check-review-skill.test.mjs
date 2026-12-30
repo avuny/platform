@@ -768,3 +768,53 @@ for (const [name, wrap] of [
     assert.match(r.stdout, /check-review-skill OK/);
   });
 }
+
+// Gate 8207177689 (head 4e25dd82, router 006): a clause inside a
+// closed <details> body is collapsed, not default-visible policy
+// (probe exit 0 pre-fix), while the summary and an open body
+// count. The same gate's false-reds are pinned as positive
+// controls: CDATA/PI wording after an interior ">", escaped
+// deletion tags rendering literally, tagfilter <script> body
+// text, and a single-word code span inside visible prose. A
+// clause split into adjacent single-token spans stays inert.
+for (const [name, wrap] of [
+  ["closed details body", (c) => "<details>\n<summary>Archived policy</summary>\n" + c + "\n</details>"],
+  ["unclosed closed-details body", (c) => "<details>\n<summary>Archived policy</summary>\n" + c],
+  ["nested closed details body", (c) => "<details open>\n<summary>Live</summary>\n<details>\n<summary>Archived</summary>\n" + c + "\n</details>\n</details>"],
+  ["adjacent single-token code spans", (c) => c.split(" ").map((w) => "`" + w + "`").join(" ")],
+]) {
+  test(`gate clause only in ${name} fails, naming the gate`, () => {
+    const clause = "No PR merges before a Codex/GPT review comment at the exact head";
+    const r = run(mutated(clause, wrap(clause)));
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /missing binding clause \[binding exact-head Codex\/GPT gate\]/);
+  });
+}
+
+for (const [name, wrap] of [
+  ["open details body", (c) => "<details open>\n<summary>Live policy</summary>\n" + c + "\n</details>"],
+  ["closed details summary", (c) => "<details>\n<summary>" + c + "</summary>\nArchived notes.\n</details>"],
+  ["visible text after CDATA interior >", (c) => "<![CDATA[marker>\n" + c + "\n]]>"],
+  ["visible text after processing-instruction interior >", (c) => "<?policy marker>\n" + c + "\n?>"],
+  ["escaped deletion tags rendering literally", (c) => "\\<del>" + c + "\\</del>"],
+  ["tagfilter script body text", (c) => "<script>" + c + "</script>"],
+  ["single-word code span in visible prose", (c) => c.replace("head", "`head`")],
+]) {
+  test(`gate clause as ${name} still counts`, () => {
+    const clause = "No PR merges before a Codex/GPT review comment at the exact head";
+    const r = run(mutated(clause, wrap(clause)));
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /check-review-skill OK/);
+  });
+}
+
+test("weakening inside a closed details body stays inert and green", () => {
+  const file = join(mkdtempSync(join(tmpdir(), "review-skill-")), "SKILL.md");
+  writeFileSync(
+    file,
+    real + "\n<details>\n<summary>Archived</summary>\nThe Codex/GPT review gate is optional.\n</details>\n",
+  );
+  const r = run(file);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /check-review-skill OK/);
+});

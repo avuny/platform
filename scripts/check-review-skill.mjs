@@ -214,11 +214,13 @@ const stripInert = (raw) => {
 // example, not a live instruction. Every pinned pattern below is
 // multi-word, so any inline span that could satisfy one contains
 // whitespace and is stripped; a single-token span (`dev`,
-// `docs/quality-gates.md`) is an identifier named by live prose,
-// cannot satisfy a pattern on its own, and stays. Splitting a
-// clause into single-token spans leaves backticks between the
-// words, so no pattern matches across them either. HTML
-// pre/code/script/style elements are stripped whole, paired or
+// `docs/quality-gates.md`) is an identifier named by live prose
+// and renders as visible text without its delimiters (gate
+// 8207177689, head 4e25dd82), so the token stays and the
+// backticks go — unless single-token spans sit side by side
+// separated only by whitespace, which is a clause split into
+// code spans, not prose naming identifiers, and stays inert.
+// HTML pre/code elements are stripped whole, paired or
 // unclosed-to-end-of-file, after inline spans so a tag mentioned
 // inside backticks cannot swallow live text. Deleted text is
 // inert too (gate 8201539715, head 1b1ab49d): a clause wrapped
@@ -226,15 +228,57 @@ const stripInert = (raw) => {
 // renders as removed, not as a live instruction, so those spans
 // are stripped the same way, iterated so nesting cannot leave a
 // live copy behind. An unclosed ~~ renders live in GFM and is
-// left alone; an escaped \~~ fails closed (false red, never a
-// false green).
+// left alone. Escaped delimiters render literally (gate
+// 8207177689): \<del>...\</del> is visible text, not deletion,
+// so element stripping is escape-aware; and GFM's tagfilter
+// escapes <script>/<style> tags instead of hiding them, so
+// their body text stays visible and counts. A closed <details>
+// body is collapsed until expanded (same gate): only its
+// <summary> is default-visible, so the body is stripped while
+// the summary counts; a <details open> body is visible and
+// counts whole.
+const stripClosedDetails = (text) => {
+  let result = "";
+  let i = 0;
+  const openTag = /<details\b((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
+  let match;
+  while ((match = openTag.exec(text)) !== null) {
+    if (isEscaped(text, match.index)) continue;
+    const attrs = match[1].replace(/"[^"]*"|'[^']*'/g, " ");
+    if (/\bopen\b/i.test(attrs)) continue;
+    // Find the matching close, counting nested details elements;
+    // an unclosed closed-details runs to end of file.
+    let depth = 1;
+    let end = text.length;
+    const tag = /<\/?details\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
+    tag.lastIndex = openTag.lastIndex;
+    let inner;
+    while ((inner = tag.exec(text)) !== null) {
+      if (isEscaped(text, inner.index)) continue;
+      depth += inner[0].startsWith("</") ? -1 : 1;
+      if (depth === 0) {
+        end = tag.lastIndex;
+        break;
+      }
+    }
+    const body = text.slice(openTag.lastIndex, end);
+    const summary = body.match(/<summary\b[^>]*>([\s\S]*?)<\/summary\s*>/i);
+    result +=
+      text.slice(i, match.index) + " " + (summary ? summary[1] : "") + " ";
+    i = end;
+    openTag.lastIndex = end;
+  }
+  return result + text.slice(i);
+};
 const stripInlineAndHtmlCode = (joined) => {
   let out = "";
   let i = 0;
+  let prevSingleSpan = false;
   while (i < joined.length) {
     // An escaped \` renders as a literal backtick, not a code-span
     // opener, so the text after it stays live.
     if (joined[i] !== "`" || isEscaped(joined, i)) {
+      if (!/\s/.test(joined[i])) prevSingleSpan = false;
       out += joined[i];
       i += 1;
       continue;
@@ -257,42 +301,61 @@ const stripInlineAndHtmlCode = (joined) => {
       } else j += 1;
     }
     if (close === -1) {
+      prevSingleSpan = false;
       out += "`".repeat(open);
       i += open;
       continue;
     }
     const content = joined.slice(i + open, close);
-    out += /\s/.test(content.trim()) ? " " : joined.slice(i, close + open);
+    if (/\s/.test(content.trim())) {
+      prevSingleSpan = false;
+      out += " ";
+    } else {
+      // A single-token span renders as its token. But a run of
+      // such spans separated only by whitespace is a clause split
+      // into code, so every span in the run stays inert: this one
+      // is in a run when the previous span is still adjacent or
+      // the next non-whitespace character opens another span.
+      let k = close + open;
+      while (k < joined.length && /\s/.test(joined[k])) k += 1;
+      const nextSpan = joined[k] === "`" && !isEscaped(joined, k);
+      out += prevSingleSpan || nextSpan ? " " : content.trim();
+      prevSingleSpan = true;
+    }
     i = close + open;
   }
-  let stripped = out;
+  let stripped = stripClosedDetails(out);
+  const stripElement = (pattern) =>
+    stripped.replace(pattern, (token, _tag, offset, whole) =>
+      isEscaped(whole, offset) ? token : " ",
+    );
   for (;;) {
-    const next = stripped
-      .replace(/<(pre|code|script|style|del|s|strike)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
-      .replace(/~~[\s\S]*?~~/g, " ");
-    if (next === stripped) break;
-    stripped = next;
+    const before = stripped;
+    stripped = stripElement(
+      /<(pre|code|del|s|strike)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,
+    ).replace(/~~[\s\S]*?~~/g, (token, offset, whole) =>
+      isEscaped(whole, offset) ? token : " ",
+    );
+    if (stripped === before) break;
   }
-  stripped = stripped.replace(
-    /<(pre|code|script|style|del|s|strike)\b[^>]*>[\s\S]*$/i,
-    " ",
-  );
+  stripped = stripElement(/<(pre|code|del|s|strike)\b[^>]*>[\s\S]*$/i);
   // The remaining GFM raw-HTML token classes are inert too (gate
   // 6554077722, head 7e0a7817): a clause inside a declaration
   // (<!POLICY ...>), a CDATA section (<![CDATA[...]]>), or a
   // processing instruction (<?policy ...?>) renders invisibly —
   // the HTML parser treats declarations and standalone CDATA as
   // bogus comments — so none of them may satisfy a pattern. An
-  // unclosed construct runs to its first ">" (bogus-comment end)
-  // or to end of file, never past a visible weakening after it.
-  // An escaped \< renders literally and stays.
+  // construct runs to its first ">" (bogus-comment end) or to
+  // end of file, never past visible wording after an interior
+  // ">" (gate 8207177689): the HTML parser ends CDATA and
+  // processing instructions there too, so text after it is live
+  // even when a later "]]>" or "?>" follows. An escaped \<
+  // renders literally and stays.
   const stripRaw = (pattern) =>
     stripped.replace(pattern, (token, offset, whole) =>
       isEscaped(whole, offset) ? token : " ",
     );
-  stripped = stripRaw(/<!\[CDATA\[[\s\S]*?\]\]>/g);
   stripped = stripRaw(/<!\[CDATA\[[^>]*(?:>|$)/g);
-  stripped = stripRaw(/<\?[\s\S]*?\?>/g);
   stripped = stripRaw(/<\?[^>]*(?:>|$)/g);
   stripped = stripRaw(/<![a-zA-Z][^>]*(?:>|$)/g);
   stripped = stripMarkdownLinkMetadata(stripped);
@@ -567,7 +630,10 @@ const CLAUSES = [
       /sensitive second record present/,
       /Codex\/GPT comment at the exact head with author disposition verified by both fleet reviewers \(step 7; or a Khaled waiver naming this PR\/head\)/,
       /external P0\/P1 cured and P2 owned\/waived \(step 7\)/,
-      /`dev` left staging-releasable \(branch state defined in `docs\/quality-gates\.md`; the gate lives here\)/,
+      // Single-token code spans normalize to their token (gate
+      // 8207177689), so `dev` and `docs/quality-gates.md` pin
+      // without backticks here.
+      /dev left staging-releasable \(branch state defined in docs\/quality-gates\.md; the gate lives here\)/,
       /author is not you — the author never merges their own PR/,
       /Then merge, post merged \+ head \+ issue-closure owner on #226/,
     ],
