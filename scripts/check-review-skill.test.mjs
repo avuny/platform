@@ -775,13 +775,11 @@ for (const [name, wrap] of [
 // count. The same gate's false-reds are pinned as positive
 // controls: CDATA/PI wording after an interior ">", escaped
 // deletion tags rendering literally, tagfilter <script> body
-// text, and a single-word code span inside visible prose. A
-// clause split into adjacent single-token spans stays inert.
+// text, and a single-word code span inside visible prose.
 for (const [name, wrap] of [
   ["closed details body", (c) => "<details>\n<summary>Archived policy</summary>\n" + c + "\n</details>"],
   ["unclosed closed-details body", (c) => "<details>\n<summary>Archived policy</summary>\n" + c],
   ["nested closed details body", (c) => "<details open>\n<summary>Live</summary>\n<details>\n<summary>Archived</summary>\n" + c + "\n</details>\n</details>"],
-  ["adjacent single-token code spans", (c) => c.split(" ").map((w) => "`" + w + "`").join(" ")],
 ]) {
   test(`gate clause only in ${name} fails, naming the gate`, () => {
     const clause = "No PR merges before a Codex/GPT review comment at the exact head";
@@ -818,3 +816,37 @@ test("weakening inside a closed details body stays inert and green", () => {
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /check-review-skill OK/);
 });
+
+// Gate 8207752320 (head 2c07bfd2, router 006): data-open/aria-open
+// are not the boolean open attribute, a descendant summary inside
+// a collapsed ancestor is hidden, and nested same-name <del>
+// leaks deleted wording — all false-greens, pinned red. Adjacent
+// one-token code spans in live prose render as their words, so
+// they count (superseding the earlier split-clause heuristic).
+for (const [name, wrap] of [
+  ["closed details with data-open attribute", (c) => "<details data-open>\n<summary>Archived policy</summary>\n" + c + "\n</details>"],
+  ["closed details with aria-open attribute", (c) => "<details aria-open=\"true\">\n<summary>Archived policy</summary>\n" + c + "\n</details>"],
+  ["descendant summary inside collapsed details", (c) => "<details>\n<div>\n<details>\n<summary>" + c + "</summary>\n</details>\n</div>\n</details>"],
+  ["nested same-name del element", (c) => "<del><del>old deletion</del>" + c + "</del>"],
+  ["nested same-name s element", (c) => "<s><s>old</s>" + c + "</s>"],
+]) {
+  test(`gate clause only in ${name} fails, naming the gate`, () => {
+    const clause = "No PR merges before a Codex/GPT review comment at the exact head";
+    const r = run(mutated(clause, wrap(clause)));
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /missing binding clause \[binding exact-head Codex\/GPT gate\]/);
+  });
+}
+
+for (const [name, wrap] of [
+  ["adjacent one-token code spans in visible prose", (c) => c.replace("exact head", "`exact` `head`")],
+  ["visible text after nested del closes", (c) => "<del><del>old deletion</del>gone</del> " + c],
+  ["details with real open attribute beside data-open", (c) => "<details data-open open>\n<summary>Live policy</summary>\n" + c + "\n</details>"],
+]) {
+  test(`gate clause as ${name} still counts`, () => {
+    const clause = "No PR merges before a Codex/GPT review comment at the exact head";
+    const r = run(mutated(clause, wrap(clause)));
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /check-review-skill OK/);
+  });
+}

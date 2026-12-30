@@ -217,9 +217,10 @@ const stripInert = (raw) => {
 // `docs/quality-gates.md`) is an identifier named by live prose
 // and renders as visible text without its delimiters (gate
 // 8207177689, head 4e25dd82), so the token stays and the
-// backticks go — unless single-token spans sit side by side
-// separated only by whitespace, which is a clause split into
-// code spans, not prose naming identifiers, and stays inert.
+// backticks go. Adjacent single-token spans in live prose
+// (`exact` `head`) render as those words too (gate 8207752320,
+// head 2c07bfd2), so every one-token span normalises to its
+// token; only multi-word spans stay inert.
 // HTML pre/code elements are stripped whole, paired or
 // unclosed-to-end-of-file, after inline spans so a tag mentioned
 // inside backticks cannot swallow live text. Deleted text is
@@ -244,8 +245,15 @@ const stripClosedDetails = (text) => {
   let match;
   while ((match = openTag.exec(text)) !== null) {
     if (isEscaped(text, match.index)) continue;
+    // Only an attribute named exactly `open` opens the element
+    // (gate 8207752320, head 2c07bfd2): `data-open`/`aria-open`
+    // are different attributes and leave the body collapsed, so
+    // parse attribute names instead of substring-matching.
     const attrs = match[1].replace(/"[^"]*"|'[^']*'/g, " ");
-    if (/\bopen\b/i.test(attrs)) continue;
+    const isOpen = attrs
+      .split(/[\s/]+/)
+      .some((token) => token.toLowerCase() === "open" || /^open=/i.test(token));
+    if (isOpen) continue;
     // Find the matching close, counting nested details elements;
     // an unclosed closed-details runs to end of file.
     let depth = 1;
@@ -262,9 +270,33 @@ const stripClosedDetails = (text) => {
       }
     }
     const body = text.slice(openTag.lastIndex, end);
-    const summary = body.match(/<summary\b[^>]*>([\s\S]*?)<\/summary\s*>/i);
-    result +=
-      text.slice(i, match.index) + " " + (summary ? summary[1] : "") + " ";
+    // Only a direct-child <summary> is default-visible (gate
+    // 8207752320): a descendant summary inside a collapsed
+    // ancestor is hidden until expansion, so track element depth
+    // and preserve a summary only at depth zero.
+    let summaryText = "";
+    {
+      const voidTags = new Set(["area","base","br","col","embed","hr","img","input","link","meta","param","source","track","wbr"]);
+      const anyTag = /<(\/?)([a-zA-Z][a-zA-Z0-9-]*)\b((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
+      let depth = 0;
+      let tagMatch;
+      while ((tagMatch = anyTag.exec(body)) !== null) {
+        if (isEscaped(body, tagMatch.index)) continue;
+        const name = tagMatch[2].toLowerCase();
+        if (tagMatch[1] === "/") {
+          depth = Math.max(0, depth - 1);
+          continue;
+        }
+        if (name === "summary" && depth === 0) {
+          const rest = body.slice(anyTag.lastIndex);
+          const close = rest.match(/<\/summary\s*>/i);
+          if (close) summaryText = rest.slice(0, close.index);
+          break;
+        }
+        if (!voidTags.has(name) && !/\/\s*$/.test(tagMatch[3])) depth += 1;
+      }
+    }
+    result += text.slice(i, match.index) + " " + summaryText + " ";
     i = end;
     openTag.lastIndex = end;
   }
@@ -273,12 +305,10 @@ const stripClosedDetails = (text) => {
 const stripInlineAndHtmlCode = (joined) => {
   let out = "";
   let i = 0;
-  let prevSingleSpan = false;
   while (i < joined.length) {
     // An escaped \` renders as a literal backtick, not a code-span
     // opener, so the text after it stays live.
     if (joined[i] !== "`" || isEscaped(joined, i)) {
-      if (!/\s/.test(joined[i])) prevSingleSpan = false;
       out += joined[i];
       i += 1;
       continue;
@@ -301,44 +331,63 @@ const stripInlineAndHtmlCode = (joined) => {
       } else j += 1;
     }
     if (close === -1) {
-      prevSingleSpan = false;
       out += "`".repeat(open);
       i += open;
       continue;
     }
     const content = joined.slice(i + open, close);
-    if (/\s/.test(content.trim())) {
-      prevSingleSpan = false;
-      out += " ";
-    } else {
-      // A single-token span renders as its token. But a run of
-      // such spans separated only by whitespace is a clause split
-      // into code, so every span in the run stays inert: this one
-      // is in a run when the previous span is still adjacent or
-      // the next non-whitespace character opens another span.
-      let k = close + open;
-      while (k < joined.length && /\s/.test(joined[k])) k += 1;
-      const nextSpan = joined[k] === "`" && !isEscaped(joined, k);
-      out += prevSingleSpan || nextSpan ? " " : content.trim();
-      prevSingleSpan = true;
-    }
+    // Multi-word spans are inert examples; a single-token span
+    // renders as its visible token, adjacent spans included.
+    out += /\s/.test(content.trim()) ? " " : content.trim();
     i = close + open;
   }
   let stripped = stripClosedDetails(out);
-  const stripElement = (pattern) =>
-    stripped.replace(pattern, (token, _tag, offset, whole) =>
-      isEscaped(whole, offset) ? token : " ",
-    );
+  // Nesting-aware element scanner (gate 8207752320, head
+  // 2c07bfd2): a non-greedy regex ends a nested same-name
+  // element at the inner closer and leaks the outer element's
+  // remaining deleted/code wording, so count same-name depth
+  // and remove the whole subtree; unclosed runs to end of file.
+  const stripInertElements = (text) => {
+    const tagPattern =
+      /<(\/?)(pre|code|del|s|strike)\b((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
+    let result = "";
+    let cursor = 0;
+    let match;
+    while ((match = tagPattern.exec(text)) !== null) {
+      if (match[1] === "/" || isEscaped(text, match.index)) continue;
+      if (/\/\s*$/.test(match[3])) continue;
+      const name = match[2].toLowerCase();
+      let depth = 1;
+      let end = text.length;
+      const innerPattern = new RegExp(
+        "<(\\/?)" + name + "\\b(?:[^>\"']|\"[^\"]*\"|'[^']*')*>",
+        "gi",
+      );
+      innerPattern.lastIndex = tagPattern.lastIndex;
+      let inner;
+      while ((inner = innerPattern.exec(text)) !== null) {
+        if (isEscaped(text, inner.index)) continue;
+        if (inner[1] === "/") depth -= 1;
+        else if (!/\/\s*>$/.test(inner[0])) depth += 1;
+        if (depth === 0) {
+          end = innerPattern.lastIndex;
+          break;
+        }
+      }
+      result += text.slice(cursor, match.index) + " ";
+      cursor = end;
+      tagPattern.lastIndex = end;
+    }
+    return result + text.slice(cursor);
+  };
   for (;;) {
     const before = stripped;
-    stripped = stripElement(
-      /<(pre|code|del|s|strike)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,
-    ).replace(/~~[\s\S]*?~~/g, (token, offset, whole) =>
-      isEscaped(whole, offset) ? token : " ",
+    stripped = stripInertElements(stripped).replace(
+      /~~[\s\S]*?~~/g,
+      (token, offset, whole) => (isEscaped(whole, offset) ? token : " "),
     );
     if (stripped === before) break;
   }
-  stripped = stripElement(/<(pre|code|del|s|strike)\b[^>]*>[\s\S]*$/i);
   // The remaining GFM raw-HTML token classes are inert too (gate
   // 6554077722, head 7e0a7817): a clause inside a declaration
   // (<!POLICY ...>), a CDATA section (<![CDATA[...]]>), or a
