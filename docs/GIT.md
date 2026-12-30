@@ -1,19 +1,17 @@
 ## Issue, branch and PR lifecycle
 
 For implementation work, follow these repository sources in order:
-1. Root AGENTS.md and .agents/rules/70-bot-coordination.md for owner assignment, bot ownership, review and merge authority.
-2. docs/WORK-TRACKING.md for claim, status, handoff and completion.
-3. .agents/skills/branch-pr-lifecycle/SKILL.md for branch creation, commits, PR preparation and handoff.
-4. .agents/skills/pull-request-review/SKILL.md for independent review.
+1. Root AGENTS.md and .agents/rules/ (00-identity.md, 10-evidence.md, 20-owner-only.md, 50-lanes.md) for owner assignment, bot ownership, lanes and evidence.
+2. .agents/skills/review/SKILL.md — the sole binding home for independent review and merge authority.
 
 Normal delivery rules:
 - An open issue exists before the first commit; one issue represents one bounded task and normally one PR delivers it.
 - Start implementation/docs branches from latest dev and target PRs to dev. Production/main release is separate and owner-controlled.
 - Suggested branch names: feat/<issue>-<slug>, fix/<issue>-<slug>, docs/<issue>-<slug>, chore/<issue>-<slug>. Preserve existing bot-specific prefixes where required.
-- Link the issue using Refs #N or Closes #N only when the PR fully completes the issue.
+- Link the issue with Refs #N for partial work; use Closes #N only when the PR fully completes the issue.
 - Fetch and merge/rebase latest dev before final review; re-run affected checks. Re-check migration journal and generated migration SQL.
 - Do not claim an issue Done while its PR is open. Close only after merge and documented evidence.
-- Bot-001 merges eligible PRs to `dev` on green CI under the owner's delegated authority, including its own - but its own PRs still need an independent review record on the exact head from another reviewing bot: the merge gate rejects a record from the PR's author, 001 included. Other bot authors do not self-merge unless the owner authorizes them. No bot merges to `main` or approves a release.
+- No author merges its own PR, Bot-001 included: an eligible PR is merged to `dev` by a non-author reviewer on green CI with an independent review record on the exact head, per .agents/skills/review/SKILL.md. No bot merges to `main` or approves a release.
 - Use .github/PULL_REQUEST_TEMPLATE.md and update module PROGRESS/TEST-PLAN/package TODO files.
 - A pull request must name the issue it closes with a closing keyword (`Closes #N`, `Fixes #N`, `Resolves #N`), and its author checks the issue state after the merge instead of assuming it closed. `Refs #N` belongs in a pull request that does not finish the issue; one that does finish it says so with a keyword. Twenty-three issues were built, merged to `dev` and left open on 2026-12-07 for exactly this reason: the work was on `dev`, the pull request named the issue without a closing keyword, and nothing ever closed it.
 - No workflow file reaches `dev` outside a pull request, and any change under `.github/` needs a review from someone other than its author. The rule exists because of an incident: `29deebb1d` added `.github/workflows/captures.yml`, the job the whole UI review gate now depends on, to `dev` by direct push on 2026-12-07 at 19:12:40Z, unreviewed, in the same push as `35c22eec7` and `904e776fe`. It is the only commit under `.github/` in `dev`'s history whose committer is not `web-flow`, which is the mark every other workflow change on `dev` carries from going through a pull request, and the same push also broke both `.gitignore` files. It was not worse only because that workflow asked for a read-only token and used no secrets. A workflow file is the cheapest place in this repository to add a step that runs with the runner's credentials, so it does not get the benefit of the doubt.
