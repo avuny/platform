@@ -732,3 +732,39 @@ test("weakening in a defined shortcut image alt text stays inert and green", () 
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /check-review-skill OK/);
 });
+
+// Gate 6554077722 (head 7e0a7817, router 006): GFM raw-HTML
+// declarations, CDATA sections, and processing instructions render
+// invisibly, so a clause hidden in any of them must go red naming
+// the gate group (probes exit 0 pre-fix). Positive controls: the
+// clause as visible text, and escaped so it renders literally,
+// still counts. The same gate's non-blocking coverage gaps are
+// pinned here too: list-then-quote nesting, an ordered-list
+// marker, and a destination on the next line (all already red).
+for (const [name, wrap] of [
+  ["HTML declaration", (c) => "<!POLICY " + c + ">"],
+  ["CDATA section", (c) => "<![CDATA[" + c + "]]>"],
+  ["processing instruction", (c) => "<?policy " + c + "?>"],
+  ["list-quote reference definition title", (c) => '[Gate wording omitted][gate]\n\n- > [gate]: /policy "' + c + '"\n'],
+  ["ordered-list reference definition title", (c) => '[Gate wording omitted][gate]\n\n1. [gate]: /policy "' + c + '"\n'],
+  ["reference definition destination on the next line", (c) => '[Gate wording omitted][gate]\n\n[gate]:\n/policy "' + c + '"\n'],
+]) {
+  test(`gate clause only in ${name} fails, naming the gate`, () => {
+    const clause = "No PR merges before a Codex/GPT review comment at the exact head";
+    const r = run(mutated(clause, wrap(clause)));
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /missing binding clause \[binding exact-head Codex\/GPT gate\]/);
+  });
+}
+
+for (const [name, wrap] of [
+  ["visible text beside a declaration", (c) => "<!POLICY note> " + c],
+  ["escaped declaration rendering literally", (c) => "\\<!POLICY " + c + ">"],
+]) {
+  test(`gate clause as ${name} still counts`, () => {
+    const clause = "No PR merges before a Codex/GPT review comment at the exact head";
+    const r = run(mutated(clause, wrap(clause)));
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /check-review-skill OK/);
+  });
+}

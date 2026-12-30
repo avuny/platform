@@ -277,6 +277,24 @@ const stripInlineAndHtmlCode = (joined) => {
     /<(pre|code|script|style|del|s|strike)\b[^>]*>[\s\S]*$/i,
     " ",
   );
+  // The remaining GFM raw-HTML token classes are inert too (gate
+  // 6554077722, head 7e0a7817): a clause inside a declaration
+  // (<!POLICY ...>), a CDATA section (<![CDATA[...]]>), or a
+  // processing instruction (<?policy ...?>) renders invisibly —
+  // the HTML parser treats declarations and standalone CDATA as
+  // bogus comments — so none of them may satisfy a pattern. An
+  // unclosed construct runs to its first ">" (bogus-comment end)
+  // or to end of file, never past a visible weakening after it.
+  // An escaped \< renders literally and stays.
+  const stripRaw = (pattern) =>
+    stripped.replace(pattern, (token, offset, whole) =>
+      isEscaped(whole, offset) ? token : " ",
+    );
+  stripped = stripRaw(/<!\[CDATA\[[\s\S]*?\]\]>/g);
+  stripped = stripRaw(/<!\[CDATA\[[^>]*(?:>|$)/g);
+  stripped = stripRaw(/<\?[\s\S]*?\?>/g);
+  stripped = stripRaw(/<\?[^>]*(?:>|$)/g);
+  stripped = stripRaw(/<![a-zA-Z][^>]*(?:>|$)/g);
   stripped = stripMarkdownLinkMetadata(stripped);
   // Remaining HTML tags are markup, not visible instruction text
   // (gate 8203842873, head 266f9133): a clause hidden in an
