@@ -10,6 +10,10 @@
  * `@avuny/mobile-ui` holds to `captureMatrix`. A manifest that declares its
  * own short list is a failure, not a pass.
  *
+ * A pinned matrix that is not a JSON object, that has no `requiredFiles`
+ * array, or that names the same cell twice is a failure: a repeated name makes
+ * the set comparison cover fewer distinct cells than the count reports.
+ *
  * What this proves: every required filename is listed once, the manifest and
  * every entry self-report the expected head, and no entry declares an
  * implausible size. What it cannot prove: that a file exists, that its bytes
@@ -45,9 +49,37 @@ function readJson(path, label) {
 }
 
 const matrix = readJson(matrixPath, "pinned capture matrix")
-const requiredFiles = Array.isArray(matrix.requiredFiles) ? matrix.requiredFiles : []
+
+if (typeof matrix !== "object" || matrix === null || Array.isArray(matrix)) {
+  console.error(
+    "capture manifest FAILED: the pinned matrix is not a JSON object, so nothing is proven",
+  )
+  process.exit(1)
+}
+if (!Array.isArray(matrix.requiredFiles)) {
+  console.error(
+    "capture manifest FAILED: the pinned matrix has no requiredFiles array, so nothing is proven",
+  )
+  process.exit(1)
+}
+
+const requiredFiles = matrix.requiredFiles
 if (requiredFiles.length === 0) {
   console.error("capture manifest FAILED: the pinned matrix lists no cells, so nothing is proven")
+  process.exit(1)
+}
+
+const seenCells = new Set()
+const repeatedCells = []
+for (const name of requiredFiles) {
+  if (seenCells.has(name)) repeatedCells.push(name)
+  else seenCells.add(name)
+}
+if (repeatedCells.length > 0) {
+  const named = [...new Set(repeatedCells)].slice(0, 5).join(", ")
+  console.error(
+    `capture manifest FAILED: the pinned matrix repeats ${repeatedCells.length} cell name(s) (${named}), so the count overstates the distinct cells covered`,
+  )
   process.exit(1)
 }
 
