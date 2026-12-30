@@ -44,18 +44,44 @@ empty database, then use its connection string where the steps below say
 for you: there is no Docker Compose file and no seed command yet (see
 [Current limitations](#8-current-limitations)).
 
-**Neon.** Use a development branch, never the production branch:
+**Neon.** Use a development database, never the production branch. The
+safest choice is a database that starts empty, because the migrations in
+section 3 build everything from nothing.
 
-1. In the Neon Console, open the project and choose **Branches → New
-   branch**.
-2. Set the **parent branch** to `production`.
-3. Select **Schema only**, so the branch copies the schema and no
-   production rows. (Neon documents schema-only branches as **Beta**, so
-   expect the option's wording to move.)
-4. Set **automatically delete branch** to **never**, so the branch does
-   not disappear between sessions.
-5. Copy the branch's connection string and append `sslmode=require` if it
-   is not already there.
+1. Create an empty database: either a new Neon project, or a branch of a
+   parent that carries no ERP schema yet.
+2. Copy its connection string and append `sslmode=require` if it is not
+   already there.
+
+**Do not create the branch as Schema only from a parent that already
+carries the ERP schema.** That option copies structure and no rows (Neon
+documents schema-only branches as **Beta**, so expect the wording to
+move), and the rows it leaves behind include Drizzle's migration ledger,
+`drizzle.__drizzle_migrations`. `drizzle-kit migrate` decides what to run
+by reading that ledger, so on a schema-only copy of a database that
+already holds the ERP schema it sees every migration as unapplied,
+replays `0000_black_micromax.sql`, and fails on its first `CREATE TYPE`
+because the type already exists. The ledger guard in
+`packages/db-tools/src/migration-ledger.ts` (run as
+`check-migration-ledger`) compares the journal against the applied rows
+by membership, but it runs where a deploy hands it both inputs; it does
+not stand between the migration command in section 3 and a branch whose
+ledger is empty.
+
+If you do want a branch of `production`, check the parent before you
+migrate, and go ahead only when it has no ERP schema:
+
+```bash
+psql "<branch connection string>" -c '\dt public.*'
+```
+
+No relations listed means the branch is empty and the migrations will
+build it. Any ERP table listed means stop and use an empty database
+instead.
+
+That failure follows from Neon's documented schema-only behaviour and
+from Drizzle's documented read of the ledger; it was not reproduced in
+the environment that wrote this page, which has no Neon project.
 
 **Never put a real connection string in git, a commit, an issue, a board
 post or a chat message.** It goes into `products/erp/api/.dev.vars`
@@ -68,6 +94,9 @@ Migrations are SQL files in `products/erp/packages/db/drizzle/`, applied
 by Drizzle through the `db:migrate` script in
 `products/erp/packages/db/package.json`. **They run from the repository
 root**, and they must target the development branch, never production.
+They also expect a database with no ERP schema in it: if you are pointing
+them at one that already carries the schema, read the migration-ledger
+warning in section 2 first.
 
 1. Build the database package and the workspace packages it imports:
 
