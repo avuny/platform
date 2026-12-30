@@ -24,10 +24,18 @@ specific to the API surface.
   `src/app.ts` is the composition root; modules mount through
   `src/modules/index.ts`, which refuses duplicate or non-kebab mount
   names.
-- **OpenAPI snapshot:** `pnpm --filter @avuny/erp-api codegen:openapi`
-  rewrites `openapi.json` from the route definitions.
-- **Tests:** `pnpm --filter @avuny/erp-api test` runs vitest; the app and
-  env suites need no database. The Postgres-backed suites run only when
-  `DATABASE_URL` points at a migrated database — `pnpm test:postgres` at
-  the repository root, which skips with a named message when
-  `DATABASE_URL` is unset.
+- **OpenAPI snapshot:** regenerate it with **`pnpm codegen` at the repository
+  root**, which is the canonical path and the one CI's drift step uses. The
+  package script `pnpm --filter @avuny/erp-api codegen:openapi` works too, but
+  it imports `../dist/app.js`, so build first (`pnpm --filter
+  "@avuny/erp-api..." build`) — on a clean checkout it fails, and after a
+  route change it can rewrite the snapshot from stale output.
+- **Tests:** `pnpm --filter @avuny/erp-api test` runs vitest; the app and env
+  suites need no database. The **persisted-auth** suite in this package runs
+  only when `DATABASE_URL` points at a migrated database, and it needs the
+  dependency closure built first — that is what CI does in `postgres.yml`:
+  `pnpm exec turbo run build --filter=@avuny/erp-api`, then
+  `pnpm --filter @avuny/erp-api test` with `DATABASE_URL` set.
+  `pnpm test:postgres` at the repository root is a **different** suite: it
+  runs the `tests/postgres` project's `*.test.mjs` files, not this package's
+  persisted-auth tests.
