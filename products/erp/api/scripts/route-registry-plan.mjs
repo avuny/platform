@@ -808,89 +808,152 @@ function parseMountExport(source, label) {
         "so a second mount cannot be proven absent",
     );
   }
-  // Both string-literal spellings and comment separation are
-  // scanned: a single-quoted (or comment-separated) external
-  // re-export is the same value re-export as the double-quoted
-  // form and must not slip past the source restriction while the
-  // masked export collector below still records the mount name.
-  const sep = String.raw`(?:\s|\/\/[^\n]*|\/\*[\s\S]*?\*\/)`;
-  for (const reExport of source.matchAll(
-    new RegExp(
-      String.raw`\bexport(?![\p{ID_Continue}$])${sep}*(type${sep}+)?\{([^}]*)\}${sep}*from(?![\p{ID_Continue}$])${sep}*(["'])([^"']*)\3`,
-      "gu",
-    ),
-  )) {
-    if (clean[reExport.index] !== "e") continue;
-    if (!reExport[1] && !/^\.\/hono-routes(\/index)?(\.js)?$/.test(reExport[4])) {
-      refuse(
-        `unparseable mount export refused: ${label} re-exports values from ` +
-          `${JSON.stringify(reExport[4])}, outside the scanned hono-routes index`,
-      );
-    }
-    if (!reExport[1]) {
-      // Local value re-export must be exactly the identity mount
-      // specifier: an alias (`foo as mountXRoutes`) was never
-      // signature-pinned as the mount function.
-      const specs = reExport[2].split(",").map((x) => x.trim()).filter(Boolean);
-      const claimsMount = specs.some((spec) => {
-        const sides = spec.split(/\s+as\s+/).map((x) => x.trim());
-        return MOUNT_EXPORT.test(sides[sides.length - 1]);
-      });
-      const identity =
-        specs.length === 1 &&
-        MOUNT_EXPORT.test(specs[0]) &&
-        !/\s+as\s+/.test(specs[0]);
-      if (claimsMount && !identity) {
-        refuse(
-          `unparseable mount export refused: ${label} re-export is not ` +
-            "exactly the identity mount specifier",
-        );
+  // The mount name may only arrive via the exact identity
+  // re-export from the scanned hono-routes index. Every other
+  // mount<Name>Routes token in masked code -- a local export
+  // alias of a generically named import (`import { attachRoutes }
+  // ...; export { attachRoutes as mountAuthModuleRoutes }`), an
+  // undeclared local identity export, any declaration,
+  // destructuring, generator, enum or namespace form, an import
+  // binding, a CJS assignment -- binds a mount whose body the
+  // route scan never inventories, so it refuses fail-closed
+  // (§5.2). Export lists are brace-matched on masked code
+  // (comments and strings are blanked there, so a `}` inside a
+  // comment cannot truncate the list and comment-glued `as`
+  // still splits); the module string is read from the original
+  // source at the masked offsets. String-named specifiers are
+  // invisible in masked code, so any quote inside an export
+  // list refuses outright.
+  const identityMounts = [];
+  const typeTokenRanges = [];
+  for (const match of clean.matchAll(/\bexport\s*(type\s+)?\{/g)) {
+    const open = match.index + match[0].length - 1;
+    let depth = 0;
+    let close = -1;
+    for (let i = open; i < clean.length; i += 1) {
+      if (clean[i] === "{") depth += 1;
+      if (clean[i] === "}") {
+        depth -= 1;
+        if (depth === 0) { close = i; break; }
       }
     }
-  }
-  const exported = new Set();
-  for (const match of clean.matchAll(/\bexport\s+(type\s+)?\{([^}]*)\}/g)) {
-    if (match[1]) continue; // type-only: erased, no runtime mount
-    for (const part of match[2].split(",")) {
-      if (/^\s*type\s+(?!as\b)/.test(part)) continue;
-      const sides = part.trim().split(/\s+as\s+/).map((x) => x.trim());
-      if (sides.includes("default")) {
+    if (close < 0) {
+      refuse(`unparseable mount export refused: ${label} has an unclosed export list`);
+    }
+    const inner = clean.slice(open + 1, close);
+    if (/["']/.test(source.slice(open + 1, close))) {
+      refuse(
+        `unparseable mount export refused: ${label} uses a string-named ` +
+          "export specifier, so a mount export cannot be proven absent",
+      );
+    }
+    const specs = inner.split(",").map((x) => x.trim()).filter(Boolean);
+    for (const spec of specs) {
+      const sides = spec.split(/\bas\b/).map((x) => x.trim());
+      if (sides.includes("default") && !match[1]) {
         refuse(
           `unparseable mount export refused: ${label} uses a default or star export, ` +
             "so a second mount cannot be proven absent",
         );
       }
-      const name = sides.pop();
-      if (name && MOUNT_EXPORT.test(name)) exported.add(name);
     }
+    if (match[1]) {
+      typeTokenRanges.push([open, close]);
+      continue; // type-only list: erased, no runtime mount
+    }
+    // Per-specifier type exports are erased too; record their
+    // range so a type-only mount specifier reads as missing,
+    // not as a bound mount. A value named `type`
+    // (`export { type as mountXRoutes }`) is not type-only.
+    let offset = open + 1;
+    for (const part of inner.split(",")) {
+      if (/^\s*type\s+(?!as\b)/.test(part)) {
+        typeTokenRanges.push([offset, offset + part.length]);
+      }
+      offset += part.length + 1;
+    }
+    const after = clean.slice(close + 1);
+    const from = after.match(/^\s*from\b/);
+    if (!from) continue; // local export list: token invariant below
+    // Masked code blanks the module string to spaces, so walk
+    // the original source past whitespace/comments to its quote.
+    let quoteAt = close + 1 + from[0].length;
+    for (;;) {
+      while (quoteAt < source.length && /\s/.test(source[quoteAt])) quoteAt += 1;
+      if (source.startsWith("//", quoteAt)) {
+        const nl = source.indexOf("\n", quoteAt);
+        quoteAt = nl < 0 ? source.length : nl + 1;
+        continue;
+      }
+      if (source.startsWith("/*", quoteAt)) {
+        const end = source.indexOf("*/", quoteAt + 2);
+        quoteAt = end < 0 ? source.length : end + 2;
+        continue;
+      }
+      break;
+    }
+    const quote = source[quoteAt];
+    if (quote !== '"' && quote !== "'") {
+      refuse(
+        `unparseable mount export refused: ${label} re-export source ` +
+          "cannot be read statically",
+      );
+    }
+    const endQuote = source.indexOf(quote, quoteAt + 1);
+    const modulePath = endQuote < 0 ? "" : source.slice(quoteAt + 1, endQuote);
+    if (!/^\.\/hono-routes(\/index)?(\.js)?$/.test(modulePath)) {
+      refuse(
+        `unparseable mount export refused: ${label} re-exports values from ` +
+          `${JSON.stringify(modulePath)}, outside the scanned hono-routes index`,
+      );
+    }
+    const claimsMount = specs.some((spec) => {
+      if (/^type\s+(?!as\b)/.test(spec)) return false;
+      const sides = spec.split(/\bas\b/).map((x) => x.trim());
+      return MOUNT_EXPORT.test(sides[sides.length - 1]);
+    });
+    const identity =
+      specs.length === 1 && MOUNT_EXPORT.test(specs[0]);
+    if (claimsMount && !identity) {
+      refuse(
+        `unparseable mount export refused: ${label} re-export is not ` +
+          "exactly the identity mount specifier",
+      );
+    }
+    if (identity) identityMounts.push(specs[0]);
   }
-  for (const match of clean.matchAll(/\bexport\s+(?:async\s+)?function\s+([A-Za-z_$][\w$]*)/g)) {
-    if (MOUNT_EXPORT.test(match[1])) exported.add(match[1]);
+  const mountTokens = [...clean.matchAll(/\bmount[A-Z][A-Za-z0-9]*Routes\b/g)];
+  const runtimeTokens = mountTokens.filter(
+    (token) => !typeTokenRanges.some(([a, b]) => token.index > a && token.index < b),
+  );
+  if (identityMounts.length === 0) {
+    if (runtimeTokens.length > 0) {
+      refuse(
+        `unparseable mount export refused: ${label} binds the mount name ` +
+          "by local export, import or declaration instead of the identity " +
+          "re-export from the scanned hono-routes index",
+      );
+    }
+    refuse(`missing mount export refused: ${label} exports no mount<Name>Routes function`);
   }
-  // Import-then-export and assignment forms are the same bypass
-  // as an external re-export: the mount name may only arrive via
-  // the identity re-export above, never bound by an import or a
-  // local declaration in the module index (whose body the
-  // external-mount scan does not inventory).
-  if (
-    /\b(?:const|let|var|function|class)\s+mount[A-Z][A-Za-z0-9]*Routes\b/.test(clean) ||
-    /\bimport\b[^;]*\bmount[A-Z][A-Za-z0-9]*Routes\b/.test(clean)
-  ) {
+  if (new Set(identityMounts).size > 1) {
+    refuse(
+      `duplicate mount identity refused: ${label} exports ${[...new Set(identityMounts)].sort().join(", ")}`,
+    );
+  }
+  if (runtimeTokens.length !== identityMounts.length) {
     refuse(
       `unparseable mount export refused: ${label} binds the mount name ` +
-        "by import or local declaration instead of the identity " +
+        "by local export, import or declaration instead of the identity " +
         "re-export from the scanned hono-routes index",
     );
   }
-  if (exported.size === 0) {
-    refuse(`missing mount export refused: ${label} exports no mount<Name>Routes function`);
-  }
-  if (exported.size > 1) {
+  if (identityMounts.length > 1) {
     refuse(
-      `duplicate mount identity refused: ${label} exports ${[...exported].sort().join(", ")}`,
+      `duplicate mount identity refused: ${label} exports ${identityMounts[0]} more than once`,
     );
   }
-  return [...exported][0];
+  return identityMounts[0];
 }
 
 function parseExternalMounts(source, label, moduleName) {
