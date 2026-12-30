@@ -136,19 +136,30 @@ test("the pinned cell list is up to date with the board matrix", () => {
 test("a drifted pinned cell list fails --check and names the generator", () => {
   const drifted = join(mkdtempSync(join(tmpdir(), "capture-drift-")), "matrix.json");
   const pinned = JSON.parse(readFileSync(fixture("matrix.json"), "utf8"));
+  // Canonical formatting plus one removed cell: the mismatch has to come from
+  // the cell list, not from whitespace, or the test would pass on formatting
+  // alone and prove nothing about drift detection.
   writeFileSync(
     drifted,
-    JSON.stringify({ ...pinned, requiredFiles: pinned.requiredFiles.slice(0, -1) }),
+    `${JSON.stringify({ ...pinned, requiredFiles: pinned.requiredFiles.slice(0, -1) }, null, 2)}\n`,
   );
   const r = runGenerator(["--check", `--file=${drifted}`]);
   assert.equal(r.status, 1);
   assert.match(r.stderr, /out of date/);
-  assert.match(r.stderr, /Run: node scripts\/generate-capture-manifest-matrix\.mjs/);
+  // The suggested command has to name the file that is actually out of date,
+  // or following it rewrites the default fixture instead.
+  assert.ok(
+    r.stderr.includes(`--file=${JSON.stringify(drifted)}`),
+    `the rerun hint should name the custom target, got: ${r.stderr}`,
+  );
 });
 
 test("the generator fails closed when the board matrix build is missing", () => {
   const lonely = join(mkdtempSync(join(tmpdir(), "capture-nobuild-")), "generate.mjs");
   copyFileSync(generator, lonely);
+  // The loader travels with the script: `register()` resolves it relative to
+  // the script's own URL, so a copy without it fails for the wrong reason.
+  copyFileSync(join(here, "capture-matrix-loader.mjs"), join(dirname(lonely), "capture-matrix-loader.mjs"));
   const r = runGenerator(["--check"], lonely);
   assert.equal(r.status, 2);
   assert.match(r.stderr, /pnpm --filter @avuny\/mobile-ui build/);

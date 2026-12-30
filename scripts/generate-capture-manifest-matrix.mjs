@@ -21,26 +21,17 @@
  *   pnpm --filter @avuny/mobile-ui build
  */
 import { readFileSync, writeFileSync } from "node:fs"
-import { registerHooks } from "node:module"
+import { register } from "node:module"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
-// The built package uses extensionless relative imports, which the package's
-// own test runner resolves and plain Node does not. This resolves those to
-// their `.js` siblings so the script can read the real compiled matrix instead
-// of a copy of it. Nothing else is rewritten.
-registerHooks({
-  resolve(specifier, context, nextResolve) {
-    try {
-      return nextResolve(specifier, context)
-    } catch (error) {
-      if (specifier.startsWith(".") && !/\.[cm]?js$/.test(specifier)) {
-        return nextResolve(`${specifier}.js`, context)
-      }
-      throw error
-    }
-  },
-})
+// The built package uses extensionless relative imports, which its own test
+// runner resolves and plain Node does not. `./capture-matrix-loader.mjs`
+// resolves those to their `.js` siblings so this script can read the real
+// compiled matrix instead of a copy of it. `module.register` is used rather
+// than `module.registerHooks` because the latter needs Node 22.15 and the
+// repository declares `>=22`.
+register("./capture-matrix-loader.mjs", import.meta.url)
 
 const here = dirname(fileURLToPath(import.meta.url))
 const defaultTarget = join(here, "fixtures", "capture-manifest", "matrix.json")
@@ -101,8 +92,11 @@ if (check) {
     process.exit(1)
   }
   if (current !== rendered) {
+    const rerun = targetFlag
+      ? `node scripts/generate-capture-manifest-matrix.mjs --file=${JSON.stringify(target)}`
+      : "node scripts/generate-capture-manifest-matrix.mjs"
     console.error(
-      `capture matrix fixture is out of date at ${target}: the board matrix yields ${requiredFiles.length} cells and the file does not match. Run: node scripts/generate-capture-manifest-matrix.mjs`,
+      `capture matrix fixture is out of date at ${target}: the board matrix yields ${requiredFiles.length} cells and the file does not match. Run: ${rerun}`,
     )
     process.exit(1)
   }
