@@ -850,3 +850,36 @@ for (const [name, wrap] of [
     assert.match(r.stdout, /check-review-skill OK/);
   });
 }
+
+// Gate 8208373726 (head db72d037, router 006): an HTML comment
+// opener inside a valid inline code span was stripped as a real
+// comment, eating the live clause after it — a false-red. Inline
+// code recognition now precedes comment stripping, same-line and
+// multi-line; a real comment (escaped or unmatched backtick, or
+// clause inside the code span itself) still stays inert.
+for (const [name, wrap] of [
+  ["comment opener in inline code before live clause", (c) => "`<!--` " + c],
+  ["comment pair in inline code before live clause", (c) => "`<!-- -->` " + c],
+  ["comment opener and closer in separate code spans around live clause", (c) => "`<!--` " + c + " `-->`"],
+  ["comment opener in multi-line code span before live clause", (c) => "`<!--\n` " + c],
+]) {
+  test(`gate clause as ${name} still counts`, () => {
+    const clause = "No PR merges before a Codex/GPT review comment at the exact head";
+    const r = run(mutated(clause, wrap(clause)));
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /check-review-skill OK/);
+  });
+}
+
+for (const [name, wrap] of [
+  ["real comment after escaped backtick", (c) => "\\`<!-- " + c + " -->"],
+  ["code span containing a comment-wrapped clause", (c) => "` <!-- " + c + " --> `"],
+  ["multi-line code span containing a comment-wrapped clause", (c) => "`\n<!-- " + c + " -->\n`"],
+]) {
+  test(`gate clause only in ${name} fails, naming the gate`, () => {
+    const clause = "No PR merges before a Codex/GPT review comment at the exact head";
+    const r = run(mutated(clause, wrap(clause)));
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /missing binding clause \[binding exact-head Codex\/GPT gate\]/);
+  });
+}

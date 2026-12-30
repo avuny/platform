@@ -153,8 +153,32 @@ const stripInert = (raw) => {
   const kept = [];
   let fence = null; // parseFence result of the opening line
   let inComment = false;
-  for (const rawLine of raw.replace(/\r\n?/g, "\n").split("\n")) {
-    const line = expandTabs(rawLine);
+  // Run length of an inline code span opened on an earlier line
+  // and not yet closed (gate 8208373726, head db72d037): comment
+  // markers inside a valid code span are literal text, so inline
+  // code recognition precedes comment stripping. A span is only
+  // entered when a closing run exists before a blank line, so an
+  // unmatched backtick cannot protect a real comment.
+  let codeSpan = null;
+  const lines = raw.replace(/\r\n?/g, "\n").split("\n");
+  // Index just past a closing run of exactly `length` backticks
+  // in `text` at or after `from`, or -1. Other run lengths are
+  // span content (CommonMark code-span close rule).
+  const closeRun = (text, from, length) => {
+    for (let j = from; j < text.length; ) {
+      if (text[j] !== "`") {
+        j += 1;
+        continue;
+      }
+      let run = 0;
+      while (text[j + run] === "`") run += 1;
+      if (run === length) return j + run;
+      j += run;
+    }
+    return -1;
+  };
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+    const line = expandTabs(lines[lineIndex]);
     if (fence !== null) {
       if (closesFence(parseFence(line), fence)) {
         fence = null;
@@ -172,7 +196,7 @@ const stripInert = (raw) => {
       inComment = false;
       rest = rest.slice(end + 3);
       if (!rest.trim()) continue;
-    } else {
+    } else if (codeSpan === null) {
       const open = parseFence(rest);
       // A run four or more spaces past its container is indented
       // code, not a fence: strip the line, open nothing, so the
@@ -187,23 +211,65 @@ const stripInert = (raw) => {
     }
     // Keep only the parts of the line outside HTML comments. An
     // escaped \<!-- renders literally, so only an unescaped
-    // opener starts a comment.
+    // opener starts a comment. Whichever opens first wins: a
+    // valid inline code span copies through verbatim (the inline
+    // pass below decides whether its content counts), so a
+    // `<!--` or `-->` inside code cannot start or end a comment
+    // and eat the live wording after it (gate 8208373726); a
+    // comment that opens first still ends at its first -->.
     let visible = "";
-    while (rest) {
-      let start = rest.indexOf("<!--");
-      while (start !== -1 && isEscaped(rest, start))
-        start = rest.indexOf("<!--", start + 4);
-      if (start === -1) {
-        visible += rest;
-        break;
-      }
-      visible += rest.slice(0, start) + " ";
-      const end = rest.indexOf("-->", start + 4);
+    let i = 0;
+    if (codeSpan !== null) {
+      const end = closeRun(rest, 0, codeSpan);
       if (end === -1) {
-        inComment = true;
+        kept.push(rest);
+        continue;
+      }
+      visible += rest.slice(0, end);
+      i = end;
+      codeSpan = null;
+    }
+    while (i < rest.length) {
+      if (rest.startsWith("<!--", i) && !isEscaped(rest, i)) {
+        visible += " ";
+        const end = rest.indexOf("-->", i + 4);
+        if (end === -1) {
+          inComment = true;
+          i = rest.length;
+          break;
+        }
+        i = end + 3;
+        continue;
+      }
+      if (rest[i] === "`" && !isEscaped(rest, i)) {
+        let open = 0;
+        while (rest[i + open] === "`") open += 1;
+        const end = closeRun(rest, i + open, open);
+        if (end !== -1) {
+          visible += rest.slice(i, end);
+          i = end;
+          continue;
+        }
+        // No close on this line: enter a multi-line span only
+        // when a closing run exists before a blank line or a
+        // fence line ends the paragraph; otherwise the backticks
+        // are literal and a following comment is real.
+        let closesLater = false;
+        for (let k = lineIndex + 1; k < lines.length; k += 1) {
+          const ahead = expandTabs(lines[k]);
+          if (!ahead.trim() || parseFence(ahead)) break;
+          if (closeRun(ahead, 0, open) !== -1) {
+            closesLater = true;
+            break;
+          }
+        }
+        visible += rest.slice(i);
+        i = rest.length;
+        if (closesLater) codeSpan = open;
         break;
       }
-      rest = rest.slice(end + 3);
+      visible += rest[i];
+      i += 1;
     }
     kept.push(visible);
   }
