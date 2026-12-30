@@ -13,25 +13,14 @@ import {
   directionForLocale,
   languageStorageKey,
   resolveStoredLocale,
-} from "./language.js";
-import {
-  isThemeMode,
-  resolveTheme,
-  themeStorageKey,
-  type ThemeMode,
-} from "./theme.js";
+} from "../lib/language.js";
 
 // Cross-cutting client state is providers only, no global store
-// (frontend-standards §2). Order in main.tsx: query -> language/dir
-// -> theme -> router.
+// (frontend-standards §2). Split out of src/lib/providers.tsx (#324
+// support slice, books providers shape); behaviour unchanged.
 interface LanguageState {
   locale: Locale;
   setLocale: (locale: Locale) => void;
-}
-
-interface ThemeState {
-  mode: ThemeMode;
-  setMode: (mode: ThemeMode) => void;
 }
 
 const LanguageContext = createContext<LanguageState>({
@@ -39,13 +28,7 @@ const LanguageContext = createContext<LanguageState>({
   setLocale: () => undefined,
 });
 
-const ThemeContext = createContext<ThemeState>({
-  mode: "system",
-  setMode: () => undefined,
-});
-
 export const useLanguage = (): LanguageState => useContext(LanguageContext);
-export const useTheme = (): ThemeState => useContext(ThemeContext);
 
 export const LanguageProvider = ({ children }: { children: ReactNode }) => {
   const [locale, setLocaleState] = useState<Locale>(() =>
@@ -71,33 +54,3 @@ export const LanguageProvider = ({ children }: { children: ReactNode }) => {
   );
 };
 
-export const ThemeProvider = ({ children }: { children: ReactNode }) => {
-  const [mode, setModeState] = useState<ThemeMode>(() => {
-    const stored = localStorage.getItem(themeStorageKey);
-    return isThemeMode(stored) ? stored : "system";
-  });
-
-  const setMode = useCallback((next: ThemeMode) => {
-    localStorage.setItem(themeStorageKey, next);
-    setModeState(next);
-  }, []);
-
-  useEffect(() => {
-    const media = window.matchMedia("(prefers-color-scheme: dark)");
-    const apply = () => {
-      document.documentElement.dataset.theme = resolveTheme(
-        mode,
-        media.matches,
-      );
-    };
-    apply();
-    media.addEventListener("change", apply);
-    return () => media.removeEventListener("change", apply);
-  }, [mode]);
-
-  return (
-    <ThemeContext.Provider value={{ mode, setMode }}>
-      {children}
-    </ThemeContext.Provider>
-  );
-};
