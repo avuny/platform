@@ -68,8 +68,8 @@ async function harness(
   const flush = async () => {
     while (pending.length) await pending.shift()!();
   };
-  const sendOtp = async () => {
-    const res = await otpApp.request("/auth/send-otp", post({ identifier }));
+  const sendOtp = async (value: string = identifier) => {
+    const res = await otpApp.request("/auth/send-otp", post({ identifier: value }));
     await flush();
     return res;
   };
@@ -82,6 +82,16 @@ describe("#83 auth proof: sign-up with OTP", () => {
   it("walks every auth step the #83 runbook needs, in one pass", async () => {
     const { sink, clock, signUpApp, sendOtp, verify } = await harness();
     const steps: Array<{ step: string; criterion: string; result: "PASS" }> = [];
+    /** Send, read the code off the sink, verify it: a usable proof for `value`. */
+    const proofFor = async (value: string) => {
+      const sentFor = await sendOtp(value);
+      expect(sentFor.status).toBe(202);
+      const body = (await sentFor.json()) as { challengeId: string };
+      const codeFor = sink.sent[sink.sent.length - 1]!.code;
+      const verifiedFor = await verify(body.challengeId, codeFor);
+      expect(verifiedFor.status).toBe(200);
+      return ((await verifiedFor.json()) as { verificationToken: string }).verificationToken;
+    };
 
     // AC3: the code reaches the capture sink, addressed to the identifier, and
     // never appears in the response body.
@@ -163,6 +173,38 @@ describe("#83 auth proof: sign-up with OTP", () => {
     const session = (await signedUp.json()) as Record<string, unknown>;
     expect(sessionTokensSchema.omit({ refreshToken: true }).safeParse(session).success).toBe(true);
     steps.push({ step: "verified proof creates the account and a session", criterion: "AC4", result: "PASS" });
+
+    // AC3: a proof that has expired is refused at sign-up rather than redeemed.
+    // Fresh identifiers throughout, because a duplicate identifier answers its
+    // own refusal and would hide the one this step is named for.
+    const expiredIdentifier = "proof-signup-expired@example.com";
+    const expiredProof = await proofFor(expiredIdentifier);
+    clock.at = new Date(clock.at.getTime() + (otpPolicy.proofTtlSeconds + 1) * 1000);
+    const expiredSignUp = await signUpApp.request(
+      "/auth/sign-up",
+      post({ verificationToken: expiredProof, identifier: expiredIdentifier, password: strongPassword }),
+    );
+    expect(expiredSignUp.status).toBe(400);
+    expect(((await expiredSignUp.json()) as { error: string }).error).toBe(
+      AuthErrorCode.VERIFICATION_TOKEN_INVALID,
+    );
+    steps.push({ step: "expired proof refused at sign-up", criterion: "AC3", result: "PASS" });
+
+    // AC3: a proof minted for one identifier cannot be spent on another. The
+    // proof is real and unexpired; only the identifier disagrees, so this is
+    // the binding being tested and nothing else.
+    const mintedFor = "proof-signup-minted-for@example.com";
+    const spentOn = "proof-signup-spent-on@example.com";
+    const mismatched = await proofFor(mintedFor);
+    const crossedSignUp = await signUpApp.request(
+      "/auth/sign-up",
+      post({ verificationToken: mismatched, identifier: spentOn, password: strongPassword }),
+    );
+    expect(crossedSignUp.status).toBe(400);
+    expect(((await crossedSignUp.json()) as { error: string }).error).toBe(
+      AuthErrorCode.VERIFICATION_TOKEN_INVALID,
+    );
+    steps.push({ step: "proof for another identifier refused at sign-up", criterion: "AC3", result: "PASS" });
 
     // One stable, greppable summary for the #83 runbook to cite.
     for (const s of steps) console.log(`PROOF otp-signup | ${s.criterion} | ${s.result} | ${s.step}`);
