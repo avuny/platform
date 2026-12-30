@@ -1,11 +1,14 @@
 import { createRoute } from "@hono/zod-openapi";
 import { getRequestId, globalErrorResponses, jsonError, jsonOk } from "@avuny/hono";
-import { reAuthRequestSchema, sendOtpResponseSchema } from "../contracts.js";
+import {
+  apiValidationErrorSchema,
+  reAuthRequestSchema,
+  sendOtpResponseSchema,
+} from "../contracts.js";
 import { AuthErrorCode } from "../errors.js";
 import {
   bearerToken,
   executionContextScheduler,
-  jsonErrorWithValidation,
   type AccountRouteDeps,
   type AuthRouter,
 } from "./route-deps.js";
@@ -32,9 +35,11 @@ const reAuthRoute = createRoute({
     403: jsonError("Origin not allowed", [AuthErrorCode.INVALID_CREDENTIALS]),
     // One answer for "not yours", "not verified" and "no such identifier": a
     // different status for a foreign address would be an enumeration oracle.
-    422: jsonErrorWithValidation("Identifier is not one of the caller's verified identifiers", [
-      AuthErrorCode.VALIDATION_ERROR,
-    ]),
+    422: jsonError(
+      "Identifier is not one of the caller's verified identifiers",
+      [AuthErrorCode.VALIDATION_ERROR],
+      apiValidationErrorSchema,
+    ),
     429: jsonError("Rate limited or resend too soon", [
       AuthErrorCode.OTP_RATE_LIMITED,
       AuthErrorCode.OTP_RESEND_TOO_SOON,

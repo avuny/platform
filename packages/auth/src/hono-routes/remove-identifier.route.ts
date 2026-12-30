@@ -1,17 +1,13 @@
 import { createRoute } from "@hono/zod-openapi";
 import { getRequestId, globalErrorResponses, jsonError, jsonOk } from "@avuny/hono";
 import {
+  apiValidationErrorSchema,
   removeIdentifierHeadersSchema,
   removeIdentifierParamsSchema,
   removeIdentifierResponseSchema,
 } from "../contracts.js";
 import { AuthErrorCode } from "../errors.js";
-import {
-  bearerToken,
-  jsonErrorWithValidation,
-  type AccountRouteDeps,
-  type AuthRouter,
-} from "./route-deps.js";
+import { bearerToken, type AccountRouteDeps, type AuthRouter } from "./route-deps.js";
 
 // S3 criterion: "sensitive actions refused without fresh re-auth", and "the
 // last sign-in method cannot be removed" (issue #12).
@@ -41,9 +37,10 @@ const removeIdentifierRoute = createRoute({
     ]),
     401: jsonError("Authentication required", [AuthErrorCode.UNAUTHENTICATED]),
     403: jsonError("Origin not allowed", [AuthErrorCode.INVALID_CREDENTIALS]),
-    422: jsonErrorWithValidation(
+    422: jsonError(
       "Refused: the last sign-in method, or an identifier that is not yours",
       [AuthErrorCode.LAST_IDENTIFIER, AuthErrorCode.VALIDATION_ERROR],
+      apiValidationErrorSchema,
     ),
     ...globalErrorResponses,
   },

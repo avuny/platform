@@ -1,15 +1,12 @@
 import { createRoute } from "@hono/zod-openapi";
 import { getRequestId, globalErrorResponses, jsonError, jsonOk } from "@avuny/hono";
 import {
+  apiValidationErrorSchema,
   resetPasswordRequestSchema,
   resetPasswordResponseSchema,
 } from "../contracts.js";
 import { AuthErrorCode } from "../errors.js";
-import {
-  jsonErrorWithValidation,
-  type AccountRouteDeps,
-  type AuthRouter,
-} from "./route-deps.js";
+import type { AccountRouteDeps, AuthRouter } from "./route-deps.js";
 
 // S3 criterion 1, the HTTP half of "reset revokes all" (issue #12): the
 // forgotten-password proof the OTP flow issued is redeemed here, and every
@@ -42,7 +39,7 @@ const resetPasswordRoute = createRoute({
     403: jsonError("Origin not allowed", [AuthErrorCode.INVALID_CREDENTIALS]),
     // D-AUTH-05: the new password is validated before the proof is spent, so a
     // weak one costs the caller nothing and the same proof still works after.
-    422: jsonErrorWithValidation("Weak password", [AuthErrorCode.WEAK_PASSWORD]),
+    422: jsonError("Weak password", [AuthErrorCode.WEAK_PASSWORD], apiValidationErrorSchema),
     ...globalErrorResponses,
   },
 });
