@@ -341,13 +341,29 @@ function validationEnvelopeViolation(rawEntry, suffix, source) {
   const args = entriesAt("(" + argsText + ")", 0)
   if (!args) return null
   const third = args.length >= 3 ? args[2].trim() : ""
-  // The import has to come from the contracts module, not merely exist: any
-  // module can export a schema under this name, and jsonError accepts any Zod
-  // schema in the third position. This is a specifier check, not binding
-  // resolution - an alias or a re-export is out of scope and fails closed.
-  const imported =
-    /import\s*\{[^}]*\bapiValidationErrorSchema\b[^}]*\}\s*from\s*["'][^"']*contracts(?:\.js)?["']/.test(source)
-  const shadowed = /\b(?:const|let|var|function|class)\s+apiValidationErrorSchema\b/.test(source)
+  // The import has to be real code, name the canonical export, and come from
+  // the contracts module: any module can export a schema under this name, and
+  // jsonError accepts any Zod schema in the third position. Three shapes are
+  // closed here - an import-like string literal, a specifier that only ends in
+  // "contracts" (./fake/contracts.js), and a parameter or destructured
+  // parameter that shadows the import inside the route factory. It is still a
+  // textual check, not a resolver; an alias or a re-export fails closed.
+  const mask = stringMask(source)
+  let imported = false
+  for (const match of source.matchAll(/import\s*\{([^}]*)\}\s*from\s*["']([^"']+)["']/g)) {
+    if (mask[match.index]) continue
+    const names = match[1].split(",").map((name) => name.trim())
+    const fromContracts = /^\.\.\/contracts(?:\.js)?$/.test(match[2])
+    if (fromContracts && names.includes("apiValidationErrorSchema")) {
+      imported = true
+      break
+    }
+  }
+  const shadowed =
+    /\b(?:const|let|var|function|class)\s+apiValidationErrorSchema\b/.test(source) ||
+    // A parameter list or destructured parameter that binds the name.
+    /\(\s*[^)]*\bapiValidationErrorSchema\b[^)]*\)\s*(?:=>|\{)/.test(source) ||
+    /\{[^}]*\bapiValidationErrorSchema\b[^}]*\}\s*:\s*[\w$]+/.test(source)
   if (third === "apiValidationErrorSchema" && imported && !shadowed) return null
   const why =
     third !== "apiValidationErrorSchema"

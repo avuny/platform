@@ -369,6 +369,56 @@ describe("the guard bites", () => {
     assert.ok(result.violations[0].detail.includes("contracts module"))
   })
 
+  it("fails an import path that only ends in contracts", () => {
+    // ./fake/contracts.js is not the contracts module; the basename alone is
+    // not proof of where the schema comes from.
+    const result = checkRouteConventions({
+      files: [fixture("validation-envelope-missing.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        withEnvelope(read)(file).replace(
+          'import { apiValidationErrorSchema } from "../contracts.js"',
+          'import { apiValidationErrorSchema } from "./fake/contracts.js"',
+        ),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("validation-envelope"))
+  })
+
+  it("is not satisfied by import-shaped text inside a string", () => {
+    // A string literal that spells the canonical import is not an import.
+    const result = checkRouteConventions({
+      files: [fixture("validation-envelope-missing.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        withEnvelope(read)(file)
+          .replace(
+            'import { apiValidationErrorSchema } from "../contracts.js"',
+            'import { apiValidationErrorSchema } from "./fake/contracts.js"',
+          )
+          .replace(
+            "export const removeIdentifierRoute = createRoute({",
+            'const note = \'import { apiValidationErrorSchema } from "../contracts.js"\'\nexport const removeIdentifierRoute = createRoute({',
+          ),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("validation-envelope"))
+  })
+
+  it("fails a parameter that shadows the imported schema", () => {
+    const result = checkRouteConventions({
+      files: [fixture("validation-envelope-missing.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        withEnvelope(read)(file).replace(
+          "export const removeIdentifierRoute = createRoute({",
+          "export const buildRoute = (apiValidationErrorSchema: unknown) => {\n  void apiValidationErrorSchema\n}\nexport const removeIdentifierRoute = createRoute({",
+        ),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("validation-envelope"))
+  })
+
   it("passes the real 422s that carry the envelope", () => {
     const result = checkRouteConventions({
       files: [
