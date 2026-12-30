@@ -23,7 +23,16 @@ import { getSessionGeneration, hasSession } from "./session.js";
 // in-flight refresh.
 export interface SessionBootstrapDeps {
   hasSession: () => boolean;
-  refresh: () => Promise<SessionRefreshOutcome>;
+  /**
+   * Refresh for the given expected generation: if the identity
+   * is replaced while queued behind the cookie lock, the host
+   * must not refresh or install the replacement token for this
+   * attempt (gate 8210527481 finding 2); the retry below then
+   * re-attempts explicitly for the new generation.
+   */
+  refresh: (
+    expectedGeneration: number | string,
+  ) => Promise<SessionRefreshOutcome>;
   getGeneration: () => number | string;
 }
 
@@ -39,7 +48,7 @@ export const createSessionBootstrap = (deps: SessionBootstrapDeps) => {
     }
     inFlight ??= (async () => {
       try {
-        let outcome = await deps.refresh();
+        let outcome = await deps.refresh(generation);
         // Identity replaced in another tab mid-refresh: the first
         // attempt answered for the old epoch; retry once for the
         // new one instead of redirecting a signed-in user.
@@ -48,7 +57,7 @@ export const createSessionBootstrap = (deps: SessionBootstrapDeps) => {
           !deps.hasSession() &&
           deps.getGeneration() !== generation
         ) {
-          outcome = await deps.refresh();
+          outcome = await deps.refresh(deps.getGeneration());
           if (outcome === "expired") {
             expiredGeneration = deps.getGeneration();
           }

@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { signIn as signInRequest } from "../../api/index.js";
+import {
+  signIn as signInRequest,
+  useSignUp,
+} from "../../api/index.js";
 import { getAccessToken, setAccessToken } from "../../lib/session.js";
-import { signIn } from "./auth-api.js";
+import { signIn, useSignUpWithOtp } from "./auth-api.js";
 import { signInSchema } from "./sign-in-schema.js";
 
 // The generated client is mocked at the *-api.ts boundary: this
@@ -136,6 +139,64 @@ describe("sign-in adapter (generated client behind auth-api.ts)", () => {
     expect(getAccessToken()).toBe("token-2");
   });
 
+  it("sign-up publishes the epoch only after server success", async () => {
+    // Direct sign-up ordering regression (gate 8210527481
+    // not-verified list): same probe-before / publish-after
+    // contract as sign-in, proven on the sign-up path itself.
+    store.set("avuny.session-generation", "3000");
+    let epochDuringRequest: string | undefined;
+    const mutateAsync = vi.fn(async () => {
+      epochDuringRequest = store.get("avuny.session-generation");
+      return {
+        accessToken: "token-signup",
+        identityId: "id-signup",
+        sessionId: "session-signup",
+      };
+    });
+    vi.mocked(useSignUp).mockReturnValue({ mutateAsync } as never);
+    const { signUpWithOtp } = useSignUpWithOtp();
+    await expect(
+      signUpWithOtp({
+        email: values.email,
+        password: values.password,
+        verificationToken: "verification-1",
+      }),
+    ).resolves.toEqual({
+      ok: true,
+      identityId: "id-signup",
+      sessionId: "session-signup",
+    });
+    expect(epochDuringRequest).toBe("3000");
+    expect(store.get("avuny.session-generation")).toBe("3001");
+    expect(getAccessToken()).toBe("token-signup");
+    expect(lockRequest).toHaveBeenCalledWith(
+      "avuny-session-refresh",
+      expect.any(Function),
+    );
+  });
+
+  it("failed sign-up does not invalidate other tabs (no epoch publish)", async () => {
+    store.set("avuny.session-generation", "4000");
+    setAccessToken("token-other-tab");
+    const mutateAsync = vi.fn(async () => {
+      throw {
+        code: "VALIDATION_ERROR",
+        messageKey: "auth:errors.VALIDATION_ERROR",
+      };
+    });
+    vi.mocked(useSignUp).mockReturnValue({ mutateAsync } as never);
+    const { signUpWithOtp } = useSignUpWithOtp();
+    await expect(
+      signUpWithOtp({
+        email: values.email,
+        password: values.password,
+        verificationToken: "verification-1",
+      }),
+    ).resolves.toEqual({ ok: false, code: "auth.signUpFailed" });
+    expect(store.get("avuny.session-generation")).toBe("4000");
+    expect(getAccessToken()).toBe("token-other-tab");
+  });
+
   it("maps INVALID_CREDENTIALS to the host i18n key", async () => {
     request.mockRejectedValue({
       code: "INVALID_CREDENTIALS",
@@ -171,6 +232,10 @@ describe("sign-in without Web Locks (fallback serialization)", () => {
       getItem: (k: string) => store.get(k) ?? null,
       setItem: (k: string, v: string) => void store.set(k, v),
       removeItem: (k: string) => void store.delete(k),
+      get length() {
+        return store.size;
+      },
+      key: (index: number) => [...store.keys()][index] ?? null,
     });
     vi.stubGlobal("navigator", {});
     request.mockReset();
@@ -183,8 +248,12 @@ describe("sign-in without Web Locks (fallback serialization)", () => {
     await expect(signIn(values)).resolves.toEqual({ ok: true });
     expect(request).toHaveBeenCalledTimes(1);
     expect(getAccessToken()).toBe("token-fallback");
-    // Lease released after the cookie write.
-    expect(store.has("avuny.session-refresh-lock")).toBe(false);
+    // Intent released after the cookie write.
+    expect(
+      [...store.keys()].filter((key) =>
+        key.startsWith("avuny.session-refresh-lock"),
+      ),
+    ).toEqual([]);
     vi.unstubAllGlobals();
   });
 });

@@ -12,8 +12,9 @@
 // expired-session 401 the mutator refreshes once (single-flight
 // across concurrent requests) and replays the original request
 // once with the new token. Only a confirmed-invalid refresh
-// expires the session; a transient refresh failure (5xx, 403,
-// network, timeout) preserves the local session, never replays,
+// expires the session; a transient refresh failure (5xx,
+// security-header 403, network, timeout) preserves the local
+// session, never replays,
 // and surfaces a retryable NETWORK_ERROR instead of the original
 // 401 (gate 8205178719 finding 1). The mutator never navigates:
 // on expiry it calls `onSessionExpired` once per refresh attempt
@@ -25,11 +26,13 @@ import { ApiError, parseApiError, parseRetryAfter } from "./errors.js";
  * - "refreshed": a fresh access token is readable via
  *   `getAccessToken`; the original request replays once.
  * - "expired": the refresh credential was confirmed invalid or
- *   revoked (canonical refresh 401); the session expires.
+ *   revoked (canonical refresh 401, or a definitive revocation
+ *   code such as ACCOUNT_SUSPENDED); the session expires.
  * - "transient": refresh could not complete for an infrastructure
- *   reason (5xx, 403, network failure, timeout, malformed success
- *   body). The local session is preserved, nothing replays, and
- *   callers receive a retryable NETWORK_ERROR.
+ *   reason (5xx, security-header 403, network failure, timeout,
+ *   malformed success body). The local session is preserved,
+ *   nothing replays, and callers receive a retryable
+ *   NETWORK_ERROR.
  * Legacy boolean hosts keep working: true = "refreshed",
  * false = "expired". A thrown error is treated as "transient":
  * an exception is not proof the refresh credential is invalid.
@@ -46,11 +49,22 @@ export interface FetchMutatorOptions {
    * Host-owned session refresh (e.g. POST /auth/refresh). Resolve
    * "refreshed" only after the new access token is readable
    * through `getAccessToken`; "expired" only when the refresh
-   * credential is confirmed invalid (canonical refresh 401);
-   * "transient" for infrastructure failures. Never called for
+   * credential is confirmed invalid or revoked; "transient" for
+   * infrastructure failures. Never called for
    * credential-establishing endpoints.
+   *
+   * Receives the generation the triggering request started in
+   * (gate 8210527481 finding 2): hosts that queue behind a
+   * cross-tab cookie lock must re-check it after acquiring the
+   * lock, before sending the refresh request and before
+   * installing any token, so a stale request queued behind an
+   * account replacement never refreshes or installs the new
+   * identity's token. Mismatch resolves "expired" for the stale
+   * request only. Hosts without generations may ignore it.
    */
-  refreshSession?: () => Promise<boolean | SessionRefreshOutcome>;
+  refreshSession?: (
+    expectedGeneration: number | string | undefined,
+  ) => Promise<boolean | SessionRefreshOutcome>;
   /**
    * Stable identity of the current host session (e.g. a generation
    * counter bumped on sign-in/sign-up/sign-out, never on refresh).
@@ -169,7 +183,7 @@ export function createFetchMutator(options: FetchMutatorOptions) {
         if (!generationCurrent(generation)) return "expired";
         let outcome: SessionRefreshOutcome;
         try {
-          const result = await options.refreshSession?.();
+          const result = await options.refreshSession?.(generation);
           outcome =
             result === true || result === "refreshed"
               ? "refreshed"

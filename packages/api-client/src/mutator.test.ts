@@ -288,6 +288,34 @@ describe("createFetchMutator session refresh (#50)", () => {
     expect(onSessionExpired).toHaveBeenCalledTimes(1);
     expect(token).toBeNull();
   });
+  it("passes the request's expected generation to the host refresh", async () => {
+    // Gate 8210527481 finding 2: the host queues behind a
+    // cross-tab cookie lock, so it needs the generation this
+    // request started in to re-check after lock acquisition —
+    // reading the generation only inside the lock would refresh
+    // a replacement identity queued ahead of it.
+    let token = "token-a";
+    let calls = 0;
+    const fetchImpl = vi.fn(async () => {
+      calls += 1;
+      return calls === 1 ? unauthenticated() : jsonResponse({ id: "me" });
+    });
+    const refreshSession = vi.fn(async () => {
+      token = "token-a-refreshed";
+      return "refreshed" as const;
+    });
+    const mutator = createFetchMutator({
+      baseUrl: "/api",
+      getAccessToken: () => token,
+      getSessionGeneration: () => 7,
+      refreshSession,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    await expect(mutator({ url: "/things" })).resolves.toEqual({ id: "me" });
+    expect(refreshSession).toHaveBeenCalledTimes(1);
+    expect(refreshSession).toHaveBeenCalledWith(7);
+  });
+
   it("never replays under a different session generation (account switch)", async () => {
     let token = "token-a";
     let generation = 1;

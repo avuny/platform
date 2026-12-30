@@ -31,25 +31,58 @@ import {
 // stops two tabs presenting the same refresh cookie
 // simultaneously (Web Locks, with a lease fallback).
 //
-// Outcome classification (gate 8205178719 findings 1+7): only a
-// canonical refresh 401 confirms the credential is invalid and
-// expires the session. Every other outcome — 403, 5xx, network
-// failure, malformed success body, lock wait, and the bounded
-// fetch timeout below — is transient: the local session is
-// preserved and the caller surfaces a retryable error instead of
-// a forced sign-out. The timeout also bounds how long the
-// cross-tab lock can be held by a stalled refresh.
+// Outcome classification (gate 8205178719 findings 1+7; gate
+// 8210527481 finding 1): a canonical refresh 401 confirms the
+// credential is invalid and expires the session, and so does a
+// refresh 403 whose structured error code is ACCOUNT_SUSPENDED
+// — the auth service revokes the session before answering that
+// code (packages/auth service + errors map), so preserving the
+// local token would strand a revoked session as signed-in. The
+// Origin/CSRF security 403 carries INVALID_CREDENTIALS instead
+// and stays transient, as does every other outcome — other
+// non-401 statuses, 5xx, network failure, malformed success
+// body, lock wait, and the bounded fetch timeout below: the
+// local session is preserved and the caller surfaces a
+// retryable error instead of a forced sign-out. Classification
+// reads the structured `error` code only, never message text.
+// The fetch timeout also bounds how long the cross-tab lock can
+// be held by a stalled refresh, and lock acquisition itself is
+// wait-bounded (finding 6): a stalled holder in another tab
+// cannot queue this refresh unbounded, and a wait timeout is
+// transient, never expiry.
 export const REFRESH_TIMEOUT_MS = 10_000;
+export const REFRESH_LOCK_WAIT_TIMEOUT_MS = 15_000;
 
-export const refreshWebSession = (): Promise<SessionRefreshOutcome> =>
-  withRefreshLock(refreshSessionOnce).catch(
+/**
+ * Refresh the session generation the caller started in. The
+ * expected generation is captured before queueing for the
+ * cross-tab cookie lock and re-checked after acquisition
+ * (gate 8210527481 finding 2): a request queued behind another
+ * tab's sign-in must not refresh — or install — the replacement
+ * identity's token when it finally acquires the lock.
+ */
+export const refreshWebSession = (
+  expectedGeneration: number | string = getSessionGeneration(),
+): Promise<SessionRefreshOutcome> =>
+  withRefreshLock(
+    () => refreshSessionOnce(expectedGeneration),
+    undefined,
+    { waitTimeoutMs: REFRESH_LOCK_WAIT_TIMEOUT_MS },
+  ).catch(
     // Lock wait timeout / storage failure: infrastructure, not
     // proof the credential is invalid.
     (): SessionRefreshOutcome => "transient",
   );
 
-const refreshSessionOnce = async (): Promise<SessionRefreshOutcome> => {
-  const generation = getSessionGeneration();
+const refreshSessionOnce = async (
+  expectedGeneration: number | string,
+): Promise<SessionRefreshOutcome> => {
+  // Identity replaced while queued behind the cookie lock (or
+  // before this attempt started): never present the replacement
+  // identity's cookie for the stale request, and install
+  // nothing. "expired" is for the stale request only; the
+  // mutator's generation guard leaves the new session intact.
+  if (getSessionGeneration() !== expectedGeneration) return "expired";
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REFRESH_TIMEOUT_MS);
   try {
@@ -65,6 +98,19 @@ const refreshSessionOnce = async (): Promise<SessionRefreshOutcome> => {
       signal: controller.signal,
     });
     if (response.status === 401) return "expired";
+    if (response.status === 403) {
+      // Structured code decides: ACCOUNT_SUSPENDED means the
+      // server already revoked this session (expired); the
+      // Origin/CSRF security refusal and any other 403 code are
+      // transient. An unreadable body proves nothing: transient.
+      const body: unknown = await response.json().catch(() => null);
+      const code =
+        body && typeof body === "object"
+          ? ((body as Record<string, unknown>).error ??
+            (body as Record<string, unknown>).code)
+          : undefined;
+      return code === "ACCOUNT_SUSPENDED" ? "expired" : "transient";
+    }
     if (!response.ok) return "transient";
     const body = (await response.json()) as { accessToken?: unknown };
     if (typeof body.accessToken !== "string" || !body.accessToken) {
@@ -74,7 +120,7 @@ const refreshSessionOnce = async (): Promise<SessionRefreshOutcome> => {
     // the old session's token over the new identity. Reported as
     // expired for the stale request only; the mutator's
     // generation guard keeps the new session untouched.
-    if (getSessionGeneration() !== generation) return "expired";
+    if (getSessionGeneration() !== expectedGeneration) return "expired";
     setAccessToken(body.accessToken);
     return "refreshed";
   } catch {

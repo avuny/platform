@@ -125,8 +125,14 @@ describe("_authenticated beforeLoad hydration (route wiring)", () => {
     });
     vi.stubGlobal("navigator", {
       locks: {
-        request: async <T>(_name: string, callback: () => Promise<T>) =>
-          callback(),
+        request: async <T>(
+          _name: string,
+          optionsOrCallback: unknown,
+          maybeCallback?: () => Promise<T>,
+        ) =>
+          (typeof optionsOrCallback === "function"
+            ? (optionsOrCallback as () => Promise<T>)
+            : maybeCallback!)(),
       },
     });
     const fetchImpl = vi.fn(async (url: string) => {
