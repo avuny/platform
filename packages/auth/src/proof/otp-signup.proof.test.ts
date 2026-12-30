@@ -45,6 +45,13 @@ const post = (body: unknown, headers: Record<string, string> = {}) => ({
   body: JSON.stringify(body),
 });
 
+// The number of steps this proof claims to walk. The summary at the end prints
+// the recorded passes against this fixed number, never against the length of
+// the list it is printing: a list compared with itself can only ever read
+// "9/9", so a dropped step or a skipped assertion would still look complete.
+// Adding or removing a step means changing this number in the same commit.
+const EXPECTED_STEPS = 9;
+
 async function harness(
   otpOptions: Partial<Omit<OtpRoutesOptions, "delivery">> = {},
   signUpOptions: SignUpRoutesOptions = {},
@@ -81,7 +88,7 @@ async function harness(
 describe("#83 auth proof: sign-up with OTP", () => {
   it("walks every auth step the #83 runbook needs, in one pass", async () => {
     const { sink, clock, signUpApp, sendOtp, verify } = await harness();
-    const steps: Array<{ step: string; criterion: string; result: "PASS" }> = [];
+    const steps: Array<{ step: string; criterion: string; result: "PASS" | "FAIL" }> = [];
     /** Send, read the code off the sink, verify it: a usable proof for `value`. */
     const proofFor = async (value: string) => {
       const sentFor = await sendOtp(value);
@@ -111,9 +118,10 @@ describe("#83 auth proof: sign-up with OTP", () => {
     expect(wrong.status).toBe(400);
     const wrongBody = (await wrong.json()) as { error: string; messageKey?: string };
     expect(wrongBody.error).toBe(AuthErrorCode.OTP_INVALID);
-    expect(wrongBody.messageKey ?? authErrorMessageKey.OTP_INVALID).toBe(
-      authErrorMessageKey.OTP_INVALID,
-    );
+    // The key must be present and equal. `messageKey ?? expected` compares the
+    // expectation against itself when the route omits the field, so it holds
+    // for a body that carries no key at all.
+    expect(wrongBody.messageKey).toBe(authErrorMessageKey.OTP_INVALID);
     steps.push({ step: "wrong code answers OTP_INVALID key", criterion: "AC3", result: "PASS" });
 
     // AC3 / D-AUTH-07: a second request inside the cooldown issues no second
@@ -161,7 +169,11 @@ describe("#83 auth proof: sign-up with OTP", () => {
     );
     expect(weak.status).toBe(422);
     const weakBody = (await weak.json()) as { error?: string; messageKey?: string };
-    expect(weakBody.error ?? AuthErrorCode.WEAK_PASSWORD).toBe(AuthErrorCode.WEAK_PASSWORD);
+    // Presence first, then equality: `error ?? WEAK_PASSWORD` is satisfied by a
+    // refusal that names no code at all, which is the case this step exists to
+    // rule out.
+    expect(weakBody.error).toBe(AuthErrorCode.WEAK_PASSWORD);
+    expect(weakBody.messageKey).toBe(authErrorMessageKey.WEAK_PASSWORD);
     steps.push({ step: "weak password refused before proof is spent", criterion: "AC3", result: "PASS" });
 
     // AC4: the same proof then creates the account and issues a session.
@@ -206,8 +218,13 @@ describe("#83 auth proof: sign-up with OTP", () => {
     );
     steps.push({ step: "proof for another identifier refused at sign-up", criterion: "AC3", result: "PASS" });
 
-    // One stable, greppable summary for the #83 runbook to cite.
+    // One stable, greppable summary for the #83 runbook to cite. The numerator
+    // is the steps that recorded a PASS and the denominator is the fixed count
+    // above, so a short run prints short and fails here.
     for (const s of steps) console.log(`PROOF otp-signup | ${s.criterion} | ${s.result} | ${s.step}`);
-    console.log(`PROOF otp-signup | SUMMARY | ${steps.length}/${steps.length} steps PASS`);
+    const passed = steps.filter((s) => s.result === "PASS").length;
+    console.log(`PROOF otp-signup | SUMMARY | ${passed}/${EXPECTED_STEPS} steps PASS`);
+    expect(steps).toHaveLength(EXPECTED_STEPS);
+    expect(passed).toBe(EXPECTED_STEPS);
   }, 30_000);
 });
