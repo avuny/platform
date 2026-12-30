@@ -30,8 +30,10 @@ import { createWorkerApp } from "./index.js";
 //   point the capture sender at a real database. The variable
 //   name alone is not proof of the target: the URL must pass the
 //   strict local test-database boundary below (local host only,
-//   test/e2e database name, no remote escape hatch) before any
-//   Pool is constructed.
+//   test/e2e database name, no query string or fragment, no
+//   percent-encoded pathname, no remote escape hatch) before any
+//   Pool is constructed. The HTTP listener likewise binds
+//   127.0.0.1 only, never all interfaces.
 // - APP_ENV is forced to "test" and MESSAGE_SENDER_MODE to
 //   "capture"; a conflicting inherited value refuses startup
 //   instead of being silently overridden. parseEnv additionally
@@ -77,12 +79,44 @@ export function assertLocalE2eTestDatabase(connectionString: string): void {
   } catch {
     throw new Error("e2e-server: TEST_DATABASE_URL is not a valid URL");
   }
+  // No query string or fragment, ever — checked on the raw string
+  // so even an empty "?" or "#" is refused. The pg driver
+  // (pg-connection-string) copies query parameters into its
+  // config before falling back to the authority hostname, so
+  // postgres://...@localhost/avuny_e2e?host=db.example.com would
+  // pass a hostname-only check yet connect to the remote host;
+  // other parameters (port, sslmode, ...) can likewise override
+  // the validated target. Rather than mirror the driver's
+  // parameter semantics (duplicate keys, case variants, encoded
+  // keys), this entry refuses the whole class: a local test
+  // database needs no query parameters.
+  if (
+    url.search !== "" ||
+    url.hash !== "" ||
+    connectionString.includes("?") ||
+    connectionString.includes("#")
+  ) {
+    throw new Error(
+      "e2e-server: refusing to start: TEST_DATABASE_URL must not contain a query string or fragment (driver query parameters such as ?host= can override the validated local host)",
+    );
+  }
   if (!LOCAL_TEST_DB_HOSTS.has(url.hostname)) {
     throw new Error(
       `e2e-server: refusing to start: TEST_DATABASE_URL points at host "${url.hostname}", which is not a local test database host (localhost, 127.0.0.1 or ::1 only; TEST_DB_ALLOW_REMOTE does not apply to this entry)`,
     );
   }
-  const dbName = decodeURIComponent(url.pathname.replace(/^\//, ""));
+  // No percent-encoding in the database name: this guard decoded
+  // with decodeURIComponent while pg-connection-string uses
+  // decodeURI, so an encoded reserved delimiter (for example
+  // %2F or %3F) could make the checked name differ from the
+  // driver's. A plain test/e2e name needs no encoding, and no
+  // extra path segment either.
+  const dbName = url.pathname.replace(/^\//, "");
+  if (dbName.includes("%") || dbName.includes("/")) {
+    throw new Error(
+      `e2e-server: refusing to start against database "${dbName}": the name must be a single plain segment with no percent-encoded characters`,
+    );
+  }
   if (!/(^|[_-])(test|e2e)($|[_-])/i.test(dbName)) {
     throw new Error(
       `e2e-server: refusing to start against database "${dbName}": the name must contain a "test" or "e2e" segment (for example avuny_e2e)`,
@@ -240,7 +274,11 @@ export async function startE2eServer(
   );
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
-    server.listen(port, () => {
+    // Loopback only: listen(port) without a host binds the
+    // unspecified address (all interfaces), which would expose
+    // this test API — account/session endpoints against the test
+    // database — to the surrounding network.
+    server.listen(port, "127.0.0.1", () => {
       server.removeListener("error", reject);
       resolve();
     });
@@ -249,7 +287,7 @@ export async function startE2eServer(
   const listeningPort =
     address && typeof address === "object" ? address.port : port;
   console.log(
-    `erp-api e2e server listening on http://localhost:${listeningPort} ` +
+    `erp-api e2e server listening on http://127.0.0.1:${listeningPort} ` +
       `(APP_ENV=test, capture sender, outbox ${e2eEnv.MESSAGE_OUTBOX_FILE})`,
   );
   return server;

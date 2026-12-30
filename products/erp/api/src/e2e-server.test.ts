@@ -123,6 +123,54 @@ describe("buildE2eEnv", () => {
     }
   });
 
+  it("refuses any query string: pg ?host= would override the validated loopback host", () => {
+    // The driver copies query parameters into its config before
+    // falling back to the authority hostname, so every one of
+    // these must be refused before a Pool can open — including a
+    // loopback ?host=, duplicate keys, case variants and
+    // unrelated parameters (the whole class is refused).
+    for (const url of [
+      "postgres://avuny:avuny@localhost:5432/avuny_e2e?host=db.example.com",
+      "postgres://avuny:avuny@localhost:5432/avuny_e2e?host=localhost",
+      "postgres://avuny:avuny@localhost:5432/avuny_e2e?host=localhost&host=db.example.com",
+      "postgres://avuny:avuny@localhost:5432/avuny_e2e?HOST=db.example.com",
+      "postgres://avuny:avuny@localhost:5432/avuny_e2e?%68ost=db.example.com",
+      "postgres://avuny:avuny@127.0.0.1:5432/avuny_e2e?port=6543&sslmode=require",
+      "postgres://avuny:avuny@localhost:5432/avuny_e2e?",
+    ]) {
+      expect(() => buildE2eEnv({ TEST_DATABASE_URL: url })).toThrow(
+        /must not contain a query string or fragment/,
+      );
+    }
+  });
+
+  it("refuses a fragment in TEST_DATABASE_URL", () => {
+    for (const url of [
+      "postgres://avuny:avuny@localhost:5432/avuny_e2e#host=db.example.com",
+      "postgres://avuny:avuny@localhost:5432/avuny_e2e#",
+    ]) {
+      expect(() => buildE2eEnv({ TEST_DATABASE_URL: url })).toThrow(
+        /must not contain a query string or fragment/,
+      );
+    }
+  });
+
+  it("refuses percent-encoded or multi-segment database names", () => {
+    // decodeURIComponent (old guard) vs decodeURI (driver)
+    // disagree on reserved delimiters, so any "%" is refused,
+    // as is an extra path segment.
+    for (const url of [
+      "postgres://avuny:avuny@localhost:5432/avuny%2Fe2e",
+      "postgres://avuny:avuny@localhost:5432/avuny%5Fe2e",
+      "postgres://avuny:avuny@localhost:5432/avuny_e2e%3Fhost%3Ddb.example.com",
+      "postgres://avuny:avuny@localhost:5432/other/avuny_e2e",
+    ]) {
+      expect(() => buildE2eEnv({ TEST_DATABASE_URL: url })).toThrow(
+        /single plain segment with no percent-encoded characters/,
+      );
+    }
+  });
+
   it("refuses an unparseable TEST_DATABASE_URL", () => {
     expect(() => buildE2eEnv({ TEST_DATABASE_URL: "not-a-url" })).toThrow(
       /TEST_DATABASE_URL is not a valid URL/,
@@ -227,13 +275,17 @@ describe("startE2eServer", () => {
     });
     const address = server.address();
     const port = address && typeof address === "object" ? address.port : 0;
+    // Loopback bind only, never all interfaces.
+    expect(address && typeof address === "object" && address.address).toBe(
+      "127.0.0.1",
+    );
 
-    const health = await fetch(`http://localhost:${port}/health`);
+    const health = await fetch(`http://127.0.0.1:${port}/health`);
     expect(health.status).toBe(200);
     expect(await health.json()).toEqual({ ok: true });
     expect(health.headers.get("x-request-id")).toBeTruthy();
 
-    const docs = await fetch(`http://localhost:${port}/openapi.json`);
+    const docs = await fetch(`http://127.0.0.1:${port}/openapi.json`);
     expect(docs.status).toBe(404);
   });
 });
