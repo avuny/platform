@@ -337,6 +337,55 @@ describe("route-registry plan (dry-run only)", () => {
       /template interpolation/,
     ],
     [
+      "nested-brace template interpolation mount",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps))',
+          'const s = `${({}, app.route("/admin", createAuthRoutes(deps)))}`; app.route("/", createAuthRoutes(deps))')),
+      /template interpolation/,
+    ],
+    [
+      "prefix negation regex hiding external mount",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps))',
+          'function f() { return !/"/.test("x"); } f(); app.route("/admin", createAuthRoutes(deps))')),
+      /outside the auth owned prefix/,
+    ],
+    [
+      "for-await-of regex hiding external mount",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps))',
+          'async function f() { for await (const x of /"/.source) {} } f(); app.route("/admin", createAuthRoutes(deps))')),
+      /outside the auth owned prefix/,
+    ],
+    [
+      "method call named for hiding external mount",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps))',
+          'const helpers = { for: Math.abs }; let of = 4; helpers.for(of / 2); app.route("/admin", createAuthRoutes(deps))')),
+      /outside the auth owned prefix/,
+    ],
+    [
+      "double non-null assertion division hiding external mount",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps))',
+          'let x = 4; x!! / 2; app.route("/admin", createAuthRoutes(deps))')),
+      /outside the auth owned prefix/,
+    ],
+    [
+      "for-of right-hand of division hiding external mount",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps))',
+          'let of = 4; for (const x of of / 2) {} app.route("/admin", createAuthRoutes(deps))')),
+      /outside the auth owned prefix/,
+    ],
+    [
+      "optional-chain template interpolation mount",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps))',
+          'const s = `${app?.route("/admin", createAuthRoutes(deps))}`; app.route("/", createAuthRoutes(deps))')),
+      /template interpolation/,
+    ],
+    [
       "default regex fake mount export",
       (root) => mutate(root, "src/modules/auth/index.ts",
         () => 'export default /export { mountAuthModuleRoutes }/;\n'),
@@ -454,6 +503,33 @@ describe("route-registry plan (dry-run only)", () => {
       expect(plan.inSync).toBe(true);
       // inSync only checks registry actions; assert the external
       // mount itself survived masking, in the inventory.
+      expect(
+        plan.modules.find((m) => m.name === "auth")?.externalMounts,
+      ).toEqual([
+        { mountPath: "/", factory: "createAuthRoutes", ownership: "delegated-root" },
+      ]);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("interpolation-shaped text in comments and strings still plans", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "route-registry-plan-"));
+    try {
+      const root = join(tmp, "api");
+      cpSync(fixture("valid-two-modules"), root, { recursive: true });
+      mutate(root, "src/modules/auth/hono-routes/index.ts", (src) =>
+        src.replace(
+          'app.route("/", createAuthRoutes(deps))',
+          '// Example: ${app.route("/admin", createAuthRoutes(deps))}\n' +
+            'const label = "${app.route(\"/admin\")}";\n' +
+            'app.route("/", createAuthRoutes(deps))',
+        ),
+      );
+      const r = run(root, ["--json", "--check"]);
+      expect(r.status, r.stderr).toBe(0);
+      const plan = planOf(r.stdout);
+      expect(plan.inSync).toBe(true);
       expect(
         plan.modules.find((m) => m.name === "auth")?.externalMounts,
       ).toEqual([

@@ -57,16 +57,143 @@ const refuse = (reason) => {
  * the same offsets.
  */
 function maskNonCode(source) {
+  const chars = [...source];
   // Template interpolations are masked as string content, so a
-  // declaration inside ${...} would be invisible: refuse that
-  // shape instead of guessing (fail closed, §5.2).
-  if (/\$\{[^}]*\b(?:app\.route|export|createRoute|moduleMounts)\b/.test(source)) {
+  // declaration inside an executable ${...} would be invisible:
+  // refuse that shape instead of guessing (fail closed, §5.2).
+  // The check runs only where a template actually opens an
+  // interpolation, so `${...}` text inside a comment or an
+  // ordinary string is not executable and never refuses, and it
+  // scans the complete balanced interpolation, so a nested
+  // object brace cannot hide a mount behind it.
+  const DECLARATION =
+    /(?<![\p{ID_Continue}$#.])(?:app\s*(?:\?\s*\.|\.)\s*route|export|createRoute|moduleMounts)\b(?!\s*:)/u;
+  const skipString = (start) => {
+    const q = chars[start];
+    let j = start + 1;
+    while (j < chars.length && chars[j] !== q && chars[j] !== "\n") {
+      if (chars[j] === "\\") j += 1;
+      j += 1;
+    }
+    return j + 1;
+  };
+  const skipTemplate = (start) => {
+    let j = start + 1;
+    while (j < chars.length) {
+      if (chars[j] === "\\") {
+        j += 2;
+        continue;
+      }
+      if (chars[j] === "`") return j + 1;
+      if (chars[j] === "$" && chars[j + 1] === "{") {
+        j = scanInterpolation(j) + 1;
+        continue;
+      }
+      j += 1;
+    }
+    return j;
+  };
+  // Index of the '}' matching the '${' at `start`; refuses when
+  // the interpolation holds declaration-shaped code.
+  const scanInterpolation = (start) => {
+    let depth = 1;
+    let j = start + 2;
+    while (j < chars.length) {
+      const c = chars[j];
+      const n = chars[j + 1];
+      if (c === '"' || c === "'") {
+        j = skipString(j);
+        continue;
+      }
+      if (c === "`") {
+        j = skipTemplate(j);
+        continue;
+      }
+      if (c === "/" && n === "/") {
+        while (j < chars.length && chars[j] !== "\n") j += 1;
+        continue;
+      }
+      if (c === "/" && n === "*") {
+        j += 2;
+        while (
+          j < chars.length &&
+          !(chars[j] === "*" && chars[j + 1] === "/")
+        ) {
+          j += 1;
+        }
+        j += 2;
+        continue;
+      }
+      if (c === "/") {
+        // A regex here may contain '}' (`${/}/.test(x), ...}`):
+        // skip it when the previous significant token cannot end
+        // an operand; after an operand the '/' is division.
+        let k = j - 1;
+        while (k > start && /\s/.test(chars[k])) k -= 1;
+        const prevText = chars.slice(start + 2, j).join("");
+        const prevWord = prevText.match(
+          /([\p{ID_Start}$_][\p{ID_Continue}$\u200C\u200D]*)\s*$/u,
+        )?.[1];
+        const operandEnd =
+          k > start &&
+          (/[)\]]/.test(chars[k]) ||
+            chars[k] === '"' ||
+            chars[k] === "'" ||
+            chars[k] === "`" ||
+            (/[\p{ID_Continue}$]/u.test(chars[k]) &&
+              ![
+                "return", "typeof", "case", "in", "instanceof", "new",
+                "delete", "void", "yield", "await", "throw", "else",
+                "do", "default", "extends", "of",
+              ].includes(prevWord)));
+        if (!operandEnd) {
+          let inClass = false;
+          j += 1;
+          while (j < chars.length && chars[j] !== "\n") {
+            if (chars[j] === "\\") {
+        j += 2;
+        continue;
+      }
+            if (chars[j] === "[") inClass = true;
+            else if (chars[j] === "]") inClass = false;
+            else if (chars[j] === "/" && !inClass) {
+              j += 1;
+              break;
+            }
+            j += 1;
+          }
+          while (
+            j < chars.length &&
+            /[\p{ID_Continue}$]/u.test(chars[j])
+          ) {
+            j += 1;
+          }
+          continue;
+        }
+        j += 1;
+        continue;
+      }
+      if (c === "{") depth += 1;
+      else if (c === "}") {
+        depth -= 1;
+        if (depth === 0) {
+          const inner = chars.slice(start + 2, j).join("");
+          if (DECLARATION.test(maskNonCode(inner))) {
+            refuse(
+              "unparseable source refused: declaration-shaped template interpolation " +
+                "cannot be inventoried statically",
+            );
+          }
+          return j;
+        }
+      }
+      j += 1;
+    }
     refuse(
-      "unparseable source refused: declaration-shaped template interpolation " +
+      "unparseable source refused: unterminated template interpolation " +
         "cannot be inventoried statically",
     );
-  }
-  const chars = [...source];
+  };
   let quote = null;
   // Index of the closing delimiter of the most recently masked
   // string/template/regex literal. The literal is blank in chars,
@@ -82,6 +209,14 @@ function maskNonCode(source) {
         chars[i] = " ";
         if (next !== undefined && next !== "\n") chars[i + 1] = " ";
         i += 1;
+        continue;
+      }
+      if (quote === "`" && ch === "$" && next === "{") {
+        const end = scanInterpolation(i);
+        for (let j = i; j <= end; j += 1) {
+          if (chars[j] !== "\n") chars[j] = " ";
+        }
+        i = end;
         continue;
       }
       if (ch === quote) {
@@ -184,17 +319,106 @@ function maskNonCode(source) {
       // what precedes the '!'.
       let bangOperand = false;
       if (prevCh === "!") {
+        // A run of '!' is postfix only when what precedes the
+        // whole run is an operand (`x!! / 2`, `class {}! / 2`
+        // divide; `!!/re/` is prefix negation twice).
         let before = prev - 1;
-        while (before >= 0 && /\s/.test(chars[before])) before -= 1;
+        while (before >= 0 && (/\s/.test(chars[before]) || chars[before] === "!")) {
+          before -= 1;
+        }
+        // The complete word before '!' decides: after a keyword
+        // (`return !/re/`, `case !/re/:`, `await !/re/`) the '!'
+        // is prefix negation, not a non-null assertion, even
+        // though the keyword ends in an identifier character. A
+        // property/private name (`x.return! / 2`) is an operand.
+        const bangWord = wordBefore(masked.slice(0, before + 1));
         bangOperand =
-          /[\p{ID_Continue}$)\]]/u.test(chars[before] ?? "") ||
+          (/[\p{ID_Continue}$)\]}]/u.test(chars[before] ?? "") &&
+            ![
+              "return", "typeof", "case", "in", "instanceof", "new",
+              "delete", "void", "yield", "await", "throw", "else",
+              "do", "default", "extends", "of",
+            ].includes(bangWord)) ||
           (lastLiteralEnd >= 0 &&
-            chars.slice(lastLiteralEnd + 1, prev).every((c) => /\s/.test(c)));
+            chars
+              .slice(lastLiteralEnd + 1, prev)
+              .every((c) => /\s/.test(c) || c === "!"));
       }
       // `of` is a contextual keyword: only a for-of head admits a
-      // regex after it; a bare identifier `of / 2` divides.
-      const ofAdmitsRegex =
-        prevWord === "of" && /\bfor\s*\([^)]*\bof\s*$/.test(masked);
+      // regex after it; a bare identifier `of / 2` divides. The
+      // enclosing '(' must belong to a loop head — `for (...)` or
+      // `for await (...)` — never to a method call that happens
+      // to be named `for` (`helpers.for(of / 2)` divides), which
+      // wordBefore already excludes as a property name.
+      let ofAdmitsRegex = false;
+      if (prevWord === "of") {
+        // Bracket stack, so a destructuring default with calls
+        // (`for (const {a = f()} of /re/)`) still finds its head,
+        // while an unmatched block brace ends the search.
+        const stack = [];
+        const matching = { "(": ")", "[": "]", "{": "}" };
+        for (let j = masked.length - 1; j >= 0; j -= 1) {
+          const c = masked[j];
+          if (c === ")" || c === "]" || c === "}") {
+            stack.push(c);
+            continue;
+          }
+          if (c === "(" || c === "[" || c === "{") {
+            if (stack.length > 0) {
+              if (stack[stack.length - 1] === matching[c]) {
+                stack.pop();
+                continue;
+              }
+              break;
+            }
+            if (c !== "(") break;
+            const before = masked.slice(0, j);
+            const head = wordBefore(before);
+            ofAdmitsRegex =
+              head === "for" ||
+              (head === "await" &&
+                wordBefore(before.replace(/await\s*$/, "")) === "for");
+            if (ofAdmitsRegex) {
+              // An earlier top-level `of` in this head that was
+              // itself the keyword makes this `of` the RHS
+              // identifier (`for (const x of of / 2)` divides);
+              // a binding `of` (`for (const of of /re/)`,
+              // `for (of of /re/)`) does not.
+              const frame = masked.slice(
+                j + 1,
+                masked.trimEnd().length - 2,
+              );
+              let frameDepth = 0;
+              for (let k = 0; k < frame.length; k += 1) {
+                const c = frame[k];
+                if ("([{".includes(c)) frameDepth += 1;
+                else if (")]}".includes(c)) frameDepth -= 1;
+                else if (
+                  frameDepth === 0 &&
+                  frame.startsWith("of", k) &&
+                  !/[\p{ID_Continue}$]/u.test(frame[k - 1] ?? "") &&
+                  !/[\p{ID_Continue}$]/u.test(frame[k + 2] ?? "")
+                ) {
+                  const prevFrame = frame.slice(0, k);
+                  const prevFrameWord = wordBefore(prevFrame);
+                  const prevFrameCh = prevFrame.trimEnd().slice(-1);
+                  if (
+                    prevFrameCh !== "" &&
+                    !"([{,:=".includes(prevFrameCh) &&
+                    !["const", "let", "var"].includes(prevFrameWord)
+                  ) {
+                    ofAdmitsRegex = false;
+                  }
+                  break;
+                }
+              }
+            }
+            break;
+          } else if (stack.length === 0 && c === ";") {
+            break;
+          }
+        }
+      }
       const spreadAdmitsRegex = /\.\.\.\s*$/.test(masked);
       const regexAllowed =
         !postfix &&
