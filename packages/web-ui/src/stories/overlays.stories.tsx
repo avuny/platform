@@ -101,7 +101,7 @@ export const Dialogs: Story = {
                 {t("Changes apply to new invoices.", "تسري التغييرات على الفواتير الجديدة.")}
               </DialogDescription>
             </DialogHeader>
-            <DialogFooter>
+            <DialogFooter showCloseButton>
               <Button>{t("Save", "حفظ")}</Button>
             </DialogFooter>
           </DialogContent>
