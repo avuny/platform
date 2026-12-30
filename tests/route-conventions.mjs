@@ -287,14 +287,14 @@ function checkResponses(source) {
           },
         ]
       }
-      return checkEntries(entries, where)
+      return checkEntries(entries, where, source)
     })
   }
   const entries = firstResponsesEntries(source)
   if (!entries) {
     return [{ rule: "response-map", detail: "no responses: { ... } map found; the convention is declared per status" }]
   }
-  return checkEntries(entries, "")
+  return checkEntries(entries, "", source)
 }
 
 /** The argument list of a declared `jsonError(...)` call, read with strings intact. */
@@ -307,75 +307,50 @@ function errorCallArguments(value) {
 }
 
 /**
- * A 422 that can answer VALIDATION_ERROR has to carry the validation envelope.
+ * A 422 has to carry the validation envelope.
  *
- * The envelope is `jsonError`'s third argument (`apiValidationErrorSchema`):
- * the schema that gives the validation failure its field detail. A route that
- * declares the code without the envelope tells the client a validation error
- * is possible while the response has nowhere to put the fields, which is how a
- * 422 ends up answering with an empty body - the case the S3 routes were
- * reviewed for (#12, #394). The rule reads the entry with strings intact, so
- * `"VALIDATION_ERROR"` and `AuthErrorCode.VALIDATION_ERROR` are both seen, and
- * comments are already stripped, so a comment cannot satisfy it.
+ * The router installs a default validation hook that answers 422 with a
+ * `VALIDATION_ERROR` body whenever request validation fails, whatever domain
+ * codes the route's own `jsonError` declares. So every 422 can carry two
+ * different bodies, and the route checklist requires the union: the domain
+ * codes plus `apiValidationErrorSchema` as `jsonError`'s third argument. A 422
+ * without it declares a status whose validation body has nowhere to go.
+ *
+ * The argument has to be the canonical schema, not a name that looks like it:
+ * the file must import `apiValidationErrorSchema` and must not declare its own
+ * binding with that name, because `jsonError` accepts any Zod schema in that
+ * position and a local look-alike would pass a spelling check while shipping a
+ * different shape.
  */
-function validationEnvelopeViolation(rawEntry, suffix) {
+function validationEnvelopeViolation(rawEntry, suffix, source) {
   const match = /^\s*(["']?)([\w-]+)\1\s*:([\s\S]*)$/.exec(rawEntry)
   if (!match) return null
-  const args = errorCallArguments(match[3].trim())
+  const value = match[3].trim()
+  if (!/^jsonError\s*\(/.test(value)) return null
+  const open = value.indexOf("(")
+  const argsText = open === -1 ? null : callArguments(value, open)
+  if (argsText === null) return null
+  const args = entriesAt("(" + argsText + ")", 0)
   if (!args) return null
-  const unreadable = (why) => ({
-    rule: "codes-literal",
-    detail: `status ${match[2]} ${why}, so the guard cannot read its code set; pass the code list as an array literal of AuthErrorCode members or plain strings, with the envelope if it can answer VALIDATION_ERROR${suffix}`,
-  })
-  // A spread over the whole argument list (`jsonError(...responseArgs)`) parses
-  // as one argument, so the pair cannot be read at all. This comes before the
-  // arity check on purpose: one argument here means "unreadable", not "no codes".
-  if (args.some((argument) => argument.trim().startsWith("..."))) {
-    return unreadable("spreads its arguments")
-  }
-  if (args.length < 2) return null
-  // The envelope next: a call that already passes it satisfies the pairing
-  // whatever shape its codes take, so there is nothing to report. Fail-closed
-  // is about calls that might be missing it, not about the shape itself.
-  if (args.length >= 3 && args[2].trim() === "apiValidationErrorSchema") return null
-  // Fail closed: if the codes are not an array literal at the call site this
-  // rule cannot read them, so it says so instead of staying quiet. Hoisting a
-  // tuple into a `const` for tidiness would otherwise hide a 422 that declares
-  // VALIDATION_ERROR without the envelope - a guard that goes silent on a
-  // refactor is the same defect class as a test that cannot fail.
-  if (!/^\s*\[/.test(args[1])) return unreadable("declares its error codes through a name")
-  const elements = entriesAt(args[1].trim(), 0)
-  if (elements === null) return unreadable("has an unparsable code list")
-  let declaresValidation = false
-  for (const element of elements) {
-    const code = element.trim()
-    if (code.length === 0) continue
-    // A spread hides part of the set; an escaped string decodes to a code the
-    // source text does not show; a bare name or an expression is not a code.
-    // The closing delimiter has to match the opening one, so an apostrophe in a
-    // double-quoted code (`"CAN'T_SIGN_IN"`) stays a readable plain string.
-    const plain = /^(["'])(?:(?!\1)[^\\])*\1$/.exec(code)
-    const member = /^[A-Za-z_$][\w$]*\.([A-Za-z_$][\w$]*)$/.exec(code)
-    if (!plain && !member) return unreadable("has a code list the guard cannot read element by element")
-    // Compare the code itself, not a word inside it: `"AUTH.VALIDATION_ERROR"`
-    // is a different code from `VALIDATION_ERROR`.
-    const value = plain ? code.slice(1, -1) : member[1]
-    if (value === "VALIDATION_ERROR") declaresValidation = true
-  }
-  if (!declaresValidation) return null
-  // The third argument has to BE the envelope schema: `undefined`, a success
-  // schema, a string that merely spells the name, and a member access on
-  // something else all leave the route answering a validation code without the
-  // field detail, which is the defect this guards. Exact match, not a search.
-  if (args.length >= 3 && args[2].trim() === "apiValidationErrorSchema") return null
+  const third = args.length >= 3 ? args[2].trim() : ""
+  const imported =
+    /import\s*\{[^}]*\bapiValidationErrorSchema\b[^}]*\}\s*from\s*["'][^"']+["']/.test(source)
+  const shadowed = /\b(?:const|let|var|function|class)\s+apiValidationErrorSchema\b/.test(source)
+  if (third === "apiValidationErrorSchema" && imported && !shadowed) return null
+  const why =
+    third !== "apiValidationErrorSchema"
+      ? "declares a 422 without apiValidationErrorSchema as jsonError's third argument"
+      : shadowed
+        ? "passes a local binding named apiValidationErrorSchema instead of the imported schema"
+        : "passes apiValidationErrorSchema without importing it, so the name proves nothing"
   return {
     rule: "validation-envelope",
-    detail: `status 422 declares VALIDATION_ERROR without the validation envelope; pass apiValidationErrorSchema as jsonError's third argument${suffix}`,
+    detail: `status ${match[2]} ${why}; every 422 can receive the validation hook's body and must declare the union${suffix}`,
   }
 }
 
 /** Every status entry of one responses map, and the global spread last. */
-function checkEntries(entries, where) {
+function checkEntries(entries, where, source = "") {
   const suffix = where ?? ""
   const violations = []
   const trimmed = entries.map((e) => e.trim()).filter((e) => e.length > 0)
@@ -403,7 +378,7 @@ function checkEntries(entries, where) {
     }
     const status = match[2]
     if (status === "422") {
-      const envelope = validationEnvelopeViolation(entry, suffix)
+      const envelope = validationEnvelopeViolation(entry, suffix, source)
       if (envelope) violations.push(envelope)
     }
     if (!HELPER.test(match[3].trim())) {

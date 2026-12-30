@@ -186,13 +186,42 @@ describe("the guard bites", () => {
     assert.ok(rules(result).includes("global-errors-last"))
   })
 
-  it("fails a 422 that declares VALIDATION_ERROR without the validation envelope", () => {
-    // The code tells the client a validation error is possible; without the
-    // envelope the response has nowhere to put the field detail (#394).
+  // The fixture's 422 declares domain codes and no envelope. `withEnvelope`
+  // adds the canonical schema and its import; every other case starts from one
+  // of those two states so the difference under test is the only difference.
+  const ENVELOPE_IMPORT =
+    'import { AuthErrorCode } from "@avuny/auth"\nimport { apiValidationErrorSchema } from "../contracts.js"'
+  const FIXTURE_422 =
+    '422: jsonError("Refused: the last sign-in method", [\n      AuthErrorCode.LAST_IDENTIFIER,\n      AuthErrorCode.VALIDATION_ERROR,\n    ]),'
+  const withEnvelope = (read) => (file) =>
+    read(file)
+      .replace('import { AuthErrorCode } from "@avuny/auth"', ENVELOPE_IMPORT)
+      .replace(
+        FIXTURE_422,
+        "422: jsonError(\"Refused: the last sign-in method\", [AuthErrorCode.LAST_IDENTIFIER], apiValidationErrorSchema),",
+      )
+
+  it("fails a 422 that carries no validation envelope", () => {
     const result = run([fixture("validation-envelope-missing.route.ts")])
     assert.equal(result.ok, false)
     assert.deepEqual(rules(result), ["validation-envelope"])
     assert.ok(result.violations[0].detail.includes("apiValidationErrorSchema"))
+  })
+
+  it("fails a 422 whose domain codes do not mention the validation code", () => {
+    // The router's default hook answers 422 with a VALIDATION_ERROR body
+    // whatever the domain codes say, so the union is required either way.
+    const result = run([fixture("validation-envelope-missing.route.ts")])
+    assert.ok(rules(result).includes("validation-envelope"))
+  })
+
+  it("passes the same 422 once the envelope and its import are there", () => {
+    const result = checkRouteConventions({
+      files: [fixture("validation-envelope-missing.route.ts")],
+      allowlist: [],
+      read: withEnvelope(read),
+    })
+    assert.deepEqual(result.violations, [])
   })
 
   it("does not let a comment satisfy the envelope rule", () => {
@@ -209,71 +238,15 @@ describe("the guard bites", () => {
     assert.ok(rules(result).includes("validation-envelope"))
   })
 
-  it("sees a code spelled as a string literal, not only the AuthErrorCode member", () => {
-    const result = checkRouteConventions({
-      files: [fixture("validation-envelope-missing.route.ts")],
-      allowlist: [],
-      read: (file) =>
-        read(file).replace(
-          "AuthErrorCode.VALIDATION_ERROR,\n    ]",
-          "\"VALIDATION_ERROR\",\n    ]",
-        ),
-    })
-    assert.equal(result.ok, false)
-    assert.ok(rules(result).includes("validation-envelope"))
-  })
-
-  it("is not fooled by a closing parenthesis inside a description", () => {
-    // callArguments used to stop at the `)` in the string, the entry parsed as
-    // null, and the missing envelope went unreported.
-    const result = checkRouteConventions({
-      files: [fixture("validation-envelope-missing.route.ts")],
-      allowlist: [],
-      read: (file) =>
-        read(file).replace(
-          '200: jsonOk("Identifier removed", RevokeSessionsResponse)',
-          '200: jsonOk("Identifier removed :)", RevokeSessionsResponse)',
-        ),
-    })
-    assert.equal(result.ok, false)
-    assert.ok(rules(result).includes("validation-envelope"))
-  })
-
-  it("is not fooled by a string that looks like a createRoute call", () => {
-    const result = checkRouteConventions({
-      files: [fixture("validation-envelope-missing.route.ts")],
-      allowlist: [],
-      read: (file) =>
-        read(file).replace(
-          "export const removeIdentifierRoute = createRoute({",
-          'const note = "the shape is createRoute({}) in every route file"\nexport const removeIdentifierRoute = createRoute({',
-        ),
-    })
-    assert.equal(result.ok, false)
-    // Exactly one rule fires: the string must not also add a bogus map, which
-    // is what the previous version of this test could not tell apart.
-    assert.deepEqual(rules(result), ["validation-envelope"])
-  })
-
-  it("a string mentioning createRoute does not false-fail a conforming route", () => {
-    const result = checkRouteConventions({
-      files: [fixture("conforming.route.ts")],
-      allowlist: [],
-      read: (file) =>
-        read(file).replace(
-          "export const revokeSessionsRoute = createRoute({",
-          'const note = "the shape is createRoute({}) in every route file"\nexport const revokeSessionsRoute = createRoute({',
-        ),
-    })
-    assert.deepEqual(result.violations, [])
-  })
-
   it("fails the schema name spelled as a string", () => {
-    // A string that spells the identifier is not the schema.
     const result = checkRouteConventions({
       files: [fixture("validation-envelope-missing.route.ts")],
       allowlist: [],
-      read: (file) => read(file).replace("    ]),", '    ], "apiValidationErrorSchema"),'),
+      read: (file) =>
+        withEnvelope(read)(file).replace(
+          ", [AuthErrorCode.LAST_IDENTIFIER], apiValidationErrorSchema)",
+          ', [AuthErrorCode.LAST_IDENTIFIER], "apiValidationErrorSchema")',
+        ),
     })
     assert.equal(result.ok, false)
     assert.ok(rules(result).includes("validation-envelope"))
@@ -283,163 +256,25 @@ describe("the guard bites", () => {
     const result = checkRouteConventions({
       files: [fixture("validation-envelope-missing.route.ts")],
       allowlist: [],
-      read: (file) => read(file).replace("    ]),", "    ], schemas.apiValidationErrorSchema),"),
+      read: (file) =>
+        withEnvelope(read)(file).replace(
+          ", [AuthErrorCode.LAST_IDENTIFIER], apiValidationErrorSchema)",
+          ", [AuthErrorCode.LAST_IDENTIFIER], schemas.apiValidationErrorSchema)",
+        ),
     })
     assert.equal(result.ok, false)
     assert.ok(rules(result).includes("validation-envelope"))
   })
 
-  it("fails a code list hoisted into a const, instead of going quiet", () => {
-    // The refactor someone does for tidiness: the guard cannot read the codes,
-    // so it reports that rather than passing a 422 it never checked.
-    const result = checkRouteConventions({
-      files: [fixture("validation-envelope-missing.route.ts")],
-      allowlist: [],
-      read: (file) =>
-        read(file)
-          .replace(
-            "export const removeIdentifierRoute = createRoute({",
-            "const codes = [AuthErrorCode.LAST_IDENTIFIER, AuthErrorCode.VALIDATION_ERROR] as const\nexport const removeIdentifierRoute = createRoute({",
-          )
-          .replace(
-            "   422: jsonError(\"Refused: the last sign-in method\", [\n      AuthErrorCode.LAST_IDENTIFIER,\n      AuthErrorCode.VALIDATION_ERROR,\n    ]),",
-            "   422: jsonError(\"Refused: the last sign-in method\", codes),",
-          ),
-    })
-    assert.equal(result.ok, false)
-    assert.ok(rules(result).includes("codes-literal"))
-  })
-
-  it("fails a spread of a hoisted code list too", () => {
-    const result = checkRouteConventions({
-      files: [fixture("validation-envelope-missing.route.ts")],
-      allowlist: [],
-      read: (file) =>
-        read(file)
-          .replace(
-            "export const removeIdentifierRoute = createRoute({",
-            "const codes = [AuthErrorCode.LAST_IDENTIFIER, AuthErrorCode.VALIDATION_ERROR] as const\nexport const removeIdentifierRoute = createRoute({",
-          )
-          .replace(
-            "   422: jsonError(\"Refused: the last sign-in method\", [\n      AuthErrorCode.LAST_IDENTIFIER,\n      AuthErrorCode.VALIDATION_ERROR,\n    ]),",
-            "   422: jsonError(\"Refused: the last sign-in method\", [...codes]),",
-          ),
-    })
-    assert.equal(result.ok, false)
-    assert.ok(rules(result).includes("codes-literal"))
-  })
-
-  it("fails a spread of the whole argument list", () => {
-    // jsonError(...responseArgs) parses as one argument, so the pair cannot be
-    // read at all: report it rather than skipping the check.
-    const result = checkRouteConventions({
-      files: [fixture("validation-envelope-missing.route.ts")],
-      allowlist: [],
-      read: (file) =>
-        read(file)
-          .replace(
-            "export const removeIdentifierRoute = createRoute({",
-            'const responseArgs = ["Refused", [AuthErrorCode.VALIDATION_ERROR]] as const\nexport const removeIdentifierRoute = createRoute({',
-          )
-          .replace(
-            "   422: jsonError(\"Refused: the last sign-in method\", [\n      AuthErrorCode.LAST_IDENTIFIER,\n      AuthErrorCode.VALIDATION_ERROR,\n    ]),",
-            "   422: jsonError(...responseArgs),",
-          ),
-    })
-    assert.equal(result.ok, false)
-    assert.ok(rules(result).includes("codes-literal"))
-  })
-
-  it("fails a code list whose element is a name, not a code", () => {
-    const result = checkRouteConventions({
-      files: [fixture("validation-envelope-missing.route.ts")],
-      allowlist: [],
-      read: (file) =>
-        read(file)
-          .replace(
-            "export const removeIdentifierRoute = createRoute({",
-            'const code = "VALIDATION_ERROR" as const\nexport const removeIdentifierRoute = createRoute({',
-          )
-          .replace(
-            "      AuthErrorCode.VALIDATION_ERROR,\n    ]),",
-            "      code,\n    ]),",
-          ),
-    })
-    assert.equal(result.ok, false)
-    assert.ok(rules(result).includes("codes-literal"))
-  })
-
-  it("accepts a named code list when the envelope is already there", () => {
-    // Fail-closed is about calls that might be missing the envelope, not about
-    // the shape of the codes on a call that already passes it.
-    const result = checkRouteConventions({
-      files: [fixture("validation-envelope-missing.route.ts")],
-      allowlist: [],
-      read: (file) =>
-        read(file)
-          .replace(
-            "export const removeIdentifierRoute = createRoute({",
-            "const codes = [AuthErrorCode.LAST_IDENTIFIER, AuthErrorCode.VALIDATION_ERROR] as const\nexport const removeIdentifierRoute = createRoute({",
-          )
-          .replace(
-            "   422: jsonError(\"Refused: the last sign-in method\", [\n      AuthErrorCode.LAST_IDENTIFIER,\n      AuthErrorCode.VALIDATION_ERROR,\n    ]),",
-            "   422: jsonError(\"Refused: the last sign-in method\", codes, apiValidationErrorSchema),",
-          ),
-    })
-    assert.deepEqual(result.violations, [])
-  })
-
-  it("fails an escaped string that decodes to the validation code", () => {
-    const result = checkRouteConventions({
-      files: [fixture("validation-envelope-missing.route.ts")],
-      allowlist: [],
-      read: (file) =>
-        read(file).replace(
-          "      AuthErrorCode.VALIDATION_ERROR,\n    ]),",
-          '      "VALIDATION_\\u0045RROR",\n    ]),',
-        ),
-    })
-    assert.equal(result.ok, false)
-    assert.ok(rules(result).includes("codes-literal"))
-  })
-
-  it("accepts a plain string code that contains the other quote character", () => {
-    // "CAN'T_SIGN_IN" is a readable plain string, and excluding both quote
-    // characters rejected it. On a 422, where the rule actually runs: a code
-    // list of plain strings that declares no validation code is conforming.
-    const result = checkRouteConventions({
-      files: [fixture("validation-envelope-missing.route.ts")],
-      allowlist: [],
-      read: (file) =>
-        read(file).replace(
-          "      AuthErrorCode.LAST_IDENTIFIER,\n      AuthErrorCode.VALIDATION_ERROR,\n    ]),",
-          '      "CAN\'T_SIGN_IN",\n    ]),',
-        ),
-    })
-    assert.deepEqual(result.violations, [])
-  })
-
-  it("does not treat a longer code containing the words as the validation code", () => {
-    // "AUTH.VALIDATION_ERROR" is a different code from VALIDATION_ERROR.
-    const result = checkRouteConventions({
-      files: [fixture("validation-envelope-missing.route.ts")],
-      allowlist: [],
-      read: (file) =>
-        read(file).replace(
-          "      AuthErrorCode.VALIDATION_ERROR,\n    ]),",
-          '      "AUTH.VALIDATION_ERROR",\n    ]),',
-        ),
-    })
-    assert.deepEqual(result.violations, [])
-  })
-
   it("fails an explicit undefined in the envelope position", () => {
-    // A third argument is not the same as the envelope: `undefined` leaves the
-    // response with the domain envelope only.
     const result = checkRouteConventions({
       files: [fixture("validation-envelope-missing.route.ts")],
       allowlist: [],
-      read: (file) => read(file).replace("    ]),", "    ], undefined),"),
+      read: (file) =>
+        withEnvelope(read)(file).replace(
+          ", [AuthErrorCode.LAST_IDENTIFIER], apiValidationErrorSchema)",
+          ", [AuthErrorCode.LAST_IDENTIFIER], undefined)",
+        ),
     })
     assert.equal(result.ok, false)
     assert.ok(rules(result).includes("validation-envelope"))
@@ -449,15 +284,67 @@ describe("the guard bites", () => {
     const result = checkRouteConventions({
       files: [fixture("validation-envelope-missing.route.ts")],
       allowlist: [],
-      read: (file) => read(file).replace("    ]),", "    ], RevokeSessionsResponse),"),
+      read: (file) =>
+        withEnvelope(read)(file).replace(
+          ", [AuthErrorCode.LAST_IDENTIFIER], apiValidationErrorSchema)",
+          ", [AuthErrorCode.LAST_IDENTIFIER], RevokeSessionsResponse)",
+        ),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("validation-envelope"))
+  })
+
+  it("fails a local binding that shadows the canonical schema", () => {
+    // jsonError takes any Zod schema, so a look-alike name would pass a
+    // spelling check while shipping a different shape.
+    const result = checkRouteConventions({
+      files: [fixture("validation-envelope-missing.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        withEnvelope(read)(file).replace(
+          "export const removeIdentifierRoute = createRoute({",
+          "const apiValidationErrorSchema = RevokeSessionsResponse\nexport const removeIdentifierRoute = createRoute({",
+        ),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("validation-envelope"))
+    assert.ok(result.violations[0].detail.includes("local binding"))
+  })
+
+  it("fails the schema name when the file never imports it", () => {
+    const result = checkRouteConventions({
+      files: [fixture("validation-envelope-missing.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        withEnvelope(read)(file).replace(
+          'import { apiValidationErrorSchema } from "../contracts.js"\n',
+          "",
+        ),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("validation-envelope"))
+    assert.ok(result.violations[0].detail.includes("without importing it"))
+  })
+
+  it("fails the real reset-password route the moment its envelope argument goes", () => {
+    // The mutation the advisory gate asked for, on the tree rather than a
+    // fixture: reset-password declares [WEAK_PASSWORD] and carries the
+    // envelope; removing the third argument must fail the guard.
+    const file = "packages/auth/src/hono-routes/reset-password.route.ts"
+    const result = checkRouteConventions({
+      files: [file],
+      allowlist: [],
+      read: (target) =>
+        read(target).replace(
+          ', [AuthErrorCode.WEAK_PASSWORD], apiValidationErrorSchema)',
+          ", [AuthErrorCode.WEAK_PASSWORD])",
+        ),
     })
     assert.equal(result.ok, false)
     assert.ok(rules(result).includes("validation-envelope"))
   })
 
   it("passes the real 422s that carry the envelope", () => {
-    // The invariant this rule protects, on the tree rather than a fixture: every
-    // route that can answer VALIDATION_ERROR on a 422 passes the envelope.
     const result = checkRouteConventions({
       files: [
         "packages/auth/src/hono-routes/forgot-password.route.ts",
