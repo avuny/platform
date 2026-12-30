@@ -686,13 +686,19 @@ withDatabase("drizzle store races against Postgres", () => {
     // with two "removed" and zero rows left.
     const store = createDrizzleAuthStore(db as never);
     const identityId = await seedIdentity(client);
+    // Two verified identifiers, neither primary, and no primary row at all:
+    // the schema requires a primary to be verified, so an unverified primary
+    // cannot exist, and a verified one would be refused by the primary rule
+    // (review finding 4) for a reason that has nothing to do with this race.
+    // With no primary in play the only thing that can decide the outcome is the
+    // per-identity advisory lock.
     const ids = [uuidv7(), uuidv7()];
     for (const [index, id] of ids.entries()) {
       await client.query(
         `insert into auth_identity_identifiers
            (id, identity_id, type, value_normalised, is_primary, verified_at)
-         values ($1, $2, 'email', $3, $4, now())`,
-        [id, identityId, `race-${index}@example.com`, index === 0],
+         values ($1, $2, 'email', $3, false, now())`,
+        [id, identityId, `race-${index}@example.com`],
       );
     }
 
@@ -720,6 +726,7 @@ withDatabase("drizzle store races against Postgres", () => {
       "select id from auth_identity_identifiers where identity_id = $1",
       [identityId],
     );
+    // One row left: whichever raced identifier won.
     expect(left.rows).toHaveLength(1);
 
     // One audit row, for the one removal that happened.
@@ -728,10 +735,16 @@ withDatabase("drizzle store races against Postgres", () => {
     );
     expect(audited.rows[0].n).toBe(1);
 
-    // And with one left, a further removal is refused and the row stays.
-    const remaining = String(left.rows[0].id);
+    // With one verified identifier left, a further removal is refused as the
+    // last method and the row stays.
+    const remaining = await client.query(
+      `select id from auth_identity_identifiers
+       where identity_id = $1 and verified_at is not null`,
+      [identityId],
+    );
+    expect(remaining.rows).toHaveLength(1);
     expect(await store.removeIdentifierGuarded({
-      identityId, identifierId: remaining, event,
+      identityId, identifierId: String(remaining.rows[0].id), event,
       proof: await seedChallenge("REAUTHENTICATE", "race-hmac-last"), now: new Date(),
     })).toBe("last");
     const after = await client.query(

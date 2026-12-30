@@ -47,7 +47,18 @@ async function setup(withSecondary = true) {
   const otp = createOtpService({ store: otpMem.store, keys, now });
   const auth = createAuthService({ store: mem.store, keys, now });
   const reset = createResetService({ store: mem.store, keys, now });
-  const identifiers = createIdentifierService({ store: mem.store, auth, keys, now });
+  // Counts calls that reach the guarded removal, so the malformed-id case can
+  // assert the shape check stops it before the store rather than trusting a
+  // status code that a store-level refusal would also produce.
+  const removeCalls = { count: 0 };
+  const countingStore = {
+    ...mem.store,
+    removeIdentifierGuarded: (input: Parameters<typeof mem.store.removeIdentifierGuarded>[0]) => {
+      removeCalls.count += 1;
+      return mem.store.removeIdentifierGuarded(input);
+    },
+  };
+  const identifiers = createIdentifierService({ store: countingStore, auth, keys, now });
   const app = createAccountRoutes(reset, identifiers, { allowedOrigins: [origin] });
 
   async function signIn(platform: "web" | "mobile" = "web") {
@@ -77,7 +88,7 @@ async function setup(withSecondary = true) {
     return found.identifier.id;
   };
 
-  return { mem, auth, app, signIn, reauthProof, identifierIdOf };
+  return { mem, auth, app, signIn, reauthProof, identifierIdOf, removeCalls };
 }
 
 type Setup = Awaited<ReturnType<typeof setup>>;
@@ -138,7 +149,7 @@ describe("DELETE /auth/identifiers/{identifierId}", () => {
     // A non-UUID used to reach Postgres as a malformed uuid and surface as a
     // 500. It is the same "missing" answer an unknown id gets, so the caller
     // learns nothing from the difference.
-    const { app, signIn, reauthProof } = await setup();
+    const { app, signIn, reauthProof, removeCalls } = await setup();
     const session = await signIn();
     const res = await remove(app, "not-a-uuid", {
       origin,
@@ -147,6 +158,9 @@ describe("DELETE /auth/identifiers/{identifierId}", () => {
     });
     expect(res.status).toBe(422);
     expect(((await res.json()) as { error: string }).error).toBe("VALIDATION_ERROR");
+    // And it never reached the store: the answer came from the shape check, not
+    // from a guarded refusal that happened to produce the same status.
+    expect(removeCalls.count).toBe(0);
   });
 
   it("refuses a proof earned on another session", async () => {
