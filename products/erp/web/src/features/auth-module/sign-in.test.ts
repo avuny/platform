@@ -16,6 +16,12 @@ vi.mock("../../api/index.js", () => ({
 }));
 
 const request = vi.mocked(signInRequest);
+// Captured so tests assert the lock call without reading the
+// `navigator` global directly (lint bans it).
+const lockRequest = vi.fn(
+  async <T>(_name: string, callback: () => Promise<T>): Promise<T> =>
+    callback(),
+);
 const values = { email: "you@company.com", password: "long-enough" };
 
 describe("sign-in schema (email-only, D-AUTH-06)", () => {
@@ -58,16 +64,8 @@ describe("sign-in adapter (generated client behind auth-api.ts)", () => {
       setItem: (k: string, v: string) => void store.set(k, v),
       removeItem: (k: string) => void store.delete(k),
     });
-    vi.stubGlobal("navigator", {
-      locks: {
-        request: vi.fn(
-          async <T>(
-            _name: string,
-            callback: () => Promise<T>,
-          ): Promise<T> => callback(),
-        ),
-      },
-    });
+    lockRequest.mockClear();
+    vi.stubGlobal("navigator", { locks: { request: lockRequest } });
     request.mockReset();
     setAccessToken(null);
   });
@@ -87,7 +85,7 @@ describe("sign-in adapter (generated client behind auth-api.ts)", () => {
     expect(getAccessToken()).toBe("token-1");
     // Mutation proof: removing the cookie-writer lock wrapper in
     // auth-api.ts turns this red (gate 8203568742).
-    expect(vi.mocked(navigator.locks.request)).toHaveBeenCalledWith(
+    expect(lockRequest).toHaveBeenCalledWith(
       "avuny-session-refresh",
       expect.any(Function),
     );
