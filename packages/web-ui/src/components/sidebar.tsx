@@ -22,7 +22,7 @@ import {
   TooltipTrigger,
 } from "@avuny/web-ui/components/tooltip"
 import { PanelLeftIcon } from "lucide-react"
-import { useUiLabels } from "@avuny/web-ui/providers/ui-labels-provider"
+import { useSidebarLabels } from "@avuny/web-ui/providers/ui-labels-provider"
 
 const SIDEBAR_COOKIE_NAME = "sidebar_state"
 const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7
@@ -177,7 +177,7 @@ function Sidebar({
   contained?: boolean
 }) {
   const { isMobile, state, openMobile, setOpenMobile } = useSidebar()
-  const { sidebarTitle, sidebarDescription } = useUiLabels()
+  const { sidebarTitle, sidebarDescription } = useSidebarLabels()
 
   if (collapsible === "none") {
     return (
@@ -274,7 +274,7 @@ function SidebarTrigger({
   ...props
 }: React.ComponentProps<typeof Button>) {
   const { toggleSidebar } = useSidebar()
-  const { toggleSidebarLabel } = useUiLabels()
+  const { toggleSidebarLabel } = useSidebarLabels()
 
   return (
     <Button
@@ -297,7 +297,7 @@ function SidebarTrigger({
 
 function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
   const { toggleSidebar } = useSidebar()
-  const { toggleSidebarLabel } = useUiLabels()
+  const { toggleSidebarLabel } = useSidebarLabels()
 
   return (
     <button

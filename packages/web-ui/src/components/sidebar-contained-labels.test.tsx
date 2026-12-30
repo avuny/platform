@@ -34,11 +34,13 @@ afterEach(() => {
 describe("sidebar contained mode and labels (#371)", () => {
   it("docks the desktop panel in-flow when contained", () => {
     const { container } = render(
+      <UiLabelsProvider closeLabel="إغلاق" sidebarTitle="الشريط الجانبي" sidebarDescription="يعرض الشريط الجانبي للجوال." toggleSidebarLabel="تبديل الشريط الجانبي">
       <SidebarProvider>
         <Sidebar contained>
           <div>nav</div>
         </Sidebar>
       </SidebarProvider>
+      </UiLabelsProvider>
     )
     const wrapper = container.querySelector('[data-slot="sidebar-wrapper"]')
     // The wrapper is the containing block: without `relative` the
@@ -53,11 +55,13 @@ describe("sidebar contained mode and labels (#371)", () => {
 
   it("keeps the viewport-fixed panel by default", () => {
     const { container } = render(
+      <UiLabelsProvider closeLabel="إغلاق" sidebarTitle="الشريط الجانبي" sidebarDescription="يعرض الشريط الجانبي للجوال." toggleSidebarLabel="تبديل الشريط الجانبي">
       <SidebarProvider>
         <Sidebar>
           <div>nav</div>
         </Sidebar>
       </SidebarProvider>
+      </UiLabelsProvider>
     )
     const panel = container.querySelector('[data-slot="sidebar-container"]')
     expect(panel?.className).toContain("fixed")
@@ -67,7 +71,7 @@ describe("sidebar contained mode and labels (#371)", () => {
 
   it("names the trigger and rail from UiLabels when provided", () => {
     render(
-      <UiLabelsProvider sidebarTitle="الشريط الجانبي" sidebarDescription="يعرض الشريط الجانبي للجوال." toggleSidebarLabel="تبديل الشريط الجانبي">
+      <UiLabelsProvider closeLabel="إغلاق" sidebarTitle="الشريط الجانبي" sidebarDescription="يعرض الشريط الجانبي للجوال." toggleSidebarLabel="تبديل الشريط الجانبي">
         <SidebarProvider>
           <SidebarTrigger />
           <SidebarRail />
@@ -80,19 +84,42 @@ describe("sidebar contained mode and labels (#371)", () => {
     expect(screen.queryByRole("button", { name: "Toggle Sidebar" })).toBeNull()
   })
 
-  it("never falls back to English sidebar names without labels", () => {
-    render(
-      <SidebarProvider>
-        <SidebarTrigger />
-      </SidebarProvider>
-    )
-    expect(screen.queryByRole("button", { name: "Toggle Sidebar" })).toBeNull()
+  it("throws without sidebar labels instead of empty/English names (#387)", () => {
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined)
+    try {
+      // No provider at all.
+      expect(() =>
+        render(
+          <SidebarProvider>
+            <SidebarTrigger />
+          </SidebarProvider>
+        )
+      ).toThrow(/UiLabelsProvider is required/)
+      cleanup()
+      // Dialog-only provider (closeLabel only) does not satisfy a sidebar.
+      expect(() =>
+        render(
+          <UiLabelsProvider closeLabel="إغلاق">
+            <SidebarProvider>
+              <SidebarTrigger />
+            </SidebarProvider>
+          </UiLabelsProvider>
+        )
+      ).toThrow(/Sidebar labels are required.*toggleSidebarLabel/)
+      expect(
+        screen.queryByRole("button", { name: "Toggle Sidebar" })
+      ).toBeNull()
+    } finally {
+      consoleError.mockRestore()
+    }
   })
 
   it("hides the collapsed contained panel outside the host, rail stays visible", () => {
     const { container } = render(
       <div style={{ marginLeft: 200 }}>
-        <UiLabelsProvider sidebarTitle="الشريط الجانبي" sidebarDescription="يعرض الشريط الجانبي للجوال." toggleSidebarLabel="تبديل الشريط الجانبي">
+        <UiLabelsProvider closeLabel="إغلاق" sidebarTitle="الشريط الجانبي" sidebarDescription="يعرض الشريط الجانبي للجوال." toggleSidebarLabel="تبديل الشريط الجانبي">
           <SidebarProvider defaultOpen={false}>
             <Sidebar contained>
               <SidebarRail />
@@ -121,7 +148,7 @@ describe("sidebar contained mode and labels (#371)", () => {
     mobileViewport = true
     window.innerWidth = 375
     render(
-      <UiLabelsProvider sidebarTitle="الشريط الجانبي" sidebarDescription="يعرض الشريط الجانبي للجوال." toggleSidebarLabel="تبديل الشريط الجانبي">
+      <UiLabelsProvider closeLabel="إغلاق" sidebarTitle="الشريط الجانبي" sidebarDescription="يعرض الشريط الجانبي للجوال." toggleSidebarLabel="تبديل الشريط الجانبي">
         <SidebarProvider>
           <Sidebar>
             <div>nav</div>
@@ -138,23 +165,29 @@ describe("sidebar contained mode and labels (#371)", () => {
     expect(screen.getByText("يعرض الشريط الجانبي للجوال.")).toBeTruthy()
   })
 
-  it("never falls back to English mobile Sheet names without labels", () => {
+  it("throws for the mobile Sheet without sidebar labels (#387)", () => {
     mobileViewport = true
     window.innerWidth = 375
-    const { container } = render(
-      <SidebarProvider>
-        <Sidebar>
-          <div>nav</div>
-        </Sidebar>
-        <SidebarTrigger />
-      </SidebarProvider>
-    )
-    const trigger = container.querySelector('[data-slot="sidebar-trigger"]')
-    expect(trigger).toBeTruthy()
-    fireEvent.click(trigger as HTMLElement)
-    expect(screen.queryByRole("dialog", { name: "Sidebar" })).toBeNull()
-    expect(
-      screen.queryByText("Displays the mobile sidebar.")
-    ).toBeNull()
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined)
+    try {
+      expect(() =>
+        render(
+          <UiLabelsProvider closeLabel="إغلاق">
+            <SidebarProvider>
+              <Sidebar>
+                <div>nav</div>
+              </Sidebar>
+              <SidebarTrigger />
+            </SidebarProvider>
+          </UiLabelsProvider>
+        )
+      ).toThrow(/Sidebar labels are required/)
+      expect(screen.queryByRole("dialog", { name: "Sidebar" })).toBeNull()
+      expect(screen.queryByText("Displays the mobile sidebar.")).toBeNull()
+    } finally {
+      consoleError.mockRestore()
+    }
   })
 })
