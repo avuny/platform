@@ -77,6 +77,26 @@ export function createIssuanceService(deps: {
    * code that did arrive. This mirrors send-otp.route.ts exactly, because two
    * different delivery disciplines is how one of them ends up wrong.
    */
+  /**
+   * The decoy path's one side effect: an audit row that says a challenge was
+   * created and deliberately not delivered. The response is untouched - that is
+   * the whole point - so the audit trail is where a spray against unknown
+   * addresses has to be visible.
+   */
+  const auditDecoy = (
+    issued: { identifier: string },
+    input: SendInput,
+  ) =>
+    (input.schedule ?? schedule)(async () => {
+      await otp.recordDecoy({
+        purpose: FORGET_PASSWORD_PURPOSE,
+        identifier: issued.identifier,
+        ip: input.ip,
+        userAgent: input.userAgent,
+        requestId: input.requestId ?? null,
+      });
+    });
+
   const deliver = (
     issued: { challengeId: string; identifier: string; code: string },
     purpose: "FORGET_PASSWORD" | "REAUTHENTICATE",
@@ -132,8 +152,15 @@ export function createIssuanceService(deps: {
     input: SendInput & { identifier: string },
   ): Promise<AuthResult<SendResult>> {
     const classified = classifyIdentifier(input.identifier);
+    // One normalisation, used by BOTH the decision and the delivery. Before
+    // this, the lookup used the trimmed, lowercased value while the send went
+    // to the raw string the caller typed, so a padded or mixed-case address was
+    // found as an account and then delivered to something that is not the
+    // address the account was found by (gate at 7157c22, P2). The re-auth send
+    // below already issues for the normalised value; this is the same rule.
+    const target = classified ? classified.valueNormalised : input.identifier;
     const found = classified
-      ? await store.findIdentifier(classified.type, classified.valueNormalised)
+      ? await store.findIdentifier(classified.type, target)
       : undefined;
     // `findIdentifier` answers null for a miss, so the guard covers both the
     // miss and an unverified row without a second branch that could drift.
@@ -141,7 +168,7 @@ export function createIssuanceService(deps: {
 
     const issued = await otp.issue({
       purpose: FORGET_PASSWORD_PURPOSE,
-      identifier: input.identifier,
+      identifier: target,
       ip: input.ip,
       userAgent: input.userAgent,
       requestId: input.requestId ?? null,
@@ -151,6 +178,7 @@ export function createIssuanceService(deps: {
     // and skips only the delivery. Nothing else in this function branches on
     // the lookup, which is what keeps the answer uniform.
     if (deliverable) deliver(issued.data, FORGET_PASSWORD_PURPOSE, input);
+    else auditDecoy(issued.data, input);
     return ok({
       challengeId: issued.data.challengeId,
       expiresAt: issued.data.expiresAt,

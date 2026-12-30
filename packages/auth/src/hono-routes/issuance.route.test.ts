@@ -123,14 +123,48 @@ describe("POST /auth/password/forgot (#383)", () => {
     expect(Object.keys(unknownBody).sort()).toEqual(Object.keys(knownBody).sort());
     const code = sink.sent[0]!.code;
     expect(JSON.stringify(knownBody)).not.toContain(code);
-    // Scope 1 policy (coordinator 14:00 EET 30 Dec, default pending the owner's
-    // product ruling): only a verified identifier of a real account is
+    // Scope 1 policy (relay seat 14:00 EET 30 Dec, main acting for Khaled,
+    // default pending Khaled's own product ruling): only a verified identifier
+    // of a real account is
     // delivered to. The unknown address got a decoy - a challenge and a 202,
     // and nothing in its inbox - which is what stops this being a mail cannon
     // and a code the caller can never receive.
     expect(sink.sent).toHaveLength(1);
     expect(sink.sent[0]!.to).toBe(primary);
     expect(sink.sent.some((sent) => sent.to === "nobody@example.com")).toBe(false);
+  });
+
+  it("delivers to the normalised identifier, not the raw string typed", async () => {
+    const { sink, post } = await setup();
+    // Padded and mixed case: the lookup finds the account by the normalised
+    // value, so the delivery has to be addressed to that same value. Every
+    // other case here uses an already-normalised string and could not catch it.
+    const res = await post(
+      "/auth/password/forgot",
+      { identifier: "  Primary@Example.COM  " },
+      { origin },
+    );
+    expect(res.status).toBe(202);
+    expect(sink.sent).toHaveLength(1);
+    expect(sink.sent[0]!.to).toBe(primary);
+  });
+
+  it("records the decoy in the audit trail without changing the answer", async () => {
+    const { mem, post } = await setup();
+    const res = await post(
+      "/auth/password/forgot",
+      { identifier: "nobody@example.com" },
+      { origin },
+    );
+    expect(res.status).toBe(202);
+    const decoy = mem.audit.filter(
+      (row) => (row.metadata as { reason?: string } | undefined)?.reason === "decoy_not_delivered",
+    );
+    // A spray against addresses that do not exist has to be visible to an
+    // operator even though the response is deliberately identical.
+    expect(decoy).toHaveLength(1);
+    expect(decoy[0]!.outcome).toBe("failure");
+    expect(((await res.json()) as Record<string, unknown>).challengeId).toBeTruthy();
   });
 
   it("delivers nothing to an unverified identifier, and answers the same 202", async () => {
