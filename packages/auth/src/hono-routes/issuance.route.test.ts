@@ -198,6 +198,44 @@ describe("POST /auth/password/forgot (#383)", () => {
 // can be torn down after the 202 is on the wire, so the client would get a
 // challenge for a code that never left. These cases pass a waitUntil spy and
 // assert the send is in it and has not already run.
+// The route checklist asks for a test per declared status. Both routes declare
+// 429 with two codes, and until now neither had a case: the rate limits were
+// inherited from the OTP service and asserted only there.
+describe("declared 429s (#383 route checklist)", () => {
+  it("answers a resend inside the cooldown with OTP_RESEND_TOO_SOON, on both endpoints", async () => {
+    const { post, signIn } = await setup();
+    const session = await signIn();
+
+    const firstForgot = await post("/auth/password/forgot", { identifier: primary }, { origin });
+    expect(firstForgot.status).toBe(202);
+    const secondForgot = await post("/auth/password/forgot", { identifier: primary }, { origin });
+    expect(secondForgot.status).toBe(429);
+    expect(((await secondForgot.json()) as { error: string }).error).toBe("OTP_RESEND_TOO_SOON");
+
+    const headers = { origin, authorization: `Bearer ${session.accessToken}` };
+    const firstReAuth = await post("/auth/re-auth", { identifier: primary }, headers);
+    expect(firstReAuth.status).toBe(202);
+    const secondReAuth = await post("/auth/re-auth", { identifier: primary }, headers);
+    expect(secondReAuth.status).toBe(429);
+    expect(((await secondReAuth.json()) as { error: string }).error).toBe("OTP_RESEND_TOO_SOON");
+  });
+
+  it("answers past the hourly send cap with OTP_RATE_LIMITED", async () => {
+    const { post, clock } = await setup();
+    // The cap is per identifier and purpose per hour, and the cooldown answers
+    // first for a repeat inside a minute, so the clock moves past the cooldown
+    // between sends and stays inside the same hour window.
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const allowed = await post("/auth/password/forgot", { identifier: primary }, { origin });
+      expect(allowed.status).toBe(202);
+      clock.at = new Date(clock.at.getTime() + 61_000);
+    }
+    const refused = await post("/auth/password/forgot", { identifier: primary }, { origin });
+    expect(refused.status).toBe(429);
+    expect(((await refused.json()) as { error: string }).error).toBe("OTP_RATE_LIMITED");
+  });
+});
+
 describe("issuance delivery is retained by the request (#383 F1)", () => {
   const postRetained = (
     app: ReturnType<typeof createAccountRoutes>,
