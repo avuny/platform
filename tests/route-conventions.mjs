@@ -326,15 +326,27 @@ function validationEnvelopeViolation(rawEntry, suffix, source) {
   const match = /^\s*(["']?)([\w-]+)\1\s*:([\s\S]*)$/.exec(rawEntry)
   if (!match) return null
   const value = match[3].trim()
-  if (!/^jsonError\s*\(/.test(value)) return null
+  // A 422 declared with anything but jsonError is the same defect wearing a
+  // different helper: `422: jsonOk(...)` documents a success shape for a status
+  // the validation hook answers with an error body.
+  if (!/^jsonError\s*\(/.test(value)) {
+    return {
+      rule: "validation-envelope",
+      detail: `status ${match[2]} is not declared with jsonError; a 422 carries the validation hook's body and must declare the union${suffix}`,
+    }
+  }
   const open = value.indexOf("(")
   const argsText = open === -1 ? null : callArguments(value, open)
   if (argsText === null) return null
   const args = entriesAt("(" + argsText + ")", 0)
   if (!args) return null
   const third = args.length >= 3 ? args[2].trim() : ""
+  // The import has to come from the contracts module, not merely exist: any
+  // module can export a schema under this name, and jsonError accepts any Zod
+  // schema in the third position. This is a specifier check, not binding
+  // resolution - an alias or a re-export is out of scope and fails closed.
   const imported =
-    /import\s*\{[^}]*\bapiValidationErrorSchema\b[^}]*\}\s*from\s*["'][^"']+["']/.test(source)
+    /import\s*\{[^}]*\bapiValidationErrorSchema\b[^}]*\}\s*from\s*["'][^"']*contracts(?:\.js)?["']/.test(source)
   const shadowed = /\b(?:const|let|var|function|class)\s+apiValidationErrorSchema\b/.test(source)
   if (third === "apiValidationErrorSchema" && imported && !shadowed) return null
   const why =
@@ -342,7 +354,7 @@ function validationEnvelopeViolation(rawEntry, suffix, source) {
       ? "declares a 422 without apiValidationErrorSchema as jsonError's third argument"
       : shadowed
         ? "passes a local binding named apiValidationErrorSchema instead of the imported schema"
-        : "passes apiValidationErrorSchema without importing it, so the name proves nothing"
+        : "passes apiValidationErrorSchema without importing it from the contracts module, so the name proves nothing"
   return {
     rule: "validation-envelope",
     detail: `status ${match[2]} ${why}; every 422 can receive the validation hook's body and must declare the union${suffix}`,

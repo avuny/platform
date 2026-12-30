@@ -208,13 +208,6 @@ describe("the guard bites", () => {
     assert.ok(result.violations[0].detail.includes("apiValidationErrorSchema"))
   })
 
-  it("fails a 422 whose domain codes do not mention the validation code", () => {
-    // The router's default hook answers 422 with a VALIDATION_ERROR body
-    // whatever the domain codes say, so the union is required either way.
-    const result = run([fixture("validation-envelope-missing.route.ts")])
-    assert.ok(rules(result).includes("validation-envelope"))
-  })
-
   it("passes the same 422 once the envelope and its import are there", () => {
     const result = checkRouteConventions({
       files: [fixture("validation-envelope-missing.route.ts")],
@@ -342,6 +335,38 @@ describe("the guard bites", () => {
     })
     assert.equal(result.ok, false)
     assert.ok(rules(result).includes("validation-envelope"))
+  })
+
+  it("fails a 422 declared with a success helper", () => {
+    // jsonOk documents a success shape for a status the validation hook
+    // answers with an error body.
+    const result = checkRouteConventions({
+      files: [fixture("validation-envelope-missing.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        read(file).replace(
+          '422: jsonError("Refused: the last sign-in method", [',
+          '422: jsonOk("Refused: the last sign-in method", [',
+        ),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("validation-envelope"))
+    assert.ok(result.violations[0].detail.includes("not declared with jsonError"))
+  })
+
+  it("fails a same-named schema imported from another module", () => {
+    const result = checkRouteConventions({
+      files: [fixture("validation-envelope-missing.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        withEnvelope(read)(file).replace(
+          'import { apiValidationErrorSchema } from "../contracts.js"',
+          'import { apiValidationErrorSchema } from "./other-schema.js"',
+        ),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("validation-envelope"))
+    assert.ok(result.violations[0].detail.includes("contracts module"))
   })
 
   it("passes the real 422s that carry the envelope", () => {
