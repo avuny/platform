@@ -137,6 +137,28 @@ describe("sign-in adapter (generated client behind auth-api.ts)", () => {
     ).toBeUndefined();
   });
 
+  it("definitive rejection does not erase an earlier unresolved marker", async () => {
+    // Gate 8219926630: an earlier ambiguous replacement left the
+    // marker; a retry with a wrong password is definitively
+    // rejected, which proves only that THIS attempt did not
+    // replace the cookie. The earlier marker must survive.
+    store.set("avuny.session-generation", "1050");
+    store.set("avuny.session-replacement-pending", "earlier-unresolved");
+    setAccessToken("token-alice");
+    request.mockRejectedValue(
+      new ApiError({ code: "INVALID_CREDENTIALS", status: 401 }),
+    );
+    await expect(signIn(values)).resolves.toEqual({
+      ok: false,
+      code: "auth.invalidCredentials",
+    });
+    expect(store.get("avuny.session-replacement-pending")).toBe(
+      "earlier-unresolved",
+    );
+    expect(store.get("avuny.session-generation")).toBe("1050");
+    store.delete("avuny.session-replacement-pending");
+  });
+
   it("ambiguous credential failure compensates instead of clearing the marker", async () => {
     // Gate 8219687707 finding 2: a transport/body-read failure
     // may follow a committed sign-in (cookie already replaced).

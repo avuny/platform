@@ -15,6 +15,7 @@ import {
   endIdentityReplacement,
   expireLocalSession,
   replaceSession,
+  restorePendingMarker,
 } from "../../lib/session.js";
 import type { SignInValues } from "./sign-in-schema.js";
 
@@ -211,23 +212,25 @@ const resolveAmbiguousReplacement = async (): Promise<void> => {
 
 /**
  * Run a credential request under the pending marker: begin
- * before the server can replace the shared cookie, clear only
- * on a definitive rejection (failed sign-in invalidates
- * nobody), compensate on an ambiguous failure, and let
- * install/compensation decide clearing on success. A 2xx with
- * no token is ambiguous too: the cookie may have been set.
+ * before the server can replace the shared cookie, restore the
+ * prior marker state on a definitive rejection (failed sign-in
+ * invalidates nobody, and must not erase an earlier unresolved
+ * marker — gate 8219926630), compensate on an ambiguous
+ * failure, and let install/compensation decide clearing on
+ * success. A 2xx with no token is ambiguous too: the cookie
+ * may have been set.
  */
 const runCredentialRequest = async <T>(
   request: () => Promise<T>,
   extractToken: (result: T) => unknown,
 ): Promise<T> => {
-  beginIdentityReplacement();
+  const previousMarker = beginIdentityReplacement();
   let result: T;
   try {
     result = await request();
   } catch (error) {
     if (isDefinitiveCredentialFailure(error)) {
-      endIdentityReplacement();
+      restorePendingMarker(previousMarker);
     } else {
       await resolveAmbiguousReplacement();
     }

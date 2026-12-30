@@ -55,16 +55,40 @@ const readPendingMarker = (): string | null => {
  * Mark an identity replacement as in flight. Throws before any
  * credential request if the marker cannot be published: a
  * replacement that cannot fail other tabs closed must not
- * replace the shared cookie at all.
+ * replace the shared cookie at all. Returns the marker that
+ * was already there (an earlier unresolved replacement), so a
+ * definitive rejection of THIS attempt can restore it instead
+ * of erasing it (gate 8219926630): the rejection proves only
+ * that this attempt did not replace the cookie.
  */
-export const beginIdentityReplacement = (): void => {
+export const beginIdentityReplacement = (): string | null => {
   assertGenerationPublishable();
   const storage = globalThis.localStorage;
   if (!storage) throw new Error("session generation unavailable");
+  const previous = readPendingMarker();
   const marker = String(Date.now());
   storage.setItem(PENDING_KEY, marker);
   if (storage.getItem(PENDING_KEY) !== marker) {
     throw new Error("session generation unavailable");
+  }
+  return previous;
+};
+
+/**
+ * Restore the marker state from before this attempt: write the
+ * earlier unresolved marker back, or clear when there was none.
+ * Runs under the cookie-writer lock, so no other tab's attempt
+ * can interleave. Best effort like endIdentityReplacement.
+ */
+export const restorePendingMarker = (previous: string | null): void => {
+  try {
+    if (previous === null) {
+      globalThis.localStorage?.removeItem(PENDING_KEY);
+    } else {
+      globalThis.localStorage?.setItem(PENDING_KEY, previous);
+    }
+  } catch {
+    // Marker stays as-is; fail closed either way.
   }
 };
 
