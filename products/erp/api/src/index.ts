@@ -101,6 +101,16 @@ export function createWorkerComposition(
     mode: config.messageSenderMode,
     nodeEnv: config.appEnv,
     hasLiveCredentials: Boolean(config.resendApiKey && config.emailFrom),
+    // Capture-sink outbox file for out-of-process e2e suites (#83
+    // persisted tier, #50 session proof): the capture sender
+    // appends one JSON line per message to MESSAGE_OUTBOX_FILE so
+    // the Playwright waitForOtp reader can see the code. Read from
+    // the raw env record, not parseEnv config: it is a test-harness
+    // path, not deployable configuration, and resolveMessageSender
+    // only honours it in capture mode, which parseEnv already
+    // refuses outside development/test. Unset keeps the in-memory
+    // sink exactly as before.
+    outboxFile: env.MESSAGE_OUTBOX_FILE,
     logger,
     live:
       config.messageSenderMode === "live"
