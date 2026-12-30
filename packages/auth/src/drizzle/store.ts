@@ -465,10 +465,18 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
         await tx.execute(sql`
           select pg_advisory_xact_lock(hashtextextended(${"identifier:" + identityId}, 0))`);
         const target = await tx.execute(sql`
-          select verified_at from auth_identity_identifiers
+          select verified_at, is_primary from auth_identity_identifiers
           where id = ${identifierId} and identity_id = ${identityId} limit 1`);
         const row = target.rows[0] as Row | undefined;
         if (!row) return "missing";
+        // Conservative default for review finding 4 (main, 09:08 EET 30 Dec):
+        // removing the primary leaves the identity with no primary, and there
+        // is no promote rule to give it one, so the removal is refused with the
+        // same answer the last-method rule gives. Refusing is the reversible
+        // direction: a promote flow can loosen this later, while a primary-less
+        // identity cannot be undone from the UI. Decided before the proof is
+        // spent, so the refusal leaves the proof usable.
+        if (row.is_primary) return "last";
         if (row.verified_at !== null) {
           const live = await tx.execute(sql`
             select count(*)::int as live from auth_identity_identifiers

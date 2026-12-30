@@ -145,6 +145,25 @@ describe("remove identifier (S3, fresh re-auth and the last method)", () => {
     expect(result.error).toBe("VERIFICATION_TOKEN_INVALID");
   });
 
+  it("refuses to remove the primary identifier while no promote rule exists", async () => {
+    // Review finding 4: the primary is refused rather than removed, because
+    // nothing would promote a replacement and a primary-less identity cannot be
+    // repaired from the UI. Conservative and reversible: a promote flow can
+    // loosen this, and the proof is not spent by the refusal.
+    const { identifiers, signedIn, reauthProof, identifierIdOf, mem } = await setup();
+    const result = await identifiers.removeIdentifier({
+      accessToken: signedIn.accessToken,
+      identifierId: await identifierIdOf(primary),
+      reauthProof: await reauthProof(),
+      ip, userAgent: "test",
+    });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toBe("LAST_IDENTIFIER");
+    expect(await mem.store.findIdentifier("email", primary)).not.toBeNull();
+    expect(await mem.store.findIdentifier("email", secondary)).not.toBeNull();
+  });
+
   it("refuses to remove the last verified identifier", async () => {
     const { identifiers, signedIn, reauthProof, identifierIdOf, mem, clock } = await setup();
     const first = await identifiers.removeIdentifier({

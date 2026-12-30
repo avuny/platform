@@ -249,6 +249,10 @@ export function createMemoryAuthStore(deps: {
       );
       if (index === -1) return "missing";
       const target = identifiers[index];
+      // Review finding 4: no promote rule exists, so the primary is refused
+      // with the last-method answer rather than left absent (see the drizzle
+      // twin for why refusing is the reversible direction).
+      if (target.isPrimary) return "last";
       if (target.verifiedAt) {
         const live = identifiers.filter(
           (i) => i.identityId === identityId && i.verifiedAt !== null,
