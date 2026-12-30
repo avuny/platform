@@ -49,7 +49,7 @@ export function mountAuthModuleRoutes(
   if (deps.reset && deps.identifiers && deps.issuance) {
     app.route(
       "/",
-      createAccountRoutes(deps.reset, deps.identifiers, deps.issuance, deps.auth, {
+      createAccountRoutes(deps.reset, deps.identifiers, deps.issuance, {
         ...deps.routeOptions,
         translateError: translateAuthError,
       }),

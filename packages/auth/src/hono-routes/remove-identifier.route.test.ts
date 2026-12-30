@@ -68,7 +68,7 @@ async function setup(withSecondary = true) {
     otp, auth, store: mem.store, delivery: sink.delivery,
     schedule: (task) => { pending.push(task); },
   });
-  const app = createAccountRoutes(reset, identifiers, issuance, auth, {
+  const app = createAccountRoutes(reset, identifiers, issuance, {
     allowedOrigins: [origin],
   });
 

@@ -71,7 +71,7 @@ async function setup() {
     otp, auth, store: mem.store, delivery: sink.delivery,
     schedule: (task) => { pending.push(task); },
   });
-  const app = createAccountRoutes(reset, identifiers, issuance, auth, {
+  const app = createAccountRoutes(reset, identifiers, issuance, {
     allowedOrigins: [origin],
   });
 
@@ -136,6 +136,72 @@ describe("POST /auth/password/forgot (#383)", () => {
     );
     expect(res.status).toBe(403);
     expect(sink.sent).toHaveLength(0);
+  });
+});
+
+// Gate 8219804926 finding 1: on a Worker the send has to be retained by the
+// request's own `waitUntil`. The default was a detached task, and an isolate
+// can be torn down after the 202 is on the wire, so the client would get a
+// challenge for a code that never left. These cases pass a waitUntil spy and
+// assert the send is in it and has not already run.
+describe("issuance delivery is retained by the request (#383 F1)", () => {
+  const postRetained = (
+    app: ReturnType<typeof createAccountRoutes>,
+    path: string,
+    body: unknown,
+    headers: Record<string, string>,
+    retained: Array<Promise<unknown>>,
+  ) =>
+    app.request(
+      path,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", ...headers },
+        body: JSON.stringify(body),
+      },
+      {},
+      {
+        waitUntil: (promise: Promise<unknown>) => {
+          retained.push(promise);
+        },
+        passThroughOnException: () => {},
+        props: {},
+      } as never,
+    );
+
+  it("hands the forgot-password send to waitUntil instead of detaching it", async () => {
+    const { app, sink } = await setup();
+    const retained: Array<Promise<unknown>> = [];
+    const res = await postRetained(
+      app, "/auth/password/forgot", { identifier: primary }, { origin }, retained,
+    );
+    expect(res.status).toBe(202);
+    // Nothing has left yet: the send is retained by the platform, not started
+    // detached, which is the difference between the code arriving and dying
+    // with the isolate.
+    expect(sink.sent).toHaveLength(0);
+    expect(retained).toHaveLength(1);
+    await Promise.all(retained);
+    expect(sink.sent).toHaveLength(1);
+    expect(sink.sent[0]!.to).toBe(primary);
+  });
+
+  it("hands the re-auth send to waitUntil too", async () => {
+    const { app, sink, signIn } = await setup();
+    const session = await signIn();
+    const retained: Array<Promise<unknown>> = [];
+    const res = await postRetained(
+      app,
+      "/auth/re-auth",
+      { identifier: primary },
+      { origin, authorization: `Bearer ${session.accessToken}` },
+      retained,
+    );
+    expect(res.status).toBe(202);
+    expect(sink.sent).toHaveLength(0);
+    expect(retained).toHaveLength(1);
+    await Promise.all(retained);
+    expect(sink.sent).toHaveLength(1);
   });
 });
 

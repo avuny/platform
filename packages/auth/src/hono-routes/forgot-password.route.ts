@@ -2,7 +2,11 @@ import { createRoute } from "@hono/zod-openapi";
 import { getRequestId, globalErrorResponses, jsonError, jsonOk } from "@avuny/hono";
 import { forgotPasswordRequestSchema, sendOtpResponseSchema } from "../contracts.js";
 import { AuthErrorCode } from "../errors.js";
-import type { AccountRouteDeps, AuthRouter } from "./route-deps.js";
+import {
+  executionContextScheduler,
+  type AccountRouteDeps,
+  type AuthRouter,
+} from "./route-deps.js";
 
 // #383, the send half of the forgot-password flow. Public by design, like the
 // reset it feeds: a caller who cannot sign in is exactly who needs it, so there
@@ -51,11 +55,15 @@ export function registerForgotPasswordRoute(app: AuthRouter, deps: AccountRouteD
     // The validated context value, never the raw header: the request-id guard
     // checks this sink by name.
     const requestId = getRequestId(c);
+    // The request's own waitUntil when the runtime has one, so the send
+    // survives the response on a Worker (gate 8219804926, finding 1).
+    const scheduler = executionContextScheduler(c);
     const result = await deps.issuance.sendForgotPassword({
       identifier,
       ip: deps.clientIp(c),
       userAgent: c.req.header("user-agent") ?? null,
       requestId,
+      ...(scheduler ? { schedule: scheduler } : {}),
     });
     if (!result.ok) return deps.respondError(c, result);
     return c.json(result.data, 202);

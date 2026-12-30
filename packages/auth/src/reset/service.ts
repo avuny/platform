@@ -80,6 +80,15 @@ export function createResetService(deps: {
 
     const found = await store.findIdentifier(classified.type, classified.valueNormalised);
     if (!found) return fail(AuthErrorCode.VERIFICATION_TOKEN_INVALID);
+    // A FORGET_PASSWORD proof is only as good as the address it was delivered
+    // to. An unverified identifier is the one address nobody has shown they
+    // own, so redeeming a proof minted for it would hand the account to
+    // whoever typed it in. Refused with the same answer as a forged proof, so
+    // this cannot be used to learn whether an address is attached to an
+    // account (gate 8219804926, finding 2).
+    if (found.identifier.verifiedAt === null) {
+      return fail(AuthErrorCode.VERIFICATION_TOKEN_INVALID);
+    }
 
     const hash = await hashPassword(input.newPassword);
     const outcome = await store.resetPasswordRevokingAll({

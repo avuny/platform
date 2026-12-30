@@ -2,7 +2,12 @@ import { createRoute } from "@hono/zod-openapi";
 import { getRequestId, globalErrorResponses, jsonError, jsonOk } from "@avuny/hono";
 import { reAuthRequestSchema, sendOtpResponseSchema } from "../contracts.js";
 import { AuthErrorCode } from "../errors.js";
-import type { AccountRouteDeps, AuthRouter } from "./route-deps.js";
+import {
+  bearerToken,
+  executionContextScheduler,
+  type AccountRouteDeps,
+  type AuthRouter,
+} from "./route-deps.js";
 
 // #383, the issuance half of a sensitive action: a fresh re-authentication
 // proof for THIS identity in THIS session. The bearer proves both, so neither
@@ -54,12 +59,14 @@ export function registerReAuthRoute(app: AuthRouter, deps: AccountRouteDeps) {
     const requestId = getRequestId(c);
     // One verification, in the service: it proves the caller and issues in the
     // same call, so a second requireAuth here could only disagree with it.
+    const scheduler = executionContextScheduler(c);
     const result = await deps.issuance.sendReAuth({
-      accessToken: c.req.header("authorization")?.slice(7).trim() ?? "",
+      accessToken: bearerToken(c.req.header("authorization")),
       identifier,
       ip: deps.clientIp(c),
       userAgent: c.req.header("user-agent") ?? null,
       requestId,
+      ...(scheduler ? { schedule: scheduler } : {}),
     });
     if (!result.ok) return deps.respondError(c, result);
     return c.json(result.data, 202);

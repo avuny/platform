@@ -6,7 +6,7 @@ import {
   removeIdentifierResponseSchema,
 } from "../contracts.js";
 import { AuthErrorCode } from "../errors.js";
-import type { AccountRouteDeps, AuthRouter } from "./route-deps.js";
+import { bearerToken, type AccountRouteDeps, type AuthRouter } from "./route-deps.js";
 
 // S3 criterion: "sensitive actions refused without fresh re-auth", and "the
 // last sign-in method cannot be removed" (issue #12).
@@ -60,7 +60,9 @@ export function registerRemoveIdentifierRoute(app: AuthRouter, deps: AccountRout
     const requestId = getRequestId(c);
     const headers = c.req.valid("header");
     const result = await deps.identifiers.removeIdentifier({
-      accessToken: (c.req.header("authorization") ?? "").replace(/^Bearer /, "").trim(),
+      // One bearer parser for both authenticated routes: the loose copy here
+      // accepted any seven characters before the token (dual 6559745801).
+      accessToken: bearerToken(c.req.header("authorization")),
       identifierId: params.identifierId,
       reauthProof: headers["x-reauth-proof"],
       ip: deps.clientIp(c),

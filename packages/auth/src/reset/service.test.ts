@@ -241,3 +241,40 @@ describe("reset proof single use (plan 4.4)", () => {
     expect(second.error).toBe(AuthErrorCode.VERIFICATION_TOKEN_INVALID);
   });
 });
+
+// Gate 8219804926 finding 2: a FORGET_PASSWORD proof proves control of the
+// address it was delivered to, and nothing more. An unverified identifier row
+// is exactly the address nobody has shown they own, so redeeming a proof
+// minted for it would hand the account to whoever typed it in. The refusal is
+// the same answer a forged proof gets, so this is not an oracle, and nothing
+// is written.
+describe("unverified identifier cannot reset the account (gate 8219804926)", () => {
+  it("refuses the proof and leaves the password alone", async () => {
+    const { mem, reset, proofFor } = await setup();
+    const unverifiedValue = "unverified-reset@example.com";
+    mem.seedIdentity({
+      identifier: {
+        type: "email", valueNormalised: unverifiedValue, isPrimary: true, verifiedAt: null,
+      },
+      passwordHash: await hashPassword(password),
+    });
+    const found = await mem.store.findIdentifier("email", unverifiedValue);
+    if (!found) throw new Error("seed did not take");
+    const before = await mem.store.getPasswordHash(found.identity.id);
+
+    const result = await reset.resetPassword({
+      verificationToken: await proofFor(unverifiedValue),
+      identifier: unverifiedValue,
+      newPassword,
+      ip,
+      userAgent: "test",
+    });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toBe(AuthErrorCode.VERIFICATION_TOKEN_INVALID);
+
+    const after = await mem.store.getPasswordHash(found.identity.id);
+    expect(after).toBe(before);
+    expect(after).not.toBe(await hashPassword(newPassword));
+  });
+});

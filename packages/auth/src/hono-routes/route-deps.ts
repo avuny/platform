@@ -213,25 +213,61 @@ export interface AccountRouteDeps extends AuthRoutePlumbing {
   identifiers: IdentifierService;
   /** #383: proof issuance, so the account endpoints are reachable at all. */
   issuance: IssuanceService;
-  /** #383: re-auth issuance needs the caller, which only the auth service proves. */
-  auth: AuthService;
   options: AuthRoutesOptions;
 }
 
+// `auth` used to sit here and nothing read it: the identifier service holds the
+// AuthService it was built with, and re-auth issuance proves the caller inside
+// the issuance service. Dead wiring is a lie about the dependencies, so it is
+// gone rather than kept for symmetry (dual 6559745801).
 export function createAccountRouteDeps(
   reset: ResetService,
   identifiers: IdentifierService,
   issuance: IssuanceService,
-  auth: AuthService,
   options: AuthRoutesOptions,
 ): AccountRouteDeps {
   return {
     reset,
     identifiers,
     issuance,
-    auth,
     options,
     ...createRoutePlumbing(options),
+  };
+}
+
+/**
+ * The bearer token a request presents, or "" when it presents none. One parser
+ * for every authenticated route: removal and re-auth read this header
+ * differently, and the looser copy accepted any seven characters in front of a
+ * token (dual 6559745801, non-blocking).
+ */
+export function bearerToken(header: string | undefined): string {
+  if (!header) return "";
+  const match = /^Bearer\s+(\S.*)$/i.exec(header.trim());
+  return match?.[1]?.trim() ?? "";
+}
+
+/**
+ * How a route pushes work that must outlive the response. A Worker exposes
+ * `c.executionCtx.waitUntil`; a Node host or a test does not, and reading that
+ * getter throws. So the request context is preferred when it exists and the
+ * caller's default is used when it does not - the failure this replaces was a
+ * fixed detached `void task()`, which a Worker isolate can kill after the
+ * response has already been sent (gate 8219804926, finding 1).
+ */
+export function executionContextScheduler(
+  c: Context,
+): ((task: () => Promise<void>) => void) | undefined {
+  let ctx: { waitUntil(promise: Promise<unknown>): void } | undefined;
+  try {
+    ctx = c.executionCtx;
+  } catch {
+    ctx = undefined;
+  }
+  if (!ctx) return undefined;
+  const bound = ctx;
+  return (task) => {
+    bound.waitUntil(task());
   };
 }
 

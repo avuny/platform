@@ -29,11 +29,6 @@ import { classifyIdentifier } from "../rules.js";
 const FORGET_PASSWORD_PURPOSE = "FORGET_PASSWORD" as const;
 const REAUTHENTICATE_PURPOSE = "REAUTHENTICATE" as const;
 
-export interface IssuanceKeys {
-  /** Same secret the OTP service hashes identifiers with. */
-  otpSecret: string;
-}
-
 export interface SendResult {
   challengeId: string;
   expiresAt: string;
@@ -44,6 +39,14 @@ export interface SendInput {
   ip: string | null;
   userAgent: string | null;
   requestId?: string | null;
+  /**
+   * How this send is pushed after the response. A per-request scheduler wins
+   * over the composition default because a Worker can only retain the task
+   * with the `c.executionCtx.waitUntil` of the request that created it; the
+   * default was detached, and an isolate teardown can kill a detached task
+   * after the 202 has already gone out (gate 8219804926, finding 1).
+   */
+  schedule?: (task: () => Promise<void>) => void;
 }
 
 export function createIssuanceService(deps: {
@@ -54,7 +57,6 @@ export function createIssuanceService(deps: {
   delivery: OtpDelivery;
   /** Push the send after the response; tests pass a collector. */
   schedule?: (task: () => Promise<void>) => void;
-  lang?: string;
 }) {
   const { otp, auth, store, delivery } = deps;
   const schedule = deps.schedule ?? ((task: () => Promise<void>) => { void task(); });
@@ -72,13 +74,12 @@ export function createIssuanceService(deps: {
     purpose: "FORGET_PASSWORD" | "REAUTHENTICATE",
     input: SendInput,
   ) =>
-    schedule(async () => {
+    (input.schedule ?? schedule)(async () => {
       try {
         await delivery.send({
           to: issued.identifier,
           code: issued.code,
           purpose,
-          ...(deps.lang ? { lang: deps.lang } : {}),
         });
       } catch {
         await otp.failSend({
