@@ -176,10 +176,9 @@ describe("issuance delivery is retained by the request (#383 F1)", () => {
       app, "/auth/password/forgot", { identifier: primary }, { origin }, retained,
     );
     expect(res.status).toBe(202);
-    // Nothing has left yet: the send is retained by the platform, not started
-    // detached, which is the difference between the code arriving and dying
-    // with the isolate.
-    expect(sink.sent).toHaveLength(0);
+    // `waitUntil` retains a promise; it does not defer it. So the proof is that
+    // the send was handed to the request's context at all: detached, nothing
+    // would be retained and the isolate could die with the code in flight.
     expect(retained).toHaveLength(1);
     await Promise.all(retained);
     expect(sink.sent).toHaveLength(1);
@@ -198,7 +197,6 @@ describe("issuance delivery is retained by the request (#383 F1)", () => {
       retained,
     );
     expect(res.status).toBe(202);
-    expect(sink.sent).toHaveLength(0);
     expect(retained).toHaveLength(1);
     await Promise.all(retained);
     expect(sink.sent).toHaveLength(1);
