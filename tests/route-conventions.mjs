@@ -322,19 +322,38 @@ function validationEnvelopeViolation(rawEntry, suffix) {
   const match = /^\s*(["']?)([\w-]+)\1\s*:([\s\S]*)$/.exec(rawEntry)
   if (!match) return null
   const args = errorCallArguments(match[3].trim())
-  if (!args || args.length < 2) return null
+  if (!args) return null
+  const unreadable = (why) => ({
+    rule: "codes-literal",
+    detail: `status ${match[2]} ${why}, so the guard cannot read its code set; pass the code list as an array literal of AuthErrorCode members or plain strings, with the envelope if it can answer VALIDATION_ERROR${suffix}`,
+  })
+  // A spread over the whole argument list (`jsonError(...responseArgs)`) parses
+  // as one argument, so the pair cannot be read at all. This comes before the
+  // arity check on purpose: one argument here means "unreadable", not "no codes".
+  if (args.some((argument) => argument.trim().startsWith("..."))) {
+    return unreadable("spreads its arguments")
+  }
+  if (args.length < 2) return null
+  // The envelope next: a call that already passes it satisfies the pairing
+  // whatever shape its codes take, so there is nothing to report. Fail-closed
+  // is about calls that might be missing it, not about the shape itself.
+  if (args.length >= 3 && args[2].trim() === "apiValidationErrorSchema") return null
   // Fail closed: if the codes are not an array literal at the call site this
   // rule cannot read them, so it says so instead of staying quiet. Hoisting a
   // tuple into a `const` for tidiness would otherwise hide a 422 that declares
   // VALIDATION_ERROR without the envelope - a guard that goes silent on a
   // refactor is the same defect class as a test that cannot fail.
-  // A spread inside the literal hides part of the code set just as a name
-  // does, so `[A, ...codes]` and `[...codes]` are unreadable too.
-  if (!/^\s*\[/.test(args[1]) || /\.\.\./.test(args[1])) {
-    return {
-      rule: "codes-literal",
-      detail: `status ${match[2]} declares its error codes through a name or a spread, so the guard cannot read them; pass the code list as an array literal at the call site${suffix}`,
-    }
+  if (!/^\s*\[/.test(args[1])) return unreadable("declares its error codes through a name")
+  const elements = entriesAt(args[1].trim(), 0)
+  if (elements === null) return unreadable("has an unparsable code list")
+  for (const element of elements) {
+    const code = element.trim()
+    if (code.length === 0) continue
+    // A spread hides part of the set; an escaped string decodes to a code the
+    // source text does not show; a bare name or an expression is not a code.
+    const plainString = /^["'][^"'\\]*["']$/.test(code)
+    const member = /^[A-Za-z_$][\w$]*\.[A-Za-z_$][\w$]*$/.test(code)
+    if (!plainString && !member) return unreadable("has a code list the guard cannot read element by element")
   }
   if (!/\bVALIDATION_ERROR\b/.test(args[1])) return null
   // The third argument has to BE the envelope schema: `undefined`, a success

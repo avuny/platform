@@ -329,6 +329,80 @@ describe("the guard bites", () => {
     assert.ok(rules(result).includes("codes-literal"))
   })
 
+  it("fails a spread of the whole argument list", () => {
+    // jsonError(...responseArgs) parses as one argument, so the pair cannot be
+    // read at all: report it rather than skipping the check.
+    const result = checkRouteConventions({
+      files: [fixture("validation-envelope-missing.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        read(file)
+          .replace(
+            "export const removeIdentifierRoute = createRoute({",
+            'const responseArgs = ["Refused", [AuthErrorCode.VALIDATION_ERROR]] as const\nexport const removeIdentifierRoute = createRoute({',
+          )
+          .replace(
+            "   422: jsonError(\"Refused: the last sign-in method\", [\n      AuthErrorCode.LAST_IDENTIFIER,\n      AuthErrorCode.VALIDATION_ERROR,\n    ]),",
+            "   422: jsonError(...responseArgs),",
+          ),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("codes-literal"))
+  })
+
+  it("fails a code list whose element is a name, not a code", () => {
+    const result = checkRouteConventions({
+      files: [fixture("validation-envelope-missing.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        read(file)
+          .replace(
+            "export const removeIdentifierRoute = createRoute({",
+            'const code = "VALIDATION_ERROR" as const\nexport const removeIdentifierRoute = createRoute({',
+          )
+          .replace(
+            "      AuthErrorCode.VALIDATION_ERROR,\n    ]),",
+            "      code,\n    ]),",
+          ),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("codes-literal"))
+  })
+
+  it("accepts a named code list when the envelope is already there", () => {
+    // Fail-closed is about calls that might be missing the envelope, not about
+    // the shape of the codes on a call that already passes it.
+    const result = checkRouteConventions({
+      files: [fixture("validation-envelope-missing.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        read(file)
+          .replace(
+            "export const removeIdentifierRoute = createRoute({",
+            "const codes = [AuthErrorCode.LAST_IDENTIFIER, AuthErrorCode.VALIDATION_ERROR] as const\nexport const removeIdentifierRoute = createRoute({",
+          )
+          .replace(
+            "   422: jsonError(\"Refused: the last sign-in method\", [\n      AuthErrorCode.LAST_IDENTIFIER,\n      AuthErrorCode.VALIDATION_ERROR,\n    ]),",
+            "   422: jsonError(\"Refused: the last sign-in method\", codes, apiValidationErrorSchema),",
+          ),
+    })
+    assert.deepEqual(result.violations, [])
+  })
+
+  it("fails an escaped string that decodes to the validation code", () => {
+    const result = checkRouteConventions({
+      files: [fixture("validation-envelope-missing.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        read(file).replace(
+          "      AuthErrorCode.VALIDATION_ERROR,\n    ]),",
+          '      "VALIDATION_\\u0045RROR",\n    ]),',
+        ),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("codes-literal"))
+  })
+
   it("fails an explicit undefined in the envelope position", () => {
     // A third argument is not the same as the envelope: `undefined` leaves the
     // response with the domain envelope only.
