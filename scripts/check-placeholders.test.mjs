@@ -101,3 +101,47 @@ test("real runner with a placeholder echo is real, not a placeholder", () => {
   );
   assert.equal(result.status, 0, result.stderr);
 });
+
+test("blank or whitespace-only script fails as a no-op, not a real test", () => {
+  for (const script of ["", "   ", "\t\n"]) {
+    const result = run((root) =>
+      writePkg(root, "packages/new", "@avuny/new", { test: script }),
+    );
+    assert.equal(result.status, 1, JSON.stringify(script));
+    assert.match(result.stderr, /blank test script|no test script/);
+  }
+  const blankBuild = run((root) =>
+    writePkg(root, "packages/new", "@avuny/new", { test: "vitest run", build: "  " }),
+  );
+  assert.equal(blankBuild.status, 1);
+  assert.match(blankBuild.stderr, /blank build script/);
+});
+
+test("quoted separators stay inside the printed string", () => {
+  for (const script of [
+    'echo "placeholder; done"',
+    "echo 'placeholder && done'",
+    'echo "placeholder || done"',
+  ]) {
+    const result = run((root) =>
+      writePkg(root, "packages/new", "@avuny/new", { test: script }),
+    );
+    assert.equal(result.status, 1, script);
+    assert.match(result.stderr, /placeholder test script not allowlisted/);
+  }
+  const real = run((root) =>
+    writePkg(root, "packages/real", "@avuny/real", {
+      test: 'echo "a; b" && vitest run',
+    }),
+  );
+  assert.equal(real.status, 0, real.stderr);
+});
+
+test("console.log with an expression argument is real code, not a no-op", () => {
+  const result = run((root) =>
+    writePkg(root, "packages/real", "@avuny/real", {
+      test: "node -e \"console.log(require('node:assert').strictEqual(1, 1))\"",
+    }),
+  );
+  assert.equal(result.status, 0, result.stderr);
+});

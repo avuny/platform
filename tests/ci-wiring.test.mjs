@@ -47,3 +47,27 @@ describe("the route-convention guard is wired into CI", () => {
     )
   })
 })
+
+describe("the placeholder guard is wired into CI", () => {
+  it("the verify job runs the guard", () => {
+    assert.ok(
+      verifyJob().includes("run: node scripts/check-placeholders.mjs"),
+      "the verify job must run the placeholder guard",
+    )
+  })
+
+  // Named limit (gate 011 on #380, finding 1): the guard's own tests
+  // (scripts/check-placeholders.test.mjs, run by the root
+  // `pnpm check-placeholders` script) do not run in CI yet, because
+  // switching the step above to `run: pnpm check-placeholders` edits a
+  // workflow file, which is T3 and Khaled's. When he approves that
+  // one-line change, update the assertion above to the pnpm form so
+  // deleting the step cannot silence the tests either.
+  it("the root script runs the guard and its tests together", () => {
+    const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
+    assert.equal(
+      pkg.scripts["check-placeholders"],
+      "node scripts/check-placeholders.mjs && node --test scripts/check-placeholders.test.mjs",
+    )
+  })
+})
