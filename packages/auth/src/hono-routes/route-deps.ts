@@ -15,6 +15,7 @@ import {
   type RefreshCookieOptions,
 } from "../cookies.js";
 import type { IdentifierService } from "../identifiers/service.js";
+import type { IssuanceService } from "../issuance/service.js";
 import type { ResetService } from "../reset/service.js";
 import type { AuthService } from "../service.js";
 import type { SessionPlatform } from "../types.js";
@@ -210,17 +211,25 @@ export function createAuthRouteDeps(
 export interface AccountRouteDeps extends AuthRoutePlumbing {
   reset: ResetService;
   identifiers: IdentifierService;
+  /** #383: proof issuance, so the account endpoints are reachable at all. */
+  issuance: IssuanceService;
+  /** #383: re-auth issuance needs the caller, which only the auth service proves. */
+  auth: AuthService;
   options: AuthRoutesOptions;
 }
 
 export function createAccountRouteDeps(
   reset: ResetService,
   identifiers: IdentifierService,
+  issuance: IssuanceService,
+  auth: AuthService,
   options: AuthRoutesOptions,
 ): AccountRouteDeps {
   return {
     reset,
     identifiers,
+    issuance,
+    auth,
     options,
     ...createRoutePlumbing(options),
   };

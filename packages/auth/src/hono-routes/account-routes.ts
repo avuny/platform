@@ -2,8 +2,12 @@ import { createOpenAPIRouter } from "@avuny/hono";
 import { bodyLimit } from "hono/body-limit";
 import { AuthErrorCode } from "../errors.js";
 import type { IdentifierService } from "../identifiers/service.js";
+import type { IssuanceService } from "../issuance/service.js";
+import type { AuthService } from "../service.js";
 import type { ResetService } from "../reset/service.js";
 import { authPolicy } from "../rules.js";
+import { registerForgotPasswordRoute } from "./forgot-password.route.js";
+import { registerReAuthRoute } from "./re-auth.route.js";
 import { registerRemoveIdentifierRoute } from "./remove-identifier.route.js";
 import { registerResetPasswordRoute } from "./reset-password.route.js";
 import {
@@ -19,9 +23,11 @@ import {
 export function createAccountRoutes(
   reset: ResetService,
   identifiers: IdentifierService,
+  issuance: IssuanceService,
+  auth: AuthService,
   options: AuthRoutesOptions = {},
 ) {
-  const deps = createAccountRouteDeps(reset, identifiers, options);
+  const deps = createAccountRouteDeps(reset, identifiers, issuance, auth, options);
   const app = createOpenAPIRouter();
   // Same input limit as the sign-in family (6B): both bodies are a few short
   // fields, so anything larger is refused before it is parsed. No new error
@@ -40,7 +46,9 @@ export function createAccountRoutes(
         ),
     }),
   );
+  registerForgotPasswordRoute(app, deps);
   registerResetPasswordRoute(app, deps);
+  registerReAuthRoute(app, deps);
   registerRemoveIdentifierRoute(app, deps);
   return app;
 }
