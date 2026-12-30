@@ -462,8 +462,9 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
     async removeIdentifierGuarded({ identityId, identifierId, event, proof, now }) {
       try {
         return await db.transaction(async (tx) => {
-        await tx.execute(sql`
-          select pg_advisory_xact_lock(hashtextextended(${"identifier:" + identityId}, 0))`);
+        // PROBE (#388): the identifier advisory lock is deliberately removed in
+        // this branch to record the failing-first mutation for criterion 4 of
+        // #12. It must never be merged; the branch is deleted after the run.
         const target = await tx.execute(sql`
           select verified_at, is_primary from auth_identity_identifiers
           where id = ${identifierId} and identity_id = ${identityId} limit 1`);
