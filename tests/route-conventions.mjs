@@ -323,6 +323,19 @@ function validationEnvelopeViolation(rawEntry, suffix) {
   if (!match) return null
   const args = errorCallArguments(match[3].trim())
   if (!args || args.length < 2) return null
+  // Fail closed: if the codes are not an array literal at the call site this
+  // rule cannot read them, so it says so instead of staying quiet. Hoisting a
+  // tuple into a `const` for tidiness would otherwise hide a 422 that declares
+  // VALIDATION_ERROR without the envelope - a guard that goes silent on a
+  // refactor is the same defect class as a test that cannot fail.
+  // A spread inside the literal hides part of the code set just as a name
+  // does, so `[A, ...codes]` and `[...codes]` are unreadable too.
+  if (!/^\s*\[/.test(args[1]) || /\.\.\./.test(args[1])) {
+    return {
+      rule: "codes-literal",
+      detail: `status ${match[2]} declares its error codes through a name or a spread, so the guard cannot read them; pass the code list as an array literal at the call site${suffix}`,
+    }
+  }
   if (!/\bVALIDATION_ERROR\b/.test(args[1])) return null
   // The third argument has to BE the envelope schema: `undefined`, a success
   // schema, a string that merely spells the name, and a member access on

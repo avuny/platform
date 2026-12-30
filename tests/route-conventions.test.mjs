@@ -289,6 +289,46 @@ describe("the guard bites", () => {
     assert.ok(rules(result).includes("validation-envelope"))
   })
 
+  it("fails a code list hoisted into a const, instead of going quiet", () => {
+    // The refactor someone does for tidiness: the guard cannot read the codes,
+    // so it reports that rather than passing a 422 it never checked.
+    const result = checkRouteConventions({
+      files: [fixture("validation-envelope-missing.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        read(file)
+          .replace(
+            "export const removeIdentifierRoute = createRoute({",
+            "const codes = [AuthErrorCode.LAST_IDENTIFIER, AuthErrorCode.VALIDATION_ERROR] as const\nexport const removeIdentifierRoute = createRoute({",
+          )
+          .replace(
+            "   422: jsonError(\"Refused: the last sign-in method\", [\n      AuthErrorCode.LAST_IDENTIFIER,\n      AuthErrorCode.VALIDATION_ERROR,\n    ]),",
+            "   422: jsonError(\"Refused: the last sign-in method\", codes),",
+          ),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("codes-literal"))
+  })
+
+  it("fails a spread of a hoisted code list too", () => {
+    const result = checkRouteConventions({
+      files: [fixture("validation-envelope-missing.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        read(file)
+          .replace(
+            "export const removeIdentifierRoute = createRoute({",
+            "const codes = [AuthErrorCode.LAST_IDENTIFIER, AuthErrorCode.VALIDATION_ERROR] as const\nexport const removeIdentifierRoute = createRoute({",
+          )
+          .replace(
+            "   422: jsonError(\"Refused: the last sign-in method\", [\n      AuthErrorCode.LAST_IDENTIFIER,\n      AuthErrorCode.VALIDATION_ERROR,\n    ]),",
+            "   422: jsonError(\"Refused: the last sign-in method\", [...codes]),",
+          ),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("codes-literal"))
+  })
+
   it("fails an explicit undefined in the envelope position", () => {
     // A third argument is not the same as the envelope: `undefined` leaves the
     // response with the domain envelope only.
