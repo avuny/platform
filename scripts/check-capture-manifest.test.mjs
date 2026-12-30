@@ -4,8 +4,10 @@
 // reads no files, so a manifest can self-report a matching head for a
 // screenshot that was never taken there.
 // The required list comes from the pinned matrix, never from the manifest.
-// Run with `pnpm --filter @avuny/test-support build && node --test scripts/check-capture-manifest.test.mjs`
-// (the build is a prerequisite: the CLI imports the package's dist).
+// Run with `pnpm --filter @avuny/test-support build && pnpm --filter @avuny/mobile-ui build`
+// then `node --test scripts/check-capture-manifest.test.mjs` (both builds are
+// prerequisites: the CLI imports the test-support dist, and the pinned-matrix
+// generator reads the mobile-ui build).
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -115,6 +117,41 @@ test("a pinned matrix that repeats a cell name fails instead of overstating cove
   );
   assert.equal(r.status, 1);
   assert.match(r.stderr, /repeats 1 cell name\(s\)/);
+});
+
+// #366: the pinned cell list is generated from the board matrix, and --check
+// is the condition that catches drift. These three cases prove the condition
+// passes on the checked-in file, fails on a drifted one, and fails closed when
+// the matrix cannot be read at all.
+const generator = join(here, "generate-capture-manifest-matrix.mjs");
+const runGenerator = (args, script = generator) =>
+  spawnSync(process.execPath, [script, ...args], { encoding: "utf8" });
+
+test("the pinned cell list is up to date with the board matrix", () => {
+  const r = runGenerator(["--check"]);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /capture matrix fixture OK: 368 cells/);
+});
+
+test("a drifted pinned cell list fails --check and names the generator", () => {
+  const drifted = join(mkdtempSync(join(tmpdir(), "capture-drift-")), "matrix.json");
+  const pinned = JSON.parse(readFileSync(fixture("matrix.json"), "utf8"));
+  writeFileSync(
+    drifted,
+    JSON.stringify({ ...pinned, requiredFiles: pinned.requiredFiles.slice(0, -1) }),
+  );
+  const r = runGenerator(["--check", `--file=${drifted}`]);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /out of date/);
+  assert.match(r.stderr, /Run: node scripts\/generate-capture-manifest-matrix\.mjs/);
+});
+
+test("the generator fails closed when the board matrix build is missing", () => {
+  const lonely = join(mkdtempSync(join(tmpdir(), "capture-nobuild-")), "generate.mjs");
+  copyFileSync(generator, lonely);
+  const r = runGenerator(["--check"], lonely);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /pnpm --filter @avuny\/mobile-ui build/);
 });
 
 test("an implausible byte count fails", () => {
