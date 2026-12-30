@@ -100,7 +100,7 @@ async function setup() {
     return result.data;
   };
 
-  return { mem, sink, app, post, signIn, clock };
+  return { mem, otpMem, sink, app, post, signIn, clock };
 }
 
 describe("POST /auth/password/forgot (#383)", () => {
@@ -141,7 +141,7 @@ describe("POST /auth/password/forgot (#383)", () => {
     // other case here uses an already-normalised string and could not catch it.
     const res = await post(
       "/auth/password/forgot",
-      { identifier: "  Primary@Example.COM  " },
+      { identifier: "  Issuance-Primary@Example.COM  " },
       { origin },
     );
     expect(res.status).toBe(202);
@@ -150,14 +150,17 @@ describe("POST /auth/password/forgot (#383)", () => {
   });
 
   it("records the decoy in the audit trail without changing the answer", async () => {
-    const { mem, post } = await setup();
+    // The OTP service writes its audit rows through the OTP store, which is why
+    // this is `otpMem.audit` and not the auth store's: the send family owns
+    // those rows.
+    const { otpMem, post } = await setup();
     const res = await post(
       "/auth/password/forgot",
       { identifier: "nobody@example.com" },
       { origin },
     );
     expect(res.status).toBe(202);
-    const decoy = mem.audit.filter(
+    const decoy = otpMem.audit.filter(
       (row) => (row.metadata as { reason?: string } | undefined)?.reason === "decoy_not_delivered",
     );
     // A spray against addresses that do not exist has to be visible to an
