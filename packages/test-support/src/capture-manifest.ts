@@ -54,8 +54,16 @@ export interface CaptureManifestResult {
 
 const SHA256 = /^[0-9a-f]{64}$/
 const COMMIT = /^[0-9a-f]{40}$/
-/** A capture larger than this is a broken record, not a screenshot. */
-export const MAX_PLAUSIBLE_CAPTURE_BYTES = 50_000_000
+/**
+ * A capture larger than this is a broken record, not a screenshot.
+ *
+ * 10 MiB is ~285x the largest capture committed to this repo (36,724 bytes when
+ * the bound was set) and sits below the 25 MiB browser-upload path and far below
+ * GitHub's 100 MiB block, so a manifest can never declare a size the repository
+ * would refuse. It is a plausibility check on a self-reported number, not proof
+ * of the bytes: this module reads no files.
+ */
+export const MAX_PLAUSIBLE_CAPTURE_BYTES = 10_485_760
 
 /**
  * Escapes control characters and the Unicode line separators so a summary stays
