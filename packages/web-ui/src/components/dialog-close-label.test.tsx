@@ -2,7 +2,7 @@
 import { cleanup, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { Dialog, DialogContent, DialogTitle } from "./dialog.js"
+import { Dialog, DialogContent, DialogFooter, DialogTitle } from "./dialog.js"
 import { Sheet, SheetContent, SheetTitle } from "./sheet.js"
 import { UiLabelsProvider } from "@avuny/web-ui/providers/ui-labels-provider"
 
@@ -64,5 +64,46 @@ describe("dialog and sheet close label (#1208, #387)", () => {
   it("uses the provided label on the sheet", () => {
     render(<UiLabelsProvider closeLabel="إغلاق">{sheet}</UiLabelsProvider>)
     expect(screen.getByRole("button", { name: "إغلاق" })).toBeTruthy()
+  })
+
+  // #387 gate finding 1: the exported DialogFooter close action must
+  // follow the host label too, not render a literal English "Close".
+  const footer = (
+    <Dialog open>
+      <DialogFooter showCloseButton />
+    </Dialog>
+  )
+
+  it("footer close button follows the host label in Arabic", () => {
+    render(<UiLabelsProvider closeLabel="إغلاق">{footer}</UiLabelsProvider>)
+    expect(screen.getByRole("button", { name: "إغلاق" })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Close" })).toBeNull()
+  })
+
+  it("footer close button follows the host label in English", () => {
+    render(<UiLabelsProvider closeLabel="Dismiss">{footer}</UiLabelsProvider>)
+    expect(screen.getByRole("button", { name: "Dismiss" })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Close" })).toBeNull()
+  })
+
+  it("footer close button throws without a provider", () => {
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined)
+    try {
+      expect(() => render(footer)).toThrow(/UiLabelsProvider is required/)
+      expect(screen.queryByRole("button", { name: "Close" })).toBeNull()
+    } finally {
+      consoleError.mockRestore()
+    }
+  })
+
+  it("footer without a close button needs no provider", () => {
+    render(
+      <Dialog open>
+        <DialogFooter>actions</DialogFooter>
+      </Dialog>
+    )
+    expect(screen.queryByRole("button")).toBeNull()
   })
 })
