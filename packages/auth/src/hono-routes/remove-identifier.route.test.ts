@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { hashPassword } from "../crypto/password.js";
 import { createIdentifierService, type IdentifierKeys } from "../identifiers/service.js";
 import { createOtpService, type OtpKeys } from "../otp/service.js";
-import { createMemoryOtpStore } from "../otp/testing.js";
+import { createMemoryDelivery, createMemoryOtpStore } from "../otp/testing.js";
 import { createResetService } from "../reset/service.js";
 import { createAuthService } from "../service.js";
 import { createMemoryAuthStore } from "../testing.js";
@@ -43,6 +43,10 @@ async function setup(withSecondary = true) {
       : [],
     passwordHash: await hashPassword(password),
   });
+  // The issuance service needs a delivery port even where these suites never
+  // assert on a send; without it the account routes cannot be constructed.
+  const sink = createMemoryDelivery();
+  const pending: Array<() => Promise<void>> = [];
   const clock = { at: new Date("2026-12-29T20:10:00Z") };
   const now = () => clock.at;
   const otp = createOtpService({ store: otpMem.store, keys, now });
