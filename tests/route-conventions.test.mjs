@@ -186,6 +186,59 @@ describe("the guard bites", () => {
     assert.ok(rules(result).includes("global-errors-last"))
   })
 
+  it("fails a 422 that declares VALIDATION_ERROR without the validation envelope", () => {
+    // The code tells the client a validation error is possible; without the
+    // envelope the response has nowhere to put the field detail (#394).
+    const result = run([fixture("validation-envelope-missing.route.ts")])
+    assert.equal(result.ok, false)
+    assert.deepEqual(rules(result), ["validation-envelope"])
+    assert.ok(result.violations[0].detail.includes("apiValidationErrorSchema"))
+  })
+
+  it("does not let a comment satisfy the envelope rule", () => {
+    const result = checkRouteConventions({
+      files: [fixture("validation-envelope-missing.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        read(file).replace(
+          "    422: jsonError(",
+          "    // the envelope is apiValidationErrorSchema, passed as the third argument\n    422: jsonError(",
+        ),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("validation-envelope"))
+  })
+
+  it("sees a code spelled as a string literal, not only the AuthErrorCode member", () => {
+    const result = checkRouteConventions({
+      files: [fixture("validation-envelope-missing.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        read(file).replace(
+          "AuthErrorCode.VALIDATION_ERROR,\n    ]",
+          "\"VALIDATION_ERROR\",\n    ]",
+        ),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("validation-envelope"))
+  })
+
+  it("passes the real 422s that carry the envelope", () => {
+    // The invariant this rule protects, on the tree rather than a fixture: every
+    // route that can answer VALIDATION_ERROR on a 422 passes the envelope.
+    const result = checkRouteConventions({
+      files: [
+        "packages/auth/src/hono-routes/forgot-password.route.ts",
+        "packages/auth/src/hono-routes/re-auth.route.ts",
+        "packages/auth/src/hono-routes/reset-password.route.ts",
+        "packages/auth/src/hono-routes/remove-identifier.route.ts",
+      ],
+      allowlist: [],
+      read,
+    })
+    assert.deepEqual(result.violations, [])
+  })
+
   it("fails when the global 500 spread appears only in a comment", () => {
     const result = checkRouteConventions({
       files: [fixture("conforming.route.ts")],

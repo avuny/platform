@@ -209,8 +209,13 @@ const HELPER = /^(jsonOk|jsonError)\s*\(/
  * and the global 500 spread has to be the last entry rather than present
  * somewhere in the file.
  */
-function checkResponses(source) {
+function checkResponses(source, sourceWithStrings = source) {
   const maps = createRouteResponses(source)
+  // The same maps read with string literals intact, so a code spelled
+  // `"VALIDATION_ERROR"` is visible to the envelope rule below. Positions line
+  // up because blanking a string keeps its length and its quotes.
+  const rawMaps = createRouteResponses(sourceWithStrings)
+  const raw = rawMaps.length === maps.length ? rawMaps : []
   if (maps.length > 0) {
     // A createRoute with no direct responses map is a violation of its own: the
     // file-wide fallback below is only for files that declare no route at all,
@@ -225,22 +230,59 @@ function checkResponses(source) {
           },
         ]
       }
-      return checkEntries(entries, where)
+      return checkEntries(entries, where, raw[index] ?? null)
     })
   }
   const entries = firstResponsesEntries(source)
   if (!entries) {
     return [{ rule: "response-map", detail: "no responses: { ... } map found; the convention is declared per status" }]
   }
-  return checkEntries(entries, "")
+  return checkEntries(entries, "", firstResponsesEntries(sourceWithStrings))
+}
+
+/** The argument list of a declared `jsonError(...)` call, read with strings intact. */
+function errorCallArguments(value) {
+  if (!/^\s*jsonError\s*\(/.test(value)) return null
+  const open = value.indexOf("(")
+  const args = open === -1 ? null : callArguments(value, open)
+  if (args === null) return null
+  return entriesAt("(" + args + ")", 0)
+}
+
+/**
+ * A 422 that can answer VALIDATION_ERROR has to carry the validation envelope.
+ *
+ * The envelope is `jsonError`'s third argument (`apiValidationErrorSchema`):
+ * the schema that gives the validation failure its field detail. A route that
+ * declares the code without the envelope tells the client a validation error
+ * is possible while the response has nowhere to put the fields, which is how a
+ * 422 ends up answering with an empty body - the case the S3 routes were
+ * reviewed for (#12, #394). The rule reads the entry with strings intact, so
+ * `"VALIDATION_ERROR"` and `AuthErrorCode.VALIDATION_ERROR` are both seen, and
+ * comments are already stripped, so a comment cannot satisfy it.
+ */
+function validationEnvelopeViolation(rawEntry, suffix) {
+  const match = /^\s*(["']?)([\w-]+)\1\s*:([\s\S]*)$/.exec(rawEntry)
+  if (!match) return null
+  const args = errorCallArguments(match[3].trim())
+  if (!args || args.length < 2) return null
+  if (!/\bVALIDATION_ERROR\b/.test(args[1])) return null
+  if (args.length >= 3 && args[2].trim().length > 0) return null
+  return {
+    rule: "validation-envelope",
+    detail: `status 422 declares VALIDATION_ERROR without the validation envelope; pass it as jsonError(description, codes, apiValidationErrorSchema)${suffix}`,
+  }
 }
 
 /** Every status entry of one responses map, and the global spread last. */
-function checkEntries(entries, where) {
+function checkEntries(entries, where, withStringEntries = null) {
   const suffix = where ?? ""
   const violations = []
   const trimmed = entries.map((e) => e.trim()).filter((e) => e.length > 0)
   trimmed.forEach((entry, index) => {
+    // The same entry with its string literals intact: a code spelled as a
+    // literal is as much a declared code as the AuthErrorCode member.
+    const rawEntry = withStringEntries?.[index] ?? entry
     if (entry.startsWith("...")) {
       const isLast = index === trimmed.length - 1
       if (!isLast) {
@@ -263,6 +305,10 @@ function checkEntries(entries, where) {
       return
     }
     const status = match[2]
+    if (status === "422") {
+      const envelope = validationEnvelopeViolation(rawEntry, suffix)
+      if (envelope) violations.push(envelope)
+    }
     if (!HELPER.test(match[3].trim())) {
       violations.push({
         rule: "response-entry",
@@ -603,7 +649,7 @@ export function checkRouteConventions({
         violations.push({ rule: rule.id, file, detail: rule.why })
       }
     }
-    for (const violation of checkResponses(code)) {
+    for (const violation of checkResponses(code, withStrings)) {
       violations.push({ ...violation, file })
     }
   }
