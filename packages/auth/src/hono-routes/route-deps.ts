@@ -1,9 +1,7 @@
 import type { createOpenAPIRouter } from "@avuny/hono";
 import type { Context } from "hono";
 import { getCookie } from "hono/cookie";
-import { jsonError } from "@avuny/hono";
-import { z } from "@avuny/zod";
-import { apiValidationErrorSchema, authErrorSchema } from "../contracts.js";
+import { authErrorSchema } from "../contracts.js";
 import {
   authErrorHttpStatus,
   authErrorMessageKey,
