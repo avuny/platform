@@ -27,14 +27,20 @@ import { createWorkerApp } from "./index.js";
 // server by configuration drift:
 // - TEST_DATABASE_URL is required and is the only database URL
 //   read; DATABASE_URL is ignored, so a leaked deploy env cannot
-//   point the capture sender at a real database.
+//   point the capture sender at a real database. The variable
+//   name alone is not proof of the target: the URL must pass the
+//   strict local test-database boundary below (local host only,
+//   test/e2e database name, no remote escape hatch) before any
+//   Pool is constructed.
 // - APP_ENV is forced to "test" and MESSAGE_SENDER_MODE to
 //   "capture"; a conflicting inherited value refuses startup
 //   instead of being silently overridden. parseEnv additionally
 //   refuses capture outside development/test.
-// - The four purpose secrets are generated per boot unless the
-//   harness provides them, so no test secret is committed and a
-//   token minted here verifies nowhere else. Provided secrets
+// - The four purpose secrets are generated fresh per boot,
+//   unconditionally: inherited values are ignored, never reused,
+//   so a leaked deployment secret in the parent environment (the
+//   Playwright config passes process.env through) cannot make a
+//   token minted here verify anywhere else. Generated secrets
 //   still pass through parseEnv (length, pairwise distinct).
 // - MESSAGE_OUTBOX_FILE defaults to the erp/web persisted-tier
 //   outbox (web/.e2e/outbox.jsonl, e2e/support/env.ts) so
@@ -49,6 +55,41 @@ const SECRET_NAMES = [
   "PROOF_SECRET",
 ] as const;
 
+// Strict local test-database boundary, mirroring
+// packages/test-support/src/safe-database.ts: the strict form
+// (assertLocalTestDatabase — local host only, no
+// TEST_DB_ALLOW_REMOTE escape hatch for a writer whose safety
+// claim is that it never touches anything live) combined with
+// the dedicated-name rule (assertSafeTestDatabase — the database
+// name must carry a test/e2e segment). Inlined rather than
+// imported: @avuny/test-support is test-only ("never imported by
+// production code", devDependency in erp/web) and this file
+// builds into dist, so importing it here would make it a runtime
+// dependency of the deployable api package. One deliberate
+// tightening vs test-support: the docker-compose service name
+// "postgres" is not accepted — loopback hosts only.
+const LOCAL_TEST_DB_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+
+export function assertLocalE2eTestDatabase(connectionString: string): void {
+  let url: URL;
+  try {
+    url = new URL(connectionString);
+  } catch {
+    throw new Error("e2e-server: TEST_DATABASE_URL is not a valid URL");
+  }
+  if (!LOCAL_TEST_DB_HOSTS.has(url.hostname)) {
+    throw new Error(
+      `e2e-server: refusing to start: TEST_DATABASE_URL points at host "${url.hostname}", which is not a local test database host (localhost, 127.0.0.1 or ::1 only; TEST_DB_ALLOW_REMOTE does not apply to this entry)`,
+    );
+  }
+  const dbName = decodeURIComponent(url.pathname.replace(/^\//, ""));
+  if (!/(^|[_-])(test|e2e)($|[_-])/i.test(dbName)) {
+    throw new Error(
+      `e2e-server: refusing to start against database "${dbName}": the name must contain a "test" or "e2e" segment (for example avuny_e2e)`,
+    );
+  }
+}
+
 export function buildE2eEnv(
   env: Record<string, string | undefined>,
   generateSecret: () => string = () => randomBytes(32).toString("hex"),
@@ -59,6 +100,10 @@ export function buildE2eEnv(
       "e2e-server: TEST_DATABASE_URL is required (the persisted tier test database); refusing to start without it",
     );
   }
+  // Boundary before composition: buildE2eEnv runs before
+  // createWorkerApp constructs the Pool, so a refused target
+  // never opens a connection.
+  assertLocalE2eTestDatabase(testDatabaseUrl);
   if (env.APP_ENV !== undefined && env.APP_ENV !== "test") {
     throw new Error(
       `e2e-server: APP_ENV must be unset or "test", got "${env.APP_ENV}"; this entry is test-only`,
@@ -72,8 +117,10 @@ export function buildE2eEnv(
       `e2e-server: MESSAGE_SENDER_MODE must be unset or "capture", got "${env.MESSAGE_SENDER_MODE}"; this entry never delivers real messages`,
     );
   }
+  // Unconditional generation: inherited purpose secrets are
+  // ignored, never reused (see safety contract above).
   const secrets = Object.fromEntries(
-    SECRET_NAMES.map((name) => [name, env[name] ?? generateSecret()]),
+    SECRET_NAMES.map((name) => [name, generateSecret()]),
   );
   return {
     APP_ENV: "test",

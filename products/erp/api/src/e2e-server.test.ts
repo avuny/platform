@@ -16,7 +16,7 @@ import {
 // connects lazily and /health does not query it. The persisted
 // Playwright tier against a real database is the CI-venue leg
 // (TEST_DATABASE_URL + ERP_API_E2E_COMMAND), not this suite.
-const TEST_DB = "postgres://avuny:avuny@localhost:5432/avuny_ci";
+const TEST_DB = "postgres://avuny:avuny@localhost:5432/avuny_e2e";
 
 describe("buildE2eEnv", () => {
   it("refuses without TEST_DATABASE_URL", () => {
@@ -66,20 +66,77 @@ describe("buildE2eEnv", () => {
     }
   });
 
-  it("respects provided secrets, origins and outbox path", () => {
+  it("ignores inherited purpose secrets: all four are generated fresh", () => {
+    const inherited = {
+      ACCESS_TOKEN_SECRET: "inherited-access-secret-0123456789abcdef",
+      IDENTIFIER_HMAC_SECRET: "inherited-identifier-secret-0123456789ab",
+      OTP_SECRET: "inherited-otp-secret-0123456789abcdef012",
+      PROOF_SECRET: "inherited-proof-secret-0123456789abcdef0",
+    };
+    let counter = 0;
+    const env = buildE2eEnv(
+      { TEST_DATABASE_URL: TEST_DB, ...inherited },
+      () => `generated-secret-${++counter}`.padEnd(40, "x"),
+    );
+    for (const [name, value] of Object.entries(inherited)) {
+      expect(env[name]).not.toBe(value);
+      expect(env[name]).not.toContain(value);
+    }
+    expect(counter).toBe(4);
+  });
+
+  it("respects provided origins and outbox path", () => {
     const env = buildE2eEnv({
       TEST_DATABASE_URL: TEST_DB,
-      ACCESS_TOKEN_SECRET: "provided-access-secret-0123456789abcdef",
       ALLOWED_ORIGINS: "http://localhost:4173,http://127.0.0.1:4173",
       MESSAGE_OUTBOX_FILE: "/tmp/custom-outbox.jsonl",
     });
-    expect(env.ACCESS_TOKEN_SECRET).toBe(
-      "provided-access-secret-0123456789abcdef",
-    );
     expect(env.ALLOWED_ORIGINS).toBe(
       "http://localhost:4173,http://127.0.0.1:4173",
     );
     expect(env.MESSAGE_OUTBOX_FILE).toBe("/tmp/custom-outbox.jsonl");
+  });
+
+  it("refuses a non-local TEST_DATABASE_URL host, even with a test name or TEST_DB_ALLOW_REMOTE", () => {
+    expect(() =>
+      buildE2eEnv({
+        TEST_DATABASE_URL:
+          "postgres://avuny:avuny@db.example.com:5432/avuny_e2e",
+      }),
+    ).toThrow(/not a local test database host/);
+    expect(() =>
+      buildE2eEnv({
+        TEST_DATABASE_URL:
+          "postgres://avuny:avuny@db.example.com:5432/avuny_e2e",
+        TEST_DB_ALLOW_REMOTE: "1",
+      }),
+    ).toThrow(/not a local test database host/);
+  });
+
+  it("refuses production-looking database names on a local host", () => {
+    for (const dbName of ["avuny", "avuny_production", "avuny_ci", "latest"]) {
+      expect(() =>
+        buildE2eEnv({
+          TEST_DATABASE_URL: `postgres://avuny:avuny@localhost:5432/${dbName}`,
+        }),
+      ).toThrow(/must contain a "test" or "e2e" segment/);
+    }
+  });
+
+  it("refuses an unparseable TEST_DATABASE_URL", () => {
+    expect(() => buildE2eEnv({ TEST_DATABASE_URL: "not-a-url" })).toThrow(
+      /TEST_DATABASE_URL is not a valid URL/,
+    );
+  });
+
+  it("accepts loopback hosts with test/e2e database names", () => {
+    for (const url of [
+      "postgres://avuny:avuny@127.0.0.1:5432/avuny_e2e",
+      "postgres://avuny:avuny@[::1]:5432/avuny_test",
+      "postgres://avuny:avuny@localhost:5432/test_avuny",
+    ]) {
+      expect(buildE2eEnv({ TEST_DATABASE_URL: url }).DATABASE_URL).toBe(url);
+    }
   });
 
   it("defaults the outbox to the erp/web persisted-tier path", () => {
