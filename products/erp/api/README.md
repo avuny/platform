@@ -13,7 +13,10 @@ specific to the API surface.
 - **No server `dev` script.** `pnpm --filter @avuny/erp-api dev` is a
   TypeScript build watcher. To serve locally, run
   `npx wrangler dev --port 8787` from this directory — Wrangler is not a
-  repository dependency, so `npx` fetches it.
+  repository dependency, so `npx` fetches it. **This does not start today:**
+  the entry re-exports non-handler constants and the Workers runtime rejects
+  them; the runbook's step 6 records the exact error, the Wrangler versions
+  reproduced and the owner of the fix.
 - **Environment:** `.env.example` lists every variable with a comment.
   Required values and the four distinct purpose secrets are covered in the
   runbook, step 4.

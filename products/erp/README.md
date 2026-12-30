@@ -284,9 +284,10 @@ State these plainly rather than discovering them:
   screens are not built.
 - **Not built yet:** ERP domain screens, the organisation shell, the books
   web port, native mobile, a Docker Compose file, and a seed command.
-- **The API is not a deployed service.** It runs under Wrangler locally;
-  deployment, Hyperdrive/Neon client decisions and the jobs dispatcher's
-  production prerequisites are separate work.
+- **The API is not a deployed service, and it does not start locally today.**
+  It is meant to run under Wrangler, and it currently fails to (see the
+  known blocker in step 6); deployment, Hyperdrive/Neon client decisions and
+  the jobs dispatcher's production prerequisites are separate work again.
 - **Proof status.** Nothing here claims that issue #83 is complete or that
   version 0.1.0 is proven. #83's visual proof has open criteria, and the
   version bump follows proof, not this runbook.
