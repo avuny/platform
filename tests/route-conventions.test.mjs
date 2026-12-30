@@ -404,15 +404,16 @@ describe("the guard bites", () => {
   })
 
   it("accepts a plain string code that contains the other quote character", () => {
-    // "CAN'T_SIGN_IN" is a readable plain string; excluding both quote
-    // characters rejected it.
+    // "CAN'T_SIGN_IN" is a readable plain string, and excluding both quote
+    // characters rejected it. On a 422, where the rule actually runs: a code
+    // list of plain strings that declares no validation code is conforming.
     const result = checkRouteConventions({
-      files: [fixture("conforming.route.ts")],
+      files: [fixture("validation-envelope-missing.route.ts")],
       allowlist: [],
       read: (file) =>
         read(file).replace(
-          '401: jsonError("Missing or invalid session", ["INVALID_CREDENTIALS"])',
-          "401: jsonError(\"Missing or invalid session\", [\"CAN'T_SIGN_IN\"])",
+          "      AuthErrorCode.LAST_IDENTIFIER,\n      AuthErrorCode.VALIDATION_ERROR,\n    ]),",
+          '      "CAN\'T_SIGN_IN",\n    ]),',
         ),
     })
     assert.deepEqual(result.violations, [])
