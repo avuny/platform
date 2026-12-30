@@ -107,7 +107,13 @@ schedule: full suite — and `assertResolvedPackages` fails loud
 when a filter resolves zero packages on a non-docs diff
 (docs-only may resolve zero). `scripts/ci-affected.mjs` is the
 thin shell (`CI_AFFECTED_*` env + changed-file list in,
-`mode`/`base`/`filter`/`reason` lines out). Wiring it into
+shell-quoted `mode`/`base`/`filter`/`reason` assignment lines
+out — safe to `eval`, prose `reason` included; only Markdown
+counts as docs-only, so code under `docs/` still fails loud).
+Known limit: a non-package config diff that turbo resolves to
+zero packages also fails loud by design — that is the guard
+working, and the cure is the full-suite resolution, not a
+quieter guard. Wiring it into
 `.github/workflows/ci.yml` is a one-line Khaled T3 edit; until
 it lands, the interim rule stands: a merge-commit green is not
 evidence of a test run.

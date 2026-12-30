@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process"
 import { describe, expect, it } from "vitest"
 import { assertResolvedPackages, resolveCiAffectedBase } from "./ci-affected.js"
 import {
@@ -106,10 +107,10 @@ describe("ci-affected CLI adapter", () => {
     expect(input).toMatchObject({ event: "push", beforeSha: BEFORE })
     expect(input.files).toEqual(["packages/auth/src/session.ts", "docs/notes.md"])
     expect(formatCiAffectedResolution(resolveCiAffectedBase(input))).toBe(
-      "mode=filter\n" +
-        `base=${BEFORE}\n` +
-        `filter=...[${BEFORE}]\n` +
-        "reason=push affected range from the event before-sha\n",
+      "mode='filter'\n" +
+        `base='${BEFORE}'\n` +
+        `filter='...[${BEFORE}]'\n` +
+        "reason='push affected range from the event before-sha'\n",
     )
   })
 
@@ -117,7 +118,7 @@ describe("ci-affected CLI adapter", () => {
     const out = formatCiAffectedResolution(
       resolveCiAffectedBase({ event: "schedule", files: [] }),
     )
-    expect(out).toContain("mode=full\n")
+    expect(out).toContain("mode='full'\n")
     expect(out).not.toContain("filter=")
   })
 
@@ -125,5 +126,51 @@ describe("ci-affected CLI adapter", () => {
     expect(() => parseCiAffectedEnv({ CI_AFFECTED_EVENT: "merge" }, "")).toThrow(
       /CI_AFFECTED_EVENT/,
     )
+  })
+
+  it("emitted lines eval cleanly in bash, values round-trip", () => {
+    // The documented consumer evals this output (PR #393 dual
+    // records: unquoted prose reason failed eval, exit 127/2).
+    for (const resolution of [
+      resolveCiAffectedBase({ event: "push", beforeSha: BEFORE, files: CODE }),
+      resolveCiAffectedBase({ event: "push", beforeSha: "0000", files: CODE }),
+      {
+        mode: "filter" as const,
+        base: "origin/feat'x",
+        filter: "...[origin/feat'x]",
+        reason: "it's a (quoted) reason; rm -rf / must stay inert",
+      },
+    ]) {
+      const out = formatCiAffectedResolution(resolution)
+      const script =
+        out +
+        'printf "%s\\n%s\\n%s\\n%s\\n" "$mode" "${base-}" "${filter-}" "$reason"'
+      const [mode, base, filter, reason] = execFileSync(
+        "bash",
+        ["-c", script],
+        { encoding: "utf8" },
+      )
+        .trimEnd()
+        .split("\n")
+      expect(mode).toBe(resolution.mode)
+      expect(reason).toBe(resolution.reason)
+      if (resolution.mode === "filter") {
+        expect(base).toBe(resolution.base)
+        expect(filter).toBe(resolution.filter)
+      }
+    }
+  })
+
+  it("malformed base ref fails safe to full; docs/ code is not docs-only", () => {
+    for (const baseRef of ["dev; rm -rf /", "../dev", "dev branch", "'dev'"]) {
+      expect(
+        resolveCiAffectedBase({ event: "pull_request", baseRef, files: CODE })
+          .mode,
+        baseRef,
+      ).toBe("full")
+    }
+    expect(() =>
+      assertResolvedPackages({ files: ["docs/tool.ts"], resolvedCount: 0 }),
+    ).toThrow(/selected 0 packages/)
   })
 })

@@ -36,17 +36,27 @@ export function parseCiAffectedEnv(
   }
 }
 
+/** POSIX shell single-quote: wrap in '...', escape embedded ' as '\''. */
+function shellQuote(value: string): string {
+  return `'${value.replaceAll("'", `'\\''`)}'`
+}
+
 export function formatCiAffectedResolution(
   resolution: CiAffectedResolution,
 ): string {
+  // Every value is shell-quoted: the documented consumer evals
+  // this output, and `reason` is prose with spaces/parentheses —
+  // unquoted it was a syntax error / stray command (039 dual
+  // record on PR #393, CodeRabbit major). Quoting also makes a
+  // hostile base ref inert under eval.
   const lines =
     resolution.mode === "filter"
       ? [
-          "mode=filter",
-          `base=${resolution.base}`,
-          `filter=${resolution.filter}`,
+          `mode=${shellQuote("filter")}`,
+          `base=${shellQuote(resolution.base)}`,
+          `filter=${shellQuote(resolution.filter)}`,
         ]
-      : ["mode=full"]
-  lines.push(`reason=${resolution.reason}`)
+      : [`mode=${shellQuote("full")}`]
+  lines.push(`reason=${shellQuote(resolution.reason)}`)
   return lines.join("\n") + "\n"
 }

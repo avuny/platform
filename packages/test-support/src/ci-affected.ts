@@ -57,7 +57,10 @@ export type CiAffectedResolution =
 
 const ZERO_SHA = /^0+$/
 const SHA = /^[0-9a-f]{7,64}$/i
-const DOCS_ONLY = /^(docs\/|.*\.md$)/
+// Only Markdown counts as docs: a code/config file that merely
+// sits under docs/ must still fail loud on zero resolution.
+const DOCS_ONLY = /\.md$/
+const BASE_REF = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/
 
 function filter(base: string, reason: string): CiAffectedResolution {
   return { mode: "filter", base, filter: `...[${base}]`, reason }
@@ -69,6 +72,12 @@ export function resolveCiAffectedBase(
   if (input.event === "pull_request") {
     if (!input.baseRef) {
       return { mode: "full", reason: "pull request without a base ref; no guessed base" }
+    }
+    if (!BASE_REF.test(input.baseRef) || input.baseRef.includes("..")) {
+      return {
+        mode: "full",
+        reason: "pull request base ref is malformed; no guessed base",
+      }
     }
     return filter(
       `origin/${input.baseRef}`,
