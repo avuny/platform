@@ -164,6 +164,47 @@ function topLevelProperties(objectText) {
 }
 
 /**
+ * Which characters are inside a string or template literal, as a boolean per
+ * index. Used to reject matches that only look like code because they sit
+ * inside a description: a string containing `createRoute({})` must not add a
+ * map, and a `responses:` inside a string must not be read as a property.
+ */
+function stringMask(source) {
+  const mask = new Array(source.length).fill(false)
+  let quote = null
+  for (let i = 0; i < source.length; i += 1) {
+    const ch = source[i]
+    if (quote) {
+      mask[i] = true
+      if (ch === "\\") {
+        if (i + 1 < source.length) mask[i + 1] = true
+        i += 1
+        continue
+      }
+      if (ch === quote) quote = null
+      continue
+    }
+    if (ch === '"' || ch === "'" || ch === "`") {
+      quote = ch
+      mask[i] = true
+    }
+  }
+  return mask
+}
+
+/** The `(` of every `name(...)` call that is real code, in source order. */
+function callOpenParens(source, name) {
+  const mask = stringMask(source)
+  const opens = []
+  for (const match of source.matchAll(new RegExp(`\\b${name}\\s*\\(`, "g"))) {
+    if (mask[match.index]) continue
+    const open = source.indexOf("(", match.index)
+    if (open !== -1) opens.push(open)
+  }
+  return opens
+}
+
+/**
  * The `responses` map of each `createRoute({...})` call, in file order.
  *
  * The map has to be a **direct property of the options object**, not the first
@@ -174,9 +215,8 @@ function topLevelProperties(objectText) {
  */
 export function createRouteResponses(source) {
   const maps = []
-  for (const match of source.matchAll(/\bcreateRoute\s*\(/g)) {
-    const open = source.indexOf("(", match.index)
-    const args = open === -1 ? null : callArguments(source, open)
+  for (const open of callOpenParens(source, "createRoute")) {
+    const args = callArguments(source, open)
     if (args === null) continue
     const objectText = optionsObject(args)
     if (objectText === null) {
@@ -195,9 +235,12 @@ export function createRouteResponses(source) {
 
 /** The first `responses: { ... }` map anywhere in the file, for files without createRoute. */
 function firstResponsesEntries(source) {
-  const key = /\bresponses\s*:\s*\{/.exec(source)
-  if (!key) return null
-  return entriesAt(source, source.indexOf("{", key.index))
+  const mask = stringMask(source)
+  for (const match of source.matchAll(/\bresponses\s*:\s*\{/g)) {
+    if (mask[match.index]) continue
+    return entriesAt(source, source.indexOf("{", match.index))
+  }
+  return null
 }
 
 /**
@@ -281,10 +324,11 @@ function validationEnvelopeViolation(rawEntry, suffix) {
   const args = errorCallArguments(match[3].trim())
   if (!args || args.length < 2) return null
   if (!/\bVALIDATION_ERROR\b/.test(args[1])) return null
-  // The third argument has to be the envelope schema itself: `undefined`, a
-  // success schema, or any other non-empty value leaves the route answering a
-  // validation code with no field detail, which is the defect this guards.
-  if (args.length >= 3 && /\bapiValidationErrorSchema\b/.test(args[2])) return null
+  // The third argument has to BE the envelope schema: `undefined`, a success
+  // schema, a string that merely spells the name, and a member access on
+  // something else all leave the route answering a validation code without the
+  // field detail, which is the defect this guards. Exact match, not a search.
+  if (args.length >= 3 && args[2].trim() === "apiValidationErrorSchema") return null
   return {
     rule: "validation-envelope",
     detail: `status 422 declares VALIDATION_ERROR without the validation envelope; pass apiValidationErrorSchema as jsonError's third argument${suffix}`,

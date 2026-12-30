@@ -250,6 +250,42 @@ describe("the guard bites", () => {
         ),
     })
     assert.equal(result.ok, false)
+    // Exactly one rule fires: the string must not also add a bogus map, which
+    // is what the previous version of this test could not tell apart.
+    assert.deepEqual(rules(result), ["validation-envelope"])
+  })
+
+  it("a string mentioning createRoute does not false-fail a conforming route", () => {
+    const result = checkRouteConventions({
+      files: [fixture("conforming.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        read(file).replace(
+          "export const revokeSessionsRoute = createRoute({",
+          'const note = "the shape is createRoute({}) in every route file"\nexport const revokeSessionsRoute = createRoute({',
+        ),
+    })
+    assert.deepEqual(result.violations, [])
+  })
+
+  it("fails the schema name spelled as a string", () => {
+    // A string that spells the identifier is not the schema.
+    const result = checkRouteConventions({
+      files: [fixture("validation-envelope-missing.route.ts")],
+      allowlist: [],
+      read: (file) => read(file).replace("    ]),", '    ], "apiValidationErrorSchema"),'),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("validation-envelope"))
+  })
+
+  it("fails a member access that only ends in the schema name", () => {
+    const result = checkRouteConventions({
+      files: [fixture("validation-envelope-missing.route.ts")],
+      allowlist: [],
+      read: (file) => read(file).replace("    ]),", "    ], schemas.apiValidationErrorSchema),"),
+    })
+    assert.equal(result.ok, false)
     assert.ok(rules(result).includes("validation-envelope"))
   })
 
