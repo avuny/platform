@@ -68,8 +68,11 @@ pnpm test          # turbo run test
 pnpm guidance-check
 ```
 
-There is no app dev server yet — product surfaces are scaffold while the
-foundation packages and auth land. CI (`.github/workflows/ci.yml`) runs a
+The ERP API and web app do run locally: **`products/erp/README.md` is the
+runbook** — Node 22 and Corepack, local Postgres or a Neon development
+branch, migrations, `.dev.vars`, `npx wrangler dev --port 8787`, then
+`pnpm --filter @avuny/erp-web dev` and a real email sign-up. Other product
+surfaces are still scaffold while the foundation packages land. CI (`.github/workflows/ci.yml`) runs a
 frozen install, the merge-blocking guidance check, and affected
 lint/typecheck/test on every PR.
 
