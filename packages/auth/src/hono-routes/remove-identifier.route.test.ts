@@ -31,7 +31,8 @@ const origin = "https://erp.example.com";
 const ip = "203.0.113.22";
 
 async function setup(withSecondary = true) {
-  const mem = createMemoryAuthStore();
+  const otpMem = createMemoryOtpStore();
+  const mem = createMemoryAuthStore({ challenges: otpMem.challenges });
   mem.seedIdentity({
     identifier: {
       type: "email", valueNormalised: primary, isPrimary: true, verifiedAt: new Date(),
@@ -41,7 +42,6 @@ async function setup(withSecondary = true) {
       : [],
     passwordHash: await hashPassword(password),
   });
-  const otpMem = createMemoryOtpStore();
   const clock = { at: new Date("2026-12-29T20:10:00Z") };
   const now = () => clock.at;
   const otp = createOtpService({ store: otpMem.store, keys, now });

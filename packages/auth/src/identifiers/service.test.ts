@@ -170,3 +170,68 @@ describe("remove identifier (S3, fresh re-auth and the last method)", () => {
     expect(await mem.store.findIdentifier("email", primary)).not.toBeNull();
   });
 });
+
+// The same single-use rule on the removal path: one REAUTHENTICATE proof must
+// not authorise a second sensitive action inside its TTL.
+describe("removal proof single use (plan 4.4)", () => {
+  it("refuses to spend the same re-auth proof twice", async () => {
+    const otpMem = createMemoryOtpStore();
+    const mem = createMemoryAuthStore({ challenges: otpMem.challenges });
+    const identity = mem.seedIdentity({
+      identifier: {
+        type: "email", valueNormalised: primary, isPrimary: true, verifiedAt: new Date(),
+      },
+      extraIdentifiers: [
+        { type: "email", valueNormalised: secondary, isPrimary: false, verifiedAt: new Date() },
+        { type: "email", valueNormalised: "tertiary@example.com", isPrimary: false, verifiedAt: new Date() },
+      ],
+      passwordHash: await hashPassword(password),
+    });
+    const clock = { at: new Date("2026-12-29T19:30:00Z") };
+    const now = () => clock.at;
+    const otp = createOtpService({ store: otpMem.store, keys, now });
+    const auth = createAuthService({ store: mem.store, keys, now });
+    const identifiers = createIdentifierService({ store: mem.store, auth, keys, now });
+
+    const signedIn = await auth.signIn({
+      identifier: primary, password, platform: "web", ip: null, userAgent: null,
+    });
+    if (!signedIn.ok) throw new Error(`sign-in failed: ${signedIn.error}`);
+    const session = signedIn.data;
+
+    const issued = await otp.issue({
+      purpose: "REAUTHENTICATE", identifier: primary, identityId: identity.id,
+      sessionId: session.sessionId, ip, userAgent: "test",
+    });
+    if (!issued.ok) throw new Error(issued.error);
+    const verified = await otp.verify({
+      challengeId: issued.data.challengeId, code: issued.data.code, ip, userAgent: "test",
+    });
+    if (!verified.ok) throw new Error(verified.error);
+    const proof = verified.data.verificationToken;
+
+    const idOf = async (value: string) => {
+      const found = await mem.store.findIdentifier("email", value);
+      if (!found) throw new Error(`identifier ${value} missing`);
+      return found.identifier.id;
+    };
+
+    const first = await identifiers.removeIdentifier({
+      accessToken: session.accessToken,
+      identifierId: await idOf(secondary),
+      reauthProof: proof,
+      ip, userAgent: "test",
+    });
+    expect(first.ok).toBe(true);
+
+    const second = await identifiers.removeIdentifier({
+      accessToken: session.accessToken,
+      identifierId: await idOf("tertiary@example.com"),
+      reauthProof: proof,
+      ip, userAgent: "test",
+    });
+    expect(second.ok).toBe(false);
+    if (second.ok) return;
+    expect(second.error).toBe("VERIFICATION_TOKEN_INVALID");
+  });
+});

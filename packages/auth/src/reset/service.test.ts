@@ -213,3 +213,31 @@ describe("reset password (S3 criterion 1, reset revokes all)", () => {
     expect(after).not.toBe(await hashPassword(newPassword));
   });
 });
+
+// Plan 4.4: "Proofs are single-use, bound to purpose and identifier". Sign-up
+// enforces it by passing proof.jti into a conditional consume inside its
+// transaction; the reset path does not consume at all, so a retained proof
+// resets the same account again inside its TTL. These two cases are the
+// failing-first evidence for that finding: they must fail at 126e996 and pass
+// once the reset path consumes its proof.
+describe("reset proof single use (plan 4.4)", () => {
+  it("refuses to spend the same reset proof twice", async () => {
+    const { reset, proofFor } = await setup();
+    const token = await proofFor();
+    const first = await reset.resetPassword({
+      verificationToken: token, identifier, newPassword, ip, userAgent: "test",
+    });
+    expect(first.ok).toBe(true);
+
+    const second = await reset.resetPassword({
+      verificationToken: token,
+      identifier,
+      newPassword: "second-horse-9",
+      ip,
+      userAgent: "test",
+    });
+    expect(second.ok).toBe(false);
+    if (second.ok) return;
+    expect(second.error).toBe(AuthErrorCode.VERIFICATION_TOKEN_INVALID);
+  });
+});

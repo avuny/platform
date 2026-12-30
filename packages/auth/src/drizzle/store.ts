@@ -497,7 +497,12 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
         return "removed";
         });
       } catch (error) {
-        if (error instanceof Refused) return error.outcome;
+        if (
+          error instanceof Refused &&
+          (error.outcome === "missing" || error.outcome === "proof_invalid")
+        ) {
+          return error.outcome;
+        }
         throw error;
       }
     },
@@ -618,7 +623,12 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
         return { revoked: revoked.rows.length };
         });
       } catch (error) {
-        if (error instanceof Refused) return error.outcome;
+        if (
+          error instanceof Refused &&
+          (error.outcome === "version_conflict" || error.outcome === "proof_invalid")
+        ) {
+          return error.outcome;
+        }
         throw error;
       }
     },

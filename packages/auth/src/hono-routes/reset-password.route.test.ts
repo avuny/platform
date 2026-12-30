@@ -35,14 +35,16 @@ const origin = "https://erp.example.com";
 const ip = "203.0.113.21";
 
 async function setup() {
-  const mem = createMemoryAuthStore();
+  // Shared challenge map: these routes spend the proof now (plan 4.4), and
+  // the twin fails closed without the map the OTP store writes.
+  const otpMem = createMemoryOtpStore();
+  const mem = createMemoryAuthStore({ challenges: otpMem.challenges });
   mem.seedIdentity({
     identifier: {
       type: "email", valueNormalised: identifier, isPrimary: true, verifiedAt: new Date(),
     },
     passwordHash: await hashPassword(password),
   });
-  const otpMem = createMemoryOtpStore();
   const clock = { at: new Date("2026-12-29T20:00:00Z") };
   const now = () => clock.at;
   const otp = createOtpService({ store: otpMem.store, keys, now });
