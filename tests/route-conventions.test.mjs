@@ -403,6 +403,35 @@ describe("the guard bites", () => {
     assert.ok(rules(result).includes("codes-literal"))
   })
 
+  it("accepts a plain string code that contains the other quote character", () => {
+    // "CAN'T_SIGN_IN" is a readable plain string; excluding both quote
+    // characters rejected it.
+    const result = checkRouteConventions({
+      files: [fixture("conforming.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        read(file).replace(
+          '401: jsonError("Missing or invalid session", ["INVALID_CREDENTIALS"])',
+          "401: jsonError(\"Missing or invalid session\", [\"CAN'T_SIGN_IN\"])",
+        ),
+    })
+    assert.deepEqual(result.violations, [])
+  })
+
+  it("does not treat a longer code containing the words as the validation code", () => {
+    // "AUTH.VALIDATION_ERROR" is a different code from VALIDATION_ERROR.
+    const result = checkRouteConventions({
+      files: [fixture("validation-envelope-missing.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        read(file).replace(
+          "      AuthErrorCode.VALIDATION_ERROR,\n    ]),",
+          '      "AUTH.VALIDATION_ERROR",\n    ]),',
+        ),
+    })
+    assert.deepEqual(result.violations, [])
+  })
+
   it("fails an explicit undefined in the envelope position", () => {
     // A third argument is not the same as the envelope: `undefined` leaves the
     // response with the domain envelope only.

@@ -346,16 +346,23 @@ function validationEnvelopeViolation(rawEntry, suffix) {
   if (!/^\s*\[/.test(args[1])) return unreadable("declares its error codes through a name")
   const elements = entriesAt(args[1].trim(), 0)
   if (elements === null) return unreadable("has an unparsable code list")
+  let declaresValidation = false
   for (const element of elements) {
     const code = element.trim()
     if (code.length === 0) continue
     // A spread hides part of the set; an escaped string decodes to a code the
     // source text does not show; a bare name or an expression is not a code.
-    const plainString = /^["'][^"'\\]*["']$/.test(code)
-    const member = /^[A-Za-z_$][\w$]*\.[A-Za-z_$][\w$]*$/.test(code)
-    if (!plainString && !member) return unreadable("has a code list the guard cannot read element by element")
+    // The closing delimiter has to match the opening one, so an apostrophe in a
+    // double-quoted code (`"CAN'T_SIGN_IN"`) stays a readable plain string.
+    const plain = /^(["'])(?:(?!\1)[^\\])*\1$/.exec(code)
+    const member = /^[A-Za-z_$][\w$]*\.([A-Za-z_$][\w$]*)$/.exec(code)
+    if (!plain && !member) return unreadable("has a code list the guard cannot read element by element")
+    // Compare the code itself, not a word inside it: `"AUTH.VALIDATION_ERROR"`
+    // is a different code from `VALIDATION_ERROR`.
+    const value = plain ? code.slice(1, -1) : member[1]
+    if (value === "VALIDATION_ERROR") declaresValidation = true
   }
-  if (!/\bVALIDATION_ERROR\b/.test(args[1])) return null
+  if (!declaresValidation) return null
   // The third argument has to BE the envelope schema: `undefined`, a success
   // schema, a string that merely spells the name, and a member access on
   // something else all leave the route answering a validation code without the
