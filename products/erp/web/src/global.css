@@ -15,6 +15,18 @@
 @source "../../../../packages/web-ui/src/components/input.tsx";
 @source "../../../../packages/web-ui/src/components/label.tsx";
 @source "../../../../packages/web-ui/src/components/separator.tsx";
+@source "../../../../packages/web-ui/src/blocks/app-sidebar/app-sidebar.tsx";
+@source "../../../../packages/web-ui/src/blocks/app-sidebar/icons.tsx";
+@source "../../../../packages/web-ui/src/blocks/app-sidebar/nav-badge.tsx";
+@source "../../../../packages/web-ui/src/blocks/app-sidebar/nav-group.tsx";
+@source "../../../../packages/web-ui/src/blocks/app-sidebar/nav-leaf-item.tsx";
+@source "../../../../packages/web-ui/src/blocks/app-sidebar/nav-link.tsx";
+@source "../../../../packages/web-ui/src/blocks/app-sidebar/nav-parent-item.tsx";
+@source "../../../../packages/web-ui/src/blocks/app-sidebar/nav-sub-item.tsx";
+@source "../../../../packages/web-ui/src/components/sheet.tsx";
+@source "../../../../packages/web-ui/src/components/sidebar.tsx";
+@source "../../../../packages/web-ui/src/components/skeleton.tsx";
+@source "../../../../packages/web-ui/src/components/tooltip.tsx";
 
 /* Two-layer theme (40-theme.md, frontend-standards §1.6): web-ui
    theme.css carries role names only; values live only here, for
@@ -28,8 +40,11 @@
    pending; letter-spacing is never applied to Arabic (breaks
    joins). tw-animate-css / shadcn tailwind.css from the theme.css
    header order are not imported: the blocks this host consumes
-   need no data-state animations (animate-spin is Tailwind core);
-   add them with the first block that does. */
+   the sidebar sheet/tooltip data-state animations need
+   tw-animate-css, which is not yet a host dependency (deps are
+   the 032 boundary, #324); visibility is base-ui driven so
+   animations stay inert until that dep lands, named here rather
+   than silently absent. */
 
 :root {
   --font-app:
