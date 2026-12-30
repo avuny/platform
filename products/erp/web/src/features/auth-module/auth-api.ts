@@ -13,6 +13,7 @@ import {
 import {
   assertGenerationPublishable,
   replaceSession,
+  setAccessToken,
 } from "../../lib/session.js";
 import type { SignInValues } from "./sign-in-schema.js";
 
@@ -94,6 +95,41 @@ const formFieldByWireField: Record<string, keyof SignInValues> = {
 const hostFieldKey = (field: keyof SignInValues): string =>
   field === "email" ? "auth.emailInvalid" : "auth.passwordRequired";
 
+/**
+ * Install the new session, or compensate (advisory gate
+ * 8219134519 finding 1): the preflight probe cannot reserve
+ * storage, so the epoch write can still throw after the server
+ * replaced the shared refresh cookie. Publishing nothing then
+ * would leave other tabs on the old epoch holding a token
+ * whose 401 refreshes with the replacement cookie. So on
+ * publish failure, still inside the cookie-writer lock: revoke
+ * the replacement session via sign-out (direct fetch, no
+ * Authorization header, so the refresh cookie itself is the
+ * credential and the cookie is deleted), then best-effort
+ * publish an invalidation and clear locally. The original
+ * publish error surfaces either way; no token is installed.
+ * A failed credential request never reaches here, so failed
+ * sign-in still invalidates nobody.
+ */
+const installSessionOrCompensate = async (token: string): Promise<void> => {
+  try {
+    replaceSession(token);
+  } catch (error) {
+    try {
+      await fetch("/api/auth/sign-out", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "x-requested-with": "XMLHttpRequest" },
+      });
+    } catch {
+      // Compensation is best-effort; the invalidation below and
+      // the surfaced error are what remain.
+    }
+    setAccessToken(null);
+    throw error;
+  }
+};
+
 export const signIn = async (
   values: SignInValues,
 ): Promise<SignInResult> => {
@@ -123,7 +159,7 @@ export const signIn = async (
         typeof resultBody.accessToken === "string" &&
         resultBody.accessToken
       ) {
-        replaceSession(resultBody.accessToken);
+        await installSessionOrCompensate(resultBody.accessToken);
       }
       return result;
     }, undefined, { waitTimeoutMs: AUTH_LOCK_WAIT_TIMEOUT_MS });
@@ -262,7 +298,7 @@ export const useSignUpWithOtp = () => {
             typeof resultBody.accessToken === "string" &&
             resultBody.accessToken
           ) {
-            replaceSession(resultBody.accessToken);
+            await installSessionOrCompensate(resultBody.accessToken);
           }
           return result;
         }, undefined, { waitTimeoutMs: AUTH_LOCK_WAIT_TIMEOUT_MS });

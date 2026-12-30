@@ -149,6 +149,59 @@ describe("sign-in adapter (generated client behind auth-api.ts)", () => {
     expect(getAccessToken()).toBe("token-2");
   });
 
+  it("epoch write fails after server success: compensating sign-out revokes the replacement cookie", async () => {
+    // Advisory gate 8219134519 finding 1: probe succeeds, the
+    // credential request succeeds (server sets the replacement
+    // refresh cookie), then the generation-key write throws.
+    // Other tabs stay on the old epoch, so the replacement
+    // session must be revoked before the lock releases, or a
+    // stale tab's 401 would refresh with the replacement cookie.
+    store.set("avuny.session-generation", "2500");
+    let failGenerationWrite = false;
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        if (failGenerationWrite && k === "avuny.session-generation") {
+          throw new Error("quota");
+        }
+        store.set(k, v);
+      },
+      removeItem: (k: string) => void store.delete(k),
+    });
+    const fetchImpl = vi.fn(
+      async () => new Response("true", { status: 200 }),
+    );
+    vi.stubGlobal("fetch", fetchImpl);
+    request.mockImplementation(async () => {
+      // Storage becomes unwritable after the probe, during the
+      // credential request.
+      failGenerationWrite = true;
+      return {
+        accessToken: "token-bob",
+        accessTokenExpiresAt: "2026-12-23T06:00:00Z",
+        identityId: "id-bob",
+        sessionId: "session-bob",
+      } as never;
+    });
+    const result = await signIn(values);
+    expect(result.ok).toBe(false);
+    expect(getAccessToken()).toBeNull();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(url).toBe("/api/auth/sign-out");
+    expect(init.method).toBe("POST");
+    expect(init.credentials).toBe("same-origin");
+    // No Authorization header: the refresh cookie itself is the
+    // credential, so the replacement session is the one revoked.
+    expect(
+      new Headers(init.headers).has("authorization"),
+    ).toBe(false);
+    vi.unstubAllGlobals();
+  });
+
   it("sign-up publishes the epoch only after server success", async () => {
     // Direct sign-up ordering regression (gate 8210527481
     // not-verified list): same probe-before / publish-after
