@@ -16,9 +16,11 @@ divergence (`.agents/rules/30-boundaries.md`).
   English/Arabic RTL from the first design step. Auth is built ERP-first
   (plan: `docs/plans/auth-build-plan.md`), then adopted by workout.
 
-Most product surfaces are still scaffold — the ERP api and web are the
-exception and run locally (runbook: `products/erp/README.md`); workout and
-the admin surfaces are scaffold. The foundation packages below are landing
+Most product surfaces are still scaffold. The ERP api and web are the
+exception and are built to run locally (runbook: `products/erp/README.md`),
+with one blocker named in step 6: Wrangler cannot currently start the API
+Worker because the entry re-exports non-handler constants. Workout and the
+admin surfaces are scaffold. The foundation packages below are landing
 first, migrated from books used-only with characterisation tests.
 
 ## Layout

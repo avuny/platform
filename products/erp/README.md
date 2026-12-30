@@ -185,6 +185,7 @@ step 3 does not build those, so on a clean checkout Wrangler cannot resolve
 the imports and `wrangler dev` fails:
 
 ```bash
+cd "$(git rev-parse --show-toplevel)"          # step 4 left the shell in products/erp/api
 pnpm --filter "@avuny/erp-api..." build
 cd products/erp/api
 npx wrangler dev --port 8787
