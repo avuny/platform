@@ -149,12 +149,28 @@ describe("POST /auth/identifiers", () => {
     expect(((await res.json()) as { error: string }).error).toBe("UNAUTHENTICATED");
   });
 
-  it("answers 400 without a proof", async () => {
+  it("answers 422 when the proof header is missing", async () => {
     const { app, signIn } = await setup();
     const session = await signIn();
     const res = await add(app, fresh, {
       origin,
       authorization: `Bearer ${session.accessToken}`,
+    });
+    // The header is required by the contract, so absence never reaches the
+    // handler: it gets the same validation answer a missing body field gets,
+    // not the 400 that a present-but-unusable proof gets below. CI at
+    // cbacd92d proved the difference (Postgres job 163635028531).
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as { error: string }).error).toBe("VALIDATION_ERROR");
+  });
+
+  it("answers 400 for a proof that is not usable", async () => {
+    const { app, signIn } = await setup();
+    const session = await signIn();
+    const res = await add(app, fresh, {
+      origin,
+      authorization: `Bearer ${session.accessToken}`,
+      "x-reauth-proof": "not-a-proof",
     });
     expect(res.status).toBe(400);
     expect(((await res.json()) as { error: string }).error).toBe(
