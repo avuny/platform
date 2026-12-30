@@ -39,7 +39,6 @@ const unverified = "issuance-unverified@example.com";
 const stranger = "issuance-stranger@example.com";
 const password = "correct-horse-9";
 const origin = "https://erp.example.com";
-const ip = "203.0.113.31";
 
 async function setup() {
   const otpMem = createMemoryOtpStore();
