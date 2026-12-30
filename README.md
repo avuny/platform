@@ -16,8 +16,10 @@ divergence (`.agents/rules/30-boundaries.md`).
   English/Arabic RTL from the first design step. Auth is built ERP-first
   (plan: `docs/plans/auth-build-plan.md`), then adopted by workout.
 
-Product surfaces are still scaffold; the foundation packages below are
-landing first, migrated from books used-only with characterisation tests.
+Most product surfaces are still scaffold — the ERP api and web are the
+exception and run locally (runbook: `products/erp/README.md`); workout and
+the admin surfaces are scaffold. The foundation packages below are landing
+first, migrated from books used-only with characterisation tests.
 
 ## Layout
 
@@ -68,11 +70,14 @@ pnpm test          # turbo run test
 pnpm guidance-check
 ```
 
-The ERP API and web app do run locally: **`products/erp/README.md` is the
-runbook** — Node 22 and Corepack, local Postgres or a Neon development
-branch, migrations, `.dev.vars`, `npx wrangler dev --port 8787`, then
-`pnpm --filter @avuny/erp-web dev` and a real email sign-up. Other product
-surfaces are still scaffold while the foundation packages land. CI (`.github/workflows/ci.yml`) runs a
+The ERP API and web app are built to run locally: **`products/erp/README.md`
+is the runbook** — Node 22 and Corepack, local Postgres or a Neon
+development branch, migrations, `.dev.vars`, `npx wrangler dev --port 8787`,
+then `pnpm --filter @avuny/erp-web dev` and a real email sign-up. **One step
+is blocked today:** the API entry re-exports a constant that the Workers
+runtime rejects, so `wrangler dev` fails to start the Worker (step 6 of the
+runbook records the exact error and the owner). Other product surfaces are
+still scaffold while the foundation packages land. CI (`.github/workflows/ci.yml`) runs a
 frozen install, the merge-blocking guidance check, and affected
 lint/typecheck/test on every PR.
 

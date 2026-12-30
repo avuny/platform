@@ -139,8 +139,13 @@ The three message modes mean different things:
 `console` and `capture` are refused outside `development`/`test`, so they
 cannot be switched on in production by accident.
 
-Optional values (`LOG_LEVEL`, `DOCS_ENABLED`, `TRUSTED_PROXY`) have safe
-defaults and can stay commented out.
+Optional **runtime** values for this local path — `LOG_LEVEL`, `DOCS_ENABLED`,
+`TRUSTED_PROXY` — have safe defaults and can stay commented out.
+`DISPATCHER_INVOKE_SECRET` is optional and fail-closed: unset leaves the
+internal dispatch endpoint answering 404. The remaining variables in the
+example file are CLI/deploy-only (`DATABASE_URL_MIGRATE`,
+`DATABASE_URL_READONLY`, `SEED_ACTOR`, `GIT_SHA`, `MIGRATION_CONFIRM`) and are
+not needed to run the API locally or to sign up.
 
 ## 5. OTP delivery, and why a human sign-up needs `live`
 
@@ -194,6 +199,31 @@ Then prove the API is up:
 curl http://localhost:8787/health
 # {"ok":true}
 ```
+
+**Known blocker at this commit — read before you debug your own setup.** The
+Worker does not start under Wrangler today. The entry module re-exports
+values that are not handlers, and the Workers runtime rejects the first of
+them:
+
+```text
+service core:user:avuny-erp-api: Uncaught TypeError: Incorrect type for map
+entry 'DISPATCHER_CRON': the provided value is not of type 'function or
+ExportedHandler'
+```
+
+That was reproduced at this commit with Wrangler 4.177.0 and 3.114.17, after
+`pnpm --filter "@avuny/erp-api..." build`, with a valid `.dev.vars`; Wrangler
+reports "Ready on http://localhost:8787" and then the runtime fails, so
+`/health` never answers. The cause is `products/erp/api/src/index.ts`, which
+re-exports `DISPATCHER_CRON`, `DISPATCHER_INVOKE_PATH`,
+`DISPATCHER_INVOKE_SECRET_HEADER` and other values from the entry module;
+every named export of a Worker entry is treated as an entrypoint and must be
+a handler. This is an API code defect, not a setup mistake, and it is not
+fixed by a docs change: the API owner (013) needs to stop re-exporting
+non-handler values from `src/index.ts`.
+
+Everything below assumes that defect is fixed; the commands are otherwise
+the ones this repository expects.
 
 `/health` is mounted directly on the app (`products/erp/api/src/app.ts`)
 and does not touch the database, so a 200 proves the Worker is serving and
@@ -270,6 +300,7 @@ State these plainly rather than discovering them:
 | Startup refuses with a named variable | `parseEnv` failed closed. Read the variable name in the message; the four purpose secrets must each be at least 32 characters and all distinct. |
 | Sign-up returns a CORS or origin error | `ALLOWED_ORIGINS` does not include the exact origin you opened, usually `http://localhost:5173`. Exact origins only — no paths, no wildcards. |
 | No OTP email arrives | Either `MESSAGE_SENDER_MODE` is not `live` (console/capture never send), or `RESEND_API_KEY`/`EMAIL_FROM` is missing, or the sender is not verified in Resend. |
+| `wrangler dev` says "Ready on http://localhost:8787" and then the runtime fails with `Incorrect type for map entry 'DISPATCHER_CRON'` | The known blocker above: the API entry re-exports a non-handler value. Not your configuration; it needs the API owner's fix in `src/index.ts`. |
 | `npx wrangler dev` fails resolving `@avuny/logger`, `@avuny/messaging` or `@avuny/jobs` | Those packages export `dist` only and nothing built them. Run `pnpm --filter "@avuny/erp-api..." build` from the repository root, then start Wrangler again. |
 | `curl http://localhost:8787/health` fails | Wrangler is not running, is on another port, or `parseEnv` refused startup — read the Wrangler output for the variable it named. |
 | Web loads but every `/api` call 404s or hits the wrong host | The proxy target is not where the API is. Set `ERP_API_ORIGIN` to the API origin and restart `pnpm --filter @avuny/erp-web dev`. |
