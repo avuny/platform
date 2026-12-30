@@ -73,7 +73,7 @@ function maskNonCode(source) {
   // scans the complete balanced interpolation, so a nested
   // object brace cannot hide a mount behind it.
   const DECLARATION =
-    /(?<![\p{ID_Continue}$#.])(?:app\s*(?:\?\s*\.|\.)\s*route|export|createRoute|moduleMounts)\b(?!\s*:)/u;
+    /(?<![\p{ID_Continue}$#.])(?:app|register[A-Z][A-Za-z0-9]*Route|export|createRoute|moduleMounts)\b(?!\s*:)|\.\s*(?:route|get|post|put|patch|delete|head|options|all|use|on|basePath|openapi)(?![\p{ID_Continue}$])/u;
   const skipString = (start) => {
     const q = chars[start];
     let j = start + 1;
@@ -808,20 +808,51 @@ function parseMountExport(source, label) {
         "so a second mount cannot be proven absent",
     );
   }
+  // Both string-literal spellings and comment separation are
+  // scanned: a single-quoted (or comment-separated) external
+  // re-export is the same value re-export as the double-quoted
+  // form and must not slip past the source restriction while the
+  // masked export collector below still records the mount name.
+  const sep = String.raw`(?:\s|\/\/[^\n]*|\/\*[\s\S]*?\*\/)`;
   for (const reExport of source.matchAll(
-    /\bexport\s+(type\s+)?\{[^}]*\}\s*from\s*"([^"]*)"/g,
+    new RegExp(
+      String.raw`\bexport(?![\p{ID_Continue}$])${sep}*(type${sep}+)?\{([^}]*)\}${sep}*from(?![\p{ID_Continue}$])${sep}*(["'])([^"']*)\3`,
+      "gu",
+    ),
   )) {
     if (clean[reExport.index] !== "e") continue;
-    if (!reExport[1] && !/^\.\/hono-routes(\/index)?(\.js)?$/.test(reExport[2])) {
+    if (!reExport[1] && !/^\.\/hono-routes(\/index)?(\.js)?$/.test(reExport[4])) {
       refuse(
         `unparseable mount export refused: ${label} re-exports values from ` +
-          `${JSON.stringify(reExport[2])}, outside the scanned hono-routes index`,
+          `${JSON.stringify(reExport[4])}, outside the scanned hono-routes index`,
       );
+    }
+    if (!reExport[1]) {
+      // Local value re-export must be exactly the identity mount
+      // specifier: an alias (`foo as mountXRoutes`) was never
+      // signature-pinned as the mount function.
+      const specs = reExport[2].split(",").map((x) => x.trim()).filter(Boolean);
+      const claimsMount = specs.some((spec) => {
+        const sides = spec.split(/\s+as\s+/).map((x) => x.trim());
+        return MOUNT_EXPORT.test(sides[sides.length - 1]);
+      });
+      const identity =
+        specs.length === 1 &&
+        MOUNT_EXPORT.test(specs[0]) &&
+        !/\s+as\s+/.test(specs[0]);
+      if (claimsMount && !identity) {
+        refuse(
+          `unparseable mount export refused: ${label} re-export is not ` +
+            "exactly the identity mount specifier",
+        );
+      }
     }
   }
   const exported = new Set();
-  for (const match of clean.matchAll(/\bexport\s*\{([^}]*)\}/g)) {
-    for (const part of match[1].split(",")) {
+  for (const match of clean.matchAll(/\bexport\s+(type\s+)?\{([^}]*)\}/g)) {
+    if (match[1]) continue; // type-only: erased, no runtime mount
+    for (const part of match[2].split(",")) {
+      if (/^\s*type\s+(?!as\b)/.test(part)) continue;
       const sides = part.trim().split(/\s+as\s+/).map((x) => x.trim());
       if (sides.includes("default")) {
         refuse(
@@ -835,6 +866,21 @@ function parseMountExport(source, label) {
   }
   for (const match of clean.matchAll(/\bexport\s+(?:async\s+)?function\s+([A-Za-z_$][\w$]*)/g)) {
     if (MOUNT_EXPORT.test(match[1])) exported.add(match[1]);
+  }
+  // Import-then-export and assignment forms are the same bypass
+  // as an external re-export: the mount name may only arrive via
+  // the identity re-export above, never bound by an import or a
+  // local declaration in the module index (whose body the
+  // external-mount scan does not inventory).
+  if (
+    /\b(?:const|let|var|function|class)\s+mount[A-Z][A-Za-z0-9]*Routes\b/.test(clean) ||
+    /\bimport\b[^;]*\bmount[A-Z][A-Za-z0-9]*Routes\b/.test(clean)
+  ) {
+    refuse(
+      `unparseable mount export refused: ${label} binds the mount name ` +
+        "by import or local declaration instead of the identity " +
+        "re-export from the scanned hono-routes index",
+    );
   }
   if (exported.size === 0) {
     refuse(`missing mount export refused: ${label} exports no mount<Name>Routes function`);
@@ -856,6 +902,20 @@ function parseExternalMounts(source, label, moduleName) {
     ) ||
     /(?<![\p{ID_Continue}$])createRoute(?![\p{ID_Continue}$])/u.test(masked) ||
     /\bReflect\s*\.|\beval\s*\(|\bimport\s*\(/.test(masked)
+  ) {
+    refuse(
+      `unparseable external mount refused: ${label} registers routes outside ` +
+        "canonical app.route factory mounts, so a mount cannot be proven absent",
+    );
+  }
+  // A handler-method member on ANY receiver refuses, not only on
+  // the literal app: an aliased (`const router = app; router.get`)
+  // or renamed mount parameter registers routes the inventory
+  // cannot see, so it is never silently omitted.
+  if (
+    /\.\s*(?:get|post|put|patch|delete|head|options|all|use|on|basePath|openapi)(?![\p{ID_Continue}$])/u.test(
+      masked,
+    )
   ) {
     refuse(
       `unparseable external mount refused: ${label} registers routes outside ` +
@@ -979,10 +1039,17 @@ function parseExternalMounts(source, label, moduleName) {
       }
       break;
     }
-    if (staticKey && source[j] === "]" && key === "route") {
+    if (
+      staticKey &&
+      source[j] === "]" &&
+      [
+        "route", "get", "post", "put", "patch", "delete", "head",
+        "options", "all", "use", "on", "basePath", "openapi",
+      ].includes(key)
+    ) {
       refuse(
         `unparseable external mount refused: ${label} uses a computed ` +
-          '["route"] member, so a mount cannot be proven absent',
+          `["${key}"] member, so a mount cannot be proven absent`,
       );
     }
   }
@@ -993,6 +1060,122 @@ function parseExternalMounts(source, label, moduleName) {
       `unparseable external mount refused: ${label} destructures route ` +
         "from app, so a mount cannot be proven absent",
     );
+  }
+  // Every app token must be the one parameter declaration, a
+  // canonical app.route receiver, or the register*Route(app, ...)
+  // delegation argument. Any other reference — alias assignment
+  // (`const router = app`), destructuring (`const { get } = app`),
+  // passing app to an arbitrary helper, returning or wrapping it —
+  // can register routes invisibly and refuses fail-closed. Exactly
+  // one app parameter is required, so a renamed mount parameter
+  // cannot evade the inventory either.
+  // Bare handler-method calls and computed-member invocations
+  // (`get("/admin", h)`, `router[k]("/admin", h)`) register
+  // invisibly; canonical index shape has neither.
+  if (
+    /(?<![\p{ID_Continue}$#.\]])(?:get|post|put|patch|delete|head|options|all|use|on|basePath|openapi)\s*\(/u.test(masked) ||
+    /\]\s*(?:\?\s*\.\s*)?\(/.test(masked)
+  ) {
+    refuse(
+      `unparseable external mount refused: ${label} registers routes outside ` +
+        "canonical app.route factory mounts, so a mount cannot be proven absent",
+    );
+  }
+  // Delegation targets must be identity named imports from a
+  // scanned route file; a locally defined register*Route helper
+  // body is not inventoried.
+  const importedRegisters = new Set();
+  for (const imp of source.matchAll(
+    /\bimport\s*\{([^}]*)\}\s*from\s*(["'])([^"']*)\2/g,
+  )) {
+    if (!/^\.\/[a-z0-9]+(-[a-z0-9]+)*\.route(\.js)?$/.test(imp[3])) continue;
+    for (const part of imp[1].split(",")) {
+      const name = part.trim();
+      if (/^register[A-Z][A-Za-z0-9]*Route$/.test(name)) {
+        importedRegisters.add(name);
+      }
+    }
+  }
+  {
+    let appParams = 0;
+    for (const token of masked.matchAll(
+      /(?<![\p{ID_Continue}$#.])app(?![\p{ID_Continue}$])/gu,
+    )) {
+      const before = masked.slice(Math.max(0, token.index - 200), token.index);
+      const after = masked.slice(token.index + "app".length);
+      const isParam = /(?:\(|,)\s*$/.test(before) && /^\s*:/.test(after);
+      const isMountReceiver =
+        /^\s*\.\s*route(?![\p{ID_Continue}$])\s*\(/u.test(after);
+      const delegationCallee = before.match(
+        /(?<![\p{ID_Continue}$#.])(register[A-Z][A-Za-z0-9]*Route)\s*\(\s*$/u,
+      )?.[1];
+      const isDelegation =
+        delegationCallee !== undefined &&
+        importedRegisters.has(delegationCallee) &&
+        /^\s*[,)]/.test(after);
+      // Statement position: a mount/delegation whose value is
+      // returned, assigned, chained or comma-joined escapes the
+      // inventory (`return app.route(...)` hands back the app).
+      const stmtBefore = isMountReceiver
+        ? before
+        : isDelegation
+          ? before.slice(0, before.lastIndexOf(delegationCallee))
+          : null;
+      if (
+        stmtBefore !== null &&
+        !/(?:^|[;{}])\s*$/.test(stmtBefore)
+      ) {
+        refuse(
+          `unparseable external mount refused: ${label} mount or ` +
+            "delegation is not a plain statement, so a mount cannot " +
+            "be proven absent",
+        );
+      }
+      if (isParam) appParams += 1;
+      if (!isParam && !isMountReceiver && !isDelegation) {
+        refuse(
+          `unparseable external mount refused: ${label} references app ` +
+            "outside its parameter declaration, canonical app.route mounts " +
+            "and register*Route(app, ...) delegation, so a mount cannot " +
+            "be proven absent",
+        );
+      }
+    }
+    if (appParams > 1) {
+      refuse(
+        `unparseable external mount refused: ${label} declares ` +
+          `${appParams} app parameters, at most one mount parameter ` +
+          "named app is statically provable",
+      );
+    }
+    // A mount function that takes a parameter must name it app:
+    // a renamed first parameter (`mountXRoutes(router: ...)`)
+    // could register through the alias invisibly. An empty
+    // parameter list (local-routes-only module) stays valid.
+    for (const decl of masked.matchAll(
+      /(?:function\s+|(?:const|let|var)\s+)mount[A-Za-z_$][\w$]*Routes\s*(?:=\s*(?:async\s*)?)?\(\s*([^)]*)/g,
+    )) {
+      const params = decl[1].trim();
+      if (params !== "" && !/^app\s*:/.test(params)) {
+        refuse(
+          `unparseable external mount refused: ${label} mount function ` +
+            "first parameter is not named app, so a mount cannot be " +
+            "proven absent",
+        );
+      }
+    }
+    // Destructuring a handler method from any source
+    // (`const { get } = router`) leaves no member reference.
+    if (
+      /\{[^}]*\b(?:route|get|post|put|patch|delete|head|options|all|use|on|basePath|openapi)\b[^}]*\}\s*=/u.test(
+        masked,
+      )
+    ) {
+      refuse(
+        `unparseable external mount refused: ${label} destructures a ` +
+          "handler method, so a mount cannot be proven absent",
+      );
+    }
   }
   const mounts = [];
   for (const call of calls) {

@@ -559,6 +559,113 @@ describe("route-registry plan (dry-run only)", () => {
       /registers routes outside canonical/,
     ],
     [
+      "aliased app direct registration in route index",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps))',
+          'const router = app; router.get("/admin", handler); app.route("/", createAuthRoutes(deps))')),
+      /registers routes outside canonical|references app outside/,
+    ],
+    [
+      "destructured handler method from app in route index",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps))',
+          'const { get } = app; get("/admin", handler); app.route("/", createAuthRoutes(deps))')),
+      /references app outside|registers routes outside canonical/,
+    ],
+    [
+      "destructured handler method from alias in route index",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps))',
+          'const { get } = router; get("/admin", handler); app.route("/", createAuthRoutes(deps))')),
+      /destructures a handler method|registers routes outside canonical/,
+    ],
+    [
+      "renamed mount parameter direct registration in route index",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src
+          .replace("app: FixtureApp", "router: FixtureApp")
+          .replace('app.route("/", createAuthRoutes(deps))',
+            'router.get("/admin", handler)')),
+      /registers routes outside canonical|app parameters/,
+    ],
+    [
+      "app passed to arbitrary helper in route index",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps))',
+          'helper(app); app.route("/", createAuthRoutes(deps))')),
+      /references app outside/,
+    ],
+    [
+      "computed handler member mount",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps))',
+          'router["get"]("/admin", handler); app.route("/", createAuthRoutes(deps))')),
+      /computed \["get"\] member/,
+    ],
+    [
+      "single-quoted external mount re-export",
+      (root) => mutate(root, "src/modules/auth/index.ts",
+        () => "export { mountReportsRoutes as mountAuthModuleRoutes } from '../reports/index.js';\n"),
+      /re-exports values from/,
+    ],
+    [
+      "comment-separated single-quoted external mount re-export",
+      (root) => mutate(root, "src/modules/auth/index.ts",
+        () => "export { mountReportsRoutes as mountAuthModuleRoutes } /*c*/ from /*c*/ '../reports/index.js';\n"),
+      /re-exports values from/,
+    ],
+    [
+      "chained registration on app.route return value",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps))',
+          'app.route("/", createAuthRoutes(deps)).get("/admin", handler)')),
+      /registers routes outside canonical/,
+    ],
+    [
+      "returned app.route mount",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps))',
+          'return app.route("/", createAuthRoutes(deps))')),
+      /not a plain statement/,
+    ],
+    [
+      "locally defined register helper delegation",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => `${src}\nfunction registerAdminRoute(router: any): void { router.get("/admin", handler); }\n`),
+      /registers routes outside canonical/,
+    ],
+    [
+      "template interpolation app registration",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps))',
+          'const label = `${app.get("/admin", handler)}`; app.route("/", createAuthRoutes(deps))')),
+      /template interpolation/,
+    ],
+    [
+      "spaceless external mount re-export",
+      (root) => mutate(root, "src/modules/auth/index.ts",
+        () => 'export{mountReportsRoutes as mountAuthModuleRoutes}from"../reports/index.js";\n'),
+      /re-exports values from/,
+    ],
+    [
+      "import-then-export mount alias",
+      (root) => mutate(root, "src/modules/auth/index.ts",
+        () => 'import { mountReportsRoutes as mountAuthModuleRoutes } from "../reports/index.js";\nexport { mountAuthModuleRoutes };\n'),
+      /binds the mount name/,
+    ],
+    [
+      "identity-violating local mount re-export",
+      (root) => mutate(root, "src/modules/auth/index.ts",
+        () => 'export { foo as mountAuthModuleRoutes } from "./hono-routes/index.js";\n'),
+      /identity mount specifier/,
+    ],
+    [
+      "type-only local mount re-export",
+      (root) => mutate(root, "src/modules/auth/index.ts",
+        () => 'export type { mountAuthModuleRoutes } from "./hono-routes/index.js";\n'),
+      /missing mount export/,
+    ],
+    [
       "stray helper code file in route tree",
       (root) => writeFileSync(
         join(root, "src/modules/auth/hono-routes/helper.ts"),
@@ -764,6 +871,24 @@ describe("route-registry plan (dry-run only)", () => {
       ).toEqual([
         { mountPath: "/", factory: "createAuthRoutes", ownership: "delegated-root" },
       ]);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("single-quoted local mount re-export still plans in sync", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "route-registry-plan-"));
+    try {
+      const root = join(tmp, "api");
+      cpSync(fixture("valid-two-modules"), root, { recursive: true });
+      mutate(root, "src/modules/auth/index.ts", () =>
+        "export { mountAuthModuleRoutes } from './hono-routes/index.js';\n",
+      );
+      const r = run(root, ["--json", "--check"]);
+      expect(r.status, r.stderr).toBe(0);
+      const plan = planOf(r.stdout);
+      expect(plan.inSync).toBe(true);
+      expect(plan.modules[0]?.mount).toBe("mountAuthModuleRoutes");
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
