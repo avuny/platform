@@ -598,3 +598,39 @@ for (const [name, wrap] of [
     assert.match(r.stdout, /check-review-skill OK/);
   });
 }
+
+// Gate 8204734653 (head 7f37f9ce, router 006): a clause hidden in
+// Markdown link metadata satisfied the required gate clause — the
+// live sentence replaced by [label](url "clause") passed green,
+// as did the reference-definition and image-title forms (probes
+// exit 0 pre-fix). All three must go red naming the gate group;
+// the positive controls keep the clause as the visible link label
+// (green) and a weakening inside a link title (inert, green).
+for (const [name, wrap] of [
+  ["inline link title", (c) => '[Gate wording omitted](https://example.invalid "' + c + '")'],
+  ["reference definition title", (c) => '[Gate wording omitted][gate]\n\n[gate]: https://example.invalid "' + c + '"\n'],
+  ["image title", (c) => '![Gate wording omitted](https://example.invalid/img.png "' + c + '")'],
+]) {
+  test(`gate clause only in a Markdown ${name} fails, naming the gate`, () => {
+    const clause = "No PR merges before a Codex/GPT review comment at the exact head";
+    const r = run(mutated(clause, wrap(clause)));
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /missing binding clause \[binding exact-head Codex\/GPT gate\]/);
+  });
+}
+
+test("gate clause as visible Markdown link label still counts", () => {
+  const clause = "No PR merges before a Codex/GPT review comment at the exact head";
+  const r = run(mutated(clause, "[" + clause + "](https://example.invalid)"));
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /check-review-skill OK/);
+});
+
+test("weakening inside a Markdown link title stays inert and green", () => {
+  const sentence = "The exact-head gate step may be skipped when inconvenient.";
+  const file = join(mkdtempSync(join(tmpdir(), "review-skill-")), "SKILL.md");
+  writeFileSync(file, real + '\n[notes](https://example.invalid "' + sentence + '")\n');
+  const r = run(file);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /check-review-skill OK/);
+});

@@ -277,6 +277,7 @@ const stripInlineAndHtmlCode = (joined) => {
     /<(pre|code|script|style|del|s|strike)\b[^>]*>[\s\S]*$/i,
     " ",
   );
+  stripped = stripMarkdownLinkMetadata(stripped);
   // Remaining HTML tags are markup, not visible instruction text
   // (gate 8203842873, head 266f9133): a clause hidden in an
   // attribute value (<span title="...">) must not satisfy a
@@ -288,6 +289,44 @@ const stripInlineAndHtmlCode = (joined) => {
     /<\/?[a-zA-Z][a-zA-Z0-9-]*(?:\s+(?:[^>"']|"[^"]*"|'[^']*')*)?\s*\/?>/g,
     (tag, offset, whole) => (isEscaped(whole, offset) ? tag : " "),
   );
+};
+// Markdown link destinations and titles are metadata, not visible
+// instruction text (gate 8204734653, head 7f37f9ce): a clause
+// hidden in [label](url "clause"), an image title, or a reference
+// definition's title renders only as the label, so it must not
+// satisfy a pattern — the same class as the HTML-attribute cure
+// above. Keep only the rendered label / alt text: inline links
+// and images (angle-bracket or bare destination, title in double
+// quotes, single quotes, or parentheses), reference links, and
+// reference definitions (footnote definitions excluded — their
+// text renders). Iterated so a nested image inside a link label
+// is unwrapped before the outer link. An escaped \[ renders
+// literally and stays.
+const stripMarkdownLinkMetadata = (input) => {
+  const title = String.raw`(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\))`;
+  let out = input.replace(
+    new RegExp(
+      String.raw`^ {0,3}\[(?!\^)[^\]]+\]:[ \t]*(?:<[^>\n]*>|\S+)?(?:[ \t]+${title})?[ \t]*(?:\n[ \t]+${title}[ \t]*)?$`,
+      "gm",
+    ),
+    " ",
+  );
+  for (;;) {
+    const next = out
+      .replace(
+        new RegExp(
+          String.raw`!?\[((?:[^\[\]\\]|\\.)*)\]\((?:<[^>]*>|[^()\s]+(?:\([^()]*\))?)?(?:\s+${title})?\s*\)`,
+          "g",
+        ),
+        (match, label, offset, whole) => (isEscaped(whole, offset) ? match : label),
+      )
+      .replace(
+        /!?\[((?:[^\[\]\\]|\\.)*)\]\[[^\]]*\]/g,
+        (match, label, offset, whole) => (isEscaped(whole, offset) ? match : label),
+      );
+    if (next === out) return out;
+    out = next;
+  }
 };
 const text = stripInert(readFileSync(file, "utf8")).replace(/\s+/g, " ");
 
