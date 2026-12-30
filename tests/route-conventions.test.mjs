@@ -41,9 +41,17 @@ describe("discovery", () => {
   it("finds every route file in the tree, not an empty set", () => {
     const files = discoverRouteFiles(root)
     // A guard that discovers nothing always passes; pin the real set.
-    assert.equal(files.length, 11)
+    // The count grows with the tree; the debt count does not (11 above).
+    // 15 since #383: the forgot-password send and the re-auth issuance routes.
+    assert.equal(files.length, 15)
     assert.ok(files.includes("products/erp/api/src/modules/auth/hono-routes/get-me.route.ts"))
     assert.ok(files.includes("packages/auth/src/hono-routes/sign-in.route.ts"))
+    // The two S3 account routes (#12): new files, no allowlist entry.
+    assert.ok(files.includes("packages/auth/src/hono-routes/reset-password.route.ts"))
+    assert.ok(files.includes("packages/auth/src/hono-routes/remove-identifier.route.ts"))
+    // The two issuance routes (#383): new files, no allowlist entry either.
+    assert.ok(files.includes("packages/auth/src/hono-routes/forgot-password.route.ts"))
+    assert.ok(files.includes("packages/auth/src/hono-routes/re-auth.route.ts"))
   })
 })
 

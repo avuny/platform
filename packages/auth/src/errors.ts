@@ -28,6 +28,10 @@ export const AuthErrorCode = {
   OTP_RATE_LIMITED: "OTP_RATE_LIMITED",
   OTP_DELIVERY_FAILED: "OTP_DELIVERY_FAILED",
   VERIFICATION_TOKEN_INVALID: "VERIFICATION_TOKEN_INVALID",
+  // S3 identifier removal (issue #12): removing the last verified sign-in
+  // method would lock the owner out. New in platform; books has no
+  // identifier-removal route, so there is no key to carry over.
+  LAST_IDENTIFIER: "LAST_IDENTIFIER",
   UNAUTHENTICATED: "UNAUTHENTICATED",
   VALIDATION_ERROR: "VALIDATION_ERROR",
 } as const;
@@ -52,6 +56,7 @@ export const authErrorHttpStatus: Record<AuthErrorCode, number> = {
   // in this map, and deliberate: the caller's request was well formed.
   OTP_DELIVERY_FAILED: 502,
   VERIFICATION_TOKEN_INVALID: 400,
+  LAST_IDENTIFIER: 422,
   UNAUTHENTICATED: 401,
   VALIDATION_ERROR: 422,
 };
@@ -77,6 +82,7 @@ export const authErrorMessageKey: Record<AuthErrorCode, string> = {
   OTP_RATE_LIMITED: "auth:errors.OTP_RATE_LIMITED",
   OTP_DELIVERY_FAILED: "auth:errors.OTP_DELIVERY_FAILED",
   VERIFICATION_TOKEN_INVALID: "auth:errors.VERIFICATION_TOKEN_INVALID",
+  LAST_IDENTIFIER: "auth:errors.LAST_IDENTIFIER",
   UNAUTHENTICATED: "auth:errors.UNAUTHENTICATED",
   VALIDATION_ERROR: "auth:errors.VALIDATION_ERROR",
 };

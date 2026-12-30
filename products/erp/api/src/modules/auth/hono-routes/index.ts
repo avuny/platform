@@ -1,4 +1,5 @@
 import {
+  createAccountRoutes,
   createAuthRoutes,
   createOtpRoutes,
   createSignUpRoutes,
@@ -40,6 +41,15 @@ export function mountAuthModuleRoutes(
     app.route(
       "/",
       createSignUpRoutes(deps.signUp, {
+        ...deps.routeOptions,
+        translateError: translateAuthError,
+      }),
+    );
+  }
+  if (deps.reset && deps.identifiers && deps.issuance) {
+    app.route(
+      "/",
+      createAccountRoutes(deps.reset, deps.identifiers, deps.issuance, {
         ...deps.routeOptions,
         translateError: translateAuthError,
       }),
