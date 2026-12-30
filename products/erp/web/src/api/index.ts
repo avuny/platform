@@ -30,10 +30,23 @@ import type {
   ChangePassword422,
   ChangePassword429,
   ChangePasswordBody,
+  ForgotPassword202,
+  ForgotPassword403,
+  ForgotPassword422,
+  ForgotPassword429,
+  ForgotPassword500,
+  ForgotPasswordBody,
   GetMe200,
   GetMe401,
   ListSessions200,
   ListSessions401,
+  ReAuth202,
+  ReAuth401,
+  ReAuth403,
+  ReAuth422,
+  ReAuth429,
+  ReAuth500,
+  ReAuthBody,
   RefreshToken200,
   RefreshToken401,
   RefreshToken403,
@@ -459,6 +472,112 @@ export const useChangePassword = <TError = ChangePassword401 | ChangePassword403
       return useMutation(getChangePasswordMutationOptions(options), queryClient);
     }
 
+export type forgotPasswordResponse202 = {
+  data: ForgotPassword202
+  status: 202
+}
+
+export type forgotPasswordResponse403 = {
+  data: ForgotPassword403
+  status: 403
+}
+
+export type forgotPasswordResponse422 = {
+  data: ForgotPassword422
+  status: 422
+}
+
+export type forgotPasswordResponse429 = {
+  data: ForgotPassword429
+  status: 429
+}
+
+export type forgotPasswordResponse500 = {
+  data: ForgotPassword500
+  status: 500
+}
+
+export type forgotPasswordResponseSuccess = (forgotPasswordResponse202) & {
+  headers: Headers;
+};
+export type forgotPasswordResponseError = (forgotPasswordResponse403 | forgotPasswordResponse422 | forgotPasswordResponse429 | forgotPasswordResponse500) & {
+  headers: Headers;
+};
+
+export type forgotPasswordResponse = (forgotPasswordResponseSuccess | forgotPasswordResponseError)
+
+export const getForgotPasswordUrl = () => {
+
+
+
+
+  return `/auth/password/forgot`
+}
+
+/**
+ * @summary Send a forgotten-password code for an identifier
+ */
+export const forgotPassword = async (forgotPasswordBody?: ForgotPasswordBody, options?: Parameters<typeof customInstance>[1]): Promise<forgotPasswordResponse> => {
+
+  return customInstance<forgotPasswordResponse>(getForgotPasswordUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(forgotPasswordBody)
+  }
+);}
+
+
+
+
+
+export const getForgotPasswordMutationKey = () => ['forgotPassword'] as const;
+
+export const getForgotPasswordMutationOptions = <TError = ForgotPassword403 | ForgotPassword422 | ForgotPassword429 | ForgotPassword500,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof forgotPassword>>, TError,ForgotPasswordMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof forgotPassword>>, TError,ForgotPasswordMutationVariables, TContext> => {
+
+const mutationKey = getForgotPasswordMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof forgotPassword>>, ForgotPasswordMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  forgotPassword(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ForgotPasswordMutationResult = NonNullable<Awaited<ReturnType<typeof forgotPassword>>>
+    export type ForgotPasswordMutationBody = ForgotPasswordBody | undefined
+    export type ForgotPasswordMutationError = ForgotPassword403 | ForgotPassword422 | ForgotPassword429 | ForgotPassword500
+    export type ForgotPasswordMutationVariables = {data?: ForgotPasswordBody}
+
+    /** @summary Send a forgotten-password code for an identifier */
+export const useForgotPassword = <TError = ForgotPassword403 | ForgotPassword422 | ForgotPassword429 | ForgotPassword500,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof forgotPassword>>, TError,ForgotPasswordMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof forgotPassword>>,
+        TError,
+        ForgotPasswordMutationVariables,
+        TContext
+      > => {
+      return useMutation(getForgotPasswordMutationOptions(options), queryClient);
+    }
+
 export type resetPasswordResponse200 = {
   data: ResetPassword200
   status: 200
@@ -563,6 +682,117 @@ export const useResetPassword = <TError = ResetPassword400 | ResetPassword403 | 
         TContext
       > => {
       return useMutation(getResetPasswordMutationOptions(options), queryClient);
+    }
+
+export type reAuthResponse202 = {
+  data: ReAuth202
+  status: 202
+}
+
+export type reAuthResponse401 = {
+  data: ReAuth401
+  status: 401
+}
+
+export type reAuthResponse403 = {
+  data: ReAuth403
+  status: 403
+}
+
+export type reAuthResponse422 = {
+  data: ReAuth422
+  status: 422
+}
+
+export type reAuthResponse429 = {
+  data: ReAuth429
+  status: 429
+}
+
+export type reAuthResponse500 = {
+  data: ReAuth500
+  status: 500
+}
+
+export type reAuthResponseSuccess = (reAuthResponse202) & {
+  headers: Headers;
+};
+export type reAuthResponseError = (reAuthResponse401 | reAuthResponse403 | reAuthResponse422 | reAuthResponse429 | reAuthResponse500) & {
+  headers: Headers;
+};
+
+export type reAuthResponse = (reAuthResponseSuccess | reAuthResponseError)
+
+export const getReAuthUrl = () => {
+
+
+
+
+  return `/auth/re-auth`
+}
+
+/**
+ * @summary Send a re-authentication code for the caller's own identifier
+ */
+export const reAuth = async (reAuthBody?: ReAuthBody, options?: Parameters<typeof customInstance>[1]): Promise<reAuthResponse> => {
+
+  return customInstance<reAuthResponse>(getReAuthUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(reAuthBody)
+  }
+);}
+
+
+
+
+
+export const getReAuthMutationKey = () => ['reAuth'] as const;
+
+export const getReAuthMutationOptions = <TError = ReAuth401 | ReAuth403 | ReAuth422 | ReAuth429 | ReAuth500,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reAuth>>, TError,ReAuthMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof reAuth>>, TError,ReAuthMutationVariables, TContext> => {
+
+const mutationKey = getReAuthMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof reAuth>>, ReAuthMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  reAuth(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReAuthMutationResult = NonNullable<Awaited<ReturnType<typeof reAuth>>>
+    export type ReAuthMutationBody = ReAuthBody | undefined
+    export type ReAuthMutationError = ReAuth401 | ReAuth403 | ReAuth422 | ReAuth429 | ReAuth500
+    export type ReAuthMutationVariables = {data?: ReAuthBody}
+
+    /** @summary Send a re-authentication code for the caller's own identifier */
+export const useReAuth = <TError = ReAuth401 | ReAuth403 | ReAuth422 | ReAuth429 | ReAuth500,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reAuth>>, TError,ReAuthMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof reAuth>>,
+        TError,
+        ReAuthMutationVariables,
+        TContext
+      > => {
+      return useMutation(getReAuthMutationOptions(options), queryClient);
     }
 
 export type refreshTokenResponse200 = {
