@@ -140,10 +140,14 @@ describe("reset password (S3 criterion 1, reset revokes all)", () => {
 
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error).toBe(AuthErrorCode.VERIFICATION_TOKEN_INVALID);
-    // And nothing was written: the victim's own password still works.
+    // And nothing was written: the victim's own password still works. The hash
+    // lives on the credential, not on the identity row, so it is read through
+    // the store the same way the service reads it.
     const found = await mem.store.findIdentifier("email", victim);
     expect(found).not.toBeNull();
-    expect(await verifyPassword(victimPassword, found!.identity.passwordHash)).toBe(true);
+    const victimHash = mem.passwordHashOf(found!.identity.id);
+    expect(victimHash).not.toBeNull();
+    expect(await verifyPassword(victimPassword, victimHash!)).toBe(true);
   });
 
   it("refuses a token that is not a proof at all", async () => {
