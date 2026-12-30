@@ -8,7 +8,7 @@
 export type ResetPasswordBody = {
   /** @minLength 1 */
   identifier: string;
-  /** @minLength 8 */
+  /** @minLength 1 */
   newPassword: string;
   /** @minLength 1 */
   verificationToken: string;
