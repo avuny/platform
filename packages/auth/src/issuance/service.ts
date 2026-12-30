@@ -126,7 +126,9 @@ export function createIssuanceService(deps: {
     const found = classified
       ? await store.findIdentifier(classified.type, classified.valueNormalised)
       : undefined;
-    const deliverable = found !== undefined && found.identifier.verifiedAt !== null;
+    // `findIdentifier` answers null for a miss, so the guard covers both the
+    // miss and an unverified row without a second branch that could drift.
+    const deliverable = Boolean(found && found.identifier.verifiedAt !== null);
 
     const issued = await otp.issue({
       purpose: FORGET_PASSWORD_PURPOSE,
