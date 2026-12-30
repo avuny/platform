@@ -631,9 +631,65 @@ function parseRoutes(source, label, moduleName) {
       /(?<![\p{ID_Continue}$#.])createRoute(?![\p{ID_Continue}$])\s*\(/gu,
     ),
   ].map((m) => m.index);
-  // Every createRoute token must be the named import or a canonical
-  // call: an alias (`createRoute as cr`, `const cr = createRoute`),
-  // optional call or member call could declare an unscanned route.
+  // The one ambient form allowed beside the named import is the
+  // fixture declaration `declare const createRoute: <type>;`:
+  // top-level, at most one, never beside a named import, and its
+  // statement carries no initializer, second declarator or second
+  // createRoute token. Anything else spelled with declare refuses.
+  const declaredTokens = new Set();
+  const declarations = [
+    ...masked.matchAll(
+      /(?<![\p{ID_Continue}$#.])declare\s+const\s+createRoute\s*:/gu,
+    ),
+  ];
+  if (declarations.length > 1) {
+    refuse(
+      `unparseable route identity refused: ${label} references createRoute ` +
+        "outside its named import, ambient declaration and canonical calls",
+    );
+  }
+  if (declarations.length === 1) {
+    const decl = declarations[0];
+    const lineStart = masked.lastIndexOf("\n", decl.index - 1) + 1;
+    let depth = 0;
+    for (const ch of masked.slice(0, decl.index)) {
+      if ("({[".includes(ch)) depth += 1;
+      if (")}]".includes(ch)) depth -= 1;
+    }
+    let end = -1;
+    let stmtDepth = 0;
+    let bad = depth !== 0 || masked.slice(lineStart, decl.index).trim() !== "";
+    for (let i = decl.index + decl[0].length; i < masked.length && !bad; i += 1) {
+      const ch = masked[i];
+      if ("({[".includes(ch)) stmtDepth += 1;
+      else if (")}]".includes(ch)) stmtDepth -= 1;
+      else if (stmtDepth === 0 && ch === ";") { end = i; break; }
+      else if (stmtDepth === 0 && ch === ",") bad = true;
+      else if (ch === "=" && masked[i + 1] !== ">") bad = true;
+    }
+    if (end === -1) bad = true;
+    if (
+      !bad &&
+      /(?<![\p{ID_Continue}$])createRoute(?![\p{ID_Continue}$])/u.test(
+        masked.slice(decl.index + decl[0].length, end),
+      )
+    ) bad = true;
+    if (
+      !bad &&
+      /\bimport\b[^;{}]*\{[^}]*\bcreateRoute\b/.test(masked)
+    ) bad = true;
+    if (bad) {
+      refuse(
+        `unparseable route identity refused: ${label} references createRoute ` +
+          "outside its named import, ambient declaration and canonical calls",
+      );
+    }
+    declaredTokens.add(decl.index + decl[0].lastIndexOf("createRoute"));
+  }
+  // Every createRoute token must be the named import, that ambient
+  // declaration, or a canonical call: an alias (`createRoute as cr`,
+  // `const cr = createRoute`), optional call or member call could
+  // declare an unscanned route.
   for (const token of masked.matchAll(
     /(?<![\p{ID_Continue}$])createRoute(?![\p{ID_Continue}$])/gu,
   )) {
@@ -641,11 +697,12 @@ function parseRoutes(source, label, moduleName) {
     const after = masked.slice(token.index + "createRoute".length);
     const inImport =
       /\bimport\b[^;{}]*\{[^}]*$/.test(before) && !/\bas\s*$/.test(before);
+    const declared = declaredTokens.has(token.index);
     const canonicalCall = /^\s*\(/.test(after) && !/[.#]\s*$/.test(before);
-    if (!inImport && !canonicalCall) {
+    if (!inImport && !declared && !canonicalCall) {
       refuse(
         `unparseable route identity refused: ${label} references createRoute ` +
-          "outside its named import and canonical calls",
+          "outside its named import, ambient declaration and canonical calls",
       );
     }
     if (inImport && /^\s+as\b/.test(after)) {
@@ -765,7 +822,14 @@ function parseMountExport(source, label) {
   const exported = new Set();
   for (const match of clean.matchAll(/\bexport\s*\{([^}]*)\}/g)) {
     for (const part of match[1].split(",")) {
-      const name = part.trim().split(/\s+as\s+/).pop()?.trim();
+      const sides = part.trim().split(/\s+as\s+/).map((x) => x.trim());
+      if (sides.includes("default")) {
+        refuse(
+          `unparseable mount export refused: ${label} uses a default or star export, ` +
+            "so a second mount cannot be proven absent",
+        );
+      }
+      const name = sides.pop();
       if (name && MOUNT_EXPORT.test(name)) exported.add(name);
     }
   }
