@@ -1,0 +1,66 @@
+import { describe, expect, it } from "vitest";
+import { hashPassword } from "./crypto/password.js";
+import { createAuthService } from "./service.js";
+import { createMemoryAuthStore } from "./testing.js";
+
+// A defect in shipped behaviour, found while building identifier add (#12):
+// sign-in read the identifier, the password and the identity status, and never
+// read `verified_at`. Any identifier row that reached `verified_at = null` was
+// therefore a working sign-in method for anyone holding the identity's
+// password. This test is written against that hole directly, without the add
+// route behind it, so the fix proves itself independently of the feature.
+
+const keys = {
+  otpSecret: "test-otp-secret",
+  keyVersion: 1,
+  proofSecret: "test-proof-secret",
+  proofKid: "p1",
+  identifierHmacKey: "test-hmac-key",
+  accessTokenKey: "test-signing-key",
+  accessTokenKid: "k1",
+};
+
+const password = "correct-horse-9";
+const verified = "verified-signin@example.com";
+const unverified = "unverified-signin@example.com";
+
+async function setup() {
+  const mem = createMemoryAuthStore();
+  mem.seedIdentity({
+    identifier: {
+      type: "email", valueNormalised: verified, isPrimary: true, verifiedAt: new Date(),
+    },
+    extraIdentifiers: [
+      { type: "email", valueNormalised: unverified, isPrimary: false, verifiedAt: null },
+    ],
+    passwordHash: await hashPassword(password),
+  });
+  const auth = createAuthService({
+    store: mem.store, keys, now: () => new Date("2026-12-29T20:10:00Z"),
+  });
+  return { mem, auth };
+}
+
+describe("sign-in through an identifier that was never verified", () => {
+  it("refuses it with the same answer a wrong password gets", async () => {
+    const { auth } = await setup();
+    const attempt = await auth.signIn({
+      identifier: unverified, password, platform: "web", ip: null, userAgent: null,
+    });
+    // The assertion that could fail: before the fix this succeeded and minted a
+    // session, because sign-in never read verified_at.
+    expect(attempt.ok).toBe(false);
+    if (!attempt.ok) expect(attempt.error).toBe("INVALID_CREDENTIALS");
+  });
+
+  it("still signs in through the verified identifier", async () => {
+    const { auth } = await setup();
+    const attempt = await auth.signIn({
+      identifier: verified, password, platform: "web", ip: null, userAgent: null,
+    });
+    // The refusal is not blanket: the same identity, the same password, a
+    // verified method - that is what proves the check is about verified_at and
+    // not about the identity or the password.
+    expect(attempt.ok).toBe(true);
+  });
+});
