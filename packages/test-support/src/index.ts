@@ -23,6 +23,7 @@ export {
 export { formatCiTierSummary, parseCiTierEnv } from "./ci-tier-cli.js"
 export {
   assertResolvedPackages,
+  isValidBaseRef,
   resolveCiAffectedBase,
   type CiAffectedInput,
   type CiAffectedResolution,
