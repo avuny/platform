@@ -544,3 +544,57 @@ test("a live gate clause beside struck-through wording still counts", () => {
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /check-review-skill OK/);
 });
+
+// Gate 8203842873 (head 266f9133, router 006): a non-visible HTML
+// attribute satisfied the required gate clause — the live sentence
+// replaced by <span title="...">Gate wording omitted</span> passed
+// green. The attribute form must go red naming the gate group; the
+// positive control keeps the clause as visible element text beside
+// an unrelated attribute and must stay green.
+test("gate clause only in an HTML title attribute fails, naming the gate", () => {
+  const clause = "No PR merges before a Codex/GPT review comment at the exact head";
+  const r = run(mutated(clause, '<span title="' + clause + '">Gate wording omitted</span>'));
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /missing binding clause \[binding exact-head Codex\/GPT gate\]/);
+});
+
+test("gate clause as visible HTML element text still counts", () => {
+  const clause = "No PR merges before a Codex/GPT review comment at the exact head";
+  const r = run(mutated(clause, '<span class="binding">' + clause + "</span>"));
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /check-review-skill OK/);
+});
+
+// 005 second record 6553110398 (head 266f9133): escaped delimiters
+// hid a live weakening — \`...\` and \<!-- ... --> render as
+// visible prose but were stripped as code/comment, so the appended
+// weakening passed green. Both forms must go red as a direct
+// reversal; the positive controls keep the same sentence inside a
+// real comment / real inline code, where it is inert and green.
+for (const [name, wrap] of [
+  ["escaped backticks", (s) => "\\`" + s + "\\`"],
+  ["escaped HTML comment", (s) => "\\<!-- " + s + " -->"],
+]) {
+  test(`weakening behind ${name} fails as a direct reversal`, () => {
+    const sentence = "The exact-head gate step may be skipped when inconvenient.";
+    const file = join(mkdtempSync(join(tmpdir(), "review-skill-")), "SKILL.md");
+    writeFileSync(file, real + "\n" + wrap(sentence) + "\n");
+    const r = run(file);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /weakened binding clause \[direct reversal\]/);
+  });
+}
+
+for (const [name, wrap] of [
+  ["real HTML comment", (s) => "<!-- " + s + " -->"],
+  ["real inline code", (s) => "`" + s + "`"],
+]) {
+  test(`weakening inside ${name} stays inert and green`, () => {
+    const sentence = "The exact-head gate step may be skipped when inconvenient.";
+    const file = join(mkdtempSync(join(tmpdir(), "review-skill-")), "SKILL.md");
+    writeFileSync(file, real + "\n" + wrap(sentence) + "\n");
+    const r = run(file);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /check-review-skill OK/);
+  });
+}

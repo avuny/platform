@@ -137,6 +137,18 @@ const closesFence = (candidate, fence) => {
     return candidate.column <= fence.contentColumn + 3;
   return candidate.indent <= 3;
 };
+// A delimiter preceded by an odd number of backslashes is escaped
+// and renders as literal visible text (005 second record
+// 6553110398, head 266f9133): \`...\` is not a code span and
+// \<!-- ... --> is not a comment, so a weakening written that way
+// is live prose and must stay in the matched text. An even number
+// of backslashes escapes the backslash itself, leaving the
+// delimiter real.
+const isEscaped = (text, index) => {
+  let backslashes = 0;
+  for (let i = index - 1; i >= 0 && text[i] === "\\"; i -= 1) backslashes += 1;
+  return backslashes % 2 === 1;
+};
 const stripInert = (raw) => {
   const kept = [];
   let fence = null; // parseFence result of the opening line
@@ -173,10 +185,14 @@ const stripInert = (raw) => {
         continue;
       }
     }
-    // Keep only the parts of the line outside HTML comments.
+    // Keep only the parts of the line outside HTML comments. An
+    // escaped \<!-- renders literally, so only an unescaped
+    // opener starts a comment.
     let visible = "";
     while (rest) {
-      const start = rest.indexOf("<!--");
+      let start = rest.indexOf("<!--");
+      while (start !== -1 && isEscaped(rest, start))
+        start = rest.indexOf("<!--", start + 4);
       if (start === -1) {
         visible += rest;
         break;
@@ -216,7 +232,9 @@ const stripInlineAndHtmlCode = (joined) => {
   let out = "";
   let i = 0;
   while (i < joined.length) {
-    if (joined[i] !== "`") {
+    // An escaped \` renders as a literal backtick, not a code-span
+    // opener, so the text after it stays live.
+    if (joined[i] !== "`" || isEscaped(joined, i)) {
       out += joined[i];
       i += 1;
       continue;
@@ -255,9 +273,20 @@ const stripInlineAndHtmlCode = (joined) => {
     if (next === stripped) break;
     stripped = next;
   }
-  return stripped.replace(
+  stripped = stripped.replace(
     /<(pre|code|script|style|del|s|strike)\b[^>]*>[\s\S]*$/i,
     " ",
+  );
+  // Remaining HTML tags are markup, not visible instruction text
+  // (gate 8203842873, head 266f9133): a clause hidden in an
+  // attribute value (<span title="...">) must not satisfy a
+  // pattern, while the element's visible text still counts. Strip
+  // each tag with its attributes — quoted attribute values may
+  // contain ">" — and keep the text between tags. An escaped \<
+  // renders literally and stays.
+  return stripped.replace(
+    /<\/?[a-zA-Z][a-zA-Z0-9-]*(?:\s+(?:[^>"']|"[^"]*"|'[^']*')*)?\s*\/?>/g,
+    (tag, offset, whole) => (isEscaped(whole, offset) ? tag : " "),
   );
 };
 const text = stripInert(readFileSync(file, "utf8")).replace(/\s+/g, " ");
