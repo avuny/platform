@@ -253,6 +253,114 @@ describe("route-registry plan (dry-run only)", () => {
       /outside the auth owned prefix/,
     ],
     [
+      "unicode identifier ending in keyword hiding external mount",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps))',
+          'function \u03b1if(x: boolean): number { return x ? 4 : 2; } \u03b1if(true) / 2; app.route("/admin", createAuthRoutes(deps))')),
+      /outside the auth owned prefix/,
+    ],
+    [
+      "private member keyword hiding external mount",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps))',
+          'class H { #if() { return 4; } run() { return this.#if() / 2; } } new H().run(); app.route("/admin", createAuthRoutes(deps))')),
+      /outside the auth owned prefix/,
+    ],
+    [
+      "combining-mark postfix division hiding external mount",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps))',
+          'let \u00e9\u0301 = 4; \u00e9\u0301++ / 2; app.route("/admin", createAuthRoutes(deps))')),
+      /outside the auth owned prefix/,
+    ],
+    [
+      "masked string operand division hiding external mount",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps))',
+          'const n = <any>"4" / 2; app.route("/admin", createAuthRoutes(deps))')),
+      /outside the auth owned prefix/,
+    ],
+    [
+      "masked template operand division hiding external mount",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps))',
+          'const n = <any>`4` / 2; app.route("/admin", createAuthRoutes(deps))')),
+      /outside the auth owned prefix/,
+    ],
+    [
+      "masked regex operand division hiding external mount",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps))',
+          'const n = /4/ / 2; app.route("/admin", createAuthRoutes(deps))')),
+      /outside the auth owned prefix/,
+    ],
+    [
+      "undertie postfix division hiding external mount",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps))',
+          'let a\u203f = 4; a\u203f++ / 2; app.route("/admin", createAuthRoutes(deps))')),
+      /outside the auth owned prefix/,
+    ],
+    [
+      "non-null assertion division hiding external mount",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps))',
+          'let x = 4; x! / 2; app.route("/admin", createAuthRoutes(deps))')),
+      /outside the auth owned prefix/,
+    ],
+    [
+      "string non-null assertion division hiding external mount",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps))',
+          'const n = <any>"4"! / 2; app.route("/admin", createAuthRoutes(deps))')),
+      /outside the auth owned prefix/,
+    ],
+    [
+      "of identifier division hiding external mount",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps))',
+          'let of = 4; of / 2; app.route("/admin", createAuthRoutes(deps))')),
+      /outside the auth owned prefix/,
+    ],
+    [
+      "ambiguous brace slash hiding external mount",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps))',
+          'const n = <any>{} / 2; app.route("/admin", createAuthRoutes(deps))')),
+      /ambiguous/,
+    ],
+    [
+      "template interpolation mount",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps))',
+          'const s = `${app.route("/admin", createAuthRoutes(deps))}`; app.route("/", createAuthRoutes(deps))')),
+      /template interpolation/,
+    ],
+    [
+      "default regex fake mount export",
+      (root) => mutate(root, "src/modules/auth/index.ts",
+        () => 'export default /export { mountAuthModuleRoutes }/;\n'),
+      /missing mount export/,
+    ],
+    [
+      "instanceof regex fake mount export",
+      (root) => mutate(root, "src/modules/auth/index.ts",
+        () => 'export const b = ({} as any) instanceof /export { mountAuthModuleRoutes }/; export {};\n'),
+      /missing mount export/,
+    ],
+    [
+      "extends regex fake mount export",
+      (root) => mutate(root, "src/modules/auth/index.ts",
+        () => 'class A extends /export { mountAuthModuleRoutes }/ {} export {};\n'),
+      /missing mount export/,
+    ],
+    [
+      "spread regex fake mount export",
+      (root) => mutate(root, "src/modules/auth/index.ts",
+        () => 'export const y = [.../export { mountAuthModuleRoutes }/.source]; export {};\n'),
+      /missing mount export/,
+    ],
+    [
       "aliased app.route prefix",
       (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
         (src) => src.replace('app.route("/", createAuthRoutes(deps))',
@@ -342,7 +450,15 @@ describe("route-registry plan (dry-run only)", () => {
       );
       const r = run(root, ["--json", "--check"]);
       expect(r.status, r.stderr).toBe(0);
-      expect(planOf(r.stdout).inSync).toBe(true);
+      const plan = planOf(r.stdout);
+      expect(plan.inSync).toBe(true);
+      // inSync only checks registry actions; assert the external
+      // mount itself survived masking, in the inventory.
+      expect(
+        plan.modules.find((m) => m.name === "auth")?.externalMounts,
+      ).toEqual([
+        { mountPath: "/", factory: "createAuthRoutes", ownership: "delegated-root" },
+      ]);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }

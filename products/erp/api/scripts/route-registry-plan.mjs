@@ -57,8 +57,23 @@ const refuse = (reason) => {
  * the same offsets.
  */
 function maskNonCode(source) {
+  // Template interpolations are masked as string content, so a
+  // declaration inside ${...} would be invisible: refuse that
+  // shape instead of guessing (fail closed, §5.2).
+  if (/\$\{[^}]*\b(?:app\.route|export|createRoute|moduleMounts)\b/.test(source)) {
+    refuse(
+      "unparseable source refused: declaration-shaped template interpolation " +
+        "cannot be inventoried statically",
+    );
+  }
   const chars = [...source];
   let quote = null;
+  // Index of the closing delimiter of the most recently masked
+  // string/template/regex literal. The literal is blank in chars,
+  // so without this a following '/' would look back past it to an
+  // operator (e.g. the '>' of a cast) and admit regex mode over a
+  // division: `<any>"4" / 2; app.route(...)` must stay visible.
+  let lastLiteralEnd = -1;
   for (let i = 0; i < chars.length; i += 1) {
     const ch = chars[i];
     const next = chars[i + 1];
@@ -69,7 +84,10 @@ function maskNonCode(source) {
         i += 1;
         continue;
       }
-      if (ch === quote) quote = null;
+      if (ch === quote) {
+        quote = null;
+        lastLiteralEnd = i;
+      }
       if (ch !== "\n") chars[i] = " ";
       continue;
     }
@@ -95,15 +113,19 @@ function maskNonCode(source) {
       const prevCh = prev >= 0 ? chars[prev] : "";
       // Last significant word on masked text (comments/strings are
       // already blank), so `else /*c*/ /re/` still reads as else.
-      // A word after '.' is a property name, never a keyword:
-      // `x.await / 2` divides.
+      // A word after '.' or '#' is a property/private name, never
+      // a keyword: `x.await / 2` and `this.#if() / 2` divide.
+      // Match the complete Unicode identifier first, so `αif` is
+      // one identifier, not the keyword `if` with a prefix.
       const masked = chars.slice(0, i).join("");
       const wordBefore = (text) => {
-        const m = text.match(/([A-Za-z_$][\w$]*)\s*$/);
+        const m = text.match(
+          /([\p{ID_Start}$_][\p{ID_Continue}$\u200C\u200D]*)\s*$/u,
+        );
         if (!m) return null;
         let k = m.index - 1;
         while (k >= 0 && /\s/.test(text[k])) k -= 1;
-        return k >= 0 && text[k] === "." ? null : m[1];
+        return k >= 0 && (text[k] === "." || text[k] === "#") ? null : m[1];
       };
       const prevWord = wordBefore(masked);
       // Postfix ++/-- ends an operand, so a following '/' divides:
@@ -111,13 +133,14 @@ function maskNonCode(source) {
       // itself must be adjacent (maximal munch: `a + +/re/` is two
       // prefix pluses on a regex), but whitespace/comments between
       // operand and pair are fine, and the operand end may be a
-      // unicode identifier.
+      // unicode identifier, including a trailing combining mark
+      // (é + U+0301 is one identifier, so `é\u0301++ / 2` divides).
       let operand = prev - 2;
       while (operand >= 0 && /\s/.test(chars[operand])) operand -= 1;
       const postfix =
         (prevCh === "+" || prevCh === "-") &&
         chars[prev - 1] === prevCh &&
-        /[\w$)\]\p{L}]/u.test(chars[operand] ?? "");
+        /[\p{ID_Continue}$)\]]/u.test(chars[operand] ?? "");
       // A regex may start a statement after a control-flow head:
       // `if (ok) /re/.test(x);` — the ')' closing an if/while/for/
       // with condition is not an operand end, unlike `foo() / 2`
@@ -141,13 +164,49 @@ function maskNonCode(source) {
           }
         }
       }
+      // A masked literal immediately before the '/' (only blanked
+      // comment/whitespace between) is an operand end: division,
+      // never a regex start, whatever precedes the literal.
+      const literalOperand =
+        lastLiteralEnd >= 0 &&
+        chars.slice(lastLiteralEnd + 1, i).every((c) => /\s/.test(c));
+      // '}' before '/' is ambiguous without brace context (block
+      // then regex statement vs object/function/class operand
+      // division): refuse rather than guess either way.
+      if (prevCh === "}") {
+        refuse(
+          "unparseable source refused: ambiguous '/' after '}' " +
+            "cannot be classified statically",
+        );
+      }
+      // Postfix non-null assertion ends an operand (`x! / 2`,
+      // `"4"! / 2` divide); prefix `!/re/` does not. Decide by
+      // what precedes the '!'.
+      let bangOperand = false;
+      if (prevCh === "!") {
+        let before = prev - 1;
+        while (before >= 0 && /\s/.test(chars[before])) before -= 1;
+        bangOperand =
+          /[\p{ID_Continue}$)\]]/u.test(chars[before] ?? "") ||
+          (lastLiteralEnd >= 0 &&
+            chars.slice(lastLiteralEnd + 1, prev).every((c) => /\s/.test(c)));
+      }
+      // `of` is a contextual keyword: only a for-of head admits a
+      // regex after it; a bare identifier `of / 2` divides.
+      const ofAdmitsRegex =
+        prevWord === "of" && /\bfor\s*\([^)]*\bof\s*$/.test(masked);
+      const spreadAdmitsRegex = /\.\.\.\s*$/.test(masked);
       const regexAllowed =
         !postfix &&
+        !literalOperand &&
+        !bangOperand &&
+        (spreadAdmitsRegex ||
+          ofAdmitsRegex ||
         (prevCh === "" ||
           controlFlow ||
           "=(:,[!&|?{};+-*%<>^~".includes(prevCh) ||
           (prevWord &&
-            ["return", "typeof", "case", "in", "of", "new", "delete", "void", "else", "do", "yield", "await", "throw"].includes(prevWord)));
+            ["return", "typeof", "case", "in", "new", "delete", "void", "else", "do", "yield", "await", "throw", "default", "instanceof", "extends"].includes(prevWord))));
       if (regexAllowed) {
         let inClass = false;
         chars[i] = " ";
@@ -162,7 +221,10 @@ function maskNonCode(source) {
           }
           if (c === "[") inClass = true;
           else if (c === "]") inClass = false;
-          else if (c === "/" && !inClass) break;
+          else if (c === "/" && !inClass) {
+            lastLiteralEnd = i;
+            break;
+          }
           i += 1;
         }
         continue;
