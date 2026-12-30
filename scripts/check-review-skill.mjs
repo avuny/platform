@@ -314,11 +314,43 @@ const stripClosedDetails = (text) => {
     // Only an attribute named exactly `open` opens the element
     // (gate 8207752320, head 2c07bfd2): `data-open`/`aria-open`
     // are different attributes and leave the body collapsed, so
-    // parse attribute names instead of substring-matching.
-    const attrs = match[1].replace(/"[^"]*"|'[^']*'/g, " ");
-    const isOpen = attrs
-      .split(/[\s/]+/)
-      .some((token) => token.toLowerCase() === "open" || /^open=/i.test(token));
+    // parse attribute names instead of substring-matching. Parse
+    // names and values as attributes (gate 8209001267, head
+    // 3843cd68): a slash inside an unquoted value belongs to the
+    // value (`data-note=/open`, `data-note=path/open`), so
+    // splitting on slashes fabricates a boolean `open` token and
+    // a collapsed body passes as visible. An unquoted value runs
+    // to whitespace or the tag end; quoted values run to their
+    // quote; a slash between attributes is a separator.
+    const isOpen = (() => {
+      const attrs = match[1];
+      let p = 0;
+      while (p < attrs.length) {
+        while (p < attrs.length && /[\s/]/.test(attrs[p])) p += 1;
+        if (p >= attrs.length) break;
+        const nameStart = p;
+        // A leading `=` is part of the attribute name in HTML,
+        // not a value separator, so it cannot yield `open`.
+        if (attrs[p] === "=") p += 1;
+        while (p < attrs.length && !/[\s/=]/.test(attrs[p])) p += 1;
+        const name = attrs.slice(nameStart, p).toLowerCase();
+        while (p < attrs.length && /\s/.test(attrs[p])) p += 1;
+        if (attrs[p] === "=") {
+          p += 1;
+          while (p < attrs.length && /\s/.test(attrs[p])) p += 1;
+          if (attrs[p] === '"' || attrs[p] === "'") {
+            const quote = attrs[p];
+            p += 1;
+            while (p < attrs.length && attrs[p] !== quote) p += 1;
+            if (p < attrs.length) p += 1;
+          } else {
+            while (p < attrs.length && !/\s/.test(attrs[p])) p += 1;
+          }
+        }
+        if (name === "open") return true;
+      }
+      return false;
+    })();
     if (isOpen) continue;
     // Find the matching close, counting nested details elements;
     // an unclosed closed-details runs to end of file.

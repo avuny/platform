@@ -883,3 +883,35 @@ for (const [name, wrap] of [
     assert.match(r.stderr, /missing binding clause \[binding exact-head Codex\/GPT gate\]/);
   });
 }
+
+// Gate 8209001267 (head 3843cd68, router 006): a slash inside an
+// unquoted attribute value was split into a fabricated boolean
+// `open` token, so a collapsed details body passed as visible —
+// a false-green. Attribute names/values are now parsed as
+// attributes; only a real `open` attribute opens the element.
+for (const [name, wrap] of [
+  ["closed details with unquoted slash-open value", (c) => "<details data-note=/open>\n<summary>Archived policy</summary>\n" + c + "\n</details>"],
+  ["closed details with unquoted path/open value", (c) => "<details data-note=path/open>\n<summary>Archived policy</summary>\n" + c + "\n</details>"],
+  ["closed details with spaced unquoted slash-open value", (c) => "<details data-note = /open>\n<summary>Archived policy</summary>\n" + c + "\n</details>"],
+  ["closed details with quoted slash-open value", (c) => "<details data-note=\"/open\">\n<summary>Archived policy</summary>\n" + c + "\n</details>"],
+]) {
+  test(`gate clause only in ${name} fails, naming the gate`, () => {
+    const clause = "No PR merges before a Codex/GPT review comment at the exact head";
+    const r = run(mutated(clause, wrap(clause)));
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /missing binding clause \[binding exact-head Codex\/GPT gate\]/);
+  });
+}
+
+for (const [name, wrap] of [
+  ["details with real open beside unquoted slash value", (c) => "<details data-note=x/open open>\n<summary>Live policy</summary>\n" + c + "\n</details>"],
+  ["details with uppercase OPEN attribute", (c) => "<details OPEN>\n<summary>Live policy</summary>\n" + c + "\n</details>"],
+  ["details with open attribute carrying a value", (c) => "<details open=foo>\n<summary>Live policy</summary>\n" + c + "\n</details>"],
+]) {
+  test(`gate clause as ${name} still counts`, () => {
+    const clause = "No PR merges before a Codex/GPT review comment at the exact head";
+    const r = run(mutated(clause, wrap(clause)));
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /check-review-skill OK/);
+  });
+}
