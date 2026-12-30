@@ -123,8 +123,25 @@ describe("POST /auth/password/forgot (#383)", () => {
     expect(Object.keys(unknownBody).sort()).toEqual(Object.keys(knownBody).sort());
     const code = sink.sent[0]!.code;
     expect(JSON.stringify(knownBody)).not.toContain(code);
-    expect(sink.sent).toHaveLength(2);
+    // Scope 1 policy (coordinator 14:00 EET 30 Dec, default pending the owner's
+    // product ruling): only a verified identifier of a real account is
+    // delivered to. The unknown address got a decoy - a challenge and a 202,
+    // and nothing in its inbox - which is what stops this being a mail cannon
+    // and a code the caller can never receive.
+    expect(sink.sent).toHaveLength(1);
     expect(sink.sent[0]!.to).toBe(primary);
+    expect(sink.sent.some((sent) => sent.to === "nobody@example.com")).toBe(false);
+  });
+
+  it("delivers nothing to an unverified identifier, and answers the same 202", async () => {
+    const { sink, post } = await setup();
+    const res = await post("/auth/password/forgot", { identifier: unverified }, { origin });
+    expect(res.status).toBe(202);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(Object.keys(body).sort()).toEqual(["challengeId", "expiresAt", "resendAvailableAt"]);
+    // The unverified address is the one nobody has proved they own: a decoy
+    // challenge and no delivery, and the same answer as a verified address.
+    expect(sink.sent).toHaveLength(0);
   });
 
   it("refuses a foreign Origin before it issues anything", async () => {

@@ -103,14 +103,31 @@ export function createIssuanceService(deps: {
     });
 
   /**
-   * A FORGET_PASSWORD code for the identifier the person typed. There is no
-   * account lookup: an identifier with no account gets the same answer as one
-   * with an account, which is what keeps this from being an enumeration
-   * oracle.
+   * A FORGET_PASSWORD code for the identifier the person typed.
+   *
+   * #383 scope 1, the policy the coordinator took at 14:00 EET 30 Dec 2026
+   * (default, awaiting the owner's product ruling): a code is DELIVERED only to
+   * an identifier that belongs to an account and is verified. Every other
+   * destination - unknown, unverified, or not even classifiable - gets a decoy
+   * challenge: the same 202, the same body shape, the same single lookup, and
+   * nothing delivered. The challenge is issued in both cases, so the
+   * per-identifier and per-IP caps count both the same way and neither the
+   * answer nor the timing can tell the two apart.
+   *
+   * This is stricter than the plan's "no account lookup" wording on purpose:
+   * the lookup decides only whether to DELIVER, never what to answer, so it
+   * cannot become an enumeration oracle - and it stops real codes being sent to
+   * addresses that have proved nothing (gate 8219804926, finding 2).
    */
   async function sendForgotPassword(
     input: SendInput & { identifier: string },
   ): Promise<AuthResult<SendResult>> {
+    const classified = classifyIdentifier(input.identifier);
+    const found = classified
+      ? await store.findIdentifier(classified.type, classified.valueNormalised)
+      : undefined;
+    const deliverable = found !== undefined && found.identifier.verifiedAt !== null;
+
     const issued = await otp.issue({
       purpose: FORGET_PASSWORD_PURPOSE,
       identifier: input.identifier,
@@ -119,7 +136,10 @@ export function createIssuanceService(deps: {
       requestId: input.requestId ?? null,
     });
     if (!issued.ok) return issued;
-    deliver(issued.data, FORGET_PASSWORD_PURPOSE, input);
+    // A decoy keeps the challenge (so the caps and the response are identical)
+    // and skips only the delivery. Nothing else in this function branches on
+    // the lookup, which is what keeps the answer uniform.
+    if (deliverable) deliver(issued.data, FORGET_PASSWORD_PURPOSE, input);
     return ok({
       challengeId: issued.data.challengeId,
       expiresAt: issued.data.expiresAt,
