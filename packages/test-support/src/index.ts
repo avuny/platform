@@ -36,6 +36,13 @@ export {
   type PlaywrightDefaults,
 } from "./playwright-defaults.js"
 export {
+  validateCaptureManifest,
+  type CaptureManifest,
+  type CaptureManifestEntry,
+  type CaptureManifestFailure,
+  type CaptureManifestResult,
+} from "./capture-manifest.js"
+export {
   CAPTURE_LOCALES,
   CAPTURE_THEMES,
   captureDirection,

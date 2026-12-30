@@ -281,6 +281,138 @@ describe("the logged description is shape-bounded, never free text", () => {
   })
 })
 
+describe("the logged call frames are bounded and redacted (#322)", () => {
+  // The stack is untrusted: a thrown object can carry any string there, so a
+  // frame is where free text can still reach the log line after the message
+  // stopped being logged. Three bounds stand between the two: at most ten
+  // frames, at most 200 characters each, and the logger's own text scrub.
+  const capture = () => {
+    const calls: unknown[][] = []
+    const logger = {
+      info: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn((...args: unknown[]) => {
+        calls.push(args)
+      }),
+      child: () => logger,
+    } as never
+    return { calls, logger }
+  }
+
+  /** The record the handler itself logged, as the sink received it. */
+  const handlerRecord = (calls: unknown[][]): Array<Record<string, Record<string, unknown>>> =>
+    calls
+      .filter((args) => args[1] === "request failed")
+      .map((args) => args[0] as Record<string, Record<string, unknown>>)
+
+  const throwWithStack = (stack: string): never => {
+    const err = new Error("boom")
+    err.stack = stack
+    throw err
+  }
+
+  const loggedStack = (calls: unknown[][]): string => {
+    const [record] = handlerRecord(calls)
+    return typeof record.error.stack === "string" ? record.error.stack : ""
+  }
+
+  it("keeps the first ten frames and drops the rest", async () => {
+    const { calls, logger } = capture()
+    const frames = Array.from(
+      { length: 50 },
+      (_, i) => `    at frame${String(i).padStart(2, "0")} (/app/src/f${i}.ts:1:1)`,
+    )
+    const app = new Hono()
+    app.use(requestLogger(logger))
+    app.get("/", () => throwWithStack(["Error: boom", ...frames].join("\n")))
+    app.onError(createOnError())
+    const res = await app.request("/")
+    expect(res.status).toBe(500)
+    const stack = loggedStack(calls)
+    expect(stack.split("\n")).toHaveLength(10)
+    // The throw site survives, and the frames past the bound do not.
+    expect(stack).toContain("frame00")
+    expect(stack).toContain("frame09")
+    expect(stack).not.toContain("frame10")
+    expect(stack).not.toContain("frame49")
+  })
+
+  it("never logs a credential-shaped value that a frame carries", async () => {
+    const { calls, logger } = capture()
+    const secret = "otp-482913-super-secret"
+    const app = new Hono()
+    app.use(requestLogger(logger))
+    app.get("/", () =>
+      throwWithStack(
+        [
+          "Error: boom",
+          `    at provider(token=${secret}) (/app/src/routes/otp.ts:41:9)`,
+        ].join("\n"),
+      ),
+    )
+    app.onError(createOnError())
+    const res = await app.request("/")
+    expect(res.status).toBe(500)
+    const stack = loggedStack(calls)
+    expect(stack).not.toContain(secret)
+    // The frame still says where it happened: the scrub censors the value, not
+    // the diagnosis.
+    expect(stack).toContain("/app/src/routes/otp.ts:41:9")
+  })
+
+  it("never logs a recipient or a token shape that a frame carries", async () => {
+    const { calls, logger } = capture()
+    const jwt =
+      "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U"
+    const app = new Hono()
+    app.use(requestLogger(logger))
+    app.get("/", () =>
+      throwWithStack(
+        [
+          "Error: boom",
+          "    at mailer (/app/src/mail.ts:12:5) ops@avuny.dev",
+          `    at verify (${jwt}) (/app/src/auth/verify.ts:88:3)`,
+        ].join("\n"),
+      ),
+    )
+    app.onError(createOnError())
+    const res = await app.request("/")
+    expect(res.status).toBe(500)
+    const stack = loggedStack(calls)
+    expect(stack).not.toContain("ops@avuny.dev")
+    expect(stack).not.toContain(jwt)
+    expect(stack).toContain("/app/src/auth/verify.ts:88:3")
+  })
+
+  it("bounds one frame's length instead of logging a chosen path whole", async () => {
+    const { calls, logger } = capture()
+    const longPath = `/app/src/${"a".repeat(5000)}.ts:1:1`
+    const app = new Hono()
+    app.use(requestLogger(logger))
+    app.get("/", () => throwWithStack(["Error: boom", `    at ${longPath}`].join("\n")))
+    app.onError(createOnError())
+    const res = await app.request("/")
+    expect(res.status).toBe(500)
+    const stack = loggedStack(calls)
+    const [frame] = stack.split("\n")
+    expect(frame.length).toBeLessThanOrEqual(200 + "[truncated]".length)
+    expect(frame).toContain("[truncated]")
+    expect(stack).not.toContain("a".repeat(1000))
+  })
+
+  it("omits the stack field when a stack carries no frame", async () => {
+    const { calls, logger } = capture()
+    const app = new Hono()
+    app.use(requestLogger(logger))
+    app.get("/", () => throwWithStack("Error: boom"))
+    app.onError(createOnError())
+    const res = await app.request("/")
+    expect(res.status).toBe(500)
+    const [record] = handlerRecord(calls)
+    expect(record.error).not.toHaveProperty("stack")
+  })
+})
+
 describe("the 500 path records two lines, not one", () => {
   it("logs the app-level failure and the middleware completion through one logger", async () => {
     const calls: unknown[][] = []

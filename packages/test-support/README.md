@@ -144,3 +144,39 @@ No integration rig, no e2e journey run, and the tier decision
 gates no job yet. Proof for this slice: this package's unit
 tests (rule + CLI adapter) and the advisory step's job summary
 on the PR's exact head.
+
+## Capture manifest check (#353)
+
+`validateCaptureManifest` decides whether a proof's capture manifest lists every
+cell of the matrix, once, at the head it claims. It is the API contract for
+`scripts/check-capture-manifest.mjs`; both are slice #353, owner 009, package
+contract owner 037.
+
+- **Shape:** `{ head: string, entries: Array<{ file, sha256, bytes, head }> }`.
+  `file` is a filename only, matching the matrix convention
+  `<id>--<state>--<locale>--<theme>.png`.
+- **Inputs:** the manifest, the required filenames, and the expected head. The
+  caller supplies the required filenames from a trusted source; the CLI reads
+  them from the pinned `scripts/fixtures/capture-manifest/matrix.json`, which a
+  test in `@avuny/mobile-ui` holds to `captureMatrix`.
+- **Failure vocabulary:** `missing-cell`, `unexpected-file`, `duplicate-file`,
+  `wrong-head`, `wrong-manifest-head`, `empty-file`, `implausible-size`,
+  `malformed-entry`, `empty-required-list`, `duplicate-required-cell`. The last
+  two check the required list itself: an empty list proves nothing, and a
+  repeated name would otherwise collapse in the set comparison while the count
+  kept the array length, so a complete set could be reported over fewer distinct
+  cells than it claims.
+- **Which matrix:** the CLI covers exactly one matrix, the mobile-ui board
+  matrix (`captureMatrix` in `packages/mobile-ui/src/board/capture-matrix.ts`),
+  368 cells named `<id>--<state>--<locale>--<theme>.png`. That is not the
+  four-case EN/AR x light/dark matrix documented above: `captureMatrix()` in
+  this package yields four locale/theme entries for harness captures, and the
+  board matrix is a different, larger list. Another capture matrix needs its own
+  pinned list and its own CLI; passing one here fails as a wall of missing and
+  unexpected cells, which is correct but reads as a validator bug if the two are
+  confused.
+- **Self-reported only:** this reads no files. It cannot establish that a
+  capture exists, that its bytes hash to the declared sha256, that it was taken
+  at the declared head, or that the image shows what its name says. Those stay
+  human inspection and tooling elsewhere, and no result from this package may be
+  cited as proof of them.

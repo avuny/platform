@@ -1,4 +1,5 @@
 import type { Context, ErrorHandler, NotFoundHandler } from "hono"
+import { scrubSensitiveText } from "@avuny/logger"
 import { logHttpRequest } from "../create-log.js"
 
 /** The security scheme name routes declare in `security: [{ [BEARER_AUTH]: [] }]`. */
@@ -67,6 +68,62 @@ const SAFE_ERROR_NAME = /^[A-Za-z_$][\w$.:-]{0,63}$/
 /** A machine code that is safe to write to a structured log. */
 const SAFE_ERROR_CODE = /^[A-Za-z0-9_.:-]{0,63}$/
 
+/**
+ * How many call frames are kept for a 500: the throw site and its immediate
+ * callers are what diagnose it, and everything below them is framework
+ * plumbing. A `stack` string is untrusted, so a thrown object can hand over a
+ * thousand frames as easily as one (#322).
+ */
+const MAX_LOG_FRAMES = 10
+
+/**
+ * How much of one frame is kept. A frame is a function name, a path and a
+ * position; 200 characters fits the longest of those in this tree and bounds
+ * what a chosen module path can add to the line.
+ */
+const MAX_FRAME_CHARS = 200
+
+const TRUNCATED = "[truncated]"
+
+/**
+ * One call frame, trimmed, scrubbed and length-bounded.
+ *
+ * The scrub runs first, so a value shaped like a credential, an address or a
+ * recipient is censored whole rather than cut in half by the length bound and
+ * left as an unrecognisable fragment of itself. It is the same scrub the logger
+ * applies to every structured string: running it here means the frame is
+ * bounded and censored before it reaches any sink, including a sink that does
+ * not scrub.
+ *
+ * Limit, named rather than cured: a value the scrub does not recognise, sitting
+ * in the first MAX_FRAME_CHARS of a frame, is still logged - truncated, not
+ * censored. The bound limits what a stack can add to a line; it is not a proof
+ * that a frame carries no secret.
+ */
+const boundFrame = (line: string): string => {
+  const scrubbed = scrubSensitiveText(line.trim())
+  return scrubbed.length <= MAX_FRAME_CHARS
+    ? scrubbed
+    : `${scrubbed.slice(0, MAX_FRAME_CHARS)}${TRUNCATED}`
+}
+
+/**
+ * The usable call frames of a stack, bounded in count and in length (#322).
+ *
+ * Everything before the first frame is dropped here: a stack's header repeats
+ * the message, and the message is the field that carries free text. Undefined
+ * when no frame survives, so the log line omits the field rather than carrying
+ * an empty string.
+ */
+const boundFrames = (raw: string): string | undefined => {
+  const frames = raw
+    .split("\n")
+    .filter((line) => /^\s+at\s/.test(line))
+    .slice(0, MAX_LOG_FRAMES)
+    .map(boundFrame)
+  return frames.length === 0 ? undefined : frames.join("\n")
+}
+
 const describeThrown = (err: unknown): { name: string; code?: string; stack?: string } => {
   if (err === null || (typeof err !== "object" && typeof err !== "function")) {
     return { name: "NonErrorThrown" }
@@ -82,11 +139,10 @@ const describeThrown = (err: unknown): { name: string; code?: string; stack?: st
     const code =
       typeof value.code === "string" && SAFE_ERROR_CODE.test(value.code) ? value.code : undefined
     const raw = typeof value.stack === "string" ? value.stack : undefined
-    const frames = raw
-      ?.split("\n")
-      .filter((line) => /^\s+at\s/.test(line))
-      .join("\n")
-    return { name, code, stack: frames === "" ? undefined : frames }
+    const stack = raw === undefined ? undefined : boundFrames(raw)
+    // Omitted rather than set to undefined: a field that is present but empty
+    // still reads as "the stack was empty" in a structured sink.
+    return { name, code, ...(stack === undefined ? {} : { stack }) }
   } catch {
     // A thrown Proxy can fail on any property read, including this one.
     return { name: "NonErrorThrown" }
