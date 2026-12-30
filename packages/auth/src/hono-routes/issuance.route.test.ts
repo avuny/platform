@@ -63,21 +63,35 @@ async function setup() {
   const clock = { at: new Date("2026-12-29T21:00:00Z") };
   const now = () => clock.at;
   const sink = createMemoryDelivery();
+  const pending: Array<() => Promise<void>> = [];
   const otp = createOtpService({ store: otpMem.store, keys, now });
   const auth = createAuthService({ store: mem.store, keys, now });
   const reset = createResetService({ store: mem.store, keys, now });
   const identifiers = createIdentifierService({ store: mem.store, auth, keys, now });
-  const issuance = createIssuanceService({ otp, auth, store: mem.store });
+  const issuance = createIssuanceService({
+    otp, auth, store: mem.store, delivery: sink.delivery,
+    schedule: (task) => { pending.push(task); },
+  });
   const app = createAccountRoutes(reset, identifiers, issuance, auth, {
     allowedOrigins: [origin],
   });
 
-  const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
-    app.request(path, {
+  const flush = async () => {
+    for (const task of pending.splice(0)) await task();
+  };
+
+  // Every request flushes the scheduled delivery first: a send is only real
+  // once the delivery port has run, so a test that reads the sink before that
+  // would assert on nothing.
+  const post = async (path: string, body: unknown, headers: Record<string, string> = {}) => {
+    const res = await app.request(path, {
       method: "POST",
       headers: { "content-type": "application/json", ...headers },
       body: JSON.stringify(body),
     });
+    await flush();
+    return res;
+  };
 
   const signIn = async () => {
     const result = await auth.signIn({

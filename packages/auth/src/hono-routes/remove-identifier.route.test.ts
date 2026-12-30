@@ -60,7 +60,10 @@ async function setup(withSecondary = true) {
     },
   };
   const identifiers = createIdentifierService({ store: countingStore, auth, keys, now });
-  const issuance = createIssuanceService({ otp, auth, store: mem.store });
+  const issuance = createIssuanceService({
+    otp, auth, store: mem.store, delivery: sink.delivery,
+    schedule: (task) => { pending.push(task); },
+  });
   const app = createAccountRoutes(reset, identifiers, issuance, auth, {
     allowedOrigins: [origin],
   });

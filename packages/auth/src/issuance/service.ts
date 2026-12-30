@@ -1,6 +1,7 @@
 import type { AuthService } from "../service.js";
 import type { AuthStore } from "../ports.js";
 import type { OtpService } from "../otp/service.js";
+import type { OtpDelivery } from "../otp/ports.js";
 import { AuthErrorCode, fail, ok, type AuthResult } from "../errors.js";
 import { classifyIdentifier } from "../rules.js";
 
@@ -49,8 +50,56 @@ export function createIssuanceService(deps: {
   otp: OtpService;
   auth: AuthService;
   store: AuthStore;
+  /** Where the code leaves the system. Same port the OTP send route uses. */
+  delivery: OtpDelivery;
+  /** Push the send after the response; tests pass a collector. */
+  schedule?: (task: () => Promise<void>) => void;
+  lang?: string;
 }) {
-  const { otp, auth, store } = deps;
+  const { otp, auth, store, delivery } = deps;
+  const schedule = deps.schedule ?? ((task: () => Promise<void>) => { void task(); });
+
+  /**
+   * Delivery is the route's job in the OTP family, and it is this service's
+   * job here for the same reason: the code must leave through the delivery
+   * port, a delivery failure must void the challenge rather than leave a code
+   * that never arrived looking sent, and the audit must not be able to undo a
+   * code that did arrive. This mirrors send-otp.route.ts exactly, because two
+   * different delivery disciplines is how one of them ends up wrong.
+   */
+  const deliver = (
+    issued: { challengeId: string; identifier: string; code: string },
+    purpose: "FORGET_PASSWORD" | "REAUTHENTICATE",
+    input: SendInput,
+  ) =>
+    schedule(async () => {
+      try {
+        await delivery.send({
+          to: issued.identifier,
+          code: issued.code,
+          purpose,
+          ...(deps.lang ? { lang: deps.lang } : {}),
+        });
+      } catch {
+        await otp.failSend({
+          challengeId: issued.challengeId,
+          purpose,
+          identifier: issued.identifier,
+          ip: input.ip,
+          userAgent: input.userAgent,
+          requestId: input.requestId ?? null,
+        });
+        return;
+      }
+      await otp.confirmSent({
+        challengeId: issued.challengeId,
+        purpose,
+        identifier: issued.identifier,
+        ip: input.ip,
+        userAgent: input.userAgent,
+        requestId: input.requestId ?? null,
+      });
+    });
 
   /**
    * A FORGET_PASSWORD code for the identifier the person typed. There is no
@@ -69,6 +118,7 @@ export function createIssuanceService(deps: {
       requestId: input.requestId ?? null,
     });
     if (!issued.ok) return issued;
+    deliver(issued.data, FORGET_PASSWORD_PURPOSE, input);
     return ok({
       challengeId: issued.data.challengeId,
       expiresAt: issued.data.expiresAt,
@@ -112,6 +162,7 @@ export function createIssuanceService(deps: {
       requestId: input.requestId ?? null,
     });
     if (!issued.ok) return issued;
+    deliver(issued.data, REAUTHENTICATE_PURPOSE, input);
     return ok({
       challengeId: issued.data.challengeId,
       expiresAt: issued.data.expiresAt,

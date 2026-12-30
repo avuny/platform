@@ -52,7 +52,10 @@ async function setup() {
   const auth = createAuthService({ store: mem.store, keys, now });
   const reset = createResetService({ store: mem.store, keys, now });
   const identifiers = createIdentifierService({ store: mem.store, auth, keys, now });
-  const issuance = createIssuanceService({ otp, auth, store: mem.store });
+  const issuance = createIssuanceService({
+    otp, auth, store: mem.store, delivery: sink.delivery,
+    schedule: (task) => { pending.push(task); },
+  });
   const app = createAccountRoutes(reset, identifiers, issuance, auth, {
     allowedOrigins: [origin],
   });

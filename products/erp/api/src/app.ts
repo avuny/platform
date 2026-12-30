@@ -76,6 +76,8 @@ export interface ErpApiApp {
    */
   reset?: ResetService;
   identifiers?: IdentifierService;
+  /** #383: proof issuance, present on the same condition as the account routes. */
+  issuance?: ReturnType<typeof createIssuanceService>;
 }
 
 export function createErpApiApp(
@@ -131,7 +133,15 @@ export function createErpApiApp(
     // Without it the mount could issue SIGN_UP proofs only, so no client could
     // obtain the FORGET_PASSWORD proof a reset redeems or the session-bound
     // REAUTHENTICATE proof a removal requires.
-    issuance = createIssuanceService({ otp, auth, store: authDeps.store });
+    issuance = createIssuanceService({
+      otp,
+      auth,
+      store: authDeps.store,
+      delivery: otpSignUpDeps.delivery,
+      ...(otpSignUpDeps.scheduleAfterResponse
+        ? { schedule: otpSignUpDeps.scheduleAfterResponse }
+        : {}),
+    });
     identifiers = createIdentifierService({
       store: authDeps.store,
       auth,

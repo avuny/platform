@@ -48,11 +48,14 @@ export function registerForgotPasswordRoute(app: AuthRouter, deps: AccountRouteD
       );
     }
     const { identifier } = c.req.valid("json");
+    // The validated context value, never the raw header: the request-id guard
+    // checks this sink by name.
+    const requestId = getRequestId(c);
     const result = await deps.issuance.sendForgotPassword({
       identifier,
       ip: deps.clientIp(c),
       userAgent: c.req.header("user-agent") ?? null,
-      requestId: getRequestId(c),
+      requestId,
     });
     if (!result.ok) return deps.respondError(c, result);
     return c.json(result.data, 202);

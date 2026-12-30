@@ -49,6 +49,9 @@ export function registerReAuthRoute(app: AuthRouter, deps: AccountRouteDeps) {
       );
     }
     const { identifier } = c.req.valid("json");
+    // The validated context value, never the raw header: the request-id guard
+    // checks this sink by name.
+    const requestId = getRequestId(c);
     // One verification, in the service: it proves the caller and issues in the
     // same call, so a second requireAuth here could only disagree with it.
     const result = await deps.issuance.sendReAuth({
@@ -56,7 +59,7 @@ export function registerReAuthRoute(app: AuthRouter, deps: AccountRouteDeps) {
       identifier,
       ip: deps.clientIp(c),
       userAgent: c.req.header("user-agent") ?? null,
-      requestId: getRequestId(c),
+      requestId,
     });
     if (!result.ok) return deps.respondError(c, result);
     return c.json(result.data, 202);
