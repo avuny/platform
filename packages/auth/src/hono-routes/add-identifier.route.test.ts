@@ -150,18 +150,22 @@ describe("POST /auth/identifiers", () => {
   });
 
   it("answers 422 when the proof header is missing", async () => {
-    const { app, signIn } = await setup();
+    const { app, signIn, mem } = await setup();
     const session = await signIn();
     const res = await add(app, fresh, {
       origin,
       authorization: `Bearer ${session.accessToken}`,
     });
     // The header is required by the contract, so absence never reaches the
-    // handler: it gets the same validation answer a missing body field gets,
-    // not the 400 that a present-but-unusable proof gets below. CI at
-    // cbacd92d proved the difference (Postgres job 163635028531).
+    // handler: the router's own validation answers it, which is why the body is
+    // the framework's validation envelope rather than this route's errorBody -
+    // Postgres job 163639205338 at 3a064042 showed the status is 422 and that
+    // `error` is absent from that envelope, so the status is what is asserted
+    // here and the code is not invented. The 400 below is the handler's answer
+    // for a proof that is present but unusable, and that one is this route's.
     expect(res.status).toBe(422);
-    expect(((await res.json()) as { error: string }).error).toBe("VALIDATION_ERROR");
+    // Nothing was written: a rejected request must not leave a row behind.
+    expect(await mem.store.findIdentifier("email", fresh)).toBeNull();
   });
 
   it("answers 400 for a proof that is not usable", async () => {
