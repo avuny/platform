@@ -34,13 +34,15 @@
     "tailwindcss": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "wrangler": "4.151.0"
   },
   "name": "@avuny/erp-web",
   "private": true,
   "scripts": {
     "build": "vite build",
     "codegen": "orval --config orval.config.ts",
+    "deploy": "wrangler deploy",
     "dev": "pnpm --filter @avuny/erp-web^... build && vite",
     "e2e": "pnpm --filter @avuny/erp-web... build && playwright test",
     "e2e:report": "playwright show-report",
