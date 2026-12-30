@@ -75,6 +75,21 @@ export interface FetchMutatorOptions {
    */
   getSessionGeneration?: () => number | string;
   /**
+   * Atomic token+generation snapshot, preferred over reading
+   * `getAccessToken` and `getSessionGeneration` separately
+   * (gate 8218407463 finding 1): separate reads can pair a
+   * stale tab's old-identity token with the replacement
+   * identity's generation, tagging the request as the new
+   * account so its 401 refreshes and replays under it. Hosts
+   * with cross-tab identity replacement must provide this; the
+   * pair it returns is the only token/generation a request is
+   * ever bound to.
+   */
+  getSessionSnapshot?: () => {
+    token: string | null | undefined;
+    generation: number | string | undefined;
+  };
+  /**
    * Pre-write session check (frontend-standards): when true, a
    * mutating request with no access token (and no caller-supplied
    * Authorization, non-credential path) fails locally with
@@ -232,8 +247,11 @@ export function createFetchMutator(options: FetchMutatorOptions) {
     const attempt = async (): Promise<{ response: Response; token: string | null | undefined; generation: number | string | undefined }> => {
       const headers = new Headers(config.headers);
       for (const [k, v] of new Headers(init.headers)) headers.set(k, v);
-      const token = options.getAccessToken?.();
-      const generation = options.getSessionGeneration?.();
+      const snapshot = options.getSessionSnapshot?.();
+      const token = snapshot ? snapshot.token : options.getAccessToken?.();
+      const generation = snapshot
+        ? snapshot.generation
+        : options.getSessionGeneration?.();
       if (token && !headers.has("authorization")) {
         headers.set("authorization", `Bearer ${token}`);
       }
@@ -282,7 +300,7 @@ export function createFetchMutator(options: FetchMutatorOptions) {
       !["GET", "HEAD", "OPTIONS"].includes(method) &&
       !callerAuthorised &&
       !isCredentialPath(config.url) &&
-      !options.getAccessToken?.()
+      !(options.getSessionSnapshot ? options.getSessionSnapshot().token : options.getAccessToken?.())
     ) {
       throw new ApiError({ code: "UNAUTHENTICATED", status: 401 });
     }
@@ -336,7 +354,9 @@ export function createFetchMutator(options: FetchMutatorOptions) {
       // generation means retry directly, without a second refresh
       // round-trip. A changed generation is an account switch,
       // never a refresh (sameSession above already refused it).
-      const currentToken = options.getAccessToken?.();
+      const currentToken = options.getSessionSnapshot
+        ? options.getSessionSnapshot().token
+        : options.getAccessToken?.();
       const outcome: SessionRefreshOutcome =
         currentToken && currentToken !== attemptedToken
           ? "refreshed"

@@ -7,6 +7,8 @@ import { withRefreshLock } from "./refresh-lock.js";
 import {
   getAccessToken,
   getSessionGeneration,
+  getSessionSnapshot,
+  installRefreshedToken,
   setAccessToken,
 } from "./session.js";
 
@@ -122,8 +124,12 @@ const refreshSessionOnce = async (
     // the old session's token over the new identity. Reported as
     // expired for the stale request only; the mutator's
     // generation guard keeps the new session untouched.
-    if (getSessionGeneration() !== expectedGeneration) return "expired";
-    setAccessToken(body.accessToken);
+    // Checked and bound atomically: a generation read followed
+    // by a separate install could tag this token with a
+    // replacement generation (gate 8218407463 finding 1).
+    if (!installRefreshedToken(body.accessToken, expectedGeneration)) {
+      return "expired";
+    }
     return "refreshed";
   } catch {
     // Network failure, timeout abort, malformed JSON: transient.
@@ -137,6 +143,7 @@ export const customInstance = createFetchMutator({
   baseUrl: "/api",
   getAccessToken,
   getSessionGeneration,
+  getSessionSnapshot,
   getLocale: () => i18next.language,
   refreshSession: refreshWebSession,
   requireSessionForWrites: true,

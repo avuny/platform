@@ -347,6 +347,36 @@ describe("createFetchMutator session refresh (#50)", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 
+  it("snapshot binds token+generation atomically: stale tab never tags old token with replacement generation", async () => {
+    // Gate 8218407463 finding 1: separate getters would read
+    // Alice's token then Bob's generation (8 -> 9 in another
+    // tab, storage event not yet fired) and refresh/replay as
+    // Bob. The snapshot drops the stale token and stays tagged
+    // with the dead generation.
+    const fetchImpl = vi.fn(async () => unauthenticated());
+    const refreshSession = vi.fn(async () => true);
+    const onSessionExpired = vi.fn();
+    const mutator = createFetchMutator({
+      baseUrl: "/api",
+      getAccessToken: () => "token-alice",
+      getSessionGeneration: () => 9,
+      getSessionSnapshot: () => ({ token: null, generation: 8 }),
+      refreshSession,
+      onSessionExpired,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    await expect(mutator({ url: "/things" })).rejects.toMatchObject({
+      status: 401,
+    });
+    const sent = (fetchImpl.mock.calls[0] as unknown[])[1] as {
+      headers: Headers;
+    };
+    expect(sent.headers.has("authorization")).toBe(false);
+    expect(refreshSession).not.toHaveBeenCalled();
+    expect(onSessionExpired).not.toHaveBeenCalled();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
   it("refresh is code-gated: non-UNAUTHENTICATED 401 neither refreshes nor expires", async () => {
     const fetchImpl = vi.fn(async () =>
       jsonResponse({ error: "REFRESH_TOKEN_REUSED" }, 401),

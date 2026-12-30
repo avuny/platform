@@ -43,6 +43,37 @@ describe("session generation boundaries", () => {
     expect(getAccessToken()).toBe("token-1");
   });
 
+  it("stale tab: token dropped synchronously when another tab replaces the identity, before any storage event", async () => {
+    const store = stubStorage({ "avuny.session-generation": "7" });
+    const { getAccessToken, getSessionSnapshot, hasSession, replaceSession } =
+      await import("./session.js");
+    replaceSession("token-alice");
+    expect(getSessionSnapshot()).toEqual({ token: "token-alice", generation: 8 });
+    // Tab B signs in as Bob: shared generation bumps, this tab's
+    // storage event has not fired. The snapshot must not pair
+    // Alice's token with Bob's generation (gate 8218407463).
+    store.set("avuny.session-generation", "9");
+    expect(getSessionSnapshot()).toEqual({ token: null, generation: 8 });
+    expect(getAccessToken()).toBeNull();
+    expect(hasSession()).toBe(false);
+    // Sticky until hydration/install re-arms this tab: a later
+    // tokenless request still tags the dead generation, so its
+    // 401 cannot refresh with Bob's cookie.
+    expect(getSessionSnapshot()).toEqual({ token: null, generation: 8 });
+  });
+
+  it("installRefreshedToken refuses to bind a token to a replacement generation", async () => {
+    const store = stubStorage({ "avuny.session-generation": "7" });
+    const { getAccessToken, installRefreshedToken, replaceSession } =
+      await import("./session.js");
+    replaceSession("token-alice");
+    store.set("avuny.session-generation", "9");
+    expect(installRefreshedToken("token-alice-refreshed", 8)).toBe(false);
+    expect(getAccessToken()).toBeNull();
+    expect(installRefreshedToken("token-bob", 9)).toBe(true);
+    expect(getAccessToken()).toBe("token-bob");
+  });
+
   it("assertGenerationPublishable probes without publishing an epoch", async () => {
     const store = stubStorage({ "avuny.session-generation": "7" });
     const { assertGenerationPublishable } = await import("./session.js");

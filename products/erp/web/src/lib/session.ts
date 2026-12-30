@@ -3,6 +3,18 @@
 // api's httpOnly cookie, never read here. No token means
 // protected routes redirect to sign-in.
 let accessToken: string | null = null;
+// Generation the installed token belongs to, bound at install
+// time (gate 8218407463 finding 1): token and generation are
+// only ever read as one snapshot, so a stale tab whose storage
+// event has not fired yet can never pair the old identity's
+// token with the replacement identity's shared generation.
+let tokenGeneration: number | null = null;
+// Generation of a token dropped as stale (identity replaced in
+// another tab): requests started by this tab before hydration
+// re-arms it stay tagged with the dead generation, so their
+// 401 neither refreshes with the replacement cookie nor
+// expires the replacement session. Cleared on any install.
+let invalidatedGeneration: number | null = null;
 // Session generation: bumped whenever the signed-in identity is
 // replaced or cleared (sign-in, sign-up, expiry/sign-out), never
 // on refresh. The api-client mutator binds each request to the
@@ -85,7 +97,11 @@ if (typeof window !== "undefined") {
   window.addEventListener("storage", (event) => {
     if (event.key === GENERATION_KEY) {
       readSharedGeneration();
+      if (accessToken !== null) {
+        invalidatedGeneration = tokenGeneration;
+      }
       accessToken = null;
+      tokenGeneration = null;
     }
   });
 }
@@ -98,8 +114,40 @@ export const setAccessToken = (token: string | null): void => {
       // Clearing locally must never fail; generation reads fail
       // closed via storageUnavailable.
     }
+    accessToken = null;
+    tokenGeneration = null;
+    invalidatedGeneration = null;
+    return;
+  }
+  // Bind to the generation current at install. Refresh installs
+  // use installRefreshedToken instead: binding whatever
+  // generation is current after an await could tag the old
+  // identity's refreshed token with a replacement generation.
+  const generation = readSharedGeneration();
+  accessToken = token;
+  tokenGeneration = storageUnavailable ? null : generation;
+  invalidatedGeneration = null;
+};
+
+/**
+ * Install a refreshed token only if the shared generation is
+ * still the one the refresh started in, checked and bound in
+ * one synchronous step (gate 8218407463 finding 1). Returns
+ * false — installing nothing — when the identity was replaced
+ * while the refresh was in flight or storage is unavailable.
+ */
+export const installRefreshedToken = (
+  token: string,
+  expectedGeneration: number | string,
+): boolean => {
+  const generation = readSharedGeneration();
+  if (storageUnavailable || generation !== expectedGeneration) {
+    return false;
   }
   accessToken = token;
+  tokenGeneration = generation;
+  invalidatedGeneration = null;
+  return true;
 };
 
 /**
@@ -115,6 +163,8 @@ export const setAccessToken = (token: string | null): void => {
 export const replaceSession = (token: string): void => {
   bumpGeneration();
   accessToken = token;
+  tokenGeneration = sessionGeneration;
+  invalidatedGeneration = null;
 };
 
 export const getSessionGeneration = (): number | string => {
@@ -130,6 +180,49 @@ export const getSessionGeneration = (): number | string => {
   return generation;
 };
 
-export const getAccessToken = (): string | null => accessToken;
+export interface SessionSnapshot {
+  token: string | null;
+  generation: number | string;
+}
 
-export const hasSession = (): boolean => accessToken !== null;
+/**
+ * Atomic token+generation snapshot (gate 8218407463 finding 1).
+ * The shared generation is read synchronously here, not via the
+ * asynchronous storage event: if another tab replaced the
+ * identity, this tab's token is stale, is dropped on the spot,
+ * and the snapshot stays tagged with the dead generation so a
+ * 401 from it can neither refresh with the replacement cookie
+ * nor expire the replacement session. A token installed while
+ * storage was unavailable (tokenGeneration null) is unbound:
+ * it is returned only while storage stays unavailable (refresh
+ * already fails closed then); once storage reads again its
+ * identity cannot be proven, so it is dropped.
+ */
+export const getSessionSnapshot = (): SessionSnapshot => {
+  const generation = readSharedGeneration();
+  if (storageUnavailable) {
+    unavailableCounter += 1;
+    return {
+      token: accessToken,
+      generation: `unavailable-${unavailableCounter}`,
+    };
+  }
+  if (accessToken !== null && tokenGeneration !== generation) {
+    invalidatedGeneration = tokenGeneration;
+    accessToken = null;
+    tokenGeneration = null;
+  }
+  if (
+    accessToken === null &&
+    invalidatedGeneration !== null &&
+    invalidatedGeneration !== generation
+  ) {
+    return { token: null, generation: invalidatedGeneration };
+  }
+  return { token: accessToken, generation };
+};
+
+export const getAccessToken = (): string | null =>
+  getSessionSnapshot().token;
+
+export const hasSession = (): boolean => getAccessToken() !== null;
