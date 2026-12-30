@@ -4,6 +4,7 @@ import { forgotPasswordRequestSchema, sendOtpResponseSchema } from "../contracts
 import { AuthErrorCode } from "../errors.js";
 import {
   executionContextScheduler,
+  jsonErrorWithValidation,
   type AccountRouteDeps,
   type AuthRouter,
 } from "./route-deps.js";
@@ -31,7 +32,7 @@ const forgotPasswordRoute = createRoute({
   responses: {
     202: jsonOk("Challenge created; the same answer whether or not an account exists", sendOtpResponseSchema),
     403: jsonError("Origin not allowed", [AuthErrorCode.INVALID_CREDENTIALS]),
-    422: jsonError("Validation failed", [AuthErrorCode.VALIDATION_ERROR]),
+    422: jsonErrorWithValidation("Validation failed", [AuthErrorCode.VALIDATION_ERROR]),
     429: jsonError("Rate limited or resend too soon", [
       AuthErrorCode.OTP_RATE_LIMITED,
       AuthErrorCode.OTP_RESEND_TOO_SOON,

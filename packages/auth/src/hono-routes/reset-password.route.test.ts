@@ -90,6 +90,25 @@ function reset(app: App, body: unknown, headers: Record<string, string> = {}) {
   });
 }
 
+// D-AUTH-05 says a weak password is a WEAK_PASSWORD refusal that leaves the
+// proof usable. The schema used to enforce the strength floor itself, so a
+// seven-character password never reached the service and answered
+// VALIDATION_ERROR instead - the rule was unreachable on this route (dual
+// 6560393933 and 6560415054, blocking 2).
+describe("weak password reaches the service rule (D-AUTH-05)", () => {
+  it("answers WEAK_PASSWORD, not VALIDATION_ERROR, for a short password", async () => {
+    const { app, proofFor } = await setup();
+    const token = await proofFor();
+    const res = await reset(app, {
+      verificationToken: token,
+      identifier,
+      newPassword: "short12",
+    });
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as { error: string }).error).toBe("WEAK_PASSWORD");
+  });
+});
+
 describe("POST /auth/password/reset", () => {
   it("sets the new password and ends every session", async () => {
     const { app, auth, proofFor } = await setup();

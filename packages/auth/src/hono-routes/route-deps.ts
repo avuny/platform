@@ -1,7 +1,9 @@
 import type { createOpenAPIRouter } from "@avuny/hono";
 import type { Context } from "hono";
 import { getCookie } from "hono/cookie";
-import { authErrorSchema } from "../contracts.js";
+import { jsonError } from "@avuny/hono";
+import { z } from "@avuny/zod";
+import { apiValidationErrorSchema, authErrorSchema } from "../contracts.js";
 import {
   authErrorHttpStatus,
   authErrorMessageKey,
@@ -25,6 +27,36 @@ import type { SessionPlatform } from "../types.js";
 // no singletons. Each *.route.ts holds one createRoute + handler
 // and registers on the router the factory in ./index.ts builds.
 export type AuthRouter = ReturnType<typeof createOpenAPIRouter>;
+
+/**
+ * A 422 that can answer two different bodies: the domain error the route
+ * declares, and the validation envelope the router's hook returns before a
+ * handler ever runs. Declaring only the domain shape was a contract that lied
+ * about half its own status - a request that fails schema validation gets
+ * `{success,type,code,message,errors}`, not `{error,messageKey,msg}` (dual
+ * 6560393933 and 6560415054, blocking 3). Both shapes are the truth, so both
+ * are declared.
+ */
+export function jsonErrorWithValidation(
+  description: string,
+  codes: readonly [string, ...string[]],
+): {
+  description: string;
+  content: { "application/json": { schema: z.ZodType } };
+} {
+  const domain = jsonError(description, codes as [string, ...string[]]);
+  return {
+    description,
+    content: {
+      "application/json": {
+        schema: z.union([
+          domain.content["application/json"].schema,
+          apiValidationErrorSchema,
+        ]),
+      },
+    },
+  };
+}
 
 export const errorResponse = (
   description: string,

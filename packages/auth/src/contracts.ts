@@ -181,7 +181,12 @@ export type RevokeSessionParams = z.infer<typeof revokeSessionParamsSchema>;
 export const resetPasswordRequestSchema = z.object({
   verificationToken: z.string().min(1),
   identifier: z.string().min(1),
-  newPassword: z.string().min(passwordMinLength),
+  // Non-empty, not the strength floor: a seven-character password used to die
+  // in the validation hook as VALIDATION_ERROR, so D-AUTH-05's WEAK_PASSWORD
+  // answer was unreachable on this route. Strength is a service rule and it
+  // stays one - the service validates before any proof is consumed, which is
+  // the property that matters (dual 6560393933 and 6560415054, blocking 2).
+  newPassword: z.string().min(1),
 });
 export type ResetPasswordRequest = z.infer<typeof resetPasswordRequestSchema>;
 

@@ -5,6 +5,7 @@ import { AuthErrorCode } from "../errors.js";
 import {
   bearerToken,
   executionContextScheduler,
+  jsonErrorWithValidation,
   type AccountRouteDeps,
   type AuthRouter,
 } from "./route-deps.js";
@@ -31,7 +32,7 @@ const reAuthRoute = createRoute({
     403: jsonError("Origin not allowed", [AuthErrorCode.INVALID_CREDENTIALS]),
     // One answer for "not yours", "not verified" and "no such identifier": a
     // different status for a foreign address would be an enumeration oracle.
-    422: jsonError("Identifier is not one of the caller's verified identifiers", [
+    422: jsonErrorWithValidation("Identifier is not one of the caller's verified identifiers", [
       AuthErrorCode.VALIDATION_ERROR,
     ]),
     429: jsonError("Rate limited or resend too soon", [
