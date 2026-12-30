@@ -90,6 +90,25 @@ export const verifyOtpResponseSchema = z.object({
 });
 export type VerifyOtpResponse = z.infer<typeof verifyOtpResponseSchema>;
 
+// #383: proof issuance for the account endpoints. The forgot-password send
+// takes the identifier the person typed and answers exactly what the sign-up
+// send answers - the challenge and never the code - so a caller cannot tell a
+// registered address from an unregistered one by the response.
+export const forgotPasswordRequestSchema = z.object({
+  identifier: z.string().min(1),
+});
+export type ForgotPasswordRequest = z.infer<typeof forgotPasswordRequestSchema>;
+
+// The re-auth send is authenticated, and the identity and session come from
+// the bearer, never from this body. `identifier` names which of the caller's
+// own verified identifiers the code goes to; it is required, because naming it
+// is also what proves the caller knows which address they are re-authenticating
+// from, and an identifier that is not theirs, or is unverified, is refused.
+export const reAuthRequestSchema = z.object({
+  identifier: z.string().min(1),
+});
+export type ReAuthRequest = z.infer<typeof reAuthRequestSchema>;
+
 // Sign-up redeems a proof and submits the identifier the code was sent
 // to. The proof carries only the destination's HMAC, never the
 // plaintext, so the identifier cannot be recovered from it and the body

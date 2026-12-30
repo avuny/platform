@@ -1,0 +1,125 @@
+import type { AuthService } from "../service.js";
+import type { AuthStore } from "../ports.js";
+import type { OtpService } from "../otp/service.js";
+import { AuthErrorCode, fail, ok, type AuthResult } from "../errors.js";
+import { classifyIdentifier } from "../rules.js";
+
+// #383: proof issuance for the account endpoints. Before this file, the reset
+// and identifier-removal endpoints could not be reached by a mounted client at
+// all: the ERP mount issues SIGN_UP proofs only, so nothing minted the
+// FORGET_PASSWORD proof a reset redeems or the session-bound REAUTHENTICATE
+// proof a removal requires (gate 8214102955, dual 005 6557113210, 033
+// 6557160466).
+//
+// The two functions here are the missing half of that flow, and the rules they
+// hold are the ones the services behind them already assume:
+//
+// 1. The forgot-password send answers exactly as the sign-up send answers. The
+//    OTP service never looks an account up, so a registered address and an
+//    unregistered one get the same 202, the same shape and the same timing
+//    class. Nothing here adds a lookup that could break that.
+// 2. The re-auth send is authenticated and the identity and session come from
+//    the bearer. The body may only CHOOSE among the caller's own verified
+//    identifiers, so it can never be pointed at somebody else's address, and
+//    an unverified identifier is never sent to.
+// 3. Both are rate limited by the OTP service's own per-identifier and per-IP
+//    caps; this file adds no second policy that could drift from them.
+
+const FORGET_PASSWORD_PURPOSE = "FORGET_PASSWORD" as const;
+const REAUTHENTICATE_PURPOSE = "REAUTHENTICATE" as const;
+
+export interface IssuanceKeys {
+  /** Same secret the OTP service hashes identifiers with. */
+  otpSecret: string;
+}
+
+export interface SendResult {
+  challengeId: string;
+  expiresAt: string;
+  resendAvailableAt: string;
+}
+
+export interface SendInput {
+  ip: string | null;
+  userAgent: string | null;
+  requestId?: string | null;
+}
+
+export function createIssuanceService(deps: {
+  otp: OtpService;
+  auth: AuthService;
+  store: AuthStore;
+}) {
+  const { otp, auth, store } = deps;
+
+  /**
+   * A FORGET_PASSWORD code for the identifier the person typed. There is no
+   * account lookup: an identifier with no account gets the same answer as one
+   * with an account, which is what keeps this from being an enumeration
+   * oracle.
+   */
+  async function sendForgotPassword(
+    input: SendInput & { identifier: string },
+  ): Promise<AuthResult<SendResult>> {
+    const issued = await otp.issue({
+      purpose: FORGET_PASSWORD_PURPOSE,
+      identifier: input.identifier,
+      ip: input.ip,
+      userAgent: input.userAgent,
+      requestId: input.requestId ?? null,
+    });
+    if (!issued.ok) return issued;
+    return ok({
+      challengeId: issued.data.challengeId,
+      expiresAt: issued.data.expiresAt,
+      resendAvailableAt: issued.data.resendAvailableAt,
+    });
+  }
+
+  /**
+   * A REAUTHENTICATE code for the caller's own verified identifier, bound to
+   * the identity and the session the bearer proves. `identifier` only chooses
+   * among the caller's verified identifiers; anything else is the same
+   * refusal, so this cannot be used to test whether an address exists.
+   */
+  async function sendReAuth(
+    input: SendInput & { accessToken: string; identifier: string },
+  ): Promise<AuthResult<SendResult>> {
+    const caller = await auth.requireAuth(input.accessToken);
+    if (!caller.ok) return caller;
+
+    // The code goes to an identifier that must be the caller's own AND
+    // verified. One refusal covers "not yours", "not verified" and "no such
+    // identifier", so this cannot be used to test whether an address exists.
+    const classified = classifyIdentifier(input.identifier);
+    if (!classified) return fail(AuthErrorCode.VALIDATION_ERROR);
+    const found = await store.findIdentifier(classified.type, classified.valueNormalised);
+    if (
+      !found || found.identity.id !== caller.data.identityId ||
+      found.identifier.verifiedAt === null
+    ) {
+      return fail(AuthErrorCode.VALIDATION_ERROR);
+    }
+    const target = found.identifier.valueNormalised;
+
+    const issued = await otp.issue({
+      purpose: REAUTHENTICATE_PURPOSE,
+      identifier: target,
+      identityId: caller.data.identityId,
+      sessionId: caller.data.sessionId,
+      ip: input.ip,
+      userAgent: input.userAgent,
+      requestId: input.requestId ?? null,
+    });
+    if (!issued.ok) return issued;
+    return ok({
+      challengeId: issued.data.challengeId,
+      expiresAt: issued.data.expiresAt,
+      resendAvailableAt: issued.data.resendAvailableAt,
+    });
+  }
+
+  return { sendForgotPassword, sendReAuth };
+}
+
+export type IssuanceService = ReturnType<typeof createIssuanceService>;
