@@ -4,10 +4,19 @@
  * Avuny ERP API
  * OpenAPI spec version: 0.0.0
  */
-import type { ReAuth422Error } from './reAuth422Error.ts';
 
 export type ReAuth422 = {
-  error: ReAuth422Error;
+  error: 'VALIDATION_ERROR';
   messageKey: string;
   msg: string;
+} | {
+  code: 'VALIDATION_ERROR';
+  errors: ({
+  code: string;
+  message: string;
+  path: (string | number)[];
+})[];
+  message: string;
+  success: false;
+  type: 'validation';
 };

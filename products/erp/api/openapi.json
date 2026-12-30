@@ -145,27 +145,96 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "error": {
-                      "enum": [
-                        "LAST_IDENTIFIER",
-                        "VALIDATION_ERROR"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "error": {
+                          "enum": [
+                            "LAST_IDENTIFIER",
+                            "VALIDATION_ERROR"
+                          ],
+                          "type": "string"
+                        },
+                        "messageKey": {
+                          "type": "string"
+                        },
+                        "msg": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "messageKey",
+                        "msg"
                       ],
-                      "type": "string"
+                      "type": "object"
                     },
-                    "messageKey": {
-                      "type": "string"
-                    },
-                    "msg": {
-                      "type": "string"
+                    {
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "VALIDATION_ERROR"
+                          ],
+                          "type": "string"
+                        },
+                        "errors": {
+                          "items": {
+                            "properties": {
+                              "code": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              },
+                              "path": {
+                                "items": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "number"
+                                    }
+                                  ]
+                                },
+                                "type": "array"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "code",
+                              "message"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "success": {
+                          "enum": [
+                            false
+                          ],
+                          "type": "boolean"
+                        },
+                        "type": {
+                          "enum": [
+                            "validation"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "success",
+                        "type",
+                        "code",
+                        "message",
+                        "errors"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "error",
-                    "messageKey",
-                    "msg"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
@@ -612,26 +681,95 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "error": {
-                      "enum": [
-                        "VALIDATION_ERROR"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "error": {
+                          "enum": [
+                            "VALIDATION_ERROR"
+                          ],
+                          "type": "string"
+                        },
+                        "messageKey": {
+                          "type": "string"
+                        },
+                        "msg": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "messageKey",
+                        "msg"
                       ],
-                      "type": "string"
+                      "type": "object"
                     },
-                    "messageKey": {
-                      "type": "string"
-                    },
-                    "msg": {
-                      "type": "string"
+                    {
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "VALIDATION_ERROR"
+                          ],
+                          "type": "string"
+                        },
+                        "errors": {
+                          "items": {
+                            "properties": {
+                              "code": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              },
+                              "path": {
+                                "items": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "number"
+                                    }
+                                  ]
+                                },
+                                "type": "array"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "code",
+                              "message"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "success": {
+                          "enum": [
+                            false
+                          ],
+                          "type": "boolean"
+                        },
+                        "type": {
+                          "enum": [
+                            "validation"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "success",
+                        "type",
+                        "code",
+                        "message",
+                        "errors"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "error",
-                    "messageKey",
-                    "msg"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
@@ -726,7 +864,7 @@
                     "type": "string"
                   },
                   "newPassword": {
-                    "minLength": 8,
+                    "minLength": 1,
                     "type": "string"
                   },
                   "verificationToken": {
@@ -826,26 +964,95 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "error": {
-                      "enum": [
-                        "WEAK_PASSWORD"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "error": {
+                          "enum": [
+                            "WEAK_PASSWORD"
+                          ],
+                          "type": "string"
+                        },
+                        "messageKey": {
+                          "type": "string"
+                        },
+                        "msg": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "messageKey",
+                        "msg"
                       ],
-                      "type": "string"
+                      "type": "object"
                     },
-                    "messageKey": {
-                      "type": "string"
-                    },
-                    "msg": {
-                      "type": "string"
+                    {
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "VALIDATION_ERROR"
+                          ],
+                          "type": "string"
+                        },
+                        "errors": {
+                          "items": {
+                            "properties": {
+                              "code": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              },
+                              "path": {
+                                "items": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "number"
+                                    }
+                                  ]
+                                },
+                                "type": "array"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "code",
+                              "message"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "success": {
+                          "enum": [
+                            false
+                          ],
+                          "type": "boolean"
+                        },
+                        "type": {
+                          "enum": [
+                            "validation"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "success",
+                        "type",
+                        "code",
+                        "message",
+                        "errors"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "error",
-                    "messageKey",
-                    "msg"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
@@ -1008,26 +1215,95 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "error": {
-                      "enum": [
-                        "VALIDATION_ERROR"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "error": {
+                          "enum": [
+                            "VALIDATION_ERROR"
+                          ],
+                          "type": "string"
+                        },
+                        "messageKey": {
+                          "type": "string"
+                        },
+                        "msg": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "messageKey",
+                        "msg"
                       ],
-                      "type": "string"
+                      "type": "object"
                     },
-                    "messageKey": {
-                      "type": "string"
-                    },
-                    "msg": {
-                      "type": "string"
+                    {
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "VALIDATION_ERROR"
+                          ],
+                          "type": "string"
+                        },
+                        "errors": {
+                          "items": {
+                            "properties": {
+                              "code": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              },
+                              "path": {
+                                "items": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "number"
+                                    }
+                                  ]
+                                },
+                                "type": "array"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "code",
+                              "message"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "success": {
+                          "enum": [
+                            false
+                          ],
+                          "type": "boolean"
+                        },
+                        "type": {
+                          "enum": [
+                            "validation"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "success",
+                        "type",
+                        "code",
+                        "message",
+                        "errors"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "error",
-                    "messageKey",
-                    "msg"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },

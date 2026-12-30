@@ -4,10 +4,19 @@
  * Avuny ERP API
  * OpenAPI spec version: 0.0.0
  */
-import type { RemoveIdentifier422Error } from './removeIdentifier422Error.ts';
 
 export type RemoveIdentifier422 = {
-  error: RemoveIdentifier422Error;
+  error: 'LAST_IDENTIFIER' | 'VALIDATION_ERROR';
   messageKey: string;
   msg: string;
+} | {
+  code: 'VALIDATION_ERROR';
+  errors: ({
+  code: string;
+  message: string;
+  path: (string | number)[];
+})[];
+  message: string;
+  success: false;
+  type: 'validation';
 };
