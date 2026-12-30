@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import {
@@ -27,15 +28,10 @@ export {
 } from "./app.js";
 export {
   createErpDispatcher,
-  DISPATCHER_CRON,
-  DISPATCHER_INVOKE_PATH,
-  DISPATCHER_INVOKE_SECRET_HEADER,
   type ErpDispatcher,
 } from "./jobs/dispatcher-composition.js";
 export {
   parseEnv,
-  EnvValidationError,
-  APP_ENVS,
   type AppEnv,
   type ErpApiConfig,
 } from "./env.js";
@@ -72,9 +68,16 @@ const refusingPhoneSender: MessageSender = {
   },
 };
 
+interface WorkerExecutionContext {
+  waitUntil(promise: Promise<unknown>): void;
+}
+
+const requestCtxStore = new AsyncLocalStorage<WorkerExecutionContext>();
+
 export interface WorkerComposition {
   app: ErpApiApp;
   dispatcher: ErpDispatcher;
+  close: () => Promise<void>;
 }
 
 export function createWorkerApp(
@@ -131,14 +134,37 @@ export function createWorkerComposition(
       otpStore: createDrizzleOtpStore(db as never),
       signUpStore: createDrizzleSignUpStore(db as never),
       delivery: {
-        send: ({ to, code, purpose, lang }) =>
-          sender.sendOtp({
-            to,
-            type: to.includes("@") ? "email" : "phone",
-            code,
-            purpose,
-            lang,
-          }),
+        send: async ({ to, code, purpose, lang }) => {
+          try {
+            await sender.sendOtp({
+              to,
+              type: to.includes("@") ? "email" : "phone",
+              code,
+              purpose,
+              lang,
+            });
+          } catch (error) {
+            logger.error(
+              { err: error instanceof Error ? error.message : String(error), purpose },
+              "OTP delivery failed",
+            );
+            throw error;
+          }
+        },
+      },
+      scheduleAfterResponse: (task) => {
+        const ctx = requestCtxStore.getStore();
+        const run = task().catch((error) => {
+          logger.error(
+            { err: error instanceof Error ? error.message : String(error) },
+            "OTP post-response task failed",
+          );
+        });
+        if (ctx) {
+          ctx.waitUntil(run);
+        } else {
+          void run;
+        }
       },
       keys: {
         otpSecret: config.keys.otpSecret,
@@ -158,30 +184,42 @@ export function createWorkerComposition(
     invokeSecret: config.dispatcherInvokeSecret,
     logger,
   });
-  return { app, dispatcher };
+  return { app, dispatcher, close: () => pool.end() };
 }
 
-// One composition per isolate: Worker env bindings are stable for
-// the isolate's life, so the first fetch builds the app (and throws
-// on invalid env — the refusal is the startup failure) and later
-// fetches reuse it. A failed build is not cached, so a fixed secret
-// recovers without a redeploy of code.
-let cached: WorkerComposition | undefined;
-
+// Per-request composition in Cloudflare Workers: pg.Pool TCP sockets
+// belong to the request I/O context that opened them, so caching a
+// Pool across requests in workerd causes subsequent requests to hang
+// when reusing an idle socket from an earlier request.
 export default {
   async fetch(
     request: Request,
     env: Record<string, string | undefined>,
-    ctx: { waitUntil(promise: Promise<unknown>): void },
+    ctx: WorkerExecutionContext,
   ): Promise<Response> {
-    cached ??= createWorkerComposition(env);
-    // Internal dispatcher invoke (#140 decision 7): intercepted
-    // before the app so it never enters the OpenAPI surface; the
-    // composition authenticates fail-closed and only runs one pass.
-    if (new URL(request.url).pathname === DISPATCHER_INVOKE_PATH) {
-      return cached.dispatcher.invoke(request);
+    const composition = createWorkerComposition(env);
+    const pending: Promise<unknown>[] = [];
+    const trackedCtx: WorkerExecutionContext = {
+      waitUntil(promise) {
+        pending.push(promise);
+        ctx.waitUntil(promise);
+      },
+    };
+    try {
+      // Internal dispatcher invoke (#140 decision 7): intercepted
+      // before the app so it never enters the OpenAPI surface; the
+      // composition authenticates fail-closed and only runs one pass.
+      if (new URL(request.url).pathname === DISPATCHER_INVOKE_PATH) {
+        return await composition.dispatcher.invoke(request);
+      }
+      return await requestCtxStore.run(trackedCtx, () =>
+        composition.app.app.fetch(request, env, trackedCtx as never),
+      );
+    } finally {
+      ctx.waitUntil(
+        Promise.allSettled(pending).then(() => composition.close()),
+      );
     }
-    return cached.app.app.fetch(request, env, ctx as never);
   },
   // Workers Cron Trigger, minute cadence (wrangler.jsonc triggers;
   // #140 decision 7). A failed pass throws so the invocation outcome
@@ -190,7 +228,11 @@ export default {
     controller: { cron: string },
     env: Record<string, string | undefined>,
   ): Promise<void> {
-    cached ??= createWorkerComposition(env);
-    await cached.dispatcher.scheduled(controller);
+    const composition = createWorkerComposition(env);
+    try {
+      await composition.dispatcher.scheduled(controller);
+    } finally {
+      await composition.close();
+    }
   },
 };
