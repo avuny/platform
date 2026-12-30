@@ -111,3 +111,99 @@ for (const entry of matrix) {
     await expectShell(page, entry);
   });
 }
+
+// Org shell/dashboard captures (#324): the authenticated layout
+// (org sidebar from the web-ui block) only renders behind the
+// session guard, and the access token is memory-only, so the
+// capture drives the real sign-in form against intercepted
+// /api/auth/sign-in + /api/auth/me responses. In-memory labelled:
+// no request leaves for a real API and no persisted-session claim
+// is made; session proof stays with #83.
+const dashboardCopy = {
+  en: {
+    email: "Email",
+    password: "Password",
+    submit: "Sign in",
+    heading: "Dashboard",
+    nav: "Main navigation",
+  },
+  ar: {
+    email: "البريد الإلكتروني",
+    password: "كلمة المرور",
+    submit: "تسجيل الدخول",
+    heading: "لوحة التحكم",
+    nav: "التنقل الرئيسي",
+  },
+} as const;
+
+for (const entry of matrix) {
+  const { locale, theme } = entry;
+  test(`dashboard org shell ${entry.label}: heading, axe, capture`, async ({
+    page,
+  }) => {
+    await page.addInitScript(
+      ([language, mode]) => {
+        localStorage.setItem("erp-web:language", language);
+        localStorage.setItem("erp-web:theme", mode);
+      },
+      [locale, theme] as const,
+    );
+    await page.route("**/api/**", async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname === "/api/auth/sign-in") {
+        await route.fulfill({
+          contentType: "application/json",
+          body: JSON.stringify({
+            success: true,
+            data: { accessToken: "capture-only-token" },
+          }),
+        });
+        return;
+      }
+      if (url.pathname === "/api/auth/me") {
+        await route.fulfill({
+          contentType: "application/json",
+          body: JSON.stringify({
+            success: true,
+            data: {
+              identityId: "capture-identity",
+              sessionId: "capture-session",
+            },
+          }),
+        });
+        return;
+      }
+      await route.abort();
+    });
+
+    const copy = dashboardCopy[locale];
+    await page.goto("/sign-in?returnTo=%2Fdashboard");
+    await expectShell(page, entry);
+    await page.getByLabel(copy.email).fill("capture@example.com");
+    await page.getByLabel(copy.password).fill("capture-password-1");
+    await page.getByRole("button", { name: copy.submit }).click();
+
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await expectShell(page, entry);
+    await expect(
+      page.getByRole("heading", { name: copy.heading }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("navigation", { name: copy.nav }),
+    ).toBeVisible();
+    await expect(page.getByText("capture-identity")).toBeVisible();
+
+    const axe = await new AxeBuilder({ page }).analyze();
+    expect(
+      axe.violations,
+      `axe violations on /dashboard (${locale}/${theme}): ${JSON.stringify(
+        axe.violations.map((violation) => violation.id),
+      )}`,
+    ).toEqual([]);
+
+    await page.screenshot({
+      path: `captures/${captureFileName("dashboard", entry)}`,
+      fullPage: true,
+    });
+  });
+}
