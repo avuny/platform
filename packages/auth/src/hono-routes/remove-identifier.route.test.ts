@@ -134,6 +134,21 @@ describe("DELETE /auth/identifiers/{identifierId}", () => {
     );
   });
 
+  it("answers the declared 422 for an identifierId that cannot be an id", async () => {
+    // A non-UUID used to reach Postgres as a malformed uuid and surface as a
+    // 500. It is the same "missing" answer an unknown id gets, so the caller
+    // learns nothing from the difference.
+    const { app, signIn, reauthProof } = await setup();
+    const session = await signIn();
+    const res = await remove(app, "not-a-uuid", {
+      origin,
+      authorization: `Bearer ${session.accessToken}`,
+      "x-reauth-proof": await reauthProof(session.sessionId, session.identityId),
+    });
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as { error: string }).error).toBe("VALIDATION_ERROR");
+  });
+
   it("refuses a proof earned on another session", async () => {
     // The binding is the point: a proof proves the person, the session says
     // which device is acting. A proof from the other device must not work.

@@ -43,6 +43,9 @@ export interface RemoveIdentifierInput {
   requestId?: string | null;
 }
 
+/** The id column is a uuid; anything else is not a row and not an error to crash on. */
+const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export function createIdentifierService(deps: {
   store: AuthStore;
   auth: AuthService;
@@ -57,6 +60,15 @@ export function createIdentifierService(deps: {
   ): Promise<AuthResult<{ removed: true }>> {
     const caller = await auth.requireAuth(input.accessToken);
     if (!caller.ok) return caller;
+
+    // A non-UUID id cannot be a row. Left to the store it reaches Postgres as a
+    // malformed uuid (22P02) and surfaces as a 500 instead of the route's
+    // declared 422, so the shape is answered here as the same "missing"
+    // validation an unknown id gets - one answer either way, no oracle.
+    // Pinning the params schema with .uuid() would say the same thing in the
+    // contract, but it also drifts the generated OpenAPI snapshot, so the
+    // shape lives here until a codegen run can carry the contract change.
+    if (!UUID_SHAPE.test(input.identifierId)) return fail(AuthErrorCode.VALIDATION_ERROR);
 
     const at = now();
     const proof = input.reauthProof
