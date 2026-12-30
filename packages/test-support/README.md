@@ -95,6 +95,23 @@ adds no job; it proves the rule end-to-end on real diffs before
 S4 lets it gate expensive jobs. An unreadable diff classifies as
 empty and fails safe to the full expensive tier in the report.
 
+## CI affected resolution (#84 CI cure; workflow switch is Khaled T3)
+
+`resolveCiAffectedBase` cures the silent-empty affected step:
+the workflow's hard-coded `--filter='...[origin/dev]'` resolves
+0 packages on a push to dev (HEAD *is* `origin/dev`), so the
+step passed having run nothing. The helper returns the real
+base — PR: `origin/<baseRef>`; push: the event before-sha
+(missing: `HEAD^`; zero/malformed: full suite); dispatch and
+schedule: full suite — and `assertResolvedPackages` fails loud
+when a filter resolves zero packages on a non-docs diff
+(docs-only may resolve zero). `scripts/ci-affected.mjs` is the
+thin shell (`CI_AFFECTED_*` env + changed-file list in,
+`mode`/`base`/`filter`/`reason` lines out). Wiring it into
+`.github/workflows/ci.yml` is a one-line Khaled T3 edit; until
+it lands, the interim rule stands: a merge-commit green is not
+evidence of a test run.
+
 ## Books base: TAKE / FIX / ABANDON
 
 - **TAKE** — safe-DB guard (name segment + local host + strict
