@@ -107,7 +107,7 @@ cd products/erp/api
 cp .env.example .dev.vars
 ```
 
-Then edit `.dev.vars`. Required values:
+`.dev.vars` is in the repository `.gitignore`, so the file you are about to put credentials in cannot be committed by accident. Then edit `.dev.vars`. Required values:
 
 | Variable | What it is |
 | --- | --- |
@@ -171,9 +171,16 @@ therefore cannot complete today. The web UI is email-only in any case.
 
 The API package has **no server `dev` script**: its `dev` script is a
 TypeScript build watcher, and Wrangler is not a repository dependency, so
-you run Wrangler through `npx` from the API directory:
+you run Wrangler through `npx` from the API directory.
+
+**Build the API and its workspace dependencies first.** Workspace packages
+export `dist` only, and the Worker imports `@avuny/logger`,
+`@avuny/messaging` and `@avuny/jobs` from their `dist`. The database build in
+step 3 does not build those, so on a clean checkout Wrangler cannot resolve
+the imports and `wrangler dev` fails:
 
 ```bash
+pnpm --filter "@avuny/erp-api..." build
 cd products/erp/api
 npx wrangler dev --port 8787
 ```
@@ -226,9 +233,16 @@ cookie first-party.
    lands on the dashboard.
 
 **Prove the session.** The dashboard reads the live identity from
-`GET /auth/me` through the same proxy. Reload the page: if the session is
-real, the identity survives the reload; if it does not, the cookie or the
-proxy is wrong (see step 9).
+`GET /auth/me` through the same proxy, and a successful read is the proof
+that sign-up minted a session with the same key the API verifies with.
+
+**Do not use a page reload as the session test yet.** The web app keeps the
+access token in memory only (`products/erp/web/src/lib/session.ts`), nothing
+reads the refresh cookie on load, and the `/_authenticated` guard redirects
+to sign-in when no token is in memory (`src/routes/_authenticated.tsx`). So a
+hard reload currently lands on sign-in. That is a known limitation of the
+current build, not evidence that the session failed; restoring the session on
+load is separate work.
 
 ## 8. Current limitations
 
@@ -256,6 +270,7 @@ State these plainly rather than discovering them:
 | Startup refuses with a named variable | `parseEnv` failed closed. Read the variable name in the message; the four purpose secrets must each be at least 32 characters and all distinct. |
 | Sign-up returns a CORS or origin error | `ALLOWED_ORIGINS` does not include the exact origin you opened, usually `http://localhost:5173`. Exact origins only — no paths, no wildcards. |
 | No OTP email arrives | Either `MESSAGE_SENDER_MODE` is not `live` (console/capture never send), or `RESEND_API_KEY`/`EMAIL_FROM` is missing, or the sender is not verified in Resend. |
+| `npx wrangler dev` fails resolving `@avuny/logger`, `@avuny/messaging` or `@avuny/jobs` | Those packages export `dist` only and nothing built them. Run `pnpm --filter "@avuny/erp-api..." build` from the repository root, then start Wrangler again. |
 | `curl http://localhost:8787/health` fails | Wrangler is not running, is on another port, or `parseEnv` refused startup — read the Wrangler output for the variable it named. |
 | Web loads but every `/api` call 404s or hits the wrong host | The proxy target is not where the API is. Set `ERP_API_ORIGIN` to the API origin and restart `pnpm --filter @avuny/erp-web dev`. |
 
