@@ -26,16 +26,30 @@ describe("session generation boundaries", () => {
     stubStorage({
       "avuny.session-generation": String(Number.MAX_SAFE_INTEGER),
     });
-    const { beginIdentityReplacement } = await import("./session.js");
-    expect(() => beginIdentityReplacement()).toThrow();
+    const { getAccessToken, replaceSession } = await import("./session.js");
+    expect(() => replaceSession("token")).toThrow();
+    // Epoch publishes before the token installs: a failed publish
+    // installs nothing.
+    expect(getAccessToken()).toBeNull();
   });
 
-  it("publishes the new epoch before any credential request", async () => {
+  it("replaceSession publishes the new epoch and installs the token", async () => {
     const store = stubStorage({ "avuny.session-generation": "7" });
-    const { beginIdentityReplacement, getSessionGeneration } =
+    const { getAccessToken, getSessionGeneration, replaceSession } =
       await import("./session.js");
-    beginIdentityReplacement();
+    replaceSession("token-1");
     expect(store.get("avuny.session-generation")).toBe("8");
     expect(getSessionGeneration()).toBe(8);
+    expect(getAccessToken()).toBe("token-1");
+  });
+
+  it("assertGenerationPublishable probes without publishing an epoch", async () => {
+    const store = stubStorage({ "avuny.session-generation": "7" });
+    const { assertGenerationPublishable } = await import("./session.js");
+    assertGenerationPublishable();
+    // The pre-request probe must not invalidate other tabs: only
+    // a confirmed identity replacement publishes a new epoch
+    // (gate 8205178719 finding 2).
+    expect(store.get("avuny.session-generation")).toBe("7");
   });
 });

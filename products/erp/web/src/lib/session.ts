@@ -39,16 +39,6 @@ const readSharedGeneration = (): number => {
   return sessionGeneration;
 };
 
-export const beginIdentityReplacement = (): void => {
-  // Publish the new epoch BEFORE the credential request can set
-  // the shared cookie, inside the cookie-writer lock: old tabs
-  // are invalidated first, so no later write failure can leave
-  // them regarding the old epoch as current (gate 8203744196).
-  // A failed sign-in after this point leaves other tabs locally
-  // signed out — fail-closed, named tradeoff.
-  bumpGeneration();
-};
-
 export const assertGenerationPublishable = (): void => {
   // Probe before a credential request sets the shared cookie: if
   // the epoch cannot be published, identity replacement must not
@@ -112,14 +102,18 @@ export const setAccessToken = (token: string | null): void => {
   accessToken = token;
 };
 
-/** Sign-in/sign-up: a new identity replaces any previous session. */
+/**
+ * Sign-in/sign-up success: publish the new epoch and install the
+ * token. Called only after the server confirms the credential
+ * request, still inside the cookie-writer lock, so a failed
+ * sign-in never invalidates other tabs (gate 8205178719 finding
+ * 2) and a queued refresh in another tab cannot acquire the lock
+ * — and present the new cookie under the old epoch — before the
+ * epoch is published. The epoch publishes first: if the write
+ * throws, no token is installed locally either.
+ */
 export const replaceSession = (token: string): void => {
   bumpGeneration();
-  accessToken = token;
-};
-
-/** Install token after beginIdentityReplacement published epoch. */
-export const installSession = (token: string): void => {
   accessToken = token;
 };
 

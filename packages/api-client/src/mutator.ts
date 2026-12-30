@@ -8,13 +8,33 @@
 // Session integration (#50, auth/app-shell first): the host may
 // inject `refreshSession`, which calls the refresh endpoint through
 // its own storage (cookie on web, SecureStore token on mobile) and
-// resolves true only when a fresh access token is available via
-// `getAccessToken`. On a 401 the mutator refreshes once
-// (single-flight across concurrent requests) and replays the
-// original request once with the new token. The mutator never
-// navigates: when refresh fails it calls `onSessionExpired` once
-// per refresh attempt and the host owns routing to sign-in.
+// reports the outcome (see SessionRefreshOutcome). On a canonical
+// expired-session 401 the mutator refreshes once (single-flight
+// across concurrent requests) and replays the original request
+// once with the new token. Only a confirmed-invalid refresh
+// expires the session; a transient refresh failure (5xx, 403,
+// network, timeout) preserves the local session, never replays,
+// and surfaces a retryable NETWORK_ERROR instead of the original
+// 401 (gate 8205178719 finding 1). The mutator never navigates:
+// on expiry it calls `onSessionExpired` once per refresh attempt
+// and the host owns routing to sign-in.
 import { ApiError, parseApiError, parseRetryAfter } from "./errors.js";
+
+/**
+ * Outcome of one host refresh attempt:
+ * - "refreshed": a fresh access token is readable via
+ *   `getAccessToken`; the original request replays once.
+ * - "expired": the refresh credential was confirmed invalid or
+ *   revoked (canonical refresh 401); the session expires.
+ * - "transient": refresh could not complete for an infrastructure
+ *   reason (5xx, 403, network failure, timeout, malformed success
+ *   body). The local session is preserved, nothing replays, and
+ *   callers receive a retryable NETWORK_ERROR.
+ * Legacy boolean hosts keep working: true = "refreshed",
+ * false = "expired". A thrown error is treated as "transient":
+ * an exception is not proof the refresh credential is invalid.
+ */
+export type SessionRefreshOutcome = "refreshed" | "expired" | "transient";
 
 export interface FetchMutatorOptions {
   /** e.g. "/api" same-origin proxy (web) or absolute origin (mobile). */
@@ -24,11 +44,13 @@ export interface FetchMutatorOptions {
   fetchImpl?: typeof fetch;
   /**
    * Host-owned session refresh (e.g. POST /auth/refresh). Resolve
-   * true only after the new access token is readable through
-   * `getAccessToken`; resolve false or throw when the session is
-   * gone. Never called for credential-establishing endpoints.
+   * "refreshed" only after the new access token is readable
+   * through `getAccessToken`; "expired" only when the refresh
+   * credential is confirmed invalid (canonical refresh 401);
+   * "transient" for infrastructure failures. Never called for
+   * credential-establishing endpoints.
    */
-  refreshSession?: () => Promise<boolean>;
+  refreshSession?: () => Promise<boolean | SessionRefreshOutcome>;
   /**
    * Stable identity of the current host session (e.g. a generation
    * counter bumped on sign-in/sign-up/sign-out, never on refresh).
@@ -46,9 +68,10 @@ export interface FetchMutatorOptions {
    */
   requireSessionForWrites?: boolean;
   /**
-   * Called once per failed refresh attempt (not per queued
-   * request) so the host can clear session state and route to
-   * sign-in. The original 401 still throws to every caller.
+   * Called once per confirmed-expired refresh attempt (not per
+   * queued request, never for transient failures) so the host can
+   * clear session state and route to sign-in. The original 401
+   * still throws to every caller.
    */
   onSessionExpired?: () => void;
 }
@@ -121,7 +144,7 @@ export function createFetchMutator(options: FetchMutatorOptions) {
   // round-trips never present the cookie concurrently.
   let refreshInFlight: {
     generation: number | string | undefined;
-    promise: Promise<boolean>;
+    promise: Promise<SessionRefreshOutcome>;
   } | null = null;
   let refreshTail: Promise<unknown> = Promise.resolve();
 
@@ -133,23 +156,37 @@ export function createFetchMutator(options: FetchMutatorOptions) {
 
   const refreshOnce = (
     generation: number | string | undefined,
-  ): Promise<boolean> => {
+  ): Promise<SessionRefreshOutcome> => {
     if (refreshInFlight && refreshInFlight.generation === generation) {
       return refreshInFlight.promise;
     }
-    const promise = refreshTail.then(async () => {
-      // Session replaced while queued: do not present the new
-      // session's credential for the old session's request.
-      if (!generationCurrent(generation)) return false;
-      let refreshed = false;
-      try {
-        refreshed = (await options.refreshSession?.()) === true;
-      } catch {
-        refreshed = false;
-      }
-      if (!refreshed && generationCurrent(generation)) expireSession();
-      return refreshed;
-    });
+    const promise = refreshTail.then(
+      async (): Promise<SessionRefreshOutcome> => {
+        // Session replaced while queued: do not present the new
+        // session's credential for the old session's request. The
+        // old request keeps its original 401; the new session is
+        // never expired by it.
+        if (!generationCurrent(generation)) return "expired";
+        let outcome: SessionRefreshOutcome;
+        try {
+          const result = await options.refreshSession?.();
+          outcome =
+            result === true || result === "refreshed"
+              ? "refreshed"
+              : result === "transient"
+                ? "transient"
+                : "expired";
+        } catch {
+          // A thrown refresh (network, abort, lock wait) proves
+          // nothing about the credential: transient, never expiry.
+          outcome = "transient";
+        }
+        if (outcome === "expired" && generationCurrent(generation)) {
+          expireSession();
+        }
+        return outcome;
+      },
+    );
     refreshTail = promise.catch(() => undefined);
     refreshInFlight = { generation, promise };
     void promise.then(() => {
@@ -286,11 +323,19 @@ export function createFetchMutator(options: FetchMutatorOptions) {
       // round-trip. A changed generation is an account switch,
       // never a refresh (sameSession above already refused it).
       const currentToken = options.getAccessToken?.();
-      const refreshed =
+      const outcome: SessionRefreshOutcome =
         currentToken && currentToken !== attemptedToken
-          ? true
+          ? "refreshed"
           : await refreshOnce(firstAttempt.generation);
-      if (refreshed && !signal?.aborted && sameSession()) {
+      if (outcome === "transient" && sameSession()) {
+        // Refresh infrastructure failed: preserve the session and
+        // surface a retryable error, not the original 401 (which
+        // hosts read as session-expired). No replay: the request
+        // was never authorised under a fresh token.
+        await response.body?.cancel().catch(() => undefined);
+        throw new ApiError({ code: "NETWORK_ERROR" });
+      }
+      if (outcome === "refreshed" && !signal?.aborted && sameSession()) {
         // Release the 401 body before replaying on a new request.
         await response.body?.cancel().catch(() => undefined);
         // Generation may have changed during the awaited cancel:

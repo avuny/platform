@@ -54,11 +54,15 @@ describe("sign-in schema (email-only, D-AUTH-06)", () => {
 });
 
 describe("sign-in adapter (generated client behind auth-api.ts)", () => {
+  // The localStorage backing map is shared with the "other tab"
+  // in the epoch tests below: the generation counter in it is
+  // the cross-tab invalidation signal.
+  let store = new Map<string, string>();
   beforeEach(() => {
-    // Node has no Web Locks; sign-in serializes cookie writes
-    // under the refresh lock and fails closed without one, so
-    // supply a pass-through lock manager for the adapter tests.
-    const store = new Map<string, string>();
+    // Node has no Web Locks; supply a pass-through lock manager
+    // for the adapter tests (the no-Web-Locks fallback has its
+    // own describe below).
+    store = new Map<string, string>();
     vi.stubGlobal("localStorage", {
       getItem: (k: string) => store.get(k) ?? null,
       setItem: (k: string, v: string) => void store.set(k, v),
@@ -91,6 +95,47 @@ describe("sign-in adapter (generated client behind auth-api.ts)", () => {
     );
   });
 
+  it("failed sign-in does not invalidate other tabs (no epoch publish)", async () => {
+    // Gate 8205178719 finding 2: a mistyped password in this tab
+    // must not sign out a working tab. The shared epoch is the
+    // invalidation signal other tabs watch; a failed credential
+    // request must leave it (and the existing session) untouched.
+    store.set("avuny.session-generation", "1000");
+    setAccessToken("token-other-tab");
+    request.mockRejectedValue({
+      code: "INVALID_CREDENTIALS",
+      messageKey: "auth:errors.INVALID_CREDENTIALS",
+    });
+    await expect(signIn(values)).resolves.toEqual({
+      ok: false,
+      code: "auth.invalidCredentials",
+    });
+    expect(store.get("avuny.session-generation")).toBe("1000");
+    expect(getAccessToken()).toBe("token-other-tab");
+  });
+
+  it("publishes the epoch only after the server confirms success", async () => {
+    store.set("avuny.session-generation", "2000");
+    let epochDuringRequest: string | undefined;
+    request.mockImplementation(async () => {
+      epochDuringRequest = store.get("avuny.session-generation");
+      return {
+        accessToken: "token-2",
+        accessTokenExpiresAt: "2026-12-23T06:00:00Z",
+        identityId: "id-2",
+        sessionId: "session-2",
+      } as never;
+    });
+    await expect(signIn(values)).resolves.toEqual({ ok: true });
+    // Not before/during the credential request...
+    expect(epochDuringRequest).toBe("2000");
+    // ...but published by the time sign-in resolves, inside the
+    // cookie-writer lock, so a queued refresh in another tab
+    // cannot present the new cookie under the old epoch.
+    expect(store.get("avuny.session-generation")).toBe("2001");
+    expect(getAccessToken()).toBe("token-2");
+  });
+
   it("maps INVALID_CREDENTIALS to the host i18n key", async () => {
     request.mockRejectedValue({
       code: "INVALID_CREDENTIALS",
@@ -116,12 +161,30 @@ describe("sign-in adapter (generated client behind auth-api.ts)", () => {
   });
 });
 
-describe("sign-in without Web Locks (supported-floor contract)", () => {
-  it("fails closed and never runs the credential request", async () => {
+describe("sign-in without Web Locks (fallback serialization)", () => {
+  it("still signs in via the lease fallback", async () => {
+    // Gate 8205178719 finding 6: Web Locks must not be a silent
+    // browser floor. Without it, the localStorage-lease fallback
+    // serializes the cookie write and sign-in proceeds.
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    });
     vi.stubGlobal("navigator", {});
     request.mockReset();
-    await expect(signIn(values)).resolves.toMatchObject({ ok: false });
-    expect(request).not.toHaveBeenCalled();
+    request.mockResolvedValue({
+      accessToken: "token-fallback",
+      accessTokenExpiresAt: "2026-12-23T06:00:00Z",
+      identityId: "id-1",
+      sessionId: "session-1",
+    } as never);
+    await expect(signIn(values)).resolves.toEqual({ ok: true });
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(getAccessToken()).toBe("token-fallback");
+    // Lease released after the cookie write.
+    expect(store.has("avuny.session-refresh-lock")).toBe(false);
     vi.unstubAllGlobals();
   });
 });

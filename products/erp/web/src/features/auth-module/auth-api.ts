@@ -8,8 +8,8 @@ import {
 } from "../../api/index.js";
 import { withRefreshLock } from "../../lib/refresh-lock.js";
 import {
-  beginIdentityReplacement,
-  installSession,
+  assertGenerationPublishable,
+  replaceSession,
 } from "../../lib/session.js";
 import type { SignInValues } from "./sign-in-schema.js";
 
@@ -85,13 +85,20 @@ export const signIn = async (
     // the refresh cookie, and a delayed refresh response must not
     // overwrite a newer sign-in cookie (gate 8202614036).
     const response = await withRefreshLock(async () => {
-      beginIdentityReplacement();
+      // Probe only: if the epoch cannot be published after a
+      // successful sign-in, do not let the server replace the
+      // shared cookie at all. The epoch itself publishes after
+      // the server confirms success (below), so a failed sign-in
+      // never invalidates other tabs (gate 8205178719 finding 2).
+      assertGenerationPublishable();
       const result = await signInRequest({
         identifier: values.email,
         password: values.password,
       });
-      // Publish the new generation inside the cookie-writer lock,
-      // before a queued refresh in another tab can acquire it.
+      // Server confirmed success: publish the new epoch and
+      // install the token, still inside the cookie-writer lock,
+      // before a queued refresh in another tab can acquire it
+      // and present the new cookie under the old epoch.
       const resultBody = (
         "accessToken" in result ? result : result.data
       ) as { accessToken?: unknown };
@@ -99,7 +106,7 @@ export const signIn = async (
         typeof resultBody.accessToken === "string" &&
         resultBody.accessToken
       ) {
-        installSession(resultBody.accessToken);
+        replaceSession(resultBody.accessToken);
       }
       return result;
     });
@@ -216,7 +223,10 @@ export const useSignUpWithOtp = () => {
     }): Promise<SignUpResult> => {
       try {
         const response = await withRefreshLock(async () => {
-          beginIdentityReplacement();
+          // Same ordering as sign-in: probe before, publish the
+          // epoch only after the server confirms success, inside
+          // the cookie-writer lock.
+          assertGenerationPublishable();
           const result = await mutation.mutateAsync({
             data: {
               identifier: input.email,
@@ -229,7 +239,7 @@ export const useSignUpWithOtp = () => {
             typeof resultBody.accessToken === "string" &&
             resultBody.accessToken
           ) {
-            installSession(resultBody.accessToken);
+            replaceSession(resultBody.accessToken);
           }
           return result;
         });
