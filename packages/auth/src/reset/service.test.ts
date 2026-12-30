@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { hashPassword } from "../crypto/password.js";
+import { hashPassword, verifyPassword } from "../crypto/password.js";
 import { createOtpService, type OtpKeys } from "../otp/service.js";
 import { createMemoryOtpStore } from "../otp/testing.js";
 import { createAuthService } from "../service.js";
 import { createMemoryAuthStore } from "../testing.js";
+import { AuthErrorCode } from "../errors.js";
 import { createResetService, type ResetKeys } from "./service.js";
 
 // S3 criterion 1, the reset half: "reset revokes all". The transaction is
@@ -108,6 +109,45 @@ describe("reset password (S3 criterion 1, reset revokes all)", () => {
       verificationToken: token, identifier, newPassword, ip, userAgent: "test",
     });
     expect(strong.ok).toBe(true);
+  });
+
+  it("refuses a proof minted for one identifier when it is spent on another", async () => {
+    // The crossing case the reviewer found: a FORGET_PASSWORD proof is a claim
+    // about ONE identifier. If the reset redeems it for whatever identifier the
+    // request names, then a proof the attacker can mint for their own address
+    // resets any account whose address they know.
+    const { mem, reset, proofFor } = await setup();
+    const attacker = "attacker@example.com";
+    const victim = "victim@example.com";
+    const victimPassword = "victim-horse-9";
+    mem.seedIdentity({
+      identifier: { type: "email", valueNormalised: attacker, isPrimary: true, verifiedAt: new Date() },
+      passwordHash: await hashPassword("attacker-horse-9"),
+    });
+    mem.seedIdentity({
+      identifier: { type: "email", valueNormalised: victim, isPrimary: true, verifiedAt: new Date() },
+      passwordHash: await hashPassword(victimPassword),
+    });
+
+    const attackerProof = await proofFor(attacker);
+    const res = await reset.resetPassword({
+      verificationToken: attackerProof,
+      identifier: victim,
+      newPassword: "attacker-chosen-9",
+      ip,
+      userAgent: "test",
+    });
+
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.error).toBe(AuthErrorCode.VERIFICATION_TOKEN_INVALID);
+    // And nothing was written: the victim's own password still works. The hash
+    // lives on the credential, not on the identity row, so it is read through
+    // the store the same way the service reads it.
+    const found = await mem.store.findIdentifier("email", victim);
+    expect(found).not.toBeNull();
+    const victimHash = mem.passwordHashOf(found!.identity.id);
+    expect(victimHash).not.toBeNull();
+    expect(await verifyPassword(victimPassword, victimHash!)).toBe(true);
   });
 
   it("refuses a token that is not a proof at all", async () => {

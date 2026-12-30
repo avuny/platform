@@ -1,5 +1,6 @@
 import { hashPassword } from "../crypto/password.js";
-import { verifyProof } from "../crypto/otp.js";
+import { identifierBinding } from "../binding.js";
+import { verifyProof, type OtpPurpose } from "../crypto/otp.js";
 import { AuthErrorCode, fail, ok, type AuthResult } from "../errors.js";
 import { classifyIdentifier, validatePassword } from "../rules.js";
 import type { AuthStore } from "../ports.js";
@@ -21,6 +22,9 @@ import { AuthAuditEvent } from "../types.js";
 // one answer. An identifier with no account is answered the same way: the
 // proof only exists for an identifier the OTP send accepted, so a missing
 // account here is a proof that no longer matches the world, not an oracle.
+
+/** The one purpose a reset proof may carry, in one place. */
+const FORGET_PASSWORD_PURPOSE = "FORGET_PASSWORD" satisfies OtpPurpose;
 
 export interface ResetKeys {
   /** Same key the OTP service hashes destinations with. */
@@ -51,11 +55,23 @@ export function createResetService(deps: {
   async function resetPassword(input: ResetInput): Promise<AuthResult<{ revoked: number }>> {
     const at = now();
     const proof = verifyProof(keys.proofSecret, input.verificationToken, at);
-    if (!proof || proof.purpose !== "FORGET_PASSWORD") {
+    if (!proof || proof.purpose !== FORGET_PASSWORD_PURPOSE) {
       return fail(AuthErrorCode.VERIFICATION_TOKEN_INVALID);
     }
     const classified = classifyIdentifier(input.identifier);
     if (!classified) return fail(AuthErrorCode.VERIFICATION_TOKEN_INVALID);
+    // The proof is a claim about ONE identifier: the OTP service minted that
+    // challenge's binding into it. Compare the binding with the identifier the
+    // request names, or a proof minted for an address the caller controls
+    // resets any account whose address they know, and ends its sessions. The
+    // formula comes from ../binding.js, the one home for it, so this path
+    // cannot drift from sign-up and identifier removal (P0, review at a96e1032).
+    if (
+      identifierBinding(keys.otpSecret, FORGET_PASSWORD_PURPOSE, input.identifier) !==
+      proof.identifier
+    ) {
+      return fail(AuthErrorCode.VERIFICATION_TOKEN_INVALID);
+    }
 
     // D-AUTH-05: validated before the proof is redeemed, so a weak password
     // costs the caller nothing and the same proof still works afterwards.
