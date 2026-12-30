@@ -116,9 +116,23 @@ function entriesAt(source, open) {
 /** The text between the parentheses of the call whose `(` is at `open`. */
 function callArguments(source, open) {
   let depth = 0
+  let quote = null
   for (let i = open; i < source.length; i += 1) {
-    if (source[i] === "(") depth += 1
-    else if (source[i] === ")") {
+    const ch = source[i]
+    // Strings are skipped, not counted: a `)` inside a description
+    // (`"Identifier removed :)"`) would otherwise end the call early and the
+    // entry would parse as something it is not.
+    if (quote) {
+      if (ch === "\\") i += 1
+      else if (ch === quote) quote = null
+      continue
+    }
+    if (ch === '"' || ch === "'" || ch === "`") {
+      quote = ch
+      continue
+    }
+    if (ch === "(") depth += 1
+    else if (ch === ")") {
       depth -= 1
       if (depth === 0) return source.slice(open + 1, i)
     }
@@ -209,13 +223,13 @@ const HELPER = /^(jsonOk|jsonError)\s*\(/
  * and the global 500 spread has to be the last entry rather than present
  * somewhere in the file.
  */
-function checkResponses(source, sourceWithStrings = source) {
+function checkResponses(source) {
+  // The source here has comments stripped and string literals intact: the
+  // envelope rule has to see a code spelled `"VALIDATION_ERROR"`, and the
+  // structural walkers below are quote-aware, so a string cannot add a map or
+  // end a call early. Reading one source removes the offset assumption the
+  // first version of this rule made.
   const maps = createRouteResponses(source)
-  // The same maps read with string literals intact, so a code spelled
-  // `"VALIDATION_ERROR"` is visible to the envelope rule below. Positions line
-  // up because blanking a string keeps its length and its quotes.
-  const rawMaps = createRouteResponses(sourceWithStrings)
-  const raw = rawMaps.length === maps.length ? rawMaps : []
   if (maps.length > 0) {
     // A createRoute with no direct responses map is a violation of its own: the
     // file-wide fallback below is only for files that declare no route at all,
@@ -230,14 +244,14 @@ function checkResponses(source, sourceWithStrings = source) {
           },
         ]
       }
-      return checkEntries(entries, where, raw[index] ?? null)
+      return checkEntries(entries, where)
     })
   }
   const entries = firstResponsesEntries(source)
   if (!entries) {
     return [{ rule: "response-map", detail: "no responses: { ... } map found; the convention is declared per status" }]
   }
-  return checkEntries(entries, "", firstResponsesEntries(sourceWithStrings))
+  return checkEntries(entries, "")
 }
 
 /** The argument list of a declared `jsonError(...)` call, read with strings intact. */
@@ -267,22 +281,22 @@ function validationEnvelopeViolation(rawEntry, suffix) {
   const args = errorCallArguments(match[3].trim())
   if (!args || args.length < 2) return null
   if (!/\bVALIDATION_ERROR\b/.test(args[1])) return null
-  if (args.length >= 3 && args[2].trim().length > 0) return null
+  // The third argument has to be the envelope schema itself: `undefined`, a
+  // success schema, or any other non-empty value leaves the route answering a
+  // validation code with no field detail, which is the defect this guards.
+  if (args.length >= 3 && /\bapiValidationErrorSchema\b/.test(args[2])) return null
   return {
     rule: "validation-envelope",
-    detail: `status 422 declares VALIDATION_ERROR without the validation envelope; pass it as jsonError(description, codes, apiValidationErrorSchema)${suffix}`,
+    detail: `status 422 declares VALIDATION_ERROR without the validation envelope; pass apiValidationErrorSchema as jsonError's third argument${suffix}`,
   }
 }
 
 /** Every status entry of one responses map, and the global spread last. */
-function checkEntries(entries, where, withStringEntries = null) {
+function checkEntries(entries, where) {
   const suffix = where ?? ""
   const violations = []
   const trimmed = entries.map((e) => e.trim()).filter((e) => e.length > 0)
   trimmed.forEach((entry, index) => {
-    // The same entry with its string literals intact: a code spelled as a
-    // literal is as much a declared code as the AuthErrorCode member.
-    const rawEntry = withStringEntries?.[index] ?? entry
     if (entry.startsWith("...")) {
       const isLast = index === trimmed.length - 1
       if (!isLast) {
@@ -306,7 +320,7 @@ function checkEntries(entries, where, withStringEntries = null) {
     }
     const status = match[2]
     if (status === "422") {
-      const envelope = validationEnvelopeViolation(rawEntry, suffix)
+      const envelope = validationEnvelopeViolation(entry, suffix)
       if (envelope) violations.push(envelope)
     }
     if (!HELPER.test(match[3].trim())) {
@@ -649,7 +663,7 @@ export function checkRouteConventions({
         violations.push({ rule: rule.id, file, detail: rule.why })
       }
     }
-    for (const violation of checkResponses(code, withStrings)) {
+    for (const violation of checkResponses(withStrings)) {
       violations.push({ ...violation, file })
     }
   }

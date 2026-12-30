@@ -19,10 +19,10 @@ import { classifyIdentifier } from "../rules.js";
 //    OTP service never looks an account up, so a registered address and an
 //    unregistered one get the same 202, the same shape and the same timing
 //    class. This file does add one lookup - whether the identifier is verified -
-//    and it decides only whether to DELIVER, after the answer is already fixed,
-//    so it cannot make a registered address answer differently from an
-//    unregistered one (sendForgetPassword below says the same thing at the
-//    call site).
+//    and its result selects only whether to DELIVER the code or record a decoy
+//    audit: it never changes what the caller is told, so a registered address
+//    and an unregistered one still answer alike (sendForgotPassword below says
+//    the same thing at the call site).
 // 2. The re-auth send is authenticated and the identity and session come from
 //    the bearer. The body may only CHOOSE among the caller's own verified
 //    identifiers, so it can never be pointed at somebody else's address, and

@@ -223,6 +223,58 @@ describe("the guard bites", () => {
     assert.ok(rules(result).includes("validation-envelope"))
   })
 
+  it("is not fooled by a closing parenthesis inside a description", () => {
+    // callArguments used to stop at the `)` in the string, the entry parsed as
+    // null, and the missing envelope went unreported.
+    const result = checkRouteConventions({
+      files: [fixture("validation-envelope-missing.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        read(file).replace(
+          '200: jsonOk("Identifier removed", RevokeSessionsResponse)',
+          '200: jsonOk("Identifier removed :)", RevokeSessionsResponse)',
+        ),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("validation-envelope"))
+  })
+
+  it("is not fooled by a string that looks like a createRoute call", () => {
+    const result = checkRouteConventions({
+      files: [fixture("validation-envelope-missing.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        read(file).replace(
+          "export const removeIdentifierRoute = createRoute({",
+          'const note = "the shape is createRoute({}) in every route file"\nexport const removeIdentifierRoute = createRoute({',
+        ),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("validation-envelope"))
+  })
+
+  it("fails an explicit undefined in the envelope position", () => {
+    // A third argument is not the same as the envelope: `undefined` leaves the
+    // response with the domain envelope only.
+    const result = checkRouteConventions({
+      files: [fixture("validation-envelope-missing.route.ts")],
+      allowlist: [],
+      read: (file) => read(file).replace("    ]),", "    ], undefined),"),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("validation-envelope"))
+  })
+
+  it("fails a success schema in the envelope position", () => {
+    const result = checkRouteConventions({
+      files: [fixture("validation-envelope-missing.route.ts")],
+      allowlist: [],
+      read: (file) => read(file).replace("    ]),", "    ], RevokeSessionsResponse),"),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("validation-envelope"))
+  })
+
   it("passes the real 422s that carry the envelope", () => {
     // The invariant this rule protects, on the tree rather than a fixture: every
     // route that can answer VALIDATION_ERROR on a 422 passes the envelope.
