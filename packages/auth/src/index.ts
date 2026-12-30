@@ -30,12 +30,18 @@ export type { SignUpStore } from "./signup/ports.js";
 // behind a session-bound re-authentication proof.
 export {
   createResetService,
-  createIssuanceService,
   type ResetInput,
   type ResetKeys,
   type ResetService,
-  type IssuanceService,
 } from "./reset/service.js";
+// #383: proof issuance, the half the account endpoints needed to be reachable
+// from a mounted client at all.
+export {
+  createIssuanceService,
+  type IssuanceService,
+  type SendInput,
+  type SendResult,
+} from "./issuance/service.js";
 export {
   createIdentifierService,
   type IdentifierKeys,
