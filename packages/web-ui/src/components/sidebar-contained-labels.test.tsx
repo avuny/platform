@@ -19,10 +19,11 @@ afterEach(cleanup)
 
 /**
  * #371 (split from PR #362): a host layout may dock the desktop sidebar
- * inside its own positioned ancestor (`contained`) so the panel cannot
- * cover host chrome above the layout, and the sidebar's accessible
- * names follow the app-provided UiLabels instead of hardcoded English.
- * Both are opt-in: defaults keep the previous rendering.
+ * inside the SidebarProvider wrapper (`contained`) so the panel cannot
+ * cover host chrome above the provider, and the sidebar's accessible
+ * names follow the app-provided UiLabels. The wrapper establishes the
+ * positioning context itself, and sidebar labels have no English
+ * fallback: the provider type requires all three together.
  */
 describe("sidebar contained mode and labels (#371)", () => {
   it("docks the desktop panel in-flow when contained", () => {
@@ -33,6 +34,10 @@ describe("sidebar contained mode and labels (#371)", () => {
         </Sidebar>
       </SidebarProvider>
     )
+    const wrapper = container.querySelector('[data-slot="sidebar-wrapper"]')
+    // The wrapper is the containing block: without `relative` the
+    // absolute panel would anchor to a distant ancestor.
+    expect(wrapper?.className).toContain("relative")
     const panel = container.querySelector('[data-slot="sidebar-container"]')
     expect(panel?.className).toContain("absolute")
     expect(panel?.className).toContain("h-full")
@@ -56,7 +61,7 @@ describe("sidebar contained mode and labels (#371)", () => {
 
   it("names the trigger and rail from UiLabels when provided", () => {
     render(
-      <UiLabelsProvider toggleSidebarLabel="تبديل الشريط الجانبي">
+      <UiLabelsProvider sidebarTitle="الشريط الجانبي" sidebarDescription="يعرض الشريط الجانبي للجوال." toggleSidebarLabel="تبديل الشريط الجانبي">
         <SidebarProvider>
           <SidebarTrigger />
           <SidebarRail />
@@ -69,12 +74,12 @@ describe("sidebar contained mode and labels (#371)", () => {
     expect(screen.queryByRole("button", { name: "Toggle Sidebar" })).toBeNull()
   })
 
-  it("keeps the English toggle name without a provider", () => {
+  it("never falls back to English sidebar names without labels", () => {
     render(
       <SidebarProvider>
         <SidebarTrigger />
       </SidebarProvider>
     )
-    expect(screen.getByRole("button", { name: "Toggle Sidebar" })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Toggle Sidebar" })).toBeNull()
   })
 })

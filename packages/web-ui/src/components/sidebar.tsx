@@ -137,7 +137,7 @@ function SidebarProvider({
           } as React.CSSProperties
         }
         className={cn(
-          "group/sidebar-wrapper flex min-h-svh w-full has-data-[variant=inset]:bg-sidebar",
+          "group/sidebar-wrapper relative flex min-h-svh w-full has-data-[variant=inset]:bg-sidebar",
           className
         )}
         {...props}
@@ -162,11 +162,13 @@ function Sidebar({
   variant?: "sidebar" | "floating" | "inset"
   collapsible?: "offcanvas" | "icon" | "none"
   /**
-   * Dock the desktop panel inside the nearest positioned ancestor
-   * (the host layout) instead of the viewport, so it cannot cover
-   * host chrome above the layout. The in-flow gap still reserves
-   * the panel width, so panel and gap stay aligned. Mobile drawer
-   * behaviour is unchanged.
+   * Dock the desktop panel inside the `SidebarProvider` wrapper
+   * instead of the viewport, so it cannot cover host chrome rendered
+   * outside (above) the provider. The wrapper establishes the
+   * positioning context (`relative`), so the absolute panel anchors
+   * to the provider/host layout itself, never a distant ancestor.
+   * The in-flow gap still reserves the panel width, so panel and gap
+   * stay aligned. Mobile drawer behaviour is unchanged.
    */
   contained?: boolean
 }) {
