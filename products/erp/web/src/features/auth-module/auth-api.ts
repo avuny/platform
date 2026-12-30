@@ -11,9 +11,10 @@ import {
   withRefreshLock,
 } from "../../lib/refresh-lock.js";
 import {
-  assertGenerationPublishable,
+  beginIdentityReplacement,
+  endIdentityReplacement,
+  expireLocalSession,
   replaceSession,
-  setAccessToken,
 } from "../../lib/session.js";
 import type { SignInValues } from "./sign-in-schema.js";
 
@@ -114,20 +115,74 @@ const hostFieldKey = (field: keyof SignInValues): string =>
 const installSessionOrCompensate = async (token: string): Promise<void> => {
   try {
     replaceSession(token);
+    endIdentityReplacement();
+    return;
   } catch (error) {
+    // One retry: a transient write failure must not cost the
+    // sign-in the server already confirmed.
     try {
-      await fetch("/api/auth/sign-out", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "x-requested-with": "XMLHttpRequest" },
-      });
+      replaceSession(token);
+      endIdentityReplacement();
+      return;
     } catch {
-      // Compensation is best-effort; the invalidation below and
-      // the surfaced error are what remain.
+      // Fall through to compensation.
     }
-    setAccessToken(null);
+    // Revoke the replacement session, verifying the response:
+    // an attempted sign-out is not proof of revocation
+    // (advisory gate 8219274385 finding 1). Bounded retries
+    // inside the cookie-writer lock.
+    let compensated = false;
+    for (let attempt = 0; attempt < 3 && !compensated; attempt += 1) {
+      try {
+        const response = await fetch("/api/auth/sign-out", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "x-requested-with": "XMLHttpRequest" },
+        });
+        compensated = response.ok;
+      } catch {
+        compensated = false;
+      }
+    }
+    const published = expireLocalSession();
+    if (compensated || published) {
+      // Replacement credential revoked, or an invalidation
+      // epoch published: other tabs are safe, clear the marker.
+      endIdentityReplacement();
+    }
+    // Otherwise leave the pending marker: other tabs stay
+    // fail-closed for refresh until it expires, instead of
+    // refreshing with the replacement cookie under the old
+    // epoch. Residual after expiry is named in the PR body.
     throw error;
   }
+};
+
+/**
+ * Run a credential request under the pending marker: begin
+ * before the server can replace the shared cookie, clear on
+ * credential failure (failed sign-in invalidates nobody), and
+ * let install/compensation decide clearing on success.
+ */
+const runCredentialRequest = async <T>(
+  request: () => Promise<T>,
+  extractToken: (result: T) => unknown,
+): Promise<T> => {
+  beginIdentityReplacement();
+  let result: T;
+  try {
+    result = await request();
+  } catch (error) {
+    endIdentityReplacement();
+    throw error;
+  }
+  const token = extractToken(result);
+  if (typeof token === "string" && token) {
+    await installSessionOrCompensate(token);
+  } else {
+    endIdentityReplacement();
+  }
+  return result;
 };
 
 export const signIn = async (
@@ -143,25 +198,19 @@ export const signIn = async (
       // shared cookie at all. The epoch itself publishes after
       // the server confirms success (below), so a failed sign-in
       // never invalidates other tabs (gate 8205178719 finding 2).
-      assertGenerationPublishable();
-      const result = await signInRequest({
-        identifier: values.email,
-        password: values.password,
-      });
-      // Server confirmed success: publish the new epoch and
-      // install the token, still inside the cookie-writer lock,
-      // before a queued refresh in another tab can acquire it
-      // and present the new cookie under the old epoch.
-      const resultBody = (
-        "accessToken" in result ? result : result.data
-      ) as { accessToken?: unknown };
-      if (
-        typeof resultBody.accessToken === "string" &&
-        resultBody.accessToken
-      ) {
-        await installSessionOrCompensate(resultBody.accessToken);
-      }
-      return result;
+      return runCredentialRequest(
+        () =>
+          signInRequest({
+            identifier: values.email,
+            password: values.password,
+          }),
+        (result) =>
+          (
+            ("accessToken" in result ? result : result.data) as {
+              accessToken?: unknown;
+            }
+          ).accessToken,
+      );
     }, undefined, { waitTimeoutMs: AUTH_LOCK_WAIT_TIMEOUT_MS });
     // The fetch mutator returns the unwrapped body; the generated
     // type wraps it as { data, status }. Accept the mutator shape
@@ -285,22 +334,18 @@ export const useSignUpWithOtp = () => {
           // Same ordering as sign-in: probe before, publish the
           // epoch only after the server confirms success, inside
           // the cookie-writer lock.
-          assertGenerationPublishable();
-          const result = await mutation.mutateAsync({
-            data: {
-              identifier: input.email,
-              password: input.password,
-              verificationToken: input.verificationToken,
-            },
-          });
-          const resultBody = unwrapBody<{ accessToken?: unknown }>(result);
-          if (
-            typeof resultBody.accessToken === "string" &&
-            resultBody.accessToken
-          ) {
-            await installSessionOrCompensate(resultBody.accessToken);
-          }
-          return result;
+          return runCredentialRequest(
+            () =>
+              mutation.mutateAsync({
+                data: {
+                  identifier: input.email,
+                  password: input.password,
+                  verificationToken: input.verificationToken,
+                },
+              }),
+            (result) =>
+              unwrapBody<{ accessToken?: unknown }>(result).accessToken,
+          );
         }, undefined, { waitTimeoutMs: AUTH_LOCK_WAIT_TIMEOUT_MS });
         const body = unwrapBody<{
           accessToken?: unknown;

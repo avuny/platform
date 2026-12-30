@@ -202,6 +202,49 @@ describe("sign-in adapter (generated client behind auth-api.ts)", () => {
     vi.unstubAllGlobals();
   });
 
+  it("compensation undelivered: pending marker stays, other tabs fail closed", async () => {
+    // Advisory gate 8219274385 finding 1: epoch write fails and
+    // every compensating sign-out is rejected/non-2xx. The
+    // pending marker written before the credential request must
+    // remain, so other tabs cannot refresh under the old epoch.
+    store.set("avuny.session-generation", "2600");
+    let failGenerationWrite = false;
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        if (failGenerationWrite && k === "avuny.session-generation") {
+          throw new Error("quota");
+        }
+        store.set(k, v);
+      },
+      removeItem: (k: string) => void store.delete(k),
+    });
+    const fetchImpl = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue(new Response("no", { status: 500 }));
+    vi.stubGlobal("fetch", fetchImpl);
+    request.mockImplementation(async () => {
+      failGenerationWrite = true;
+      return {
+        accessToken: "token-bob",
+        accessTokenExpiresAt: "2026-12-23T06:00:00Z",
+        identityId: "id-bob",
+        sessionId: "session-bob",
+      } as never;
+    });
+    const result = await signIn(values);
+    expect(result.ok).toBe(false);
+    expect(getAccessToken()).toBeNull();
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    expect(store.get("avuny.session-generation")).toBe("2600");
+    expect(
+      store.get("avuny.session-replacement-pending"),
+    ).toBeDefined();
+    store.delete("avuny.session-replacement-pending");
+    vi.unstubAllGlobals();
+  });
+
   it("sign-up publishes the epoch only after server success", async () => {
     // Direct sign-up ordering regression (gate 8210527481
     // not-verified list): same probe-before / publish-after

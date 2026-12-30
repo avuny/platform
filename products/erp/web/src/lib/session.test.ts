@@ -74,6 +74,29 @@ describe("session generation boundaries", () => {
     expect(getAccessToken()).toBe("token-bob");
   });
 
+  it("pending replacement marker tags snapshot unrefreshable and blocks refresh install", async () => {
+    const store = stubStorage({ "avuny.session-generation": "7" });
+    const {
+      beginIdentityReplacement,
+      endIdentityReplacement,
+      getSessionSnapshot,
+      installRefreshedToken,
+      replaceSession,
+    } = await import("./session.js");
+    replaceSession("token-alice");
+    beginIdentityReplacement();
+    const snapshot = getSessionSnapshot();
+    expect(snapshot.token).toBe("token-alice");
+    expect(String(snapshot.generation)).toMatch(/^pending-/);
+    expect(installRefreshedToken("token-bob", 8)).toBe(false);
+    endIdentityReplacement();
+    expect(getSessionSnapshot()).toEqual({
+      token: "token-alice",
+      generation: 8,
+    });
+    expect(store.get("avuny.session-replacement-pending")).toBeUndefined();
+  });
+
   it("assertGenerationPublishable probes without publishing an epoch", async () => {
     const store = stubStorage({ "avuny.session-generation": "7" });
     const { assertGenerationPublishable } = await import("./session.js");

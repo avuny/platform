@@ -27,6 +27,54 @@ let invalidatedGeneration: number | null = null;
 // new account's cookie and replay under it (gate 8202890242).
 // Only the counter is stored, never the token.
 const GENERATION_KEY = "avuny.session-generation";
+// Identity-replacement pending marker (advisory gate 8219274385
+// finding 1): written BEFORE a credential request replaces the
+// shared cookie, so other tabs fail closed for refresh even if
+// the post-success epoch write and the compensating sign-out
+// both fail. Value is an expiry timestamp: a marker abandoned
+// by a crashed tab stops blocking after the TTL instead of
+// wedging every tab's refresh forever.
+const PENDING_KEY = "avuny.session-replacement-pending";
+export const REPLACEMENT_PENDING_TTL_MS = 5 * 60_000;
+
+const readPendingExpiry = (): number | null => {
+  try {
+    const raw = globalThis.localStorage?.getItem(PENDING_KEY);
+    if (raw === null || raw === undefined) return null;
+    const expiry = Number(raw);
+    return Number.isSafeInteger(expiry) && expiry > Date.now()
+      ? expiry
+      : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Mark an identity replacement as in flight. Throws before any
+ * credential request if the marker cannot be published: a
+ * replacement that cannot fail other tabs closed must not
+ * replace the shared cookie at all.
+ */
+export const beginIdentityReplacement = (): void => {
+  assertGenerationPublishable();
+  const storage = globalThis.localStorage;
+  if (!storage) throw new Error("session generation unavailable");
+  const expiry = String(Date.now() + REPLACEMENT_PENDING_TTL_MS);
+  storage.setItem(PENDING_KEY, expiry);
+  if (storage.getItem(PENDING_KEY) !== expiry) {
+    throw new Error("session generation unavailable");
+  }
+};
+
+/** Clear the pending marker (best-effort; TTL bounds failure). */
+export const endIdentityReplacement = (): void => {
+  try {
+    globalThis.localStorage?.removeItem(PENDING_KEY);
+  } catch {
+    // Expiry bounds a marker that cannot be removed.
+  }
+};
 let sessionGeneration = 0;
 
 let storageUnavailable = false;
@@ -106,17 +154,31 @@ if (typeof window !== "undefined") {
   });
 }
 
+/**
+ * Clear the local session and publish an invalidation epoch.
+ * Returns whether the epoch actually published — callers
+ * deciding cross-tab safety must not infer publication from
+ * the in-memory counter, which advances even when the shared
+ * write throws.
+ */
+export const expireLocalSession = (): boolean => {
+  let published = true;
+  try {
+    bumpGeneration();
+  } catch {
+    published = false;
+  }
+  accessToken = null;
+  tokenGeneration = null;
+  invalidatedGeneration = null;
+  return published;
+};
+
 export const setAccessToken = (token: string | null): void => {
   if (token === null) {
-    try {
-      bumpGeneration();
-    } catch {
-      // Clearing locally must never fail; generation reads fail
-      // closed via storageUnavailable.
-    }
-    accessToken = null;
-    tokenGeneration = null;
-    invalidatedGeneration = null;
+    // Clearing locally must never fail; generation reads fail
+    // closed via storageUnavailable.
+    expireLocalSession();
     return;
   }
   // Bind to the generation current at install. Refresh installs
@@ -141,7 +203,11 @@ export const installRefreshedToken = (
   expectedGeneration: number | string,
 ): boolean => {
   const generation = readSharedGeneration();
-  if (storageUnavailable || generation !== expectedGeneration) {
+  if (
+    storageUnavailable ||
+    generation !== expectedGeneration ||
+    readPendingExpiry() !== null
+  ) {
     return false;
   }
   accessToken = token;
@@ -218,6 +284,15 @@ export const getSessionSnapshot = (): SessionSnapshot => {
     invalidatedGeneration !== generation
   ) {
     return { token: null, generation: invalidatedGeneration };
+  }
+  // Replacement in flight (or compensation undelivered): keep
+  // the token for already-authorised reads, but tag the
+  // snapshot with a generation that can never match, so a 401
+  // neither refreshes with the replacement cookie nor expires
+  // the session. Fail closed until the marker clears/expires.
+  const pendingExpiry = readPendingExpiry();
+  if (pendingExpiry !== null) {
+    return { token: accessToken, generation: `pending-${pendingExpiry}` };
   }
   return { token: accessToken, generation };
 };
