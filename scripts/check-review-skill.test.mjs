@@ -634,3 +634,41 @@ test("weakening inside a Markdown link title stays inert and green", () => {
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /check-review-skill OK/);
 });
+
+// Gate 8205015085 (head 53b1436, router 006): two P1 false-greens
+// and one P2 false-red in Markdown normalisation (probes exit 0 /
+// 0 / 1 pre-fix). Image alt text is accessibility text, not
+// visible instruction prose, so a clause only in alt text (inline,
+// reference, or nested inside a link label) must go red; a title
+// behind a destination with nested balanced parentheses is still
+// metadata and must go red naming the gate group. Positive
+// controls: the clause as the visible label of that same nested-
+// destination link stays green, and backslash-escaped punctuation
+// in visible wording (link label or plain prose) renders as the
+// punctuation, so Codex\/GPT still counts.
+for (const [name, wrap] of [
+  ["image alt text", (c) => "![" + c + "](https://example.invalid/image.png)"],
+  ["reference image alt text", (c) => "![" + c + "][gate]\n\n[gate]: https://example.invalid/image.png\n"],
+  ["image alt text nested in a link label", (c) => "[![" + c + "](https://example.invalid/image.png)](https://example.invalid)"],
+  ["title behind a nested-parentheses destination", (c) => '[Gate wording omitted](https://example.invalid/a(b(c)) "' + c + '")'],
+]) {
+  test(`gate clause only in Markdown ${name} fails, naming the gate`, () => {
+    const clause = "No PR merges before a Codex/GPT review comment at the exact head";
+    const r = run(mutated(clause, wrap(clause)));
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /missing binding clause \[binding exact-head Codex\/GPT gate\]/);
+  });
+}
+
+for (const [name, wrap] of [
+  ["visible label of a nested-parentheses-destination link", (c) => "[" + c + '](https://example.invalid/a(b(c)) "notes")'],
+  ["visible link label with escaped punctuation", () => "[No PR merges before a Codex\\/GPT review comment at the exact head](https://example.invalid)"],
+  ["visible prose with escaped punctuation", () => "No PR merges before a Codex\\/GPT review comment at the exact head"],
+]) {
+  test(`gate clause as ${name} still counts`, () => {
+    const clause = "No PR merges before a Codex/GPT review comment at the exact head";
+    const r = run(mutated(clause, wrap(clause)));
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /check-review-skill OK/);
+  });
+}

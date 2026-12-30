@@ -285,48 +285,138 @@ const stripInlineAndHtmlCode = (joined) => {
   // each tag with its attributes — quoted attribute values may
   // contain ">" — and keep the text between tags. An escaped \<
   // renders literally and stays.
-  return stripped.replace(
+  stripped = stripped.replace(
     /<\/?[a-zA-Z][a-zA-Z0-9-]*(?:\s+(?:[^>"']|"[^"]*"|'[^']*')*)?\s*\/?>/g,
     (tag, offset, whole) => (isEscaped(whole, offset) ? tag : " "),
   );
+  // Backslash-escaped ASCII punctuation renders as the punctuation
+  // itself (gate 8205015085, head 53b1436): visible wording written
+  // Codex\/GPT is the same clause, so decode escapes last — after
+  // every inert form above has been stripped, so decoding cannot
+  // resurrect a hidden clause, it only renders visible text.
+  return stripped.replace(/\\([!"#$%&'()*+,\-.\/:;<=>?@\[\\\]^_`{|}~])/g, "$1");
 };
 // Markdown link destinations and titles are metadata, not visible
 // instruction text (gate 8204734653, head 7f37f9ce): a clause
 // hidden in [label](url "clause"), an image title, or a reference
 // definition's title renders only as the label, so it must not
 // satisfy a pattern — the same class as the HTML-attribute cure
-// above. Keep only the rendered label / alt text: inline links
-// and images (angle-bracket or bare destination, title in double
-// quotes, single quotes, or parentheses), reference links, and
-// reference definitions (footnote definitions excluded — their
-// text renders). Iterated so a nested image inside a link label
-// is unwrapped before the outer link. An escaped \[ renders
+// above. Keep only the rendered label: inline links (angle-
+// bracket or bare destination, title in double quotes, single
+// quotes, or parentheses), reference links, and reference
+// definitions (footnote definitions excluded — their text
+// renders). An image renders as an image, not as its alt text
+// (gate 8205015085, head 53b1436), so the whole image token —
+// inline or reference, alt and title alike — is stripped. A bare
+// destination may carry balanced parentheses nested to any depth
+// (same gate), so inline forms are scanned with a depth counter
+// rather than a one-group regex; a title behind a nested-
+// parentheses destination is still metadata. Labels are scanned
+// recursively so a nested image inside a link label is stripped
+// before the outer label counts. An escaped \[ or \! renders
 // literally and stays.
 const stripMarkdownLinkMetadata = (input) => {
   const title = String.raw`(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\))`;
-  let out = input.replace(
+  const text = input.replace(
     new RegExp(
       String.raw`^ {0,3}\[(?!\^)[^\]]+\]:[ \t]*(?:<[^>\n]*>|\S+)?(?:[ \t]+${title})?[ \t]*(?:\n[ \t]+${title}[ \t]*)?$`,
       "gm",
     ),
     " ",
   );
-  for (;;) {
-    const next = out
-      .replace(
-        new RegExp(
-          String.raw`!?\[((?:[^\[\]\\]|\\.)*)\]\((?:<[^>]*>|[^()\s]+(?:\([^()]*\))?)?(?:\s+${title})?\s*\)`,
-          "g",
-        ),
-        (match, label, offset, whole) => (isEscaped(whole, offset) ? match : label),
-      )
-      .replace(
-        /!?\[((?:[^\[\]\\]|\\.)*)\]\[[^\]]*\]/g,
-        (match, label, offset, whole) => (isEscaped(whole, offset) ? match : label),
-      );
-    if (next === out) return out;
-    out = next;
+  // Index just past the bracket matching text[start] === "[",
+  // honouring escapes and nested brackets; -1 if unmatched.
+  const closeBracket = (start) => {
+    let depth = 0;
+    for (let i = start; i < text.length; i += 1) {
+      if (text[i] === "\\") i += 1;
+      else if (text[i] === "[") depth += 1;
+      else if (text[i] === "]") {
+        depth -= 1;
+        if (depth === 0) return i + 1;
+      }
+    }
+    return -1;
+  };
+  // Index just past an inline "(destination \"title\")" starting at
+  // text[start] === "("; -1 if it is not a valid inline tail.
+  const closeInline = (start) => {
+    let i = start + 1;
+    const skipWs = () => {
+      while (i < text.length && /\s/.test(text[i])) i += 1;
+    };
+    skipWs();
+    if (text[i] === "<") {
+      i += 1;
+      while (i < text.length && text[i] !== ">" && text[i] !== "\n") {
+        if (text[i] === "\\") i += 1;
+        i += 1;
+      }
+      if (text[i] !== ">") return -1;
+      i += 1;
+    } else {
+      // Bare destination: no unescaped whitespace, parentheses
+      // balanced to any depth; an unmatched ")" ends it.
+      let depth = 0;
+      while (i < text.length && !/\s/.test(text[i])) {
+        const ch = text[i];
+        if (ch === "\\") i += 1;
+        else if (ch === "(") depth += 1;
+        else if (ch === ")") {
+          if (depth === 0) break;
+          depth -= 1;
+        }
+        i += 1;
+      }
+      if (depth !== 0) return -1;
+    }
+    skipWs();
+    const opener = text[i];
+    if (opener === '"' || opener === "'" || opener === "(") {
+      const closer = opener === "(" ? ")" : opener;
+      i += 1;
+      while (i < text.length && text[i] !== closer) {
+        if (text[i] === "\\") i += 1;
+        else if (opener === "(" && text[i] === "(") return -1;
+        i += 1;
+      }
+      if (text[i] !== closer) return -1;
+      i += 1;
+      skipWs();
+    }
+    return text[i] === ")" ? i + 1 : -1;
+  };
+  let out = "";
+  for (let i = 0; i < text.length; ) {
+    const image =
+      text[i] === "!" && text[i + 1] === "[" && !isEscaped(text, i);
+    const link = text[i] === "[" && !isEscaped(text, i);
+    if (!image && !link) {
+      out += text[i];
+      i += 1;
+      continue;
+    }
+    const labelStart = i + (image ? 2 : 1);
+    const labelEnd = closeBracket(labelStart - 1);
+    let end = -1;
+    if (labelEnd !== -1) {
+      if (text[labelEnd] === "(") end = closeInline(labelEnd);
+      else if (text[labelEnd] === "[") end = closeBracket(labelEnd);
+    }
+    if (end === -1) {
+      out += text[i];
+      i += 1;
+      continue;
+    }
+    // Image alt text is accessibility/fallback text, not visible
+    // instruction prose: strip the token. A link keeps its label,
+    // scanned again for nested images/links inside it.
+    out += image
+      ? " "
+      : stripMarkdownLinkMetadata(text.slice(labelStart, labelEnd - 1));
+    i = end;
   }
+  return out;
 };
 const text = stripInert(readFileSync(file, "utf8")).replace(/\s+/g, " ");
 
