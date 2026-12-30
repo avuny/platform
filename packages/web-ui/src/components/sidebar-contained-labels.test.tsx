@@ -1,21 +1,27 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 
 import { Sidebar, SidebarProvider, SidebarRail, SidebarTrigger } from "./sidebar.js"
 import { UiLabelsProvider } from "@avuny/web-ui/providers/ui-labels-provider"
 
+let mobileViewport = false
+
 beforeAll(() => {
   // jsdom has no matchMedia, which the sidebar provider reads.
   vi.stubGlobal("matchMedia", (query: string) => ({
-    matches: false,
+    matches: mobileViewport,
     media: query,
     addEventListener: () => undefined,
     removeEventListener: () => undefined,
   }))
 })
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  mobileViewport = false
+  window.innerWidth = 1024
+})
 
 /**
  * #371 (split from PR #362): a host layout may dock the desktop sidebar
@@ -81,5 +87,71 @@ describe("sidebar contained mode and labels (#371)", () => {
       </SidebarProvider>
     )
     expect(screen.queryByRole("button", { name: "Toggle Sidebar" })).toBeNull()
+  })
+
+  it("hides the collapsed contained panel outside the host, rail stays visible", () => {
+    const { container } = render(
+      <div style={{ marginLeft: 200 }}>
+        <UiLabelsProvider sidebarTitle="الشريط الجانبي" sidebarDescription="يعرض الشريط الجانبي للجوال." toggleSidebarLabel="تبديل الشريط الجانبي">
+          <SidebarProvider defaultOpen={false}>
+            <Sidebar contained>
+              <SidebarRail />
+            </Sidebar>
+          </SidebarProvider>
+        </UiLabelsProvider>
+      </div>
+    )
+    const panel = container.querySelector('[data-slot="sidebar-container"]')
+    // Offcanvas + contained: invisible, so no part shows in an offset
+    // host with visible overflow; the rail opts back into visible.
+    expect(panel?.className).toContain(
+      "group-data-[collapsible=offcanvas]:invisible"
+    )
+    const rail = container.querySelector('[data-slot="sidebar-rail"]')
+    expect(rail?.className).toContain("visible")
+    expect(
+      screen.getByRole("button", { name: "تبديل الشريط الجانبي" })
+    ).toBeTruthy()
+  })
+
+  it("names the mobile Sheet dialog from UiLabels when opened", () => {
+    mobileViewport = true
+    window.innerWidth = 375
+    render(
+      <UiLabelsProvider sidebarTitle="الشريط الجانبي" sidebarDescription="يعرض الشريط الجانبي للجوال." toggleSidebarLabel="تبديل الشريط الجانبي">
+        <SidebarProvider>
+          <Sidebar>
+            <div>nav</div>
+          </Sidebar>
+          <SidebarTrigger />
+        </SidebarProvider>
+      </UiLabelsProvider>
+    )
+    fireEvent.click(
+      screen.getByRole("button", { name: "تبديل الشريط الجانبي" })
+    )
+    const dialog = screen.getByRole("dialog", { name: "الشريط الجانبي" })
+    expect(dialog.getAttribute("aria-describedby")).toBeTruthy()
+    expect(screen.getByText("يعرض الشريط الجانبي للجوال.")).toBeTruthy()
+  })
+
+  it("never falls back to English mobile Sheet names without labels", () => {
+    mobileViewport = true
+    window.innerWidth = 375
+    const { container } = render(
+      <SidebarProvider>
+        <Sidebar>
+          <div>nav</div>
+        </Sidebar>
+        <SidebarTrigger />
+      </SidebarProvider>
+    )
+    const trigger = container.querySelector('[data-slot="sidebar-trigger"]')
+    expect(trigger).toBeTruthy()
+    fireEvent.click(trigger as HTMLElement)
+    expect(screen.queryByRole("dialog", { name: "Sidebar" })).toBeNull()
+    expect(
+      screen.queryByText("Displays the mobile sidebar.")
+    ).toBeNull()
   })
 })

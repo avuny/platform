@@ -77,6 +77,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "../components/tooltip"
+import { UiLabelsProvider } from "../providers/ui-labels-provider"
 import { useBoardCopy } from "../../.storybook/locale"
 
 const meta: Meta = { title: "Primitives/Overlays" }
@@ -214,6 +215,15 @@ export const SidebarShell: Story = {
   render: () => {
     const t = useBoardCopy()
     return (
+      <UiLabelsProvider
+        closeLabel={t("Close", "إغلاق")}
+        sidebarTitle={t("Sidebar", "الشريط الجانبي")}
+        sidebarDescription={t(
+          "Displays the mobile sidebar.",
+          "يعرض الشريط الجانبي للجوال."
+        )}
+        toggleSidebarLabel={t("Toggle Sidebar", "تبديل الشريط الجانبي")}
+      >
       <SidebarProvider>
         <Sidebar>
           <SidebarContent>
@@ -237,6 +247,7 @@ export const SidebarShell: Story = {
           <p className="text-sm">{t("Content area", "منطقة المحتوى")}</p>
         </SidebarInset>
       </SidebarProvider>
+      </UiLabelsProvider>
     )
   },
 }
