@@ -108,7 +108,10 @@ describe("sidebar contained mode and labels (#371)", () => {
       "group-data-[collapsible=offcanvas]:invisible"
     )
     const rail = container.querySelector('[data-slot="sidebar-rail"]')
-    expect(rail?.className).toContain("visible")
+    // Exact class token: a substring check would also pass for
+    // "invisible" (gate 8217596935 finding 2).
+    expect(rail?.classList.contains("visible")).toBe(true)
+    expect(rail?.classList.contains("invisible")).toBe(false)
     expect(
       screen.getByRole("button", { name: "تبديل الشريط الجانبي" })
     ).toBeTruthy()
