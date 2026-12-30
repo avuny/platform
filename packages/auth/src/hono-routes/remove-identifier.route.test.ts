@@ -7,6 +7,7 @@ import { createResetService } from "../reset/service.js";
 import { createAuthService } from "../service.js";
 import { createMemoryAuthStore } from "../testing.js";
 import { createAccountRoutes } from "../hono.js";
+import { createIssuanceService } from "../issuance/service.js";
 
 // The HTTP surface of DELETE /auth/identifiers/{identifierId}: the two
 // credentials it needs (a bearer token for who is calling, a re-authentication
@@ -59,7 +60,10 @@ async function setup(withSecondary = true) {
     },
   };
   const identifiers = createIdentifierService({ store: countingStore, auth, keys, now });
-  const app = createAccountRoutes(reset, identifiers, { allowedOrigins: [origin] });
+  const issuance = createIssuanceService({ otp, auth, store: mem.store });
+  const app = createAccountRoutes(reset, identifiers, issuance, auth, {
+    allowedOrigins: [origin],
+  });
 
   async function signIn(platform: "web" | "mobile" = "web") {
     const result = await auth.signIn({

@@ -7,6 +7,7 @@ import { createResetService, type ResetKeys } from "../reset/service.js";
 import { createAuthService } from "../service.js";
 import { createMemoryAuthStore } from "../testing.js";
 import { createAccountRoutes } from "../hono.js";
+import { createIssuanceService } from "../issuance/service.js";
 
 // The HTTP surface of POST /auth/password/reset: what a client actually sees,
 // through the real handler and the real services. The service cases prove the
@@ -51,7 +52,10 @@ async function setup() {
   const auth = createAuthService({ store: mem.store, keys, now });
   const reset = createResetService({ store: mem.store, keys, now });
   const identifiers = createIdentifierService({ store: mem.store, auth, keys, now });
-  const app = createAccountRoutes(reset, identifiers, { allowedOrigins: [origin] });
+  const issuance = createIssuanceService({ otp, auth, store: mem.store });
+  const app = createAccountRoutes(reset, identifiers, issuance, auth, {
+    allowedOrigins: [origin],
+  });
 
   async function proofFor(
     value = identifier,
