@@ -47,6 +47,7 @@ path you will touch. Nearest wins; exceptions are written explicitly.
   [shared-hooks](docs/patterns/shared-hooks.md),
   [async-combobox](docs/patterns/async-combobox.md),
   [frontend-standards](docs/frontend-standards.md).
+  [docs/GIT.md](docs/GIT.md) 
 - Seats, parking, WIP limits, pull assignment, locks:
   `.agents/rules/50-lanes.md`
 - Version bump = version + changelog entry + proof links, or no
