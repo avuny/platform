@@ -1,6 +1,7 @@
 import type {
   AuthService,
   IdentifierService,
+  IssuanceService,
   OtpService,
   ResetService,
   SignUpService,
