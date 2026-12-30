@@ -400,7 +400,18 @@ const stripClosedDetails = (text) => {
   }
   return result + text.slice(i);
 };
-const stripInlineAndHtmlCode = (joined) => {
+const stripInlineAndHtmlCode = (input) => {
+  // One-token code-span tokens stay opaque until every HTML /
+  // Markdown structural pass below has run (gate 8209435776,
+  // head ee7a81fb): emitting the token raw let a code span
+  // containing `</details>` close a real collapsed body early
+  // (false-green) and one containing `<details>` swallow live
+  // wording after it (false-red) — the rendered token is text,
+  // not structure. Park each token behind a private-use
+  // placeholder and restore it verbatim at the end; a token
+  // inside a stripped region takes its placeholder with it.
+  const protectedTokens = [];
+  const joined = input.replace(/[\uE000\uE001]/g, " ");
   let out = "";
   let i = 0;
   while (i < joined.length) {
@@ -435,8 +446,15 @@ const stripInlineAndHtmlCode = (joined) => {
     }
     const content = joined.slice(i + open, close);
     // Multi-word spans are inert examples; a single-token span
-    // renders as its visible token, adjacent spans included.
-    out += /\s/.test(content.trim()) ? " " : content.trim();
+    // renders as its visible token, adjacent spans included —
+    // parked opaque (above) so its characters cannot act as
+    // markup in the passes below.
+    if (/\s/.test(content.trim())) {
+      out += " ";
+    } else {
+      out += `\uE000${protectedTokens.length}\uE001`;
+      protectedTokens.push(content.trim());
+    }
     i = close + open;
   }
   let stripped = stripClosedDetails(out);
@@ -522,7 +540,11 @@ const stripInlineAndHtmlCode = (joined) => {
   // Codex\/GPT is the same clause, so decode escapes last — after
   // every inert form above has been stripped, so decoding cannot
   // resurrect a hidden clause, it only renders visible text.
-  return stripped.replace(/\\([!"#$%&'()*+,\-.\/:;<=>?@\[\\\]^_`{|}~])/g, "$1");
+  return stripped
+    .replace(/\\([!"#$%&'()*+,\-.\/:;<=>?@\[\\\]^_`{|}~])/g, "$1")
+    .replace(/\uE000(\d+)\uE001/g, (_match, index) =>
+      protectedTokens[Number(index)] ?? " ",
+    );
 };
 // Markdown link destinations and titles are metadata, not visible
 // instruction text (gate 8204734653, head 7f37f9ce): a clause

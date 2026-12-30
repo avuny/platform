@@ -915,3 +915,35 @@ for (const [name, wrap] of [
     assert.match(r.stdout, /check-review-skill OK/);
   });
 }
+
+// Gate 8209435776 (head ee7a81fb, router 006): a one-token code
+// span was emitted raw before the HTML passes, so a code token
+// `</details>` inside a collapsed body closed it early and the
+// hidden clause passed as visible (false-green), while a code
+// token `<details>` before live wording swallowed it
+// (false-red). One-token tokens are now parked opaque until
+// every structural pass has run, then restored verbatim.
+for (const [name, wrap] of [
+  ["closed details with code-token close before clause", (c) => "<details>\n<summary>Archived policy</summary>\n\n`</details>`\n" + c + "\n</details>"],
+  ["deleted text with code-token close before clause", (c) => "<del>\n\n`</del>`\n" + c + "\n</del>"],
+]) {
+  test(`gate clause only in ${name} fails, naming the gate`, () => {
+    const clause = "No PR merges before a Codex/GPT review comment at the exact head";
+    const r = run(mutated(clause, wrap(clause)));
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /missing binding clause \[binding exact-head Codex\/GPT gate\]/);
+  });
+}
+
+for (const [name, wrap] of [
+  ["code-token details open before live clause", (c) => "`<details>` " + c],
+  ["code-token del open before live clause", (c) => "`<del>` " + c],
+  ["code-token details close before live clause", (c) => "`</details>` " + c],
+]) {
+  test(`gate clause as ${name} still counts`, () => {
+    const clause = "No PR merges before a Codex/GPT review comment at the exact head";
+    const r = run(mutated(clause, wrap(clause)));
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /check-review-skill OK/);
+  });
+}
