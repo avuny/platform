@@ -85,6 +85,11 @@ describe("sign-in through an identifier that was never verified", () => {
     // verifiable by OTP, so an unverified one is refused exactly as an email is
     // (review N1 at 25b7a13b).
     //
+    // The number is the repository's placeholder, not a real one: this fixture
+    // carried the owner's own mobile number, which is his data and not this
+    // repo's, and it was replaced with the same-shape placeholder the messaging
+    // tests use.
+    //
     // Non-primary on purpose: the Postgres schema refuses a primary identifier
     // with a null verified_at, so seeding a primary one would prove the rule on a
     // row only the memory store can hold (advisory pass at 01f12346).
