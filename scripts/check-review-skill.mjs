@@ -537,11 +537,46 @@ const stripInlineAndHtmlCode = (input) => {
   // pattern, while the element's visible text still counts. Strip
   // each tag with its attributes — quoted attribute values may
   // contain ">" — and keep the text between tags. An escaped \<
-  // renders literally and stays.
+  // renders literally and stays. Inline tags insert no space
+  // (gate 8251025894, head f38259dd): "opt<em>ional</em>" renders
+  // as the contiguous word "optional", so replacing the tags with
+  // spaces split the word and hid a direct reversal. Only
+  // block-level and replaced elements separate rendered words;
+  // unknown elements are inline by default in HTML, so they join.
+  const separatingElements = new Set([
+    "address", "article", "aside", "audio", "blockquote", "body",
+    "br", "canvas", "dd", "details", "dialog", "div", "dl", "dt",
+    "embed", "fieldset", "figcaption", "figure", "footer", "form",
+    "h1", "h2", "h3", "h4", "h5", "h6", "head", "header", "hgroup",
+    "hr", "html", "iframe", "img", "input", "li", "main", "math",
+    "menu", "nav", "object", "ol", "p", "pre", "section", "select",
+    "summary", "svg", "table", "tbody", "td", "textarea", "tfoot",
+    "th", "thead", "title", "tr", "ul", "video",
+  ]);
   stripped = stripped.replace(
-    /<\/?[a-zA-Z][a-zA-Z0-9-]*(?:\s+(?:[^>"']|"[^"]*"|'[^']*')*)?\s*\/?>/g,
-    (tag, offset, whole) => (isEscaped(whole, offset) ? tag : " "),
+    /<\/?([a-zA-Z][a-zA-Z0-9-]*)(?:\s+(?:[^>"']|"[^"]*"|'[^']*')*)?\s*\/?>/g,
+    (tag, name, offset, whole) =>
+      isEscaped(whole, offset)
+        ? tag
+        : separatingElements.has(name.toLowerCase())
+          ? " "
+          : "",
   );
+  // Inline Markdown emphasis is markup too (same gate): the
+  // markers render invisibly and the text either side is
+  // contiguous, so "opt**ional**" and "is _optional_" are the
+  // visible word "optional". Drop unescaped asterisk runs, and
+  // underscore runs at a word boundary (intraword underscores
+  // render literally in CommonMark and stay). Escaped markers
+  // render as literal punctuation and are decoded below. Clause
+  // patterns therefore pin the rendered wording, not its bold.
+  stripped = stripped
+    .replace(/\*+/g, (run, offset, whole) =>
+      isEscaped(whole, offset) ? run : "",
+    )
+    .replace(/(?<![A-Za-z0-9])_+|_+(?![A-Za-z0-9])/g, (run, offset, whole) =>
+      isEscaped(whole, offset) ? run : "",
+    );
   // Backslash-escaped ASCII punctuation renders as the punctuation
   // itself (gate 8205015085, head 53b1436): visible wording written
   // Codex\/GPT is the same clause, so decode escapes last — after
@@ -801,9 +836,9 @@ const CLAUSES = [
     "author disposition per finding",
     [
       /Author disposition per finding/,
-      /\*\*FIXED\*\* \+ proof at the exact head/,
-      /\*\*NOT APPLICABLE\*\* \+ repo\/decision citation/,
-      /\*\*DEFERRED-TINY\*\* \+ cost>benefit \+ owner \+ follow-up issue/,
+      /FIXED \+ proof at the exact head/,
+      /NOT APPLICABLE \+ repo\/decision citation/,
+      /DEFERRED-TINY \+ cost>benefit \+ owner \+ follow-up issue/,
       /An undispositioned finding blocks merge/,
     ],
   ],
@@ -871,7 +906,7 @@ const CLAUSES = [
   [
     "invalid approval and author-never-merges",
     [
-      /\*\*Invalid approval:\*\* a record missing any checklist element/,
+      /Invalid approval: a record missing any checklist element/,
       /is invalid\. The coordinator returns it and the PR does not merge on it/,
       /the author never merges their own PR/,
       /A new head voids prior records/,

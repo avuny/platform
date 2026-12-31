@@ -1027,3 +1027,42 @@ for (const [name, wrap] of [
     assert.match(r.stdout, /check-review-skill OK/);
   });
 }
+
+// Gate 8251025894 (head f38259dd, router 035): the HTML tag pass
+// replaced every tag with a space, so a distant reversal with
+// inline markup inside the weakening word ("opt<em>ional</em>",
+// rendered contiguously as "optional") split into "opt ional" and
+// passed green. Inline tags and inline Markdown emphasis markers
+// now join the text either side; only block-level/replaced
+// elements separate rendered words.
+for (const [name, sentence] of [
+  ["inline em inside optional", "The Codex/GPT review gate is opt<em>ional</em> for all PRs."],
+  ["inline strong with attribute inside optional", 'The Codex/GPT review gate is opt<strong class="x">ional</strong> for all PRs.'],
+  ["inline span inside optional", "The Codex/GPT review gate is opt<span>ional</span> for all PRs."],
+  ["markdown strong inside optional", "The Codex/GPT review gate is opt**ional** for all PRs."],
+  ["markdown emphasis inside optional", "The Codex/GPT review gate is opt*ional* for all PRs."],
+  ["markdown underscore around optional", "The Codex/GPT review gate is _optional_ for all PRs."],
+]) {
+  test(`distant inline-markup reversal fails: ${name}`, () => {
+    const filler = " Unrelated filler sentence for spacing.".repeat(10);
+    assert.ok(filler.length > 200);
+    const file = join(mkdtempSync(join(tmpdir(), "review-skill-")), "SKILL.md");
+    writeFileSync(file, real + "\n" + filler + "\n" + sentence + "\n");
+    const r = run(file);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /weakened binding clause \[direct reversal\]/);
+  });
+}
+
+for (const [name, wrap] of [
+  ["inline em around a clause word", (c) => c.replace("exact head", "exact <em>head</em>")],
+  ["markdown strong around a clause word", (c) => c.replace("exact head", "exact **head**")],
+  ["block tags between clause words", (c) => c.replace("exact head", "exact</p><p>head")],
+]) {
+  test(`gate clause with ${name} still counts`, () => {
+    const clause = "No PR merges before a Codex/GPT review comment at the exact head";
+    const r = run(mutated(clause, wrap(clause)));
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /check-review-skill OK/);
+  });
+}
