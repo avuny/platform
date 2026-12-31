@@ -201,6 +201,15 @@ export interface AuthStore {
    */
   addIdentifierGuarded(input: {
     identityId: string;
+    /**
+     * The session the caller was authorised against, re-checked inside the
+     * transaction so an add that raced a sign-out-all, a reset, a password
+     * change or a suspension writes nothing (review 1 at 978f720f).
+     */
+    sessionId: string;
+    /** The security version the caller was authorised against; a change means
+     * something moved under this request. */
+    expectedSecurityVersion: number;
     type: IdentifierRecord["type"];
     valueNormalised: string;
     event: Omit<AuditEventInput, "sessionId">;
@@ -218,6 +227,7 @@ export interface AuthStore {
     | { outcome: "duplicate" }
     | { outcome: "proof_invalid" }
     | { outcome: "limit" }
+    | { outcome: "session_dead" }
   >;
   /**
    * S3 criterion 1: set a new password and revoke every other session of

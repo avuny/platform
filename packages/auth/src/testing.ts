@@ -270,7 +270,20 @@ export function createMemoryAuthStore(deps: {
     // S3: the in-memory twin of the guarded add. Synchronous, so the duplicate
     // check and the insert cannot interleave; the drizzle twin gets the same
     // guarantee from the partial unique index instead.
-    async addIdentifierGuarded({ identityId, type, valueNormalised, event, duplicateEvent, proof, now }) {
+    async addIdentifierGuarded({ identityId, sessionId, expectedSecurityVersion, type, valueNormalised, event, duplicateEvent, proof, now }) {
+      // The twin of the transactional authorisation re-check: the session must
+      // still be live for this identity and the identity still active at the
+      // version the caller was authorised against (review 1 at 978f720f).
+      const session = sessions.get(sessionId);
+      const identity = identities.get(identityId);
+      if (
+        !session || session.identityId !== identityId || session.revokedAt ||
+        session.idleExpiresAt <= now || session.absoluteExpiresAt <= now ||
+        !identity || identity.status !== "active" ||
+        identity.securityVersion !== expectedSecurityVersion
+      ) {
+        return { outcome: "session_dead" };
+      }
       // Plan 4.5: at most four identifiers, checked before the proof is spent so
       // the refusal changes nothing.
       const live = identifiers.filter((i) => i.identityId === identityId);

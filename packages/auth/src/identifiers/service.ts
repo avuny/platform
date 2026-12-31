@@ -177,8 +177,16 @@ export function createIdentifierService(deps: {
     const proof = verifyReauthProof(input.reauthProof, caller.data, at);
     if (!proof) return fail(AuthErrorCode.VERIFICATION_TOKEN_INVALID);
 
+    // The version the caller was authorised against. The store re-checks it
+    // inside its transaction, so a suspension or a password change landing
+    // between this read and the write makes the request write nothing.
+    const identity = await store.getIdentity(caller.data.identityId);
+    if (!identity) return fail(AuthErrorCode.UNAUTHENTICATED);
+
     const outcome = await store.addIdentifierGuarded({
       identityId: caller.data.identityId,
+      sessionId: caller.data.sessionId,
+      expectedSecurityVersion: identity.securityVersion,
       type: classified.type,
       valueNormalised: classified.valueNormalised,
       proof: {
@@ -210,6 +218,9 @@ export function createIdentifierService(deps: {
         metadata: { reason: "duplicate_identifier" },
       },
     });
+    // The session or the identity moved under this request. Nothing was written,
+    // and the answer is the one an unauthenticated caller gets.
+    if (outcome.outcome === "session_dead") return fail(AuthErrorCode.UNAUTHENTICATED);
     // Plan 4.5's ceiling of four identifiers: about the caller's own identity,
     // so a distinct refusal here tells them nothing about anybody else's.
     if (outcome.outcome === "limit") return fail(AuthErrorCode.VALIDATION_ERROR);

@@ -336,6 +336,38 @@ describe("POST /auth/identifiers", () => {
     expect(retry.status).toBe(201);
   });
 
+  it("writes nothing when a sign-out-all lands between authorisation and the write", async () => {
+    // Review 1 at 978f720f: the authorisation happens before the store's
+    // transaction, so the transaction re-checks the session and the identity. A
+    // sign-out-all landing in that window must leave no row, no proof spend and
+    // no audit - and answer as an unauthenticated caller would be answered.
+    const { mem, auth, signIn, reauthProof, clock } = await setup();
+    const session = await signIn();
+    const proof = await reauthProof(session.sessionId, session.identityId);
+    const racingStore = {
+      ...mem.store,
+      addIdentifierGuarded: async (
+        input: Parameters<typeof mem.store.addIdentifierGuarded>[0],
+      ) => {
+        await mem.store.revokeAllSessions(input.identityId, "race", input.now);
+        return mem.store.addIdentifierGuarded(input);
+      },
+    };
+    const racing = createIdentifierService({
+      store: racingStore, auth, keys, now: () => clock.at,
+    });
+    const result = await racing.addIdentifier({
+      accessToken: session.accessToken,
+      identifier: fresh,
+      reauthProof: proof,
+      ip: null,
+      userAgent: null,
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toBe("UNAUTHENTICATED");
+    expect(await mem.store.findIdentifier("email", fresh)).toBeNull();
+  });
+
   it("refuses a request from an origin that is not allowed", async () => {
     const { app, signIn, reauthProof } = await setup();
     const session = await signIn();

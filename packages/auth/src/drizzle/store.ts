@@ -530,11 +530,26 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
     // The row is inserted unverified and never primary: conservative default
     // awaiting Khaled's ruling (issue #12 decision 2). Nothing can sign in or
     // reset through it until a verify step sets verified_at.
-    async addIdentifierGuarded({ identityId, type, valueNormalised, event, duplicateEvent, proof, now }) {
+    async addIdentifierGuarded({ identityId, sessionId, expectedSecurityVersion, type, valueNormalised, event, duplicateEvent, proof, now }) {
       try {
         return await db.transaction(async (tx) => {
           await tx.execute(sql`
             select pg_advisory_xact_lock(hashtextextended(${"identifier:" + identityId}, 0))`);
+          // Review 1 at 978f720f: authorisation happened before this
+          // transaction, so it is re-checked inside it. A sign-out-all, a reset,
+          // a password change or a suspension landing between the two makes this
+          // request write nothing - no row, no proof spend, no audit.
+          const authorised = await tx.execute(sql`
+            select s.id from auth_sessions s
+            join auth_identities i on i.id = s.identity_id
+            where s.id = ${sessionId} and s.identity_id = ${identityId}
+              and s.revoked_at is null
+              and s.idle_expires_at > ${now.toISOString()}
+              and s.absolute_expires_at > ${now.toISOString()}
+              and i.status = 'active'
+              and i.security_version = ${expectedSecurityVersion}
+            limit 1`);
+          if (authorised.rows.length === 0) throw new Refused("session_dead");
           // Plan 4.5: at most four identifiers per identity. Counted under the
           // same lock as the insert and before the proof is spent, so the
           // refusal changes nothing and two adds cannot race past it.
@@ -579,7 +594,7 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
       } catch (error) {
         if (
           error instanceof Refused &&
-          (error.outcome === "proof_invalid" || error.outcome === "limit")
+          (error.outcome === "proof_invalid" || error.outcome === "limit" || error.outcome === "session_dead")
         ) {
           return { outcome: error.outcome };
         }
@@ -972,7 +987,7 @@ class DuplicateIdentifier extends Error {}
  * database untouched, and the caller maps the sentinel to its outcome.
  */
 class Refused extends Error {
-  constructor(readonly outcome: "version_conflict" | "proof_invalid" | "missing" | "limit") {
+  constructor(readonly outcome: "version_conflict" | "proof_invalid" | "missing" | "limit" | "session_dead") {
     super(outcome);
   }
 }
