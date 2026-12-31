@@ -16,33 +16,44 @@ const root = process.cwd()
 const workflowPath = process.env.CI_WORKFLOW_PATH ?? join(".github", "workflows", "ci.yml")
 const workflow = readFileSync(join(root, workflowPath), "utf8")
 
-const verifyJob = () => {
-  const start = workflow.indexOf("  verify:")
+const verifyJob = (text = workflow) => {
+  const start = text.indexOf("  verify:")
   assert.ok(start !== -1, "the workflow has no verify job")
   // Postgres is its own workflow file in this repo, so the slice usually runs
   // to the end of ci.yml; if a postgres job is ever added here, stop there.
-  const next = workflow.indexOf("  postgres")
-  return workflow.slice(start, next > start ? next : undefined)
+  const next = text.indexOf("  postgres")
+  return text.slice(start, next > start ? next : undefined)
 }
+
+// Active `run:` values in the verify job. Comment lines are not steps:
+// a commented-out guard step must not satisfy the wiring assertion
+// (gate 035 on #380, finding 3 — a raw substring match passed on the
+// comment text alone).
+const activeRuns = (text = workflow) =>
+  verifyJob(text)
+    .split("\n")
+    .filter((line) => !line.trimStart().startsWith("#"))
+    .map((line) => line.match(/^\s*(?:-\s*)?run:\s*(.+?)\s*$/)?.[1])
+    .filter(Boolean)
 
 describe("the route-convention guard is wired into CI", () => {
   it("the verify job runs the guard command", () => {
     assert.ok(
-      verifyJob().includes("run: pnpm check-route-conventions"),
+      activeRuns().includes("pnpm check-route-conventions"),
       "the verify job must run pnpm check-route-conventions",
     )
   })
 
   it("the guard step cannot fail softly", () => {
     assert.ok(
-      !/continue-on-error:\s*true/.test(verifyJob()),
+      !/continue-on-error:\s*true/.test(verifyJob().split("\n").filter((l) => !l.trimStart().startsWith("#")).join("\n")),
       "the guard step must not be allowed to fail softly",
     )
   })
 
   it("this file is run by its own step, not by the step it asserts", () => {
     assert.ok(
-      verifyJob().includes("node --test tests/ci-wiring.test.mjs"),
+      activeRuns().includes("node --test tests/ci-wiring.test.mjs"),
       "the wiring test needs its own CI step so removing the guard step cannot silence it",
     )
   })
@@ -51,9 +62,22 @@ describe("the route-convention guard is wired into CI", () => {
 describe("the placeholder guard is wired into CI", () => {
   it("the verify job runs the guard", () => {
     assert.ok(
-      verifyJob().includes("run: node scripts/check-placeholders.mjs"),
+      activeRuns().includes("node scripts/check-placeholders.mjs"),
       "the verify job must run the placeholder guard",
     )
+  })
+
+  it("a commented-out guard step does not satisfy the wiring assertion", () => {
+    const mutated = workflow.replace(
+      "run: node scripts/check-placeholders.mjs",
+      "# run: node scripts/check-placeholders.mjs",
+    )
+    assert.notEqual(mutated, workflow, "mutation must change the workflow text")
+    assert.ok(
+      !activeRuns(mutated).includes("node scripts/check-placeholders.mjs"),
+      "commented-out step must read as not wired",
+    )
+    assert.ok(activeRuns().includes("node scripts/check-placeholders.mjs"))
   })
 
   // Named limit (gate 011 on #380, finding 1): the guard's own tests

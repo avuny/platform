@@ -12,7 +12,13 @@
 // label is what makes a placeholder honest — and a non-fixture package
 // with no test script at all fails, instead of being silently absent from
 // the root test run. A blank/whitespace-only script is an unlabelled
-// no-op too. Named limit (gate 011 on #380): only the shapes above are
+// no-op too. Shell shapes that can skip or mask real work fail closed
+// (gate 035 on #380): an unquoted `||` (a no-op can short-circuit the
+// runner, or mask its failure), a background `&`, and a trailing no-op
+// after `;`/newline (which replaces the runner's exit status) are all
+// rejected; unquoted newlines split segments and an unquoted `#`
+// comment is stripped before classification, so neither hides a no-op.
+// Named limit (gate 011 on #380): only the shapes above are
 // recognised — `node -e "process.exit(0)"`, `sh -c 'exit 0'`, and
 // `console.log(<expression>)` (print-only literals only are recognised,
 // so an expression argument is treated as real code) all pass. This is a
@@ -47,17 +53,27 @@ const errors = []; const seen = new Set();
 // Print-only console.log: a literal argument (or none) proves nothing; an
 // expression argument may run real code, so it is not a recognised no-op.
 const PRINT_ONLY =
-  String.raw`(?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|` + "`(?:[^`\\\\$]|\\\\.)*`" +
+  String.raw`(?:\\?'(?:[^'\\]|\\.)*\\?'|\\?"(?:[^"\\]|\\.)*\\?"|` +
+  "`(?:[^`\\\\$]|\\\\.)*`" +
   String.raw`|-?\d+(?:\.\d+)?|true|false|null|undefined)?`;
 const NOOP_SEGMENT = new RegExp(
-  String.raw`^(echo\b.*|printf\b.*|true|:|exit\s+0|node\s+-e\s+(["'])console\.log\(\s*${PRINT_ONLY}\s*\)\2)$`,
+  String.raw`^(echo\b.*|printf\b.*|true|false|:|exit\s+0|node\s+-e\s+(["'])console\.log\(\s*${PRINT_ONLY}\s*\)\s*;?\2)$`,
 );
-// Split on &&, || and ; only outside quotes, so printed text such as
+// Split on &&, ||, ;, & and newlines only outside quotes, keeping the
+// operator before each segment, so printed text such as
 // `echo "placeholder; done"` stays one segment (CodeRabbit on #380).
+// An unquoted `#` at a word boundary starts a shell comment: the rest
+// of the line is dropped, so `true # comment` classifies as `true`.
 const splitSegments = (v) => {
-  const segments = [];
+  const parts = [];
   let current = "";
+  let operator = null;
   let quote = null;
+  const push = () => {
+    const text = current.trim();
+    if (text) parts.push({ operator, text });
+    current = "";
+  };
   for (let i = 0; i < v.length; i += 1) {
     const ch = v[i];
     if (quote) {
@@ -69,18 +85,34 @@ const splitSegments = (v) => {
       current += ch;
     } else if (ch === "\\" && i + 1 < v.length) {
       current += ch + v[++i];
-    } else if (ch === ";" || v.startsWith("&&", i) || v.startsWith("||", i)) {
-      segments.push(current);
-      current = "";
-      if (ch !== ";") i += 1;
+    } else if (ch === "#" && (i === 0 || /\s/.test(v[i - 1]))) {
+      while (i < v.length && v[i] !== "\n") i += 1;
+      i -= 1;
+    } else if (ch === ";" || ch === "\n" || v.startsWith("&&", i) ||
+               v.startsWith("||", i) || ch === "&") {
+      push();
+      operator = v.startsWith("&&", i) ? "&&"
+        : v.startsWith("||", i) ? "||" : ch === "&" ? "&" : ";";
+      if (operator === "&&" || operator === "||") i += 1;
     } else current += ch;
   }
-  segments.push(current);
-  return segments.map((s) => s.trim()).filter(Boolean);
+  push();
+  return parts;
 };
-const isNoop = (v) => {
-  const segments = splitSegments(v);
-  return segments.length > 0 && segments.every((s) => NOOP_SEGMENT.test(s));
+const isNoop = (parts) =>
+  parts.length > 0 && parts.every((p) => NOOP_SEGMENT.test(p.text));
+// Shapes that can skip or mask a real runner, whatever else the script
+// contains: `||` short-circuits/masks, `&` backgrounds, and a trailing
+// no-op after `;`/newline replaces the runner's exit status. A no-op
+// after `&&` is safe: it only runs when the runner already succeeded.
+const maskingShape = (parts) => {
+  if (parts.some((p) => p.operator === "||")) return "|| can skip or mask the real command";
+  if (parts.some((p) => p.operator === "&")) return "& backgrounds the real command";
+  const last = parts[parts.length - 1];
+  if (parts.length > 1 && last.operator === ";" && NOOP_SEGMENT.test(last.text) &&
+      !isNoop(parts))
+    return "a trailing no-op after ; replaces the real command's exit status";
+  return null;
 };
 for (const f of pkgs) {
   const pkg = JSON.parse(readFileSync(f, "utf8"));
@@ -96,7 +128,13 @@ for (const f of pkgs) {
         errors.push(`${rel} (${pkg.name}): blank ${k} script runs nothing and reads as proof: ${JSON.stringify(v)}`);
       continue;
     }
-    if (!isNoop(v)) continue;
+    const parts = splitSegments(v);
+    const masking = maskingShape(parts);
+    if (masking) {
+      errors.push(`${rel} (${pkg.name}): ${k} script can present as proof without running it (${masking}): ${v}`);
+      continue;
+    }
+    if (!isNoop(parts)) continue;
     if (!/placeholder/.test(v))
       errors.push(`${rel} (${pkg.name}): unlabelled no-op ${k} script reads as proof and proves nothing: ${v}`);
     else if (ALLOW[pkg.name]) seen.add(pkg.name);
@@ -107,5 +145,8 @@ for (const name of Object.keys(ALLOW))
   if (!seen.has(name)) errors.push(`stale allowlist entry ${name}: no placeholder script found, remove it`);
 if (errors.length) { console.error(errors.join("\n")); process.exit(1); }
 for (const name of [...seen].sort())
-  console.log(`allowlisted-placeholder: ${name} — ${ALLOW[name]}`);
+  // No canonical per-package owner is recorded in the repo yet, so the
+  // debt line names that explicitly instead of inventing an owner
+  // (gate 035 on #380, finding 4); coordinator allocates.
+  console.log(`allowlisted-placeholder: ${name} — owner: unassigned (coordinator allocates) — ${ALLOW[name]}`);
 console.log(`check-placeholders OK (${seen.size} allowlisted scaffold packages, no new placeholders)`);

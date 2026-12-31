@@ -137,6 +137,38 @@ test("quoted separators stay inside the printed string", () => {
   assert.equal(real.status, 0, real.stderr);
 });
 
+test("gate 035 bypass shapes fail closed", () => {
+  for (const script of [
+    "false || true",
+    "true || vitest run",
+    "vitest run || true",
+    "echo ok\ntrue",
+    'node -e "console.log(\\"placeholder\\")"',
+    "node -e \"console.log('done');\"",
+    "true # comment",
+    "vitest run; true",
+    "vitest run & true",
+  ]) {
+    const result = run((root) =>
+      writePkg(root, "packages/new", "@avuny/new", { test: script }),
+    );
+    assert.equal(result.status, 1, script);
+  }
+  // A no-op after && only runs on success, so it cannot mask failure.
+  const real = run((root) =>
+    writePkg(root, "packages/real", "@avuny/real", { test: "vitest run && echo done" }),
+  );
+  assert.equal(real.status, 0, real.stderr);
+});
+
+test("allowlisted debt line names an owner field", () => {
+  const result = run((root) =>
+    writePkg(root, "packages/real", "@avuny/real", { test: "vitest run" }),
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /allowlisted-placeholder: @avuny\/sync — owner: /);
+});
+
 test("console.log with an expression argument is real code, not a no-op", () => {
   const result = run((root) =>
     writePkg(root, "packages/real", "@avuny/real", {
