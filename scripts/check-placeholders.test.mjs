@@ -161,6 +161,40 @@ test("gate 035 bypass shapes fail closed", () => {
   assert.equal(real.status, 0, real.stderr);
 });
 
+test("second gate round false-greens fail closed", () => {
+  for (const script of [
+    "# placeholder",
+    "exit 0; vitest run",
+    "exit 0 && vitest run",
+    "exit; vitest run",
+    "vitest run; echo placeholder && echo done",
+    "true >/dev/null",
+    "true 2>/dev/null",
+    "command true",
+    "vitest run | true",
+    "(true)",
+  ]) {
+    const result = run((root) =>
+      writePkg(root, "packages/new", "@avuny/new", { test: script }),
+    );
+    assert.equal(result.status, 1, script);
+  }
+});
+
+test("redirection is not backgrounding and stays allowed", () => {
+  for (const script of [
+    "vitest run 2>&1",
+    "vitest run >&2",
+    "vitest run &>test.log",
+    "echo start && vitest run",
+  ]) {
+    const result = run((root) =>
+      writePkg(root, "packages/real", "@avuny/real", { test: script }),
+    );
+    assert.equal(result.status, 0, `${script}: ${result.stderr}`);
+  }
+});
+
 test("allowlisted debt line names an owner field", () => {
   const result = run((root) =>
     writePkg(root, "packages/real", "@avuny/real", { test: "vitest run" }),

@@ -18,11 +18,23 @@
 // after `;`/newline (which replaces the runner's exit status) are all
 // rejected; unquoted newlines split segments and an unquoted `#`
 // comment is stripped before classification, so neither hides a no-op.
+// Second gate round on #380 closed five more false-greens: a
+// comment-only script (no segments left) is an unlabelled no-op, a
+// non-final `exit 0`/`exit` (which skips everything after it) fails,
+// the whole status-discarding suffix after `;`/newline must not be
+// all no-ops (`vitest run; echo a && echo b`), a no-op with a
+// redirection (`true >/dev/null`) is still a no-op, and a pipe
+// (`vitest run | true`, status is the last command's) plus unquoted
+// subshell/command substitution fail closed outside the supported
+// grammar. A redirection `&` (`2>&1`, `>&2`, `&>file`) is not
+// backgrounding and stays allowed.
 // Named limit (gate 011 on #380): only the shapes above are
-// recognised — `node -e "process.exit(0)"`, `sh -c 'exit 0'`, and
+// recognised — `node -e "process.exit(0)"`, `sh -c 'exit 0'`,
 // `console.log(<expression>)` (print-only literals only are recognised,
-// so an expression argument is treated as real code) all pass. This is a
-// guard against false-green scripts, not a shell/JavaScript analyser.
+// so an expression argument is treated as real code), and trivially
+// succeeding real commands (`test 1 = 1`, `sleep 0`, `pwd`) all pass.
+// This is a guard against false-green scripts, not a shell/JavaScript
+// analyser.
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 const root = process.cwd();
@@ -56,8 +68,14 @@ const PRINT_ONLY =
   String.raw`(?:\\?'(?:[^'\\]|\\.)*\\?'|\\?"(?:[^"\\]|\\.)*\\?"|` +
   "`(?:[^`\\\\$]|\\\\.)*`" +
   String.raw`|-?\d+(?:\.\d+)?|true|false|null|undefined)?`;
+// Simple redirections trailing a no-op (`true >/dev/null`,
+// `exit 0 2>&1`, `true &>file`) do not make it real work.
+const REDIRECT = String.raw`(?:\s+(?:\d*>>?|&>>?|<<<?)\s*(?:&\d+|\S+))*`;
+const EXIT_SEGMENT = new RegExp(
+  String.raw`^(?:exit(?:\s+0)?|return\s+0)${REDIRECT}$`,
+);
 const NOOP_SEGMENT = new RegExp(
-  String.raw`^(echo\b.*|printf\b.*|true|false|:|exit\s+0|node\s+-e\s+(["'])console\.log\(\s*${PRINT_ONLY}\s*\)\s*;?\2)$`,
+  String.raw`^(?:(?:command|builtin|exec)\s+)?(?:echo\b.*|printf\b.*|(?:true|false)\b.*|:(?:\s.*)?|!\s+false\b.*|(?:exit(?:\s+0)?|return\s+0)${REDIRECT}|node\s+-e\s+(["'])console\.log\(\s*${PRINT_ONLY}\s*\)\s*;?\1)$`,
 );
 // Split on &&, ||, ;, & and newlines only outside quotes, keeping the
 // operator before each segment, so printed text such as
@@ -88,11 +106,14 @@ const splitSegments = (v) => {
     } else if (ch === "#" && (i === 0 || /\s/.test(v[i - 1]))) {
       while (i < v.length && v[i] !== "\n") i += 1;
       i -= 1;
+    } else if (ch === "&" && (v[i - 1] === ">" || v[i + 1] === ">")) {
+      current += ch; // redirection (`2>&1`, `>&2`, `&>file`), not background
     } else if (ch === ";" || ch === "\n" || v.startsWith("&&", i) ||
-               v.startsWith("||", i) || ch === "&") {
+               v.startsWith("||", i) || ch === "&" || ch === "|") {
       push();
       operator = v.startsWith("&&", i) ? "&&"
-        : v.startsWith("||", i) ? "||" : ch === "&" ? "&" : ";";
+        : v.startsWith("||", i) ? "||"
+        : ch === "&" ? "&" : ch === "|" ? "|" : ";";
       if (operator === "&&" || operator === "||") i += 1;
     } else current += ch;
   }
@@ -101,17 +122,45 @@ const splitSegments = (v) => {
 };
 const isNoop = (parts) =>
   parts.length > 0 && parts.every((p) => NOOP_SEGMENT.test(p.text));
+// Unquoted subshell / command substitution is outside the supported
+// grammar and fails closed: `(true)`, `$(true)` and backticks can hide
+// a no-op from segment classification. Quoted parentheses (the usual
+// `node -e "console.log('...')"` placeholder) are unaffected.
+const hasUnquotedSubshell = (v) => {
+  let quote = null;
+  for (let i = 0; i < v.length; i += 1) {
+    const ch = v[i];
+    if (quote) {
+      if (ch === "\\" && quote === '"') i += 1;
+      else if (ch === quote) quote = null;
+    } else if (ch === '"' || ch === "'") quote = ch;
+    else if (ch === "\\") i += 1;
+    else if (ch === "#" && (i === 0 || /\s/.test(v[i - 1]))) {
+      while (i < v.length && v[i] !== "\n") i += 1;
+    } else if (ch === "(" || ch === "`") return true;
+  }
+  return false;
+};
 // Shapes that can skip or mask a real runner, whatever else the script
-// contains: `||` short-circuits/masks, `&` backgrounds, and a trailing
-// no-op after `;`/newline replaces the runner's exit status. A no-op
-// after `&&` is safe: it only runs when the runner already succeeded.
-const maskingShape = (parts) => {
+// contains: `||` short-circuits/masks, `&` backgrounds, `|` hands the
+// exit status to the last pipeline command, a non-final `exit 0`
+// skips everything after it, and an all-no-op suffix after
+// `;`/newline replaces the runner's exit status. A no-op after `&&`
+// is safe: it only runs when the runner already succeeded.
+const maskingShape = (v, parts) => {
+  if (hasUnquotedSubshell(v))
+    return "unquoted subshell/command substitution is outside the supported grammar";
   if (parts.some((p) => p.operator === "||")) return "|| can skip or mask the real command";
   if (parts.some((p) => p.operator === "&")) return "& backgrounds the real command";
-  const last = parts[parts.length - 1];
-  if (parts.length > 1 && last.operator === ";" && NOOP_SEGMENT.test(last.text) &&
-      !isNoop(parts))
-    return "a trailing no-op after ; replaces the real command's exit status";
+  if (parts.some((p) => p.operator === "|"))
+    return "| hands the exit status to the last pipeline command";
+  if (parts.slice(0, -1).some((p) => EXIT_SEGMENT.test(p.text)))
+    return "a non-final exit 0 skips everything after it";
+  if (!isNoop(parts))
+    for (let i = 1; i < parts.length; i += 1)
+      if (parts[i].operator === ";" &&
+          parts.slice(i).every((p) => NOOP_SEGMENT.test(p.text)))
+        return "a trailing no-op chain after ; replaces the real command's exit status";
   return null;
 };
 for (const f of pkgs) {
@@ -129,7 +178,13 @@ for (const f of pkgs) {
       continue;
     }
     const parts = splitSegments(v);
-    const masking = maskingShape(parts);
+    if (parts.length === 0) {
+      // Comment-only (or operator-only): the shell runs nothing, and a
+      // label inside a comment is not a labelled placeholder.
+      errors.push(`${rel} (${pkg.name}): comment-only ${k} script runs nothing and reads as proof: ${v}`);
+      continue;
+    }
+    const masking = maskingShape(v, parts);
     if (masking) {
       errors.push(`${rel} (${pkg.name}): ${k} script can present as proof without running it (${masking}): ${v}`);
       continue;
