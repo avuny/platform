@@ -273,3 +273,51 @@ describe("cures from the first review (B1-B5)", () => {
     })).toMatchObject({ ok: false, error: "OTP_EXPIRED" });
   });
 });
+
+describe("#388: a failed delivery and a decoy answer the same at verify-otp", () => {
+  // A code that can never be issued: issuance starts at 1-9 (see the
+  // six-digit assertion above), so this is wrong for every challenge.
+  const wrongCode = "000000";
+  // A destination with no account behind it still gets a challenge; its
+  // code is delivered nowhere, so the row stays pending. That is the decoy.
+  const decoyInput = { ...issueInput, purpose: "FORGET_PASSWORD" as const, identifier: "nobody@example.com" };
+  const realInput = { ...issueInput, purpose: "FORGET_PASSWORD" as const };
+
+  it("answers identically for a pending decoy and a challenge whose delivery failed", async () => {
+    const { service } = await setup();
+
+    const decoyIssued = await service.issue(decoyInput);
+    if (!decoyIssued.ok) throw new Error("decoy issue failed");
+    const decoyAnswer = await service.verify({
+      challengeId: decoyIssued.data.challengeId, code: wrongCode, ip: null, userAgent: null,
+    });
+
+    const realIssued = await service.issue(realInput);
+    if (!realIssued.ok) throw new Error("issue failed");
+    await service.failSend({
+      challengeId: realIssued.data.challengeId, purpose: "FORGET_PASSWORD",
+      identifier: realInput.identifier, ip: realInput.ip, userAgent: realInput.userAgent,
+    });
+    const failedAnswer = await service.verify({
+      challengeId: realIssued.data.challengeId, code: wrongCode, ip: null, userAgent: null,
+    });
+
+    // Neither answer may say anything about whether an account exists.
+    expect(decoyAnswer.ok).toBe(false);
+    expect(failedAnswer.ok).toBe(false);
+    expect(failedAnswer).toEqual(decoyAnswer);
+  });
+
+  it("still refuses the failed-send challenge its own code", async () => {
+    const { service } = await setup();
+    const issued = await service.issue(realInput);
+    if (!issued.ok) throw new Error("issue failed");
+    await service.failSend({
+      challengeId: issued.data.challengeId, purpose: "FORGET_PASSWORD",
+      identifier: realInput.identifier, ip: realInput.ip, userAgent: realInput.userAgent,
+    });
+    expect(await service.verify({
+      challengeId: issued.data.challengeId, code: issued.data.code, ip: null, userAgent: null,
+    })).toMatchObject({ ok: false, error: "OTP_EXPIRED" });
+  });
+});
