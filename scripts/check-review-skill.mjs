@@ -543,15 +543,26 @@ const stripInlineAndHtmlCode = (input) => {
   // spaces split the word and hid a direct reversal. Only
   // block-level and replaced elements separate rendered words;
   // unknown elements are inline by default in HTML, so they join.
+  // The set is audited against every current HTML element whose
+  // UA-stylesheet display is not inline (gate 8251891431, head
+  // bbaa5a9c): block, list-item, table and table-internal boxes
+  // (caption is table-caption, colgroup/col are table-column*),
+  // inline-block/replaced controls (button, meter, progress),
+  // ruby annotation boxes (rt, rp), and the legend/search boxes.
+  // Omitting caption let "<table>gate<caption>is optional" render
+  // as separated words while the checker concatenated "gateis".
   const separatingElements = new Set([
     "address", "article", "aside", "audio", "blockquote", "body",
-    "br", "canvas", "dd", "details", "dialog", "div", "dl", "dt",
-    "embed", "fieldset", "figcaption", "figure", "footer", "form",
-    "h1", "h2", "h3", "h4", "h5", "h6", "head", "header", "hgroup",
-    "hr", "html", "iframe", "img", "input", "li", "main", "math",
-    "menu", "nav", "object", "ol", "p", "pre", "section", "select",
-    "summary", "svg", "table", "tbody", "td", "textarea", "tfoot",
-    "th", "thead", "title", "tr", "ul", "video",
+    "br", "button", "canvas", "caption", "col", "colgroup", "dd",
+    "details", "dialog", "div", "dl", "dt", "embed", "fieldset",
+    "figcaption", "figure", "footer", "form", "h1", "h2", "h3",
+    "h4", "h5", "h6", "head", "header", "hgroup", "hr", "html",
+    "iframe", "img", "input", "legend", "li", "main", "math",
+    "menu", "meter", "nav", "object", "ol", "optgroup", "option",
+    "p", "pre", "progress", "rp", "rt", "search", "section",
+    "select", "summary", "svg", "table", "tbody", "td",
+    "textarea", "tfoot", "th", "thead", "title", "tr", "ul",
+    "video",
   ]);
   stripped = stripped.replace(
     /<\/?([a-zA-Z][a-zA-Z0-9-]*)(?:\s+(?:[^>"']|"[^"]*"|'[^']*')*)?\s*\/?>/g,
