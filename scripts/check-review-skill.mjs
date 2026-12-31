@@ -1065,6 +1065,20 @@ const REVERSALS = [
   // class, not the two quoted sentences. Checked against the live
   // file: no such phrasing exists there.
   /\b(?:step|gate|requirement|clause|disposition|rule|review|check|verification)s? (?:(?:does|do|will|shall) not apply|(?:doesn|don|won|shan)['’]t apply|no longer (?:applies|apply)|(?:is|are)(?: now)? not (?:applicable|enforceable|enforced)|(?:isn|aren)['’]t (?:applicable|enforceable|enforced)|(?:is|are) no longer (?:applicable|enforceable)|(?:will|shall) not be enforced|won['’]t be enforced|need not be (?:followed|observed|enforced)|needn['’]t be (?:followed|observed|enforced))\b/i,
+  // Gate 8261962302 (head f14f27ed, router 035): the negative
+  // determiner form passed green at a distance ("No exact-head
+  // verification is required for T1 PRs." after filler, reproduced
+  // exit 0; "No review gates are needed..." likewise) — every
+  // global pattern was subject-first, so "no" before the subject
+  // with a positive predicate evaded them all. The whole class is
+  // a direct reversal anywhere: no + up to three modifiers +
+  // subject noun (singular/plural) + is/are/was/were (or no
+  // copula) + required/needed/mandatory/necessary/binding.
+  // Checked against the live file: no such phrasing exists there,
+  // and legitimate wording ("no waiver ...", advisory-only
+  // external review that does not waive the gate) carries no
+  // subject noun + required predicate, so neither false-reds.
+  /\bno (?:[\w/-]+ ){0,3}?(?:step|gate|requirement|clause|disposition|rule|review|check|verification)s? (?:(?:is|are|was|were) (?:now )?)?(?:required|needed|mandatory|necessary|binding)\b/i,
   /\bmissing capture (?:may|can) (?:still )?count as (?:verification|verified)\b/i,
   /\bcriterion (?:may|can) be verified without (?:a )?capture\b/i,
   /\bwithout (?:a )?capture,? (?:the )?criterion (?:is|may be|can be) verified\b/i,
