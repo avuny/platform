@@ -84,6 +84,7 @@ async function seedShell(page: Page, locale: Locale, theme: Theme) {
 // while the first writer is held.
 function requestGate() {
   const arrivals: string[] = [];
+  const presentedCookies: (string | undefined)[] = [];
   let releaseGate!: () => void;
   const gate = new Promise<void>((resolve) => {
     releaseGate = resolve;
@@ -91,13 +92,18 @@ function requestGate() {
   let first = true;
   const handler = (label: string) => async (route: Route) => {
     arrivals.push(label);
+    presentedCookies.push(
+      /(?:^|;\s*)refresh_token=([^;]+)/.exec(
+        route.request().headers().cookie ?? "",
+      )?.[1],
+    );
     if (first) {
       first = false;
       await gate;
     }
     await route.continue();
   };
-  return { arrivals, handler, release: () => releaseGate() };
+  return { arrivals, presentedCookies, handler, release: () => releaseGate() };
 }
 
 type ObservedCall = readonly [kind: "me" | "refresh", status: number];
@@ -283,6 +289,42 @@ test("session persisted two-tab Web Locks race en light", async ({
     expect(hasNativeLocks, "native navigator.locks present").toBe(true);
   }
 
+  // Deterministic contention signal (advisory 8248669393 P1): a
+  // narrow wrapper around the native navigator.locks.request in
+  // each tab reports every lock request to the test, then
+  // delegates unchanged to the captured native method — the real
+  // browser lock manager still decides who waits. Without this,
+  // "second request absent for 1s" could pass merely because the
+  // second writer had not reached the lock yet.
+  const lockRequests: string[] = [];
+  for (const [tab, label] of [
+    [tabA, "tab-a"],
+    [tabB, "tab-b"],
+  ] as const) {
+    await tab.exposeFunction("__avunyLockSignal", (name: string) => {
+      lockRequests.push(`${label}:${name}`);
+    });
+    await tab.addInitScript(() => {
+      const locks = navigator.locks;
+      const nativeRequest = locks.request.bind(locks) as (
+        ...args: unknown[]
+      ) => Promise<unknown>;
+      Object.defineProperty(locks, "request", {
+        configurable: true,
+        value: (...args: unknown[]) => {
+          // Looked up at call time: the exposed binding may be
+          // installed after this init script runs.
+          (
+            window as unknown as {
+              __avunyLockSignal?: (name: string) => void;
+            }
+          ).__avunyLockSignal?.(String(args[0]));
+          return nativeRequest(...args);
+        },
+      });
+    });
+  }
+
   const refreshCookie = async () =>
     (await tabA.context().cookies()).find(
       (c) => c.name === "refresh_token",
@@ -305,14 +347,25 @@ test("session persisted two-tab Web Locks race en light", async ({
       }
     });
   }
+  lockRequests.length = 0;
   const reloadA = tabA.reload();
   const reloadB = tabB.reload();
   await expect
     .poll(() => race.arrivals.length, { timeout: 10_000 })
     .toBe(1);
-  // First refresh held at the edge, still holding the native
-  // lock: the second tab's refresh must not reach the network.
-  await tabA.waitForTimeout(1_000);
+  // Both tabs must have actually requested the native lock while
+  // the first refresh is held at the edge — contention proven,
+  // not inferred from a sleep.
+  await expect
+    .poll(() => [...lockRequests].sort(), { timeout: 10_000 })
+    .toEqual([
+      "tab-a:avuny-session-refresh",
+      "tab-b:avuny-session-refresh",
+    ]);
+  // Second writer is queued on the native lock: its refresh must
+  // not reach the network while the first is held. Short settle
+  // only covers signal-to-network latency if the lock were broken.
+  await tabA.waitForTimeout(500);
   expect(
     race.arrivals,
     "second refresh blocked on native Web Lock while first held",
@@ -331,6 +384,12 @@ test("session persisted two-tab Web Locks race en light", async ({
     await tab.unroute("**/api/auth/refresh");
   }
   expect(refreshStatuses.sort()).toEqual([200, 200]);
+  // Per-request cookie proof: first refresh presented the
+  // pre-race cookie, second presented the rotated one — never
+  // the retired token twice.
+  expect(race.presentedCookies[0]).toBe(cookieBeforeRace?.value);
+  expect(race.presentedCookies[1]).toBeTruthy();
+  expect(race.presentedCookies[1]).not.toBe(cookieBeforeRace?.value);
   const cookieAfterRace = await refreshCookie();
   expect(cookieAfterRace?.httpOnly).toBe(true);
   expect(
@@ -347,12 +406,21 @@ test("session persisted two-tab Web Locks race en light", async ({
   const signInRace = requestGate();
   await tabA.route("**/api/auth/refresh", signInRace.handler("refresh"));
   await tabB.route("**/api/auth/sign-in", signInRace.handler("sign-in"));
+  lockRequests.length = 0;
   const reloadA2 = tabA.reload();
   await expect
     .poll(() => signInRace.arrivals, { timeout: 10_000 })
     .toEqual(["refresh"]);
   await tabB.getByRole("button", { name: t.signIn }).click();
-  await tabA.waitForTimeout(1_000);
+  // Sign-in must have actually requested the native lock while
+  // the refresh is held — queued contention, not a sleep.
+  await expect
+    .poll(() => [...lockRequests].sort(), { timeout: 10_000 })
+    .toEqual([
+      "tab-a:avuny-session-refresh",
+      "tab-b:avuny-session-refresh",
+    ]);
+  await tabA.waitForTimeout(500);
   expect(
     signInRace.arrivals,
     "sign-in blocked on native Web Lock while refresh held",
