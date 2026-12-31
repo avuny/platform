@@ -1,8 +1,10 @@
 # Lanes
 
-Dated 2026-12-29 11:00 EET (was 28 Dec 10:30 EET). Live
-assignments are on Fleet Sync #226; this file is the roster shape
-and current trains at that snapshot.
+Dated 2026-12-29 11:00 EET snapshot, pointers corrected
+2026-12-31. Live board is successor #343; #226 is capped
+and remains authoritative until the formal transition is
+recorded. Owner-decision register is #420. This file is
+the roster shape and trains at the snapshot date.
 Roster home is `.agents/roles/ROSTER.md`.
 
 ## Roster
@@ -45,14 +47,16 @@ Roster home is `.agents/roles/ROSTER.md`.
   D-0009); roster home is `.agents/roles/ROSTER.md`.
 
 ## Current trains (2026-12-29 11:00 EET, fleet post
-8180231607 on #226; live state is #226 and wins over
-this file — rows are dated pointers, not a second
-tracking home)
+8180231607 on #226; live state is board #343, with
+#226 authoritative until the formal transition is
+recorded, and wins over this file — rows are dated
+pointers, not a second tracking home)
 
-- Critical path: Khaled finding-1 ruling -> #179 press
-  decision (032, head 95fd8e1b, press HELD, D-0017
-  PROPOSED) -> #83 proof (target 29 Dec 21:10 EET,
-  conditional on finding 1) -> separate 0.1.0 bump.
+- Critical path: #179 mobile capture (032; D-0017
+  APPROVED per `khni` #420 comment 8253385924
+  decision 1, Maestro scope/conditions there) -> #83
+  proof -> separate 0.1.0 bump. Exact-head gate, dual
+  records and non-author press still apply per PR.
 - #336 (030, #332): head cbbdb1af, gate + dual CHANGES
   REQUESTED, cure due 29 Dec 12:00 EET; native rendered
   proof via #179 host before merge/closure.
@@ -63,9 +67,12 @@ tracking home)
   021 #101 bump train, 024 #333, 035 #56, 037 #83
   test-rig + draft #246 Gate G0, 038 #129 register-lite.
 - 009: D-0009 currency slice, PR ETA 29 Dec 16:10 EET.
-- Held, Khaled's: finding 1 / D-0017, Gate G0, #10/S4,
-  #140 schema gate, erp/admin, #226 confirm. Queue
-  pointers on #226 / #129; silence is not approval.
+- Held / proposed, Khaled's: Gate G0, #10/S4, #140
+  schema gate, erp/admin; #346 D1-D25 remain PROPOSED
+  (direction only) and #358/Q13 is plan/dry-run only
+  per `khni` #420 comment 8253385924 decisions 5B/7.
+  Queue pointers on #420 / #343 / #129; silence is
+  not approval.
 - 013: coordination only; fleet posts, deltas, audits.
 
 ## Lane rules

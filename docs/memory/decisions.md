@@ -92,12 +92,16 @@ cannot be found does not count.
   no rule restated. Decision 17 stays unruled; silence
   is not approval.
 
-- 2026-12-29: decision queue as numbered in the
-  11:00 EET fleet post 8180231607 on #226 (finding 1
-  first, already before Khaled directly). D-0017 stays
-  PROPOSED until Khaled's citable words land; a
-  proposed default is not a ruling and silence is not
-  approval. #129 carries pointers only.
+- 2026-12-31: owner register #420; `khni`
+  https://github.com/avuny/platform/issues/420#issuecomment-8253385924
+  decision 1: D-0017 APPROVED (not PROPOSED) — Maestro
+  standard mobile UI capture within its scope/conditions,
+  not exclusive mobile testing. 5A: register merges as
+  factual pointers only; D-0017 reflects decision 1. 5B:
+  #346 direction approved, D1-D25 remain PROPOSED. 7:
+  #358/Q13 plan/dry-run only. 9: #343 live successor
+  board; #226 capped, authoritative until formal
+  transition recorded. Silence is not approval.
 
 ## Auth rulings D-AUTH-05..08 (2026-12-22)
 
