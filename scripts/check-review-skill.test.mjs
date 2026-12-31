@@ -1016,6 +1016,59 @@ for (const [name, sentence] of [
     "gate is not binding (binding predicate)",
     "The Codex/GPT review gate is not binding for low-risk PRs.",
   ],
+  // Gate 8266728518 (head 2fe90093, router 035): qualified
+  // negatives bypassed adjacency (reproduced exit 0 for each).
+  // Bounded intervening qualifier/auxiliary tokens, not an
+  // adverb list: straight+curly contractions, modal and perfect
+  // forms with qualifiers before/after the negative marker.
+  [
+    "gate is not strictly required (qualified)",
+    "The Codex/GPT review gate is not strictly required for low-risk PRs.",
+  ],
+  [
+    "gate isn't generally required (qualified contraction)",
+    "The Codex/GPT review gate isn't generally required for low-risk PRs.",
+  ],
+  [
+    "gate isn’t generally mandatory (qualified curly contraction)",
+    "The Codex/GPT review gate isn’t generally mandatory for low-risk PRs.",
+  ],
+  [
+    "gate will not always be necessary (qualified modal)",
+    "The Codex/GPT review gate will not always be necessary for low-risk PRs.",
+  ],
+  [
+    "check has not yet been required (qualified perfect)",
+    "The exact-head check has not yet been required for T1 PRs.",
+  ],
+  [
+    "check hasn’t yet been mandatory (qualified perfect contraction)",
+    "The exact-head check hasn’t yet been mandatory for T1 PRs.",
+  ],
+  [
+    "gate shall not in future be binding (qualified modal, 3 tokens)",
+    "The Codex/GPT review gate shall not in future be binding for low-risk PRs.",
+  ],
+  [
+    "step wouldn't normally be needed (qualified conditional contraction)",
+    "The disposition step wouldn't normally be needed for draft PRs.",
+  ],
+  [
+    "gate is never really needed (qualified never)",
+    "The Codex/GPT review gate is never really needed for low-risk PRs.",
+  ],
+  [
+    "gates are no longer strictly binding (qualified no longer)",
+    "Review gates are no longer strictly binding for low-risk PRs.",
+  ],
+  [
+    "gate is strictly not required (qualifier before negative)",
+    "The Codex/GPT review gate is strictly not required for low-risk PRs.",
+  ],
+  [
+    "gate is not strictly a requirement (qualified noun predicate)",
+    "The Codex/GPT review gate is not strictly a requirement for low-risk PRs.",
+  ],
 ]) {
   test(`distant negated-requirement sentence fails: ${name}`, () => {
     const filler = " Unrelated filler sentence for spacing.".repeat(10);
@@ -1037,7 +1090,7 @@ test("distant legitimate requirement wording stays green", () => {
     real +
       "\n" +
       filler +
-      "\nNo advisory review waives the gate, and the exact-head check is required for every PR; the gate is a requirement, not an option.\n",
+      "\nNo advisory review waives the gate, and the exact-head check is required for every PR; the gate is a requirement, not an option. Codex/GPT need not approve. The review gate is not only required but binding on every PR.\n",
   );
   const r = run(file);
   assert.equal(r.status, 0, r.stderr);

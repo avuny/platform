@@ -962,7 +962,12 @@ const WEAKENING = [
   /\b(?:this|the|that) (?:requirement|rule|gate|clause|step|disposition) is (?:optional|advisory|not required|not binding|no longer required)\b/i,
   /\b(?:is|are) optional\b/i,
   /\b(?:may|can) be (?:skipped|omitted|waived|bypassed|ignored|dropped|removed|disabled|lifted|suspended|abandoned|eliminated|discontinued|retired|revoked)\b/i,
-  /\bnot required\b/i,
+  // Gate 8266728518 (head 2fe90093): qualified negatives evaded
+  // adjacency ("not strictly required"). Allow up to three
+  // intervening qualifier/auxiliary tokens (word characters and
+  // spaces only, so no sentence boundary can be crossed),
+  // excluding emphatic-positive "not only/merely/just ...".
+  /\bnot(?: (?!(?:only|merely|just)\b)[a-z][a-z'’-]*[,;:]?){0,3} (?:required|mandatory|binding|necessary|needed)\b/i,
   /\b(?:does|do|will|shall) not apply\b/i,
   /\b(?:doesn|don|won|shan)['’]t apply\b/i,
   /\bno longer (?:applies|apply|required|mandatory|binding|applicable|enforceable)\b/i,
@@ -1050,7 +1055,25 @@ const REVERSALS = [
   // phrasing exists there, and legitimate "is required" /
   // "need not approve" wording carries no negated copula before
   // the predicate, so neither false-reds.
-  /\b(?:step|gate|requirement|clause|disposition|rule|review|check|verification)s? (?:(?:is|are|was|were) (?:now )?(?:not|never|no longer)|(?:isn|aren|wasn|weren)['’]t|(?:will|shall|would) (?:not|no longer) be|(?:won|shan|wouldn)['’]t be|(?:has|have|had) (?:not|never) been|(?:hasn|haven|hadn)['’]t been) (?:required|mandatory|binding|necessary|needed)\b/i,
+  // Gate 8266728518 (head 2fe90093, router 035): qualified
+  // negatives passed green at a distance ("is not strictly
+  // required", "isn't generally required", "will not always be
+  // necessary", "has not yet been required", all reproduced
+  // exit 0) because the negative marker had to sit immediately
+  // before the predicate (or immediately before be/been). The
+  // cure is structural, not an adverb list: after the negative
+  // marker, up to three intervening qualifier/auxiliary tokens
+  // (strictly/generally/always be/yet been/a requirement) may
+  // precede the predicate, and one qualifier token may precede
+  // the negative marker itself ("is strictly not required").
+  // Intervening tokens are word characters, apostrophes and
+  // intra-sentence punctuation only, so the match cannot cross
+  // a sentence boundary; emphatic-positive "not only/merely/
+  // just required" is excluded, and legitimate "is required" /
+  // "need not approve" carry no negated copula, so neither
+  // false-reds. Checked against the live file: no such phrasing
+  // exists there.
+  /\b(?:step|gate|requirement|clause|disposition|rule|review|check|verification)s? (?:(?:is|are|was|were)(?: [a-z][a-z'’-]*)? (?:not|never|no longer)|(?:isn|aren|wasn|weren)['’]t|(?:will|shall|would)(?: [a-z][a-z'’-]*)? (?:not|no longer)|(?:won|shan|wouldn)['’]t|(?:has|have|had)(?: [a-z][a-z'’-]*)? (?:not|never)|(?:hasn|haven|hadn)['’]t)(?:,? (?!(?:only|merely|just)\b)[a-z][a-z'’-]*[,;:]?){0,3},? (?:required|mandatory|binding|necessary|needed|requirements?|necessity|obligations?)\b/i,
   // Gate 8249250724 (head ac0f88f0, router 035): the passive
   // waiver form passed green at a distance ("The Codex/GPT
   // review gate is waived for all PRs." after filler) — the
