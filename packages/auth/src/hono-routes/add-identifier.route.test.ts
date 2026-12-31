@@ -168,6 +168,18 @@ describe("POST /auth/identifiers", () => {
     // here and the code is not invented. The 400 below is the handler's answer
     // for a proof that is present but unusable, and that one is this route's.
     expect(res.status).toBe(422);
+    // Review finding 5: the status alone does not say whose answer this is. The
+    // body must be the framework's validation envelope (success false, a
+    // ZodError under error) and not this route's errorBody, which would carry
+    // `error` as a string code. A route that started answering 422 itself would
+    // pass a status-only assertion and change the contract silently.
+    const body = (await res.json()) as {
+      success?: boolean;
+      error?: { name?: string };
+    };
+    expect(body.success).toBe(false);
+    expect(body.error?.name).toBe("ZodError");
+    expect(typeof (body.error as unknown)).not.toBe("string");
     // Nothing was written: a rejected request must not leave a row behind.
     expect(await mem.store.findIdentifier("email", fresh)).toBeNull();
   });
@@ -377,5 +389,18 @@ describe("POST /auth/identifiers", () => {
       "x-reauth-proof": await reauthProof(session.sessionId, session.identityId),
     });
     expect(res.status).toBe(403);
+    // Review finding 5: the refusal is this route's own envelope, so all three
+    // fields are asserted - the code, the key a client switches on, and a
+    // rendered message. It is deliberately INVALID_CREDENTIALS and not an
+    // origin-specific code: a caller who guessed the allowed origin list from a
+    // distinct answer would be reading the policy back out of it.
+    const body = (await res.json()) as {
+      error: string;
+      messageKey: string;
+      msg: string;
+    };
+    expect(body.error).toBe("INVALID_CREDENTIALS");
+    expect(body.messageKey).toBe("auth:errors.INVALID_CREDENTIALS");
+    expect(typeof body.msg).toBe("string");
   });
 });
