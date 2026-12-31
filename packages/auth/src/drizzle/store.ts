@@ -539,17 +539,29 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
           // transaction, so it is re-checked inside it. A sign-out-all, a reset,
           // a password change or a suspension landing between the two makes this
           // request write nothing - no row, no proof spend, no audit.
-          const authorised = await tx.execute(sql`
-            select s.id from auth_sessions s
-            join auth_identities i on i.id = s.identity_id
-            where s.id = ${sessionId} and s.identity_id = ${identityId}
-              and s.revoked_at is null
-              and s.idle_expires_at > ${now.toISOString()}
-              and s.absolute_expires_at > ${now.toISOString()}
-              and i.status = 'active'
-              and i.security_version = ${expectedSecurityVersion}
-            limit 1`);
-          if (authorised.rows.length === 0) throw new Refused("session_dead");
+          // The identity row first, then the session row, both FOR UPDATE: the
+          // same order the reset path takes them, so a concurrent sign-out-all,
+          // reset, password change or suspension is ordered against this
+          // transaction instead of slipping between the read and the write.
+          // Without the locks this was a plain SELECT, and a revocation that
+          // committed a moment later still let the add spend its proof and
+          // commit a new sign-in method (review F1 at 4e40b6ea). PostgreSQL
+          // re-evaluates the WHERE after the lock is granted, so a row revoked
+          // while this waited no longer matches.
+          const identityLocked = await tx.execute(sql`
+            select id from auth_identities
+            where id = ${identityId} and status = 'active'
+              and security_version = ${expectedSecurityVersion}
+            for update`);
+          if (identityLocked.rows.length === 0) throw new Refused("session_dead");
+          const sessionLocked = await tx.execute(sql`
+            select id from auth_sessions
+            where id = ${sessionId} and identity_id = ${identityId}
+              and revoked_at is null
+              and idle_expires_at > ${now.toISOString()}
+              and absolute_expires_at > ${now.toISOString()}
+            for update`);
+          if (sessionLocked.rows.length === 0) throw new Refused("session_dead");
           // Plan 4.5: at most four identifiers per identity. Counted under the
           // same lock as the insert and before the proof is spent, so the
           // refusal changes nothing and two adds cannot race past it.

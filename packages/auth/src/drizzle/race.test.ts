@@ -1317,6 +1317,44 @@ withDatabase("drizzle store races against Postgres", () => {
     }
   });
 
+  it("refuses the add when a revocation commits while the add waits for the lock", async () => {
+    // Review F1 at 4e40b6ea. The add locks the identity and session rows, so a
+    // concurrent revoke either commits before the lock is granted (this case:
+    // the add then sees a revoked session and writes nothing) or waits behind
+    // it. Without the locks the add reads an active session, the revoke commits,
+    // and the add still inserts - which is what this case fails on.
+    const store = createDrizzleAuthStore(db as never);
+    const identityId = await seedIdentity(client);
+    const sessionId = await seedSession(identityId);
+    const proof = await seedChallenge("REAUTHENTICATE", "revoke-race-hmac");
+    const revoker = new Client({ connectionString: url });
+    await revoker.connect();
+    try {
+      await revoker.query("begin");
+      await revoker.query(
+        "update auth_sessions set revoked_at = now() where id = $1", [sessionId]);
+      const pending = store.addIdentifierGuarded(addInput(identityId, sessionId,
+        "revoke-race@example.test", proof, new Date("2026-12-31T03:00:00Z")));
+      // Let the add reach the lock and block on the uncommitted revoke.
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      await revoker.query("commit");
+      const outcome = await pending;
+      expect(outcome.outcome).toBe("session_dead");
+
+      const rows = await client.query(
+        "select id from auth_identity_identifiers where value_normalised = 'revoke-race@example.test'");
+      expect(rows.rows).toHaveLength(0);
+      const challenge = await client.query(
+        "select consumed_at from auth_otp_challenges where identifier_hmac = 'revoke-race-hmac'");
+      expect(challenge.rows[0].consumed_at).toBeNull();
+      const audit = await client.query(
+        "select count(*)::int as n from auth_audit_events where event_type = 'auth.identifier_added'");
+      expect(audit.rows[0].n).toBe(0);
+    } finally {
+      await revoker.end();
+    }
+  });
+
   it("spends the proof on a replay, and lets a tombstoned value be added again", async () => {
     // Replay: the same identity adding the same value twice. The second call is
     // a duplicate, not an error, and it costs a proof - an unspent replay was
