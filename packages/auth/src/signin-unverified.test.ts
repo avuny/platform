@@ -43,7 +43,7 @@ async function setup() {
 
 describe("sign-in through an identifier that was never verified", () => {
   it("refuses it with the same answer a wrong password gets", async () => {
-    const { auth } = await setup();
+    const { auth, mem } = await setup();
     const attempt = await auth.signIn({
       identifier: unverified, password, platform: "web", ip: null, userAgent: null,
     });
@@ -51,6 +51,13 @@ describe("sign-in through an identifier that was never verified", () => {
     // session, because sign-in never read verified_at.
     expect(attempt.ok).toBe(false);
     if (!attempt.ok) expect(attempt.error).toBe("INVALID_CREDENTIALS");
+    // The operator's half: the refusal is recorded, and recorded as this reason
+    // rather than as a wrong password. Without this the audit write could be
+    // dropped and every other assertion here would still pass.
+    const failure = mem.audit.find(
+      (row) => row.eventType === "auth.sign_in" && row.outcome === "failure",
+    );
+    expect(failure?.metadata?.reason).toBe("unverified_identifier");
   });
 
   it("keeps the password check ahead of the verified_at check", async () => {
