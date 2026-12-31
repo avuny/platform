@@ -8,13 +8,15 @@ evaluated over a product-owned module/permission registry. Logic lives here
 once; data (modules, actions, system roles, limits) is
 declared per product and configured from its admin app.
 
-**Docs-only.** §14 decisions ruled by Khaled 2026-12-27
-(one package, RLS MUST, branches optional, geo separate
-package; system-role overrides closed by D-0010).
-No code until Khaled approves `docs/SPEC.md` (Gate G0) —
-he judges and verifies the structure first,
-because this package is the template for all reusable SaaS
-packages, modelled on `@avuny/auth`.
+**Docs-only, Gate G0 not approved.** Owner decision 8
+(`khni`, https://github.com/avuny/platform/issues/420#issuecomment-8253385924)
+approves only the one-`@avuny/tenant` package boundary
+(separate internal domains/exports), the D-0007
+amendment and reconciling #56/#57. SPEC §14.2–§14.15
+stay unresolved. No production code until the complete
+Gate G0 SPEC is reviewed and approved — this package is
+the template for all reusable SaaS packages, modelled
+on `@avuny/auth`.
 
 - `docs/SPEC.md` — normative specification, TN-xxx-n ids
 - `docs/IMPLEMENTATION-PLAN.md` — books evidence map, slices

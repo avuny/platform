@@ -1,14 +1,16 @@
 # @avuny/tenant — Implementation Plan
 
-Status: draft for Khaled's judgement (Gate G0, 2026-12-27);
-SPEC §14 decisions ruled by Khaled 2026-12-27 11:51 EET
-(one package, mandatory RLS, optional branches,
-organization-scoped users, geo separate package). Sole
-open item: system-role admin overrides.
-Docs-only; no slice starts before SPEC approval. Spec:
-`SPEC.md` (TN-xxx-n ids). Precedent: sync trio docs
-(SPEC normative, plan evidence-mapped, progress tracked)
-and `@avuny/auth` as the shape template.
+Status: draft for Gate G0 — NOT approved. Owner decision 8
+by `khni` (https://github.com/avuny/platform/issues/420#issuecomment-8253385924)
+approves only the one-`@avuny/tenant` package boundary
+(separate internal domains/exports), the D-0007 amendment
+and reconciling #56/#57. No production code until the
+complete Gate G0 SPEC is reviewed and approved; SPEC
+§14.2–§14.15 remain unresolved with alternatives and
+recommendations. Docs-only. Spec: `SPEC.md` (TN-xxx-n
+ids). Precedent: sync trio docs (SPEC normative, plan
+evidence-mapped, progress tracked) and `@avuny/auth` as
+the shape template.
 
 ## Evidence map — books at `a5915c8fb`
 
@@ -29,35 +31,38 @@ source; re-verify paths at slice start (books may move).
 | Resolver: membership fresh + 60s statement cache | COPY | role module resolver | TN-SVC-5; cache keyed by role version ENHANCE |
 | `requirePermission` middleware (~247 consumer files) | COPY | server middleware + role module | TN-RTE-2; tenant-context middleware ADD |
 | Organization: code unique/immutable/reserved, status active/suspended/closed | COPY | `apps/server/src/api/modules/organization/**` (~2,900 LOC) | Reserved list becomes product seed |
-| No `ownerId`; membership row; exactly one owner partial unique | COPY | organization + `organization-user/**` (~3,268 LOC) | TN-DAT-3; concurrent-transfer proof ADD |
-| Member types owner/managed/portal; per-org username; removed never deleted | COPY (ruled §14.4/5) | organization-user | Generic SaaS types; subset use allowed |
-| Organization-scoped user: specific user for only one organization, username sign-in in org | ENHANCE | organization-user + auth identity | TN-DAT-8; binding enforced auth+service side, conversion audited |
-| Branches as optional module (enable/ignore, zero cost unused) | ADD (ruled §14.9) | books org-structure is product-side; branch concept only | TN-BRN-*; not org-structure (§14.12 out) |
-| `access:mode` in generic registry | COPY (ruled §14.7) | contracts modes/role | TN-REG-7; modes are product data |
+| No `ownerId`; membership row; exactly one owner | COPY + ADD | organization + `organization-user/**` (~3,268 LOC) | TN-DAT-3: partial unique (at-most-one) + deferred constraint trigger (at-least-one) + org-row lock; concurrent-transfer proof ADD |
+| Member types owner/managed/portal; per-org username; removed never deleted | COPY (proposed §14.4/5) | organization-user | Generic SaaS types; subset use allowed |
+| Organization-scoped user: specific user for only one organization, username sign-in in org | ENHANCE | organization-user + auth identity | TN-DAT-8; single binding home = auth `scoped_organization_id`, enforced auth+service side, conversion audited |
+| Branches as optional module (enable/ignore, zero cost unused) | ADD (proposed §14.9) | books org-structure is product-side; branch concept only | TN-BRN-*; not org-structure (§14.12 out) |
+| `access:mode` in generic registry | COPY (proposed §14.7) | contracts modes/role | TN-REG-7; modes are product data |
 | Invitations: tokenHash, 7d TTL, roleId required | COPY | `organization-invitation/**` (~2,307 LOC) | TN-DAT-5 |
 | Roles `orgId NULL` = system; `role_permissions` text typed from registry | COPY | role module schema | TN-DAT-6/7 |
-| Assignment same-org composite FK | COPY | role/organization-user schema | DB-level IDOR backstop |
+| Assignment same-org enforcement | COPY + ADD | role/organization-user schema | TN-DAT-6: assignment `organization_id` + composite FK to membership + trigger admitting same-org or NULL-org system roles + immutable role/membership org; DB-level IDOR backstop |
 | Escalation guard `grantsAll` | COPY | role module | TN-SVC-4; negative tests ADD |
 | Custom roles entitlement-gated (`feature.custom_roles`), admin-editable per plan | COPY | role + billing/entitlements modules | Through entitlements port (TN-PRT-4) |
 | Org creation tx + `seedDefaults` hook | COPY | organization module | Product data injected (TN-SVC-1) |
 | Limits via entitlement checks | ENHANCE | scattered checks in books | One port, explicit unlimited (TN-PRT-4) |
 | Isolation: service `org_id` + composite FKs | COPY | whole server | First layer, kept (TN-SEC-1) |
-| Row Level Security: policies + transaction-local org context, fail-closed | ADD — named improvement over books (ruled §14.3 MUST) | books: RLS opt-in, never applied, neon-http could not carry session state | TN-RLS-*; binds driver ruling #129/#165 evidence; DB-level conformance proof |
+| Row Level Security: policies + transaction-local org context, fail-closed | ADD — named improvement over books (proposed §14.3 MUST) | books: RLS opt-in, never applied, neon-http could not carry session state | TN-RLS-*; binds driver ruling #129/#165 evidence; DB-level conformance proof |
 | Admin data: plans/entitlements/business-applications/app-types/platform_settings/module-overrides | COPY pattern | `admin/**`, billing modules | Shipped default + override + fallback (TN-ADM-3) |
 | Assignment presents plan grants (derived) | COPY | admin/role UI contracts | TN-ADM-1 |
 | Auth-shaped package: factory, ports, contracts/drizzle/hono/testing | ADD | platform `packages/auth/**` | TN-PUR-4; no books equivalent shape |
 | Memory store + shared port suite | ADD | auth `./testing` precedent | TN-PRT-1 |
 | Error codes/message keys in contracts | ENHANCE | books inline messages | TN-ERR-1, no translations in package |
-| POS PIN, org-structure/departments | DELETE from kernel (ruled §14.11/12 out) | books modules | Product-owned |
-| Geo/currency/timezone reference data | DELETE from kernel → separate `@avuny/geo` package (ruled §14.10/13) | books geo/currency tables | Tenant uses via port/reference only (TN-PRT-6); geo package is its own docs-first lane |
+| POS PIN, org-structure/departments | DELETE from kernel (proposed §14.11/12 out) | books modules | Product-owned |
+| Geo/currency/timezone reference data | DELETE from kernel → separate `@avuny/geo` package (proposed §14.10/13) | books geo/currency tables | Tenant uses via port/reference only (TN-PRT-6); geo package is its own docs-first lane |
 | Books HTTP module layout (controller/service/repo per module) | DELETE shape | `apps/server/src/api/modules/*` | Auth factory/ports shape replaces it; behaviour copied, layout not |
 
 ## Slices
 
-Gate G0 — Khaled approves SPEC as ruled 2026-12-27
-(one `@avuny/tenant`; D-0007 amendment + #56/#57 fold in
-the G0 PR; system-role overrides closed by D-0010
-under global rule `.agents/rules/35-configuration.md`). No code before G0. Schema gate G1 — Khaled
+Gate G0 — Khaled approves the complete SPEC. Already
+approved by `khni` decision 8 (https://github.com/avuny/platform/issues/420#issuecomment-8253385924):
+one `@avuny/tenant` boundary, D-0007 amendment (in this
+PR), #56/#57 reconciliation (criteria map below). Still
+unresolved at G0: SPEC §14.2–§14.15, including D-0010 /
+`.agents/rules/35-configuration.md` system-role override
+model. No production code before complete G0 approval. Schema gate G1 — Khaled
 approves §6 data model incl. RLS policy shape (§6.6),
 optional branches (§6.5) and organization-scoped users
 (TN-DAT-8) before any table definition. Driver ruling
@@ -113,16 +118,32 @@ not a silent RLS waiver.
 
 Each slice: own issue/branch/PR vs dev, exact-head review,
 evidence quoted per TN id, PROGRESS.md updated in the PR.
-Issues #56 (tenancy) and #57 (rbac) fold into this plan or
-are superseded per §14.1 ruling; #138 programme references
-updated. Entitlements register precedent is consumed, not
-duplicated.
+Entitlements register precedent is consumed, not
+duplicated (boundary: SPEC TN-REG-9).
+
+## #56 / #57 reconciliation (owner decision 8)
+
+Reconciled, not closed: #56 and #57 stay open until the
+merged amendment + Gate G0 outcome supersede them with
+evidence; no separate `@avuny/tenancy` / `@avuny/rbac`
+work may start. Every source criterion lands here:
+
+| Source criterion | Lands in tenant package as |
+|---|---|
+| #56 migrate org/membership/invitation/workspace-context used-only, `./drizzle` tables (D-0006) | SPEC §6 data model + slices S2–S3; workspace/branch = optional module §6.5 (proposed §14.9) |
+| #56 erp seeds: reserved codes, member policy, POS PIN stays erp | Seed/config classification §11 (D-0010, unresolved §14.15); POS PIN out (proposed §14.11) |
+| #56 auth S7 #16 + erp core #53 consume | Consumer proof §12–§13, slices S5/S7; scaffolding checklist |
+| #56 proof: invite-accept/ownership/removal/re-invite characterisation, seed idempotent, unit+integration real Postgres, 033 schema review | Conformance §13 by TN id; characterisation-first S0; schema gate G1 + dual review |
+| #57 evaluator/resolver/seed-sync used-only, role tables | SPEC §7.4 evaluator/resolver, §6.4 role tables, TN-SVC-6 seed sync |
+| #57 erp permission catalog + system roles as product seed; workout catalog proves reuse | Registry contract §5 (TN-REG-9 boundary); second-consumer proof S7 |
+| #57 proof: deny-wins/wildcards/resource-id, seed deletes dead grants keeps custom roles, cache invalidation, 033 permissions review | Conformance §13 (TN-SVC-3/5/6); dual review, permissions sensitive tier |
 
 ## Risks
 
-- D-0007 amendment (§14.1 ruled one package) must land at
-  G0 or #56/#57 keep pointing at a split that no longer
-  exists.
+- D-0007 amendment (§14.1 approved one package) is in
+  this PR; until it merges, #56/#57 still point at the
+  old split — reconciled by comment, closed only on
+  merged evidence.
 - Schema lock-in: kernel table change obliges migration in
   every consumer (D-0006). G1 exists for this reason.
 - Cache vs immediacy: statement TTL must never delay
@@ -130,8 +151,8 @@ duplicated.
 - Registry drift: product declares action, route forgets
   middleware. Mitigate: route factory binds action facet;
   lint/CI check that tenant routes declare an action.
-- Admin override power: closed by D-0010 (immutable
-  definition, override layer/clone); override layer and
+- Admin override power: proposed D-0010 model (immutable
+  definition, override layer/clone; unresolved §14.15); override layer and
   config import remain privilege-escalation surfaces,
   TN-SEC-5 applies to admin paths too.
 - RLS context leakage: pooled connections + session-level

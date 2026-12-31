@@ -4,7 +4,7 @@ Checkbox mirror of `IMPLEMENTATION-PLAN.md`. The plan says
 what and why; this file says what is done, with evidence.
 Spec: `SPEC.md`.
 
-Counts at last refresh: 32 checkboxes, 5 checked, 27 open.
+Counts at last refresh: 34 checkboxes, 4 checked, 30 open.
 Recount in any PR that adds or flips items.
 
 ## Status legend
@@ -36,21 +36,31 @@ this file records order, not deadlines.
   COPY/ENHANCE/FIX/DELETE/ADD map pinned to books
   `a5915c8fb` (drafted 2026-12-27; review pending)
 - [x] Draft `docs/PROGRESS.md` — this file (2026-12-27)
-- [ ] SPEC judged/verified by Khaled; structure accepted
-  as base for reusable SaaS packages (owner + date here)
-- [x] Decisions ruled (§14) by Khaled 2026-12-27 11:51 EET:
-  one package, vocabulary, RLS MUST, member types,
-  org-scoped username/user, code/subdomain, access:mode,
-  tenant_ prefix, branches optional, geo separate package,
-  POS PIN out, org-structure out, general identifier
-  (frontend email-only first) — applied throughout SPEC
-- [x] System-role admin overrides closed by D-0010
-  (Khaled 2026-12-27): immutable definition, override
-  layer / cloned custom role; global rule
-  `.agents/rules/35-configuration.md` + D-0010 added,
-  SPEC §11 links to it
-- [ ] D-0007 amended (§14.1 one package supersedes
-  tenancy+rbac split); #56/#57 folded or superseded
+- [ ] SPEC judged/verified by Khaled; complete Gate G0
+  SPEC approved, structure accepted as base for reusable
+  SaaS packages (owner + date here) — NOT approved yet
+- [x] Package boundary approved: one `@avuny/tenant`,
+  separate internal domains/exports, D-0007 amendment and
+  #56/#57 reconciliation authorised — `khni` owner
+  decision 8, 2026-12-31 (https://github.com/avuny/platform/issues/420#issuecomment-8253385924)
+- [~] D-0007 amendment text + #56/#57 criteria map in
+  PR #246 (docs only; #56/#57 not closed, close only on
+  merged evidence)
+- [~] Three SPEC gaps cured in text, awaiting exact-head
+  review: exactly-one-owner mechanism (TN-DAT-3),
+  cross-org role-assignment FK incl. NULL-org system
+  roles (TN-DAT-6), org-scoped identity binding home =
+  auth `scoped_organization_id` (TN-DAT-8); registry vs
+  entitlements boundary TN-REG-9
+- [ ] SPEC §14.2–§14.15 unresolved decisions ruled at
+  Gate G0 (vocabulary, RLS, member types, scoped users,
+  code/subdomain, access:mode, prefix, branches, geo,
+  POS PIN, org-structure, invitation identifier,
+  system-role overrides / D-0010) — each kept visible
+  with question/alternatives/consequences/recommendation/
+  migration/dependencies in SPEC §14
+- [ ] Production code — forbidden until complete Gate G0
+  SPEC approval (owner decision 8)
 
 ## S0 — Characterisation
 
