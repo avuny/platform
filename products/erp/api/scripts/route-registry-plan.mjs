@@ -27,11 +27,20 @@
 //
 // External factories are listed with their mount point only; the
 // mount point must be the root (delegated: the factory carries its
-// own prefix, unscanned) or inside the owning module's prefix —
-// anything else is refused, there is no override syntax yet. Local
-// routes likewise must sit inside their owning module's prefix
-// (§4.3): an out-of-prefix local route refuses, it is never
-// inventoried as owned. Mount syntax the scanner cannot prove —
+// own prefix, unscanned) or inside the owning module's prefix.
+// Local routes likewise must sit inside their owning module's
+// prefix (§4.3). The one exception is a structured override in
+// route-registry.overrides.json at the api root (khni decision 7,
+// #420): each entry is exactly { kind, module, target, value,
+// reason } — kind "local-route" (target "<method> <operationId>",
+// value the exact allowed path) or "external-mount" (target the
+// exact factory, value the exact allowed mount path) — with a
+// non-empty reason. An applied override is echoed in its plan
+// entry (text and JSON); a missing/empty/whitespace reason, a
+// malformed, duplicate, unneeded or unmatched (wrong target or
+// value) override refuses fail-closed, never silently ignored,
+// and an out-of-prefix route/mount with no matching override
+// still refuses. Mount syntax the scanner cannot prove —
 // optional chaining, computed members, aliases, comment-separated
 // or Unicode-escaped identifiers — refuses fail-closed instead of
 // being silently omitted from the inventory.
@@ -608,7 +617,183 @@ function refuseEscapedDeclaration(masked, label, keywords) {
   }
 }
 
-function parseRoutes(source, label, moduleName) {
+const OVERRIDES_FILE = "route-registry.overrides.json";
+
+/**
+ * Load and validate route-registry.overrides.json (absent = no
+ * overrides). Every entry must be exactly { kind, module, target,
+ * value, reason } with a non-empty reason (khni decision 7, #420);
+ * anything malformed refuses instead of being silently ignored.
+ * Returned entries carry a `used` flag: an override that matches
+ * no out-of-prefix route/mount (wrong target/value, stale, or
+ * unneeded inside the owned prefix) refuses after the scan.
+ */
+function loadOverrides(rootReal, moduleNames) {
+  const path = join(rootReal, OVERRIDES_FILE);
+  if (!present(path)) return [];
+  const label = OVERRIDES_FILE;
+  if (!lstatSync(path).isFile()) {
+    refuse(`route override refused: ${label} is not a regular file`);
+  }
+  const raw = readContained(rootReal, path, label);
+  // JSON.parse silently keeps the last of duplicate keys, so a
+  // reasonless first "reason" could hide behind a second one:
+  // refuse any object with a repeated key, scanning raw text with
+  // string/escape awareness.
+  {
+    const stack = [];
+    let i = 0;
+    const readString = () => {
+      let out = "";
+      i += 1;
+      while (i < raw.length && raw[i] !== '"') {
+        if (raw[i] === "\\") {
+          out += raw.slice(i, i + 2);
+          i += 2;
+        } else {
+          out += raw[i];
+          i += 1;
+        }
+      }
+      i += 1;
+      try {
+        return JSON.parse(`"${out}"`);
+      } catch {
+        return out;
+      }
+    };
+    while (i < raw.length) {
+      const ch = raw[i];
+      if (ch === '"') {
+        const text = readString();
+        let j = i;
+        while (j < raw.length && /\s/.test(raw[j])) j += 1;
+        const top = stack[stack.length - 1];
+        if (raw[j] === ":" && top instanceof Set) {
+          if (top.has(text)) {
+            refuse(
+              `route override refused: ${label} repeats key ` +
+                `${JSON.stringify(text)}, so an entry cannot hide behind ` +
+                "a duplicate key",
+            );
+          }
+          top.add(text);
+        }
+        continue;
+      }
+      if (ch === "{") stack.push(new Set());
+      else if (ch === "[") stack.push(null);
+      else if (ch === "}" || ch === "]") stack.pop();
+      i += 1;
+    }
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    if (error instanceof Refusal) throw error;
+    refuse(`route override refused: ${label} is not valid JSON`);
+  }
+  if (
+    parsed === null ||
+    typeof parsed !== "object" ||
+    Array.isArray(parsed) ||
+    Object.keys(parsed).sort().join(",") !== "overrides" ||
+    !Array.isArray(parsed.overrides)
+  ) {
+    refuse(
+      `route override refused: ${label} must be exactly ` +
+        '{ "overrides": [ ... ] }',
+    );
+  }
+  const seen = new Map();
+  return parsed.overrides.map((entry, i) => {
+    const at = `${label} entry #${i + 1}`;
+    if (
+      entry === null ||
+      typeof entry !== "object" ||
+      Array.isArray(entry) ||
+      Object.keys(entry).sort().join(",") !== "kind,module,reason,target,value"
+    ) {
+      refuse(
+        `route override refused: ${at} must have exactly kind, module, ` +
+          "target, value and reason",
+      );
+    }
+    const { kind, module, target, value, reason } = entry;
+    for (const [field, fieldValue] of Object.entries(entry)) {
+      if (
+        typeof fieldValue !== "string" ||
+        fieldValue.trim() === "" ||
+        /[\u0000-\u001f\u007f]/.test(fieldValue)
+      ) {
+        refuse(
+          `route override refused: ${at} ${field} must be a non-empty ` +
+            "string without control characters" +
+            (field === "reason"
+              ? "; a reasonless override is never accepted"
+              : ""),
+        );
+      }
+    }
+    if (kind !== "local-route" && kind !== "external-mount") {
+      refuse(
+        `route override refused: ${at} kind ${JSON.stringify(kind)} is ` +
+          'not "local-route" or "external-mount"',
+      );
+    }
+    if (!KEBAB.test(module) || !moduleNames.includes(module)) {
+      refuse(
+        `route override refused: ${at} module ${JSON.stringify(module)} ` +
+          "is not a module in this tree",
+      );
+    }
+    if (kind === "local-route") {
+      const match = target.match(/^([a-z]+) ([a-z][a-zA-Z0-9]*)$/);
+      if (!match || !METHODS.has(match[1])) {
+        refuse(
+          `route override refused: ${at} target ${JSON.stringify(target)} ` +
+            'must be exactly "<method> <operationId>"',
+        );
+      }
+    } else if (!/^[A-Za-z_$][\w$]*$/.test(target)) {
+      refuse(
+        `route override refused: ${at} target ${JSON.stringify(target)} ` +
+          "must be exactly one factory identifier",
+      );
+    }
+    checkRoutePath(value, at);
+    const identity = `${kind} ${module} ${target}`.toLowerCase();
+    if (seen.has(identity)) {
+      refuse(
+        `route override refused: ${at} duplicates entry #${seen.get(identity)} ` +
+          `(${kind} ${module} ${JSON.stringify(target)}, case-folded)`,
+      );
+    }
+    seen.set(identity, i + 1);
+    return { kind, module, target, value, reason, used: false };
+  });
+}
+
+/**
+ * The override matching one exact out-of-prefix identity, or null.
+ * Matching is exact on kind + module + target + value: a wrong
+ * target or value never matches, and the unmatched entry then
+ * refuses as unused after the scan.
+ */
+function matchOverride(overrides, kind, module, target, value) {
+  const found = overrides.find(
+    (o) =>
+      o.kind === kind &&
+      o.module === module &&
+      o.target === target &&
+      o.value === value,
+  );
+  if (found) found.used = true;
+  return found ?? null;
+}
+
+function parseRoutes(source, label, moduleName, overrides) {
   const masked = maskNonCode(source);
   refuseEscapedDeclaration(masked, label, ["createRoute", "route"]);
   // Mounts belong in hono-routes/index.ts, the one file the
@@ -783,19 +968,39 @@ function parseRoutes(source, label, moduleName) {
       refuse(`route method refused: ${label} method ${JSON.stringify(method)}`);
     }
     checkRoutePath(path, label);
-    if (path !== `/${moduleName}` && !path.startsWith(`/${moduleName}/`)) {
-      refuse(
-        `route ownership refused: ${label} declares ${method} ${JSON.stringify(path)} ` +
-          `outside the ${moduleName} owned prefix and no override reason is recorded`,
-      );
-    }
     if (!/^[a-z][a-zA-Z0-9]*$/.test(operationId)) {
       refuse(
         `operationId refused: ${label} operationId ${JSON.stringify(operationId)} ` +
           "is not camelCase",
       );
     }
-    return { method, path, operationId };
+    let override = null;
+    if (path !== `/${moduleName}` && !path.startsWith(`/${moduleName}/`)) {
+      override = matchOverride(
+        overrides,
+        "local-route",
+        moduleName,
+        `${method} ${operationId}`,
+        path,
+      );
+      if (!override) {
+        refuse(
+          `route ownership refused: ${label} declares ${method} ${JSON.stringify(path)} ` +
+            `outside the ${moduleName} owned prefix and no matching override ` +
+            `(exact target "${method} ${operationId}", value ${JSON.stringify(path)}, ` +
+            `non-empty reason) is recorded in ${OVERRIDES_FILE}`,
+        );
+      }
+    }
+    const route = { method, path, operationId };
+    if (override) {
+      route.override = {
+        target: override.target,
+        value: override.value,
+        reason: override.reason,
+      };
+    }
+    return route;
   });
 }
 
@@ -956,7 +1161,7 @@ function parseMountExport(source, label) {
   return identityMounts[0];
 }
 
-function parseExternalMounts(source, label, moduleName) {
+function parseExternalMounts(source, label, moduleName, overrides) {
   const masked = maskNonCode(source);
   refuseEscapedDeclaration(masked, label, ["app", "route"]);
   if (
@@ -1259,21 +1464,42 @@ function parseExternalMounts(source, label, moduleName) {
     }
     checkRoutePath(match[1], label);
     const mountPath = match[1];
-    const ownership =
+    let ownership =
       mountPath === "/"
         ? "delegated-root"
         : mountPath === `/${moduleName}` ||
             mountPath.startsWith(`/${moduleName}/`)
           ? "owned-prefix"
           : null;
+    let override = null;
     if (!ownership) {
-      refuse(
-        `external mount ownership refused: ${label} mounts ${match[2]} at ` +
-          `${JSON.stringify(mountPath)}, outside the ${moduleName} owned prefix ` +
-          "and no override reason is recorded",
+      override = matchOverride(
+        overrides,
+        "external-mount",
+        moduleName,
+        match[2],
+        mountPath,
       );
+      if (!override) {
+        refuse(
+          `external mount ownership refused: ${label} mounts ${match[2]} at ` +
+            `${JSON.stringify(mountPath)}, outside the ${moduleName} owned prefix ` +
+            "and no matching override (exact target " +
+            `${JSON.stringify(match[2])}, value ${JSON.stringify(mountPath)}, ` +
+            `non-empty reason) is recorded in ${OVERRIDES_FILE}`,
+        );
+      }
+      ownership = "override";
     }
-    mounts.push({ mountPath, factory: match[2], ownership });
+    const mount = { mountPath, factory: match[2], ownership };
+    if (override) {
+      mount.override = {
+        target: override.target,
+        value: override.value,
+        reason: override.reason,
+      };
+    }
+    mounts.push(mount);
   }
   return mounts;
 }
@@ -1398,6 +1624,8 @@ export function planRouteRegistry(apiRoot) {
     }
   }
 
+  const overrides = loadOverrides(rootReal, moduleNames);
+
   const modules = [];
   const operationIds = new Map();
   const methodPaths = new Map();
@@ -1443,6 +1671,7 @@ export function planRouteRegistry(apiRoot) {
           readContained(rootReal, routeIndex, `src/modules/${name}/hono-routes/index.ts`),
           `src/modules/${name}/hono-routes/index.ts`,
           name,
+          overrides,
         );
         for (const external of externalMounts) {
           if (externalFactories.has(external.factory.toLowerCase())) {
@@ -1499,7 +1728,7 @@ export function planRouteRegistry(apiRoot) {
               "<verb-resource>.route.ts filename",
           );
         }
-        for (const route of parseRoutes(readContained(rootReal, join(routesDir, file), label), label, name)) {
+        for (const route of parseRoutes(readContained(rootReal, join(routesDir, file), label), label, name, overrides)) {
           if (operationIds.has(route.operationId.toLowerCase())) {
             refuse(
               `duplicate operationId refused: ${route.operationId} in ` +
@@ -1525,6 +1754,20 @@ export function planRouteRegistry(apiRoot) {
     );
     externalMounts.sort((a, b) => a.factory.localeCompare(b.factory));
     modules.push({ name, mount, routes, externalMounts });
+  }
+
+  // An override that matched nothing is a wrong target/value, a
+  // stale entry, or an unneeded exception inside the owned
+  // prefix: refuse rather than silently ignoring it.
+  for (const override of overrides) {
+    if (!override.used) {
+      refuse(
+        `route override refused: ${OVERRIDES_FILE} ${override.kind} override ` +
+          `for module ${override.module} target ${JSON.stringify(override.target)} ` +
+          `value ${JSON.stringify(override.value)} matches no out-of-prefix ` +
+          "route or mount, so it is never silently ignored",
+      );
+    }
   }
 
   // Diff the plan against the existing hand-written registry.
@@ -1583,11 +1826,21 @@ function renderText(plan) {
   for (const mod of plan.modules) {
     lines.push(`module ${mod.name} mount=${mod.mount}`);
     for (const route of mod.routes) {
-      lines.push(`  ${route.method.toUpperCase()} ${route.path} operationId=${route.operationId} (${route.file})`);
+      const override = route.override
+        ? ` override target=${JSON.stringify(route.override.target)} ` +
+          `value=${JSON.stringify(route.override.value)} ` +
+          `reason=${JSON.stringify(route.override.reason)}`
+        : "";
+      lines.push(`  ${route.method.toUpperCase()} ${route.path} operationId=${route.operationId} (${route.file})${override}`);
     }
     for (const external of mod.externalMounts) {
+      const override = external.override
+        ? ` override target=${JSON.stringify(external.override.target)} ` +
+          `value=${JSON.stringify(external.override.value)} ` +
+          `reason=${JSON.stringify(external.override.reason)};`
+        : "";
       lines.push(
-        `  external ${external.factory} mounted at ${external.mountPath} (${external.ownership}; factory routes not local *.route.ts, listed, not scanned)`,
+        `  external ${external.factory} mounted at ${external.mountPath} (${external.ownership};${override} factory routes not local *.route.ts, listed, not scanned)`,
       );
     }
   }

@@ -30,11 +30,26 @@ const run = (root: string, extra: string[] = []) =>
     encoding: "utf8",
   });
 
+interface PlanOverride {
+  target: string;
+  value: string;
+  reason: string;
+}
 interface PlanModule {
   name: string;
   mount: string;
-  routes: { method: string; path: string; operationId: string }[];
-  externalMounts: { mountPath: string; factory: string; ownership: string }[];
+  routes: {
+    method: string;
+    path: string;
+    operationId: string;
+    override?: PlanOverride;
+  }[];
+  externalMounts: {
+    mountPath: string;
+    factory: string;
+    ownership: string;
+    override?: PlanOverride;
+  }[];
 }
 interface Plan {
   mode: string;
@@ -990,6 +1005,275 @@ describe("route-registry plan (dry-run only)", () => {
       rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+
+  // F-01 cure (gate 8248052474, khni decision 7 on #420):
+  // reason-bearing overrides for out-of-prefix local routes and
+  // external mounts, exact target + value + non-empty reason,
+  // visible in the plan entry; anything else refuses.
+  const localOverride = {
+    kind: "local-route",
+    module: "auth",
+    target: "get getMe",
+    value: "/shared/me",
+    reason: "shared identity route approved cross-prefix",
+  };
+  const externalOverride = {
+    kind: "external-mount",
+    module: "auth",
+    target: "createAuthRoutes",
+    value: "/shared",
+    reason: "auth factory mounts under the shared prefix by design",
+  };
+  function crossPrefix(root: string): void {
+    mutate(root, "src/modules/auth/hono-routes/get-me.route.ts", (src) =>
+      src.replace('path: "/auth/me"', 'path: "/shared/me"'),
+    );
+    mutate(root, "src/modules/auth/hono-routes/index.ts", (src) =>
+      src.replace(
+        'app.route("/", createAuthRoutes(deps))',
+        'app.route("/shared", createAuthRoutes(deps))',
+      ),
+    );
+  }
+  function writeOverrides(root: string, overrides: unknown): void {
+    writeFileSync(
+      join(root, "route-registry.overrides.json"),
+      typeof overrides === "string"
+        ? overrides
+        : `${JSON.stringify({ overrides }, null, 2)}\n`,
+    );
+  }
+  function withTree(fn: (root: string, tmp: string) => void): void {
+    const tmp = mkdtempSync(join(tmpdir(), "route-registry-plan-"));
+    try {
+      const root = join(tmp, "api");
+      cpSync(fixture("valid-two-modules"), root, { recursive: true });
+      fn(root, tmp);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  }
+
+  it("valid overrides plan cross-prefix route and mount, reason visible in JSON and text", () => {
+    withTree((root, tmp) => {
+      crossPrefix(root);
+      writeOverrides(root, [localOverride, externalOverride]);
+      const before = snapshot(tmp);
+      const json = run(root, ["--json", "--check"]);
+      expect(json.status, json.stderr).toBe(0);
+      const auth = planOf(json.stdout).modules.find((m) => m.name === "auth");
+      expect(auth?.routes[0]?.override).toEqual({
+        target: "get getMe",
+        value: "/shared/me",
+        reason: "shared identity route approved cross-prefix",
+      });
+      expect(auth?.externalMounts).toEqual([
+        {
+          mountPath: "/shared",
+          factory: "createAuthRoutes",
+          ownership: "override",
+          override: {
+            target: "createAuthRoutes",
+            value: "/shared",
+            reason: "auth factory mounts under the shared prefix by design",
+          },
+        },
+      ]);
+      const text = run(root);
+      expect(text.status, text.stderr).toBe(0);
+      expect(text.stdout).toContain(
+        'override target="get getMe" value="/shared/me" ' +
+          'reason="shared identity route approved cross-prefix"',
+      );
+      expect(text.stdout).toContain(
+        'override target="createAuthRoutes" value="/shared" ' +
+          'reason="auth factory mounts under the shared prefix by design"',
+      );
+      expect(snapshot(tmp)).toBe(before);
+    });
+  });
+
+  const overrideRefusals: [string, (root: string) => void, RegExp][] = [
+    [
+      "cross-prefix route and mount with no overrides file",
+      (root) => crossPrefix(root),
+      /(route|external mount) ownership refused: .*outside the auth owned prefix and no matching override/,
+    ],
+    [
+      "missing reason",
+      (root) => {
+        crossPrefix(root);
+        const { reason: _reason, ...rest } = localOverride;
+        writeOverrides(root, [rest, externalOverride]);
+      },
+      /route override refused: .*must have exactly kind, module, target, value and reason/,
+    ],
+    [
+      "empty reason",
+      (root) => {
+        crossPrefix(root);
+        writeOverrides(root, [{ ...localOverride, reason: "" }, externalOverride]);
+      },
+      /route override refused: .*reason must be a non-empty string.*reasonless override is never accepted/,
+    ],
+    [
+      "whitespace-only reason",
+      (root) => {
+        crossPrefix(root);
+        writeOverrides(root, [
+          localOverride,
+          { ...externalOverride, reason: "   " },
+        ]);
+      },
+      /route override refused: .*reason must be a non-empty string.*reasonless override is never accepted/,
+    ],
+    [
+      "wrong local target",
+      (root) => {
+        crossPrefix(root);
+        writeOverrides(root, [
+          { ...localOverride, target: "get getOther" },
+          externalOverride,
+        ]);
+      },
+      /route ownership refused: .*no matching override/,
+    ],
+    [
+      "wrong local value",
+      (root) => {
+        crossPrefix(root);
+        writeOverrides(root, [
+          { ...localOverride, value: "/shared/other" },
+          externalOverride,
+        ]);
+      },
+      /route ownership refused: .*no matching override/,
+    ],
+    [
+      "wrong external target",
+      (root) => {
+        crossPrefix(root);
+        writeOverrides(root, [
+          localOverride,
+          { ...externalOverride, target: "createOtherRoutes" },
+        ]);
+      },
+      /external mount ownership refused: .*no matching override/,
+    ],
+    [
+      "wrong external value",
+      (root) => {
+        crossPrefix(root);
+        writeOverrides(root, [
+          localOverride,
+          { ...externalOverride, value: "/elsewhere" },
+        ]);
+      },
+      /external mount ownership refused: .*no matching override/,
+    ],
+    [
+      "missing target",
+      (root) => {
+        crossPrefix(root);
+        const { target: _target, ...rest } = localOverride;
+        writeOverrides(root, [rest, externalOverride]);
+      },
+      /route override refused: .*must have exactly kind, module, target, value and reason/,
+    ],
+    [
+      "missing value",
+      (root) => {
+        crossPrefix(root);
+        const { value: _value, ...rest } = externalOverride;
+        writeOverrides(root, [localOverride, rest]);
+      },
+      /route override refused: .*must have exactly kind, module, target, value and reason/,
+    ],
+    [
+      "extra key",
+      (root) => {
+        crossPrefix(root);
+        writeOverrides(root, [
+          { ...localOverride, approvedBy: "nobody" },
+          externalOverride,
+        ]);
+      },
+      /route override refused: .*must have exactly kind, module, target, value and reason/,
+    ],
+    [
+      "malformed JSON",
+      (root) => {
+        crossPrefix(root);
+        writeOverrides(root, "{ overrides: [");
+      },
+      /route override refused: .*is not valid JSON/,
+    ],
+    [
+      "duplicate reason key hiding a reasonless entry",
+      (root) => {
+        crossPrefix(root);
+        writeOverrides(
+          root,
+          '{"overrides":[{"kind":"local-route","module":"auth",' +
+            '"target":"get getMe","value":"/shared/me","reason":"",' +
+            '"reason":"looks fine"}]}',
+        );
+      },
+      /route override refused: .*repeats key "reason"/,
+    ],
+    [
+      "duplicate override entry",
+      (root) => {
+        crossPrefix(root);
+        writeOverrides(root, [localOverride, localOverride, externalOverride]);
+      },
+      /route override refused: .*duplicates entry #1/,
+    ],
+    [
+      "unknown module",
+      (root) => {
+        crossPrefix(root);
+        writeOverrides(root, [
+          { ...localOverride, module: "ghost" },
+          externalOverride,
+        ]);
+      },
+      /route override refused: .*module "ghost" is not a module in this tree/,
+    ],
+    [
+      "unneeded override inside the owned prefix",
+      (root) => {
+        writeOverrides(root, [{ ...localOverride, value: "/auth/me" }]);
+      },
+      /route override refused: .*matches no out-of-prefix route or mount/,
+    ],
+    [
+      "non-kebab override value",
+      (root) => {
+        crossPrefix(root);
+        writeOverrides(root, [
+          { ...localOverride, value: "/Shared/me" },
+          externalOverride,
+        ]);
+      },
+      /route path refused: .*is not kebab-case or :camelCase/,
+    ],
+  ];
+
+  for (const [name, apply, pattern] of overrideRefusals) {
+    it(`override refusal exits 2 with zero writes: ${name}`, () => {
+      withTree((root, tmp) => {
+        apply(root);
+        const before = snapshot(tmp);
+        const r = run(root);
+        expect(r.status, r.stdout).toBe(2);
+        expect(r.stderr).toMatch(pattern);
+        expect(r.stdout).toBe("");
+        expect(snapshot(tmp)).toBe(before);
+      });
+    });
+  }
 
   it("--check exits 1 on registry drift, plan mode still exits 0", () => {
     const root = fixture("drift-registry");
