@@ -1110,6 +1110,56 @@ withDatabase("drizzle store races against Postgres", () => {
     expect(password.rows[0].hash).toBe("old-hash");
   });
 
+  // Debt from the schema guard (#407): consumeProof had no real-Postgres case.
+  // It is the single-use spend behind every re-auth, reset and removal, and its
+  // condition is the whole guarantee - verified, unconsumed, right purpose, right
+  // owner - so each clause is exercised against the database rather than a double.
+  it("spends a proof once and refuses it for the wrong purpose, owner or state", async () => {
+    const store = createDrizzleAuthStore(db as never);
+    const identityId = await seedIdentity(client);
+    const otherIdentity = await seedIdentity(client);
+    const now = new Date("2026-12-31T09:00:00Z");
+
+    async function challenge(options: {
+      purpose: string; hmac: string; verified?: boolean; identityId?: string | null;
+    }): Promise<string> {
+      const id = uuidv7();
+      await client.query(
+        `insert into auth_otp_challenges
+           (id, purpose, identifier_hmac, code_hmac, key_version, max_attempts, expires_at, verified_at, identity_id)
+         values ($1, $2, $3, 'code-hmac', 1, 5, now() + interval '15 minutes', $4, $5)`,
+        [id, options.purpose, options.hmac, options.verified === false ? null : new Date(), options.identityId ?? null],
+      );
+      return id;
+    }
+
+    const spendable = await challenge({ purpose: "REAUTHENTICATE", hmac: "spend-hmac", identityId });
+    expect(await store.consumeProof({ id: spendable, purpose: "REAUTHENTICATE", identityId, sessionId: null, now })).toBe(true);
+    // Single use: the second spend of the same proof changes nothing.
+    expect(await store.consumeProof({ id: spendable, purpose: "REAUTHENTICATE", identityId, sessionId: null, now })).toBe(false);
+
+    const wrongPurpose = await challenge({ purpose: "FORGET_PASSWORD", hmac: "purpose-hmac", identityId });
+    expect(await store.consumeProof({ id: wrongPurpose, purpose: "REAUTHENTICATE", identityId, sessionId: null, now })).toBe(false);
+
+    const unverified = await challenge({ purpose: "REAUTHENTICATE", hmac: "unverified-hmac", identityId, verified: false });
+    expect(await store.consumeProof({ id: unverified, purpose: "REAUTHENTICATE", identityId, sessionId: null, now })).toBe(false);
+
+    const foreign = await challenge({ purpose: "REAUTHENTICATE", hmac: "foreign-hmac", identityId: otherIdentity });
+    expect(await store.consumeProof({ id: foreign, purpose: "REAUTHENTICATE", identityId, sessionId: null, now })).toBe(false);
+
+    // The defect shape: an id that names no row answers false rather than throwing,
+    // and the same is true when the caller names no owner at all - an unbound spend
+    // is still a spend, and it must not touch a row owned by somebody else.
+    expect(await store.consumeProof({ id: uuidv7(), purpose: "REAUTHENTICATE", identityId, sessionId: null, now })).toBe(false);
+    expect(await store.consumeProof({ id: foreign, purpose: "REAUTHENTICATE", identityId: null, sessionId: null, now })).toBe(true);
+
+    // Only the two spends that succeeded are consumed; the refused rows are intact.
+    const rows = await client.query(
+      "select id, consumed_at from auth_otp_challenges order by identifier_hmac");
+    const consumed = rows.rows.filter((row) => row.consumed_at !== null).map((row) => row.identifier_hmac);
+    expect(consumed.sort()).toEqual(["foreign-hmac", "spend-hmac"]);
+  });
+
   it("serialises concurrent audit appends into one linear chain", async () => {
     // Two properties, both checked here because either one alone passes
     // for a broken chain:
