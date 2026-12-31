@@ -28,6 +28,12 @@ D-AUTH-06/07/08 on 2026-12-22 02:30 EET and D-AUTH-05 on 2026-12-22
 
 D-AUTH-09 measured against books `a5915c8` (v0.11.0) on 2026-12-28 with `grep -rn 'x-request-id\|requestId'` over books' source: one raw-header read, in the middleware, and the context variable is the only path an audit writer can take. **Books port status: no books change is needed for the raw-header half** — books never read the header at an audit call site, so there is nothing to port back. The validation half is a books behaviour change (books accepts any client id) and books is untouched under the plan's "port, don't share" rule (`docs/plans/auth-build-plan.md` section 3), so it is not proposed here; if books is ever to reject malformed client ids, that is a separate books slice with the Khaled gate the log's scope decision requires.
 
+| D-AUTH-11 | New audit key for identifier add | Books has no identifier-add route, so no key exists for it: `auth.identifier_added` appears nowhere in books at `a5915c8`, and the keys it does carry are the sign-in, identifier-removal and password ones | `auth.identifier_added` is written on a successful add, and the same key with outcome failure and metadata reason `duplicate_identifier` records a duplicate the caller is deliberately not told about (PR #403, head `65bd54c`) | new key - a divergence, not a carry-over |
+
+D-AUTH-11 owner ruling: Khaled, in the owner decisions register, comment `8253385924` on #420 (https://github.com/avuny/platform/issues/420#issuecomment-8253385924), section 3D: "Record the `auth.identifier_added` event in the agreed audit contract", and section 3B, which requires the duplicate path to record the failed operation with reason `duplicate_identifier`. This row is the log's record of that new key, as it is the log's job to carry every deliberate difference in the auth audit surface.
+
+Note on coverage: `auth.identifier_removed` exists as a key in `packages/auth/src/types.ts:101` and has no row in this log. The log's audit-key coverage was therefore already incomplete before this row, and this row does not repair that - it only records the key this slice adds.
+
 ## Scope
 
 In scope for characterisation: sign-up, sign-in, identifiers, password,
