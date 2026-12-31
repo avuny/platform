@@ -55,7 +55,7 @@ jobs:
       - name: Guidance check (merge-blocking)
         run: pnpm guidance-check
       - name: Placeholder-script guard (#160)
-        run: node scripts/check-placeholders.mjs
+        run: pnpm check-placeholders
       - name: Test-tier classifier guard (#300, parent #84)
         run: |
           pnpm --filter @avuny/test-support build

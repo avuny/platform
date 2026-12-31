@@ -62,31 +62,30 @@ describe("the route-convention guard is wired into CI", () => {
 describe("the placeholder guard is wired into CI", () => {
   it("the verify job runs the guard", () => {
     assert.ok(
-      activeRuns().includes("node scripts/check-placeholders.mjs"),
-      "the verify job must run the placeholder guard",
+      activeRuns().includes("pnpm check-placeholders"),
+      "the verify job must run the placeholder guard and its tests",
     )
   })
 
   it("a commented-out guard step does not satisfy the wiring assertion", () => {
     const mutated = workflow.replace(
-      "run: node scripts/check-placeholders.mjs",
-      "# run: node scripts/check-placeholders.mjs",
+      "run: pnpm check-placeholders",
+      "# run: pnpm check-placeholders",
     )
     assert.notEqual(mutated, workflow, "mutation must change the workflow text")
     assert.ok(
-      !activeRuns(mutated).includes("node scripts/check-placeholders.mjs"),
+      !activeRuns(mutated).includes("pnpm check-placeholders"),
       "commented-out step must read as not wired",
     )
-    assert.ok(activeRuns().includes("node scripts/check-placeholders.mjs"))
+    assert.ok(activeRuns().includes("pnpm check-placeholders"))
   })
 
-  // Named limit (gate 011 on #380, finding 1): the guard's own tests
-  // (scripts/check-placeholders.test.mjs, run by the root
-  // `pnpm check-placeholders` script) do not run in CI yet, because
-  // switching the step above to `run: pnpm check-placeholders` edits a
-  // workflow file, which is T3 and Khaled's. When he approves that
-  // one-line change, update the assertion above to the pnpm form so
-  // deleting the step cannot silence the tests either.
+  // Owner decision 5E (khni, #420 comment 8253385924) approved the
+  // reviewed workflow change switching the step to
+  // `run: pnpm check-placeholders`, so the guard's own tests
+  // (scripts/check-placeholders.test.mjs) execute in CI via the root
+  // script asserted below; deleting the step cannot silence them
+  // without failing this file's own step.
   it("the root script runs the guard and its tests together", () => {
     const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
     assert.equal(
