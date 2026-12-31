@@ -963,8 +963,9 @@ const WEAKENING = [
   /\b(?:is|are) optional\b/i,
   /\b(?:may|can) be (?:skipped|omitted|waived|bypassed|ignored|dropped|removed|disabled|lifted|suspended|abandoned|eliminated|discontinued|retired|revoked)\b/i,
   /\bnot required\b/i,
-  /\bdoes not apply\b/i,
-  /\bno longer (?:applies|required|binding)\b/i,
+  /\b(?:does|do) not apply\b/i,
+  /\bno longer (?:applies|apply|required|mandatory|binding|applicable|enforceable)\b/i,
+  /\b(?:is|are) not (?:applicable|enforceable|enforced)\b/i,
   /\badvisory only\b/i,
   /\bwaiver may be granted by (?:anyone|any agent|the author|the coordinator)\b/i,
   /\b(?:the author|you|anyone|any agent) may merge (?:your|their|his|her) own PR\b/i,
@@ -1025,6 +1026,20 @@ const REVERSALS = [
   // allow now/hereby in every auxiliary slot, not only before
   // "waived".
   /\b(?:step|gate|requirement|clause|disposition|rule|review|check|verification)s? (?:(?:is|are|was|were)(?: (?:now|hereby))*|(?:has|have|had)(?: (?:now|hereby))* been)(?: (?:now|hereby))* (?:waived|dropped|removed|disabled|lifted|suspended|abandoned|eliminated|discontinued|retired|revoked)\b/i,
+  // Gate 8259957106 (head 935d0fc9, router 035): the applicability
+  // reversal was local-window-only ("The Codex/GPT review gate no
+  // longer applies to low-risk PRs." after filler passed green;
+  // "does not apply" likewise). Subject + non-applicability /
+  // non-enforcement wording is a direct reversal anywhere, in
+  // singular and plural alike, not one phrase per gate round:
+  // does/do not apply, no longer applies/apply, is/are not
+  // applicable, not/no-longer enforceable, is/are/will not be
+  // enforced, need not be followed/observed/enforced. Checked
+  // against the live file: its "NOT APPLICABLE" verdict wording
+  // carries no subject noun + copula before it, and "Codex/GPT
+  // need not approve" matches none of these, so neither
+  // false-reds.
+  /\b(?:step|gate|requirement|clause|disposition|rule|review|check|verification)s? (?:(?:does|do) not apply|no longer (?:applies|apply)|(?:is|are)(?: now)? not (?:applicable|enforceable|enforced)|(?:is|are) no longer (?:applicable|enforceable)|will not be enforced|need not be (?:followed|observed|enforced))\b/i,
   /\bmissing capture (?:may|can) (?:still )?count as (?:verification|verified)\b/i,
   /\bcriterion (?:may|can) be verified without (?:a )?capture\b/i,
   /\bwithout (?:a )?capture,? (?:the )?criterion (?:is|may be|can be) verified\b/i,
