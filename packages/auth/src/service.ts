@@ -124,7 +124,15 @@ export function createAuthService(deps: AuthDeps) {
     // The answer is the same one a wrong password gets, so it cannot be used to
     // test which addresses an identity holds - and it comes after the password
     // check, so an unverified row does not answer faster than a wrong password.
-    if (found.identifier.verifiedAt === null) {
+    //
+    // Type-aware, because a blanket null check would lock out a supported sign-in
+    // method: books' data model permits a null verified_at for usernames only
+    // (they cannot receive an OTP), and requires it for email and phone. A
+    // username with a null timestamp is legitimate and signs in (review B1 at
+    // 018873e9); an email or phone with one does not.
+    const mustBeVerified =
+      found.identifier.type === "email" || found.identifier.type === "phone";
+    if (mustBeVerified && found.identifier.verifiedAt === null) {
       await store.writeAudit({
         eventType: AuthAuditEvent.SIGN_IN, outcome: "failure",
         subjectIdentityId: found.identity.id, identifierHmac: identifierKey,

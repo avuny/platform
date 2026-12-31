@@ -80,6 +80,26 @@ describe("sign-in through an identifier that was never verified", () => {
     expect(failure?.metadata?.reason).toBe("wrong_password");
   });
 
+  it("still signs in through a username whose verified_at is null", async () => {
+    // Books' data model permits null verified_at for usernames only, because a
+    // username cannot receive an OTP. A blanket null check would lock that
+    // method out - review B1 at 018873e9, which the email-only tests missed.
+    const mem = createMemoryAuthStore();
+    mem.seedIdentity({
+      identifier: {
+        type: "username", valueNormalised: "khaled.ops", isPrimary: true, verifiedAt: null,
+      },
+      passwordHash: await hashPassword(password),
+    });
+    const auth = createAuthService({
+      store: mem.store, keys, now: () => new Date("2026-12-29T20:10:00Z"),
+    });
+    const attempt = await auth.signIn({
+      identifier: "khaled.ops", password, platform: "web", ip: null, userAgent: null,
+    });
+    expect(attempt.ok).toBe(true);
+  });
+
   it("still signs in through the verified identifier", async () => {
     const { auth } = await setup();
     const attempt = await auth.signIn({
