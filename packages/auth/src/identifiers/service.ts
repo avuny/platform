@@ -151,9 +151,10 @@ export function createIdentifierService(deps: {
   // (3) a value somebody already holds answers exactly what a success answers
   // and nothing is added - a distinct status there would be an enumeration
   // oracle (422 means taken, 201 means free) on a surface where any signed-in
-  // caller can mint a re-auth proof. The duplicate is recorded in the audit row
-  // for the operator and nothing is sent to the other account. Each default is
-  // the reversible direction and a ruling can replace it.
+  // caller can mint a re-auth proof. The proof is spent on both paths for the
+  // same reason, and the duplicate is recorded only in the audit row for the
+  // operator. Each default is the reversible direction and a ruling can replace
+  // it.
   async function addIdentifier(
     input: AddIdentifierInput,
   ): Promise<AuthResult<{ id: string; type: string; verified: false }>> {
@@ -202,11 +203,16 @@ export function createIdentifierService(deps: {
         metadata: { reason: "duplicate_identifier" },
       },
     });
+    // Plan 4.5's ceiling of four identifiers: about the caller's own identity,
+    // so a distinct refusal here tells them nothing about anybody else's.
+    if (outcome.outcome === "limit") return fail(AuthErrorCode.VALIDATION_ERROR);
     if (outcome.outcome === "duplicate") {
       // The decoy: the same shape a success answers, naming a row that does not
       // exist. A later verify or remove on it behaves like a row that is gone,
       // which is indistinguishable from an expired challenge. Nothing is added,
-      // nothing is sent to the other account.
+      // nothing is sent to the other account. The proof was spent by the store
+      // on this path exactly as it is on a success, so replaying it adds nothing
+      // - an unspent proof here would itself say "taken".
       return ok({
         id: randomUUID(),
         type: classified.type,

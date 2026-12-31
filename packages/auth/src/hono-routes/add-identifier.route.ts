@@ -46,8 +46,12 @@ const addIdentifierRoute = createRoute({
     ]),
     401: jsonError("Authentication required", [AuthErrorCode.UNAUTHENTICATED]),
     403: jsonError("Origin not allowed", [AuthErrorCode.INVALID_CREDENTIALS]),
+    // A duplicate is no longer a 422: it answers the success shape, because a
+    // distinct status there is an enumeration oracle (review P1 at 2daffd5d).
+    // What is left here is a value that cannot be an identifier at all, and the
+    // plan's ceiling of four identifiers per identity.
     422: jsonError(
-      "Refused: the identifier is not usable, or somebody already holds it",
+      "Refused: the identifier is not usable, or the identity already holds four",
       [AuthErrorCode.VALIDATION_ERROR],
       apiValidationErrorSchema,
     ),

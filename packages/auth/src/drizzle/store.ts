@@ -535,17 +535,19 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
         return await db.transaction(async (tx) => {
           await tx.execute(sql`
             select pg_advisory_xact_lock(hashtextextended(${"identifier:" + identityId}, 0))`);
-          const clash = await tx.execute(sql`
-            select id from auth_identity_identifiers
-            where type = ${type} and value_normalised = ${valueNormalised}
-              and tombstoned_until is null limit 1`);
-          if (clash.rows.length > 0) {
-            await writeAudit(tx as never, duplicateEvent);
-            return { outcome: "duplicate" as const };
-          }
-          // Plan 4.4: one re-auth proof authorises one sensitive action. Spent
-          // in one statement, so two concurrent adds holding the same proof
-          // cannot both consume it.
+          // Plan 4.5: at most four identifiers per identity. Counted under the
+          // same lock as the insert and before the proof is spent, so the
+          // refusal changes nothing and two adds cannot race past it.
+          const live = await tx.execute(sql`
+            select count(*)::int as live from auth_identity_identifiers
+            where identity_id = ${identityId} and tombstoned_until is null`);
+          if (Number((live.rows[0] as Row).live ?? 0) >= 4) throw new Refused("limit");
+          // Plan 4.4: the proof is spent before the insert on every path that
+          // reaches the write, so a duplicate costs the caller its proof exactly
+          // as a success does. Leaving it unspent was itself the oracle: replay
+          // it on a free value and the 201 says the first value was taken
+          // (review P1 at 2daffd5d). No pre-read above this: the insert and the
+          // partial unique index decide a duplicate, not a lookup.
           const consumed = await tx.execute(sql`
             update auth_otp_challenges set consumed_at = ${now.toISOString()}
             where id = ${proof.challengeId}
@@ -561,8 +563,12 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
             on conflict do nothing
             returning id`);
           if (inserted.rows.length === 0) {
+            // No throw: the consume above and this audit must commit together,
+            // or the caller receives the decoy 201 while the record of why it
+            // was a duplicate vanishes with the rollback (review P2-b: two
+            // identities adding one value, whose locks are per identity).
             await writeAudit(tx as never, duplicateEvent);
-            throw new Refused("duplicate");
+            return { outcome: "duplicate" as const };
           }
           await writeAudit(tx as never, event);
           return {
@@ -573,7 +579,7 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
       } catch (error) {
         if (
           error instanceof Refused &&
-          (error.outcome === "duplicate" || error.outcome === "proof_invalid")
+          (error.outcome === "proof_invalid" || error.outcome === "limit")
         ) {
           return { outcome: error.outcome };
         }
@@ -966,7 +972,7 @@ class DuplicateIdentifier extends Error {}
  * database untouched, and the caller maps the sentinel to its outcome.
  */
 class Refused extends Error {
-  constructor(readonly outcome: "version_conflict" | "proof_invalid" | "missing" | "duplicate") {
+  constructor(readonly outcome: "version_conflict" | "proof_invalid" | "missing" | "limit") {
     super(outcome);
   }
 }

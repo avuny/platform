@@ -271,17 +271,21 @@ export function createMemoryAuthStore(deps: {
     // check and the insert cannot interleave; the drizzle twin gets the same
     // guarantee from the partial unique index instead.
     async addIdentifierGuarded({ identityId, type, valueNormalised, event, duplicateEvent, proof, now }) {
+      // Plan 4.5: at most four identifiers, checked before the proof is spent so
+      // the refusal changes nothing.
+      const live = identifiers.filter((i) => i.identityId === identityId);
+      if (live.length >= 4) return { outcome: "limit" };
+      // Spent before the write on both paths: a duplicate costs the caller its
+      // proof exactly as a success does (review P1).
+      if (!consumeProof(proof, now)) return { outcome: "proof_invalid" };
       const clash = identifiers.find(
         (i) => i.type === type && i.valueNormalised === valueNormalised,
       );
-      // A refusal that changes nothing must not spend the proof, and it answers
-      // the same shape a success answers: the audit row is where the duplicate
-      // is recorded, not the response.
+      // The audit row is where the duplicate is recorded, not the response.
       if (clash) {
         audit.push(duplicateEvent);
         return { outcome: "duplicate" };
       }
-      if (!consumeProof(proof, now)) return { outcome: "proof_invalid" };
       audit.push(event);
       const id = randomUUID();
       identifiers.push({

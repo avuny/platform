@@ -217,6 +217,7 @@ export interface AuthStore {
     | { outcome: "added"; identifierId: string }
     | { outcome: "duplicate" }
     | { outcome: "proof_invalid" }
+    | { outcome: "limit" }
   >;
   /**
    * S3 criterion 1: set a new password and revoke every other session of

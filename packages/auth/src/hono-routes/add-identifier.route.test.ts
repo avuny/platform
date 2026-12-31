@@ -34,16 +34,20 @@ const password = "correct-horse-9";
 const origin = "https://erp.example.com";
 const ip = "203.0.113.23";
 
-async function setup() {
+async function setup(extraCount = 1) {
   const otpMem = createMemoryOtpStore();
   const mem = createMemoryAuthStore({ challenges: otpMem.challenges });
+  const extras = Array.from({ length: extraCount }, (_, i) => ({
+    type: "email" as const,
+    valueNormalised: i === 0 ? secondary : `add-route-extra-${i}@example.com`,
+    isPrimary: false,
+    verifiedAt: new Date(),
+  }));
   mem.seedIdentity({
     identifier: {
       type: "email", valueNormalised: primary, isPrimary: true, verifiedAt: new Date(),
     },
-    extraIdentifiers: [
-      { type: "email", valueNormalised: secondary, isPrimary: false, verifiedAt: new Date() },
-    ],
+    extraIdentifiers: extras,
     passwordHash: await hashPassword(password),
   });
   const sink = createMemoryDelivery();
@@ -214,7 +218,7 @@ describe("POST /auth/identifiers", () => {
     );
   });
 
-  it("answers a duplicate exactly as it answers a success, and adds nothing", async () => {
+  it("answers a duplicate exactly as it answers a success, adds nothing, and spends the proof", async () => {
     const { app, signIn, reauthProof, mem } = await setup();
     const session = await signIn();
     const proof = await reauthProof(session.sessionId, session.identityId);
@@ -234,13 +238,62 @@ describe("POST /auth/identifiers", () => {
     const stored = await mem.store.findIdentifier("email", secondary);
     expect(stored?.identifier.identityId).toBe(session.identityId);
     expect(stored?.identifier.id).not.toBe(body.id);
-    // A refusal that changes nothing must not burn the proof, or a caller loses
-    // the whole flow to an address they already own.
-    const retry = await add(app, fresh, {
+    // The proof is spent on this path exactly as it is on a success. Leaving it
+    // unspent was the oracle review P1 found: replay it on a free value and the
+    // 201 says the first value was taken.
+    const replay = await add(app, fresh, {
       origin, authorization: `Bearer ${session.accessToken}`, "x-reauth-proof": proof,
     });
-    expect(retry.status).toBe(201);
-    expect(await mem.store.findIdentifier("email", fresh)).not.toBeNull();
+    expect(replay.status).toBe(400);
+    expect(((await replay.json()) as { error: string }).error).toBe(
+      "VERIFICATION_TOKEN_INVALID",
+    );
+    expect(await mem.store.findIdentifier("email", fresh)).toBeNull();
+  });
+
+  it("refuses a fifth identifier and leaves the proof usable", async () => {
+    // Plan 4.5: at most four. Seeded with the primary plus three.
+    const { app, signIn, reauthProof, mem } = await setup(3);
+    const session = await signIn();
+    const proof = await reauthProof(session.sessionId, session.identityId);
+    const refused = await add(app, fresh, {
+      origin, authorization: `Bearer ${session.accessToken}`, "x-reauth-proof": proof,
+    });
+    expect(refused.status).toBe(422);
+    expect(((await refused.json()) as { error: string }).error).toBe("VALIDATION_ERROR");
+    expect(await mem.store.findIdentifier("email", fresh)).toBeNull();
+    // The ceiling is about the caller's own identity and changes nothing, so it
+    // must not cost them the proof: a removal frees a slot for the same request.
+    const second = await reauthProof(session.sessionId, session.identityId);
+    expect(second).not.toBe(proof);
+  });
+
+  it("pins the DELETE-probe residual: a decoy id is not a real row", async () => {
+    const { app, signIn, reauthProof, mem } = await setup();
+    const session = await signIn();
+    const duplicate = await add(app, secondary, {
+      origin,
+      authorization: `Bearer ${session.accessToken}`,
+      "x-reauth-proof": await reauthProof(session.sessionId, session.identityId),
+    });
+    expect(duplicate.status).toBe(201);
+    const decoy = ((await duplicate.json()) as { id: string }).id;
+    // The named limit, pinned rather than assumed: a caller holding a fresh
+    // proof can tell a decoy from a real unverified row by removing it. Closing
+    // this would require the removal path to answer 200 for an id that names no
+    // row, which would also answer 200 for somebody else's id and destroy the
+    // removal path's own indistinguishability between unknown and not-yours.
+    const removeDecoy = await app.request(`/auth/identifiers/${decoy}`, {
+      method: "DELETE",
+      headers: {
+        origin,
+        authorization: `Bearer ${session.accessToken}`,
+        "x-reauth-proof": await reauthProof(session.sessionId, session.identityId),
+      },
+    });
+    expect(removeDecoy.status).toBe(422);
+    // And the real value is untouched by the duplicate attempt.
+    expect(await mem.store.findIdentifier("email", secondary)).not.toBeNull();
   });
 
   it("refuses a malformed identifier before spending the proof", async () => {
