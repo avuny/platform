@@ -124,6 +124,9 @@ describe("_authenticated beforeLoad hydration (route wiring)", () => {
       removeItem: (k: string) => void store.delete(k),
     });
     vi.stubGlobal("navigator", {
+      // Real browsers always carry userAgent; the layout adapter
+      // chain (web-ui/base-ui, dev #324) reads it at import time.
+      userAgent: "vitest",
       locks: {
         request: async <T>(
           _name: string,

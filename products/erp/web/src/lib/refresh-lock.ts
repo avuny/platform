@@ -10,10 +10,14 @@
 // overwrite a newer sign-in cookie.
 //
 // Web Locks is a hard requirement for every cookie-writing
-// operation (author disposition 8212572211 of advisory gate
-// 8212051671): where navigator.locks is unavailable (older
-// browser, insecure context) acquisition fails closed — it
-// throws and the callback never runs. There is deliberately
+// operation — the modern-browser floor approved in owner
+// decision 6 (board relay 8246932333, 31 Dec 2026), not an
+// interim default: where navigator.locks is unavailable
+// (unsupported browser, insecure context) acquisition fails
+// closed — it throws and the callback never runs, the caller
+// surfaces a clear retryable error, and the acquisition wait
+// is bounded. Unsupported browsers are not claimed as
+// supported; there is no unsafe fallback. There is deliberately
 // no storage-lease/bakery fallback: localStorage offers no
 // atomic cross-context mutex, so a fallback cannot prove
 // exclusive ownership of the cookie write. Callers classify

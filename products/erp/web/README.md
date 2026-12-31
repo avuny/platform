@@ -22,6 +22,15 @@ routes (issue #115): EN/AR x dark/light, captures in `captures/`,
 persisted-OTP or session claim. First run needs
 `playwright install chromium` in this package.
 
-Auth is a named stub until `@avuny/auth/contracts` and the erp/api
-OpenAPI merge; UI primitives arrive with `@avuny/web-ui` (#35/#36).
+## Browser requirements
+
+Cookie-writing auth operations (sign-in, sign-up, session
+refresh) require the Web Locks API (`navigator.locks`) in a
+secure context — the modern-browser floor approved in owner
+decision 6 (31 Dec 2026). Where Web Locks is unavailable the
+operation fails closed: no request is sent, a clear retryable
+error is shown, and the existing session is left untouched.
+There is no fallback serialisation, and browsers without Web
+Locks are not supported for these operations.
+
 See `AGENTS.md` in this folder and `docs/frontend-standards.md`.
