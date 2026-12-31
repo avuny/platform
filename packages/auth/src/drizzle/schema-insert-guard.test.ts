@@ -193,8 +193,13 @@ describe("a store method that writes has a real-Postgres case", () => {
   ];
 
   it("finds the writing methods", () => {
+    // Named methods that exist on this branch, not ones I remember from another:
+    // the first version asserted a method that lives on an unmerged branch and
+    // failed on the head it was pushed to (job 163836141051).
     expect(writingMethods().length).toBeGreaterThanOrEqual(20);
-    expect(writingMethods()).toContain("addIdentifierGuarded");
+    expect(writingMethods()).toContain("writeAudit");
+    expect(writingMethods()).toContain("createSession");
+    expect(writingMethods()).toContain("removeIdentifierGuarded");
   });
 
   it("has no writing method outside the pinned gaps", () => {
