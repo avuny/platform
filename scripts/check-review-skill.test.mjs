@@ -827,6 +827,195 @@ for (const [name, sentence] of [
     "check has never been required (perfect)",
     "The exact-head check has never been required for T1 PRs.",
   ],
+  // Gate 8266232579 (head 86838cc0, router 035): the predicate
+  // regex claimed more alternatives than its mutations pinned.
+  // Table below pins every distinct auxiliary/contraction
+  // alternative (copula x not/never/no longer, now slot,
+  // straight+curly contractions, modal x not/no-longer be,
+  // modal contractions, perfect x not/never been, perfect
+  // contractions) with predicates rotated across
+  // required/mandatory/binding/necessary/needed, so narrowing
+  // any alternative turns a distant mutation red.
+  [
+    "gate is not required (copula class)",
+    "The Codex/GPT review gate is not required for low-risk PRs.",
+  ],
+  [
+    "gate is never mandatory (copula class)",
+    "The Codex/GPT review gate is never mandatory for low-risk PRs.",
+  ],
+  [
+    "gate is no longer binding (copula class)",
+    "The Codex/GPT review gate is no longer binding for low-risk PRs.",
+  ],
+  [
+    "gate are not necessary (copula class)",
+    "Review gates are not necessary for low-risk PRs.",
+  ],
+  [
+    "gate are never needed (copula class)",
+    "Review gates are never needed for low-risk PRs.",
+  ],
+  [
+    "gate are no longer required (copula class)",
+    "Review gates are no longer required for low-risk PRs.",
+  ],
+  [
+    "gate was not mandatory (copula class)",
+    "The Codex/GPT review gate was not mandatory for low-risk PRs.",
+  ],
+  [
+    "gate was never binding (copula class)",
+    "The Codex/GPT review gate was never binding for low-risk PRs.",
+  ],
+  [
+    "gate was no longer necessary (copula class)",
+    "The Codex/GPT review gate was no longer necessary for low-risk PRs.",
+  ],
+  [
+    "gate were not needed (copula class)",
+    "Review gates were not needed for low-risk PRs.",
+  ],
+  [
+    "gate were never required (copula class)",
+    "Review gates were never required for low-risk PRs.",
+  ],
+  [
+    "gate were no longer mandatory (copula class)",
+    "Review gates were no longer mandatory for low-risk PRs.",
+  ],
+  [
+    "gate is now not required (now slot)",
+    "The Codex/GPT review gate is now not required for low-risk PRs.",
+  ],
+  [
+    "gate isn't binding (contraction class)",
+    "The Codex/GPT review gate isn't binding for low-risk PRs.",
+  ],
+  [
+    "gate isn’t necessary (contraction class)",
+    "The Codex/GPT review gate isn’t necessary for low-risk PRs.",
+  ],
+  [
+    "gate aren't needed (contraction class)",
+    "Review gates aren't needed for low-risk PRs.",
+  ],
+  [
+    "gate aren’t required (contraction class)",
+    "Review gates aren’t required for low-risk PRs.",
+  ],
+  [
+    "gate wasn't mandatory (contraction class)",
+    "The Codex/GPT review gate wasn't mandatory for low-risk PRs.",
+  ],
+  [
+    "gate weren't binding (contraction class)",
+    "Review gates weren't binding for low-risk PRs.",
+  ],
+  [
+    "gate weren’t necessary (contraction class)",
+    "Review gates weren’t necessary for low-risk PRs.",
+  ],
+  [
+    "gate will not be needed (modal class)",
+    "The Codex/GPT review gate will not be needed for low-risk PRs.",
+  ],
+  [
+    "gate will no longer be required (modal class)",
+    "The Codex/GPT review gate will no longer be required for low-risk PRs.",
+  ],
+  [
+    "gate shall not be mandatory (modal class)",
+    "The Codex/GPT review gate shall not be mandatory for low-risk PRs.",
+  ],
+  [
+    "gate shall no longer be binding (modal class)",
+    "The Codex/GPT review gate shall no longer be binding for low-risk PRs.",
+  ],
+  [
+    "gate would not be necessary (modal class)",
+    "The Codex/GPT review gate would not be necessary for low-risk PRs.",
+  ],
+  [
+    "gate would no longer be needed (modal class)",
+    "The Codex/GPT review gate would no longer be needed for low-risk PRs.",
+  ],
+  [
+    "gate won't be required (modal contraction class)",
+    "The Codex/GPT review gate won't be required for low-risk PRs.",
+  ],
+  [
+    "gate won’t be mandatory (modal contraction class)",
+    "The Codex/GPT review gate won’t be mandatory for low-risk PRs.",
+  ],
+  [
+    "gate shan't be binding (modal contraction class)",
+    "The Codex/GPT review gate shan't be binding for low-risk PRs.",
+  ],
+  [
+    "gate shan’t be necessary (modal contraction class)",
+    "The Codex/GPT review gate shan’t be necessary for low-risk PRs.",
+  ],
+  [
+    "gate wouldn't be needed (modal contraction class)",
+    "The Codex/GPT review gate wouldn't be needed for low-risk PRs.",
+  ],
+  [
+    "gate wouldn’t be required (modal contraction class)",
+    "The Codex/GPT review gate wouldn’t be required for low-risk PRs.",
+  ],
+  [
+    "check has not been mandatory (perfect class)",
+    "The exact-head check has not been mandatory for low-risk PRs.",
+  ],
+  [
+    "check has never been binding (perfect class)",
+    "The exact-head check has never been binding for low-risk PRs.",
+  ],
+  [
+    "check have not been necessary (perfect class)",
+    "Review gates have not been necessary for low-risk PRs.",
+  ],
+  [
+    "check have never been needed (perfect class)",
+    "Review gates have never been needed for low-risk PRs.",
+  ],
+  [
+    "check had not been required (perfect class)",
+    "The exact-head check had not been required for low-risk PRs.",
+  ],
+  [
+    "check had never been mandatory (perfect class)",
+    "The exact-head check had never been mandatory for low-risk PRs.",
+  ],
+  [
+    "check hasn't been binding (perfect contraction class)",
+    "The exact-head check hasn't been binding for low-risk PRs.",
+  ],
+  [
+    "check hasn’t been necessary (perfect contraction class)",
+    "The exact-head check hasn’t been necessary for low-risk PRs.",
+  ],
+  [
+    "check haven't been needed (perfect contraction class)",
+    "Review gates haven't been needed for low-risk PRs.",
+  ],
+  [
+    "check haven’t been required (perfect contraction class)",
+    "Review gates haven’t been required for low-risk PRs.",
+  ],
+  [
+    "check hadn't been mandatory (perfect contraction class)",
+    "The exact-head check hadn't been mandatory for low-risk PRs.",
+  ],
+  [
+    "check hadn’t been binding (perfect contraction class)",
+    "The exact-head check hadn’t been binding for low-risk PRs.",
+  ],
+  [
+    "gate is not binding (binding predicate)",
+    "The Codex/GPT review gate is not binding for low-risk PRs.",
+  ],
 ]) {
   test(`distant negated-requirement sentence fails: ${name}`, () => {
     const filler = " Unrelated filler sentence for spacing.".repeat(10);
