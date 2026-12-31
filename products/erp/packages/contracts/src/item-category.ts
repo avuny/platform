@@ -98,3 +98,105 @@ export interface ItemCategoryListResponse {
   pageSize: number
   total: number
 }
+
+/** Minimal tree shape the reparent guard needs; extra fields are ignored. */
+export interface ItemCategoryTreeShape {
+  id: string
+  parentId: string | null
+}
+
+export type ItemCategoryReparentResult =
+  | { ok: true }
+  | {
+      ok: false
+      code:
+        | typeof ItemCategoryErrorCode.ITEM_CATEGORY_NOT_FOUND
+        | typeof ItemCategoryErrorCode.ITEM_CATEGORY_PARENT_NOT_FOUND
+        | typeof ItemCategoryErrorCode.ITEM_CATEGORY_CYCLE
+        | typeof ItemCategoryErrorCode.ITEM_CATEGORY_MAX_DEPTH_EXCEEDED
+    }
+
+/**
+ * Pure reparent guard (#298, parent #53): may `categoryId` move under
+ * `newParentId` (null = top level) in the supplied tree? Codes only —
+ * the caller maps the code to its own error/i18n surface.
+ *
+ * Order of checks: unknown category, unknown parent, cycle
+ * (self or descendant), then max depth. Depth counts the whole moved
+ * subtree: depth(newParent) + height(category) must stay within
+ * ITEM_CATEGORY_MAX_DEPTH (root = depth 1, leaf = height 1); exactly
+ * the cap is allowed. A malformed supplied tree — a pre-existing
+ * cycle anywhere on the new parent's ancestry or inside the moved
+ * subtree — returns ITEM_CATEGORY_CYCLE instead of looping; a dangling
+ * parent reference on that ancestry returns
+ * ITEM_CATEGORY_PARENT_NOT_FOUND. Duplicate ids: the first row wins.
+ */
+export function checkItemCategoryReparent(
+  nodes: readonly ItemCategoryTreeShape[],
+  categoryId: string,
+  newParentId: string | null,
+): ItemCategoryReparentResult {
+  const byId = new Map<string, ItemCategoryTreeShape>()
+  for (const node of nodes) if (!byId.has(node.id)) byId.set(node.id, node)
+
+  if (!byId.has(categoryId))
+    return { ok: false, code: ItemCategoryErrorCode.ITEM_CATEGORY_NOT_FOUND }
+  if (newParentId !== null && !byId.has(newParentId))
+    return {
+      ok: false,
+      code: ItemCategoryErrorCode.ITEM_CATEGORY_PARENT_NOT_FOUND,
+    }
+
+  // Walk the new parent's ancestry: reaching the category means the
+  // move closes a cycle; revisiting any node means the supplied tree
+  // already has one. Either way the answer is the cycle code.
+  let parentDepth = 0
+  let cursor: string | null = newParentId
+  const ancestry = new Set<string>()
+  while (cursor !== null) {
+    if (cursor === categoryId || ancestry.has(cursor))
+      return { ok: false, code: ItemCategoryErrorCode.ITEM_CATEGORY_CYCLE }
+    ancestry.add(cursor)
+    parentDepth += 1
+    const parent: string | null = byId.get(cursor)?.parentId ?? null
+    if (parent !== null && !byId.has(parent))
+      return {
+        ok: false,
+        code: ItemCategoryErrorCode.ITEM_CATEGORY_PARENT_NOT_FOUND,
+      }
+    cursor = parent
+  }
+
+  // Height of the moved subtree, cycle-safe: a node reachable twice
+  // through different paths is fine (shared descendant in a malformed
+  // multi-parent listing), a node on its own path is a cycle.
+  const children = new Map<string, string[]>()
+  for (const node of byId.values()) {
+    if (node.parentId === null) continue
+    const siblings = children.get(node.parentId)
+    if (siblings) siblings.push(node.id)
+    else children.set(node.parentId, [node.id])
+  }
+  const height = (id: string, path: Set<string>): number | null => {
+    if (path.has(id)) return null
+    path.add(id)
+    let tallest = 0
+    for (const child of children.get(id) ?? []) {
+      const childHeight = height(child, path)
+      if (childHeight === null) return null
+      if (childHeight > tallest) tallest = childHeight
+    }
+    path.delete(id)
+    return tallest + 1
+  }
+  const subtreeHeight = height(categoryId, new Set())
+  if (subtreeHeight === null)
+    return { ok: false, code: ItemCategoryErrorCode.ITEM_CATEGORY_CYCLE }
+
+  if (parentDepth + subtreeHeight > ITEM_CATEGORY_MAX_DEPTH)
+    return {
+      ok: false,
+      code: ItemCategoryErrorCode.ITEM_CATEGORY_MAX_DEPTH_EXCEEDED,
+    }
+  return { ok: true }
+}

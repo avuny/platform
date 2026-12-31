@@ -54,6 +54,19 @@ withDatabase("drizzle store races against Postgres", () => {
       restart identity cascade`);
   });
 
+  // Plan 4.4: a reset or a removal spends the proof's challenge inside its
+  // transaction, so a direct store test has to seed the row the spend matches.
+  async function seedChallenge(purpose: "FORGET_PASSWORD" | "REAUTHENTICATE", hmac: string) {
+    const id = uuidv7();
+    await client.query(
+      `insert into auth_otp_challenges
+         (id, purpose, identifier_hmac, code_hmac, key_version, max_attempts, expires_at, verified_at)
+       values ($1, $2, $3, 'code-hmac', 1, 5, now() + interval '15 minutes', now())`,
+      [id, purpose, hmac],
+    );
+    return { challengeId: id, purpose, identifierHmac: hmac };
+  }
+
   it("admits exactly cap concurrent throttle reservations, never one more", async () => {
     const store = createDrizzleAuthStore(db as never);
     const windowStart = new Date("2026-12-25T00:00:00Z");
@@ -661,6 +674,440 @@ withDatabase("drizzle store races against Postgres", () => {
     // The same query carries last_active_at: a lookup that forgot it left
     // Identity.lastActiveAt null on every sign-in path.
     expect(found?.identity.lastActiveAt).toBeInstanceOf(Date);
+  });
+
+  it("keeps the last verified identifier when two removals race", async () => {
+    // The S3 criterion: the last sign-in method cannot be removed under
+    // parallel requests. Two verified identifiers, two concurrent
+    // removals, one per identifier. Without the per-identity advisory
+    // lock both transactions read a count of two under READ COMMITTED and
+    // both delete, leaving the identity with no way to sign in - so
+    // removing the lock from removeIdentifierGuarded must make this fail
+    // with two "removed" and zero rows left.
+    const store = createDrizzleAuthStore(db as never);
+    const identityId = await seedIdentity(client);
+    // Two verified identifiers, neither primary, and no primary row at all:
+    // the schema requires a primary to be verified, so an unverified primary
+    // cannot exist, and a verified one would be refused by the primary rule
+    // (review finding 4) for a reason that has nothing to do with this race.
+    // With no primary in play the only thing that can decide the outcome is the
+    // per-identity advisory lock.
+    const ids = [uuidv7(), uuidv7()];
+    for (const [index, id] of ids.entries()) {
+      await client.query(
+        `insert into auth_identity_identifiers
+           (id, identity_id, type, value_normalised, is_primary, verified_at)
+         values ($1, $2, 'email', $3, false, now())`,
+        [id, identityId, `race-${index}@example.com`],
+      );
+    }
+
+    const event = {
+      eventType: "auth.identifier_removed", outcome: "success" as const,
+      subjectIdentityId: identityId, ipAddress: null, userAgent: null,
+      requestId: null,
+    };
+    const proofs = await Promise.all(
+      ids.map((_, index) => seedChallenge("REAUTHENTICATE", `race-hmac-${index}`)),
+    );
+    const outcomes = await Promise.all(
+      ids.map((identifierId, index) =>
+        store.removeIdentifierGuarded({
+          identityId, identifierId, event,
+          proof: proofs[index]!, now: new Date(),
+        })),
+    );
+
+    // Exactly one removal wins; the other is refused as the last method.
+    expect(outcomes.filter((o) => o === "removed")).toHaveLength(1);
+    expect(outcomes.filter((o) => o === "last")).toHaveLength(1);
+
+    const left = await client.query(
+      "select id from auth_identity_identifiers where identity_id = $1",
+      [identityId],
+    );
+    // One row left: whichever raced identifier won.
+    expect(left.rows).toHaveLength(1);
+
+    // One audit row, for the one removal that happened.
+    const audited = await client.query(
+      "select count(*)::int as n from auth_audit_events where event_type = 'auth.identifier_removed'",
+    );
+    expect(audited.rows[0].n).toBe(1);
+
+    // With one verified identifier left, a further removal is refused as the
+    // last method and the row stays.
+    const remaining = await client.query(
+      `select id from auth_identity_identifiers
+       where identity_id = $1 and verified_at is not null`,
+      [identityId],
+    );
+    expect(remaining.rows).toHaveLength(1);
+    expect(await store.removeIdentifierGuarded({
+      identityId, identifierId: String(remaining.rows[0].id), event,
+      proof: await seedChallenge("REAUTHENTICATE", "race-hmac-last"), now: new Date(),
+    })).toBe("last");
+    const after = await client.query(
+      "select count(*)::int as n from auth_identity_identifiers where identity_id = $1",
+      [identityId],
+    );
+    expect(after.rows[0].n).toBe(1);
+  });
+
+  it("rolls the password change back when the audit insert fails, so neither survives alone", async () => {
+    // Criterion 1 says the password write and the revocation are one
+    // transaction. A commit on one connection and an audit on another
+    // would pass a happy-path test, so the audit insert is made to fail
+    // inside Postgres: the password must be unchanged and no session may
+    // be left revoked.
+    const store = createDrizzleAuthStore(db as never);
+    const identityId = await seedIdentity(client);
+    await client.query(
+      `insert into auth_password_credentials (identity_id, hash, updated_at)
+       values ($1, 'old-hash', now())`,
+      [identityId],
+    );
+    const sessions = [uuidv7(), uuidv7()];
+    for (const id of sessions) {
+      await client.query(
+        `insert into auth_sessions (
+           id, identity_id, platform, authenticated_at,
+           idle_expires_at, absolute_expires_at, created_at
+         ) values ($1, $2, 'web', now(), now() + interval '1 hour', now() + interval '1 day', now())`,
+        [id, identityId],
+      );
+    }
+    await client.query(`
+      create or replace function auth_audit_inject_failure() returns trigger
+      language plpgsql as $$
+      begin
+        raise exception 'audit failure injected';
+      end $$`);
+    await client.query(
+      "drop trigger if exists auth_audit_inject_failure on auth_audit_events");
+    await client.query(`
+      create trigger auth_audit_inject_failure before insert on auth_audit_events
+      for each row when (new.metadata->>'inject_failure' = 'true')
+      execute function auth_audit_inject_failure()`);
+
+    try {
+      await expect(store.changePasswordRevokingOthers({
+        identityId,
+        expectedSecurityVersion: 1,
+        hash: "new-hash",
+        keepSessionId: sessions[0] as string,
+        now: new Date("2026-12-25T10:10:00Z"),
+        event: {
+          eventType: "auth.password_changed", outcome: "success",
+          subjectIdentityId: identityId, ipAddress: null, userAgent: null,
+          requestId: null, metadata: { inject_failure: "true" },
+        },
+      })).rejects.toThrow(/audit failure injected/);
+
+      const password = await client.query(
+        "select hash from auth_password_credentials where identity_id = $1", [identityId]);
+      expect(password.rows[0].hash).toBe("old-hash");
+      const live = await client.query(
+        "select count(*)::int as n from auth_sessions where identity_id = $1 and revoked_at is null",
+        [identityId]);
+      expect(live.rows[0].n).toBe(sessions.length);
+      const version = await client.query(
+        "select security_version from auth_identities where id = $1", [identityId]);
+      expect(version.rows[0].security_version).toBe(1);
+    } finally {
+      await client.query(
+        "drop trigger if exists auth_audit_inject_failure on auth_audit_events");
+    }
+  });
+
+  it("rolls the reset back when the audit insert fails, so neither survives alone", async () => {
+    // S3 criterion 1's reset half: the password write and the revocation of
+    // every session are one transaction. The audit insert is made to fail
+    // inside Postgres, so a split write cannot pass: the password must be
+    // unchanged, every session must still be live, and the version must not
+    // have moved.
+    const store = createDrizzleAuthStore(db as never);
+    const identityId = await seedIdentity(client);
+    await client.query(
+      `insert into auth_password_credentials (identity_id, hash, updated_at)
+       values ($1, 'old-hash', now())`,
+      [identityId],
+    );
+    const sessions = [uuidv7(), uuidv7()];
+    for (const id of sessions) {
+      await client.query(
+        `insert into auth_sessions (
+           id, identity_id, platform, authenticated_at,
+           idle_expires_at, absolute_expires_at, created_at
+         ) values ($1, $2, 'web', now(), now() + interval '1 hour', now() + interval '1 day', now())`,
+        [id, identityId],
+      );
+    }
+    await client.query(`
+      create or replace function auth_audit_inject_failure() returns trigger
+      language plpgsql as $$
+      begin
+        raise exception 'audit failure injected';
+      end $$`);
+    await client.query(
+      "drop trigger if exists auth_audit_inject_failure on auth_audit_events");
+    await client.query(`
+      create trigger auth_audit_inject_failure before insert on auth_audit_events
+      for each row when (new.metadata->>'inject_failure' = 'true')
+      execute function auth_audit_inject_failure()`);
+
+    try {
+      await expect(store.resetPasswordRevokingAll({
+        identityId,
+        expectedSecurityVersion: 1,
+        hash: "new-hash",
+        now: new Date("2026-12-29T19:10:00Z"),
+        proof: await seedChallenge("FORGET_PASSWORD", "audit-failure-hmac"),
+        event: {
+          eventType: "auth.password_reset", outcome: "success",
+          subjectIdentityId: identityId, ipAddress: null, userAgent: null,
+          requestId: null, metadata: { inject_failure: "true" },
+        },
+      })).rejects.toThrow(/audit failure injected/);
+
+      const password = await client.query(
+        "select hash from auth_password_credentials where identity_id = $1", [identityId]);
+      expect(password.rows[0].hash).toBe("old-hash");
+      const live = await client.query(
+        "select count(*)::int as n from auth_sessions where identity_id = $1 and revoked_at is null",
+        [identityId]);
+      expect(live.rows[0].n).toBe(sessions.length);
+      const version = await client.query(
+        "select security_version from auth_identities where id = $1", [identityId]);
+      expect(version.rows[0].security_version).toBe(1);
+    } finally {
+      await client.query(
+        "drop trigger if exists auth_audit_inject_failure on auth_audit_events");
+    }
+  });
+
+  it("revokes every session on a reset and refuses one whose version moved", async () => {
+    // A reset keeps nobody signed in, unlike a change, and the second call
+    // carries the version the first one consumed: it must answer
+    // "version_conflict" and write nothing.
+    const store = createDrizzleAuthStore(db as never);
+    const identityId = await seedIdentity(client);
+    await client.query(
+      `insert into auth_password_credentials (identity_id, hash, updated_at)
+       values ($1, 'old-hash', now())`,
+      [identityId],
+    );
+    const sessions = [uuidv7(), uuidv7()];
+    for (const id of sessions) {
+      await client.query(
+        `insert into auth_sessions (
+           id, identity_id, platform, authenticated_at,
+           idle_expires_at, absolute_expires_at, created_at
+         ) values ($1, $2, 'web', now(), now() + interval '1 hour', now() + interval '1 day', now())`,
+        [id, identityId],
+      );
+    }
+    const event = {
+      eventType: "auth.password_reset", outcome: "success",
+      subjectIdentityId: identityId, ipAddress: null, userAgent: null, requestId: null,
+    } as const;
+
+    const first = await store.resetPasswordRevokingAll({
+      identityId, expectedSecurityVersion: 1, hash: "new-hash",
+      now: new Date("2026-12-29T19:10:00Z"), event,
+      proof: await seedChallenge("FORGET_PASSWORD", "reset-first-hmac"),
+    });
+    expect(first).toEqual({ revoked: sessions.length });
+
+    const live = await client.query(
+      "select count(*)::int as n from auth_sessions where identity_id = $1 and revoked_at is null",
+      [identityId]);
+    expect(live.rows[0].n).toBe(0);
+
+    const second = await store.resetPasswordRevokingAll({
+      identityId, expectedSecurityVersion: 1, hash: "third-hash",
+      now: new Date("2026-12-29T19:11:00Z"), event,
+      proof: await seedChallenge("FORGET_PASSWORD", "reset-second-hmac"),
+    });
+    expect(second).toBe("version_conflict");
+    const password = await client.query(
+      "select hash from auth_password_credentials where identity_id = $1", [identityId]);
+    expect(password.rows[0].hash).toBe("new-hash");
+  });
+
+  it("lets exactly one of two concurrent password changes win", async () => {
+    // The bump is conditional on security_version, so the loser matches
+    // no row and writes nothing - no password, no revocation. Without
+    // that condition both would revoke and both would report success.
+    const store = createDrizzleAuthStore(db as never);
+    const identityId = await seedIdentity(client);
+    await client.query(
+      `insert into auth_password_credentials (identity_id, hash, updated_at)
+       values ($1, 'old-hash', now())`,
+      [identityId],
+    );
+    const sessionId = uuidv7();
+    // A second session, so the revocation half of "the loser writes
+    // nothing" is actually exercised: with only the caller's session
+    // seeded, the revocation statement updates no rows whichever way the
+    // race goes.
+    const otherSessionId = uuidv7();
+    for (const id of [sessionId, otherSessionId]) {
+      await client.query(
+        `insert into auth_sessions (
+           id, identity_id, platform, authenticated_at,
+           idle_expires_at, absolute_expires_at, created_at
+         ) values ($1, $2, 'web', now(), now() + interval '1 hour', now() + interval '1 day', now())`,
+        [id, identityId],
+      );
+    }
+    const event = {
+      eventType: "auth.password_changed", outcome: "success" as const,
+      subjectIdentityId: identityId, ipAddress: null, userAgent: null,
+      requestId: null,
+    };
+    const outcomes = await Promise.all(["hash-a", "hash-b"].map((hash) =>
+      store.changePasswordRevokingOthers({
+        identityId,
+        expectedSecurityVersion: 1,
+        hash,
+        keepSessionId: sessionId,
+        now: new Date("2026-12-25T10:20:00Z"),
+        event,
+      })));
+
+    expect(outcomes.filter((o) => o !== "version_conflict")).toHaveLength(1);
+    expect(outcomes.filter((o) => o === "version_conflict")).toHaveLength(1);
+    const stored = await client.query(
+      "select hash from auth_password_credentials where identity_id = $1", [identityId]);
+    expect(["hash-a", "hash-b"]).toContain(stored.rows[0].hash);
+    // Exactly one audit row, and the version moved exactly once: a second
+    // call at the original version must now lose, which is what "one
+    // winner" means at the row level rather than only at the return-value
+    // level.
+    const audited = await client.query(
+      "select count(*)::int as n from auth_audit_events where event_type = 'auth.password_changed'");
+    expect(audited.rows[0].n).toBe(1);
+    const version = await client.query(
+      "select security_version from auth_identities where id = $1", [identityId]);
+    expect(version.rows[0].security_version).toBe(2);
+    // Exactly one revocation: the winner revoked the other session, the
+    // loser revoked nothing.
+    const revoked = await client.query(
+      "select id from auth_sessions where identity_id = $1 and revoked_at is not null",
+      [identityId]);
+    expect(revoked.rows).toHaveLength(1);
+    expect(String(revoked.rows[0].id)).toBe(otherSessionId);
+  });
+
+  it("refuses the change when the identity is suspended or the caller's session is dead", async () => {
+    // The transaction re-checks what requireAuth cannot guarantee by the
+    // time it runs: the identity is still active, and the caller's own
+    // session is still live. Suspension does not bump the version, so
+    // without the status condition the version guard would let a suspended
+    // identity's password be changed.
+    const store = createDrizzleAuthStore(db as never);
+    const identityId = await seedIdentity(client);
+    await client.query(
+      `insert into auth_password_credentials (identity_id, hash, updated_at)
+       values ($1, 'old-hash', now())`,
+      [identityId],
+    );
+    const keepSessionId = uuidv7();
+    const otherSessionId = uuidv7();
+    for (const id of [keepSessionId, otherSessionId]) {
+      await client.query(
+        `insert into auth_sessions (
+           id, identity_id, platform, authenticated_at,
+           idle_expires_at, absolute_expires_at, created_at
+         ) values ($1, $2, 'web', now(), now() + interval '1 hour', now() + interval '1 day', now())`,
+        [id, identityId],
+      );
+    }
+    const event = {
+      eventType: "auth.password_changed", outcome: "success" as const,
+      subjectIdentityId: identityId, ipAddress: null, userAgent: null,
+      requestId: null,
+    };
+
+    // Suspended, version untouched: refused, nothing written.
+    await client.query(
+      "update auth_identities set status = 'suspended' where id = $1", [identityId]);
+    expect(await store.changePasswordRevokingOthers({
+      identityId, expectedSecurityVersion: 1, hash: "new-hash",
+      keepSessionId, now: new Date("2026-12-25T10:30:00Z"), event,
+    })).toBe("version_conflict");
+    const afterSuspend = await client.query(
+      "select hash from auth_password_credentials where identity_id = $1", [identityId]);
+    expect(afterSuspend.rows[0].hash).toBe("old-hash");
+
+    // Active again, but the caller's own session was revoked meanwhile.
+    await client.query(
+      "update auth_identities set status = 'active' where id = $1", [identityId]);
+    await client.query(
+      "update auth_sessions set revoked_at = now(), revoke_reason = 'sign_out' where id = $1",
+      [keepSessionId]);
+    expect(await store.changePasswordRevokingOthers({
+      identityId, expectedSecurityVersion: 1, hash: "new-hash",
+      keepSessionId, now: new Date("2026-12-25T10:31:00Z"), event,
+    })).toBe("session_dead");
+
+    // Nothing was written in either attempt.
+    const password = await client.query(
+      "select hash from auth_password_credentials where identity_id = $1", [identityId]);
+    expect(password.rows[0].hash).toBe("old-hash");
+    const audited = await client.query(
+      "select count(*)::int as n from auth_audit_events where event_type = 'auth.password_changed'");
+    expect(audited.rows[0].n).toBe(0);
+    const live = await client.query(
+      "select count(*)::int as n from auth_sessions where identity_id = $1 and revoked_at is null",
+      [identityId]);
+    expect(live.rows[0].n).toBe(1);
+  });
+
+  it("moves the security version when the identity's status changes", async () => {
+    // The twin already did this and the store did not, which meant a
+    // service test that suspended through the twin was passing on the
+    // version guard while production refused on the separate status
+    // condition. This case pins the store's half: suspending through
+    // setIdentityStatus moves the version, so a password change holding
+    // the pre-suspension version is refused by the version alone.
+    const store = createDrizzleAuthStore(db as never);
+    const identityId = await seedIdentity(client);
+    await client.query(
+      `insert into auth_password_credentials (identity_id, hash, updated_at)
+       values ($1, 'old-hash', now())`,
+      [identityId],
+    );
+    const keepSessionId = uuidv7();
+    await client.query(
+      `insert into auth_sessions (
+         id, identity_id, platform, authenticated_at,
+         idle_expires_at, absolute_expires_at, created_at
+       ) values ($1, $2, 'web', now(), now() + interval '1 hour', now() + interval '1 day', now())`,
+      [keepSessionId, identityId],
+    );
+
+    const suspended = await store.setIdentityStatus(
+      identityId, "suspended", new Date("2026-12-25T10:40:00Z"));
+    expect(suspended?.securityVersion).toBe(2);
+
+    expect(await store.changePasswordRevokingOthers({
+      identityId,
+      expectedSecurityVersion: 1,
+      hash: "new-hash",
+      keepSessionId,
+      now: new Date("2026-12-25T10:41:00Z"),
+      event: {
+        eventType: "auth.password_changed", outcome: "success",
+        subjectIdentityId: identityId, ipAddress: null, userAgent: null,
+        requestId: null,
+      },
+    })).toBe("version_conflict");
+
+    const password = await client.query(
+      "select hash from auth_password_credentials where identity_id = $1", [identityId]);
+    expect(password.rows[0].hash).toBe("old-hash");
   });
 
   it("serialises concurrent audit appends into one linear chain", async () => {

@@ -56,6 +56,18 @@ jobs:
         run: pnpm guidance-check
       - name: Placeholder-script guard (#160)
         run: node scripts/check-placeholders.mjs
+      - name: Test-tier classifier guard (#300, parent #84)
+        run: |
+          pnpm --filter @avuny/test-support build
+          node packages/test-support/scripts/check-test-tiers.mjs
+      - name: Versioning guard (#283)
+        run: pnpm check-versioning
+      - name: CI wiring (the guard invocation exists)
+        # Runs before the step it asserts, from its own file: a test inside the
+        # guard's own invocation cannot catch that invocation being deleted.
+        run: node --test tests/ci-wiring.test.mjs
+      - name: Route-convention guard (route migration PR-1)
+        run: pnpm check-route-conventions
       - name: Build + exports truth (#160)
         run: |
           pnpm build

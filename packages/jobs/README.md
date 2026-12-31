@@ -1,6 +1,6 @@
 # @avuny/jobs
 
-Postgres job queue core + transactional outbox (#140 slices 1 + 11B): idempotent enqueue, claim with
+Postgres job queue core + transactional outbox + dispatcher core (#140 slices 1 + 11B + 11C): idempotent enqueue, claim with
 `FOR UPDATE SKIP LOCKED` + lease + fencing token, complete / fail with
 retry classes and dead-letter, heartbeat, expired-lease reclaim.
 At-least-once: every enqueue carries an idempotency key derived from
@@ -37,12 +37,28 @@ at insert and dead-lettered undelivered if a row bypasses the
 helper: OTP codes never enter the outbox. This is the server
 outbox; the client offline outbox in `packages/sync` is separate.
 
+Dispatcher core (slice 11C): `defineJob` + `createJobRegistry` fix
+each type's retry class, payload version, timeout (default 50s,
+never above 10 minutes) and payload validation (products pass their
+zod `parse`); unknown type/version and validation failures
+dead-letter permanently, handler failures retry per class.
+`runDispatcherOnce` runs one pass in decision-7 order — enqueue due
+scheduled jobs under per-period idempotency keys (a double-firing
+cron enqueues once per period), reclaim expired leases, claim and
+run a batch with heartbeat, relay the outbox — and reports counters
+per pass. It is transport-free: the Workers Cron Trigger entry, the
+authenticated internal invoke endpoint, provider-revocation retry
+and tombstone/OTP/throttle purge handlers are product/auth
+composition, gated on the 11C0 Workers shape spike. Retention purge
+for this package's own tables (`createPostgresJobsPurge`, decision
+13 constants: succeeded jobs 30d, dead jobs 1y, published outbox
+30d, boundary rows kept) never touches audit rows; no audit purge
+schedule, constant or flag exists.
+
 Schema: `jobs_jobs` + `jobs_outbox_events` in `@avuny/jobs/drizzle`,
 re-exported by each product db package, which generates its own
-migrations. Attempts history, typed handler registry, cron
-dispatcher (which will schedule the relay every minute) and
-operator surface are later #140 slices. No OTP codes or secrets in
-job or outbox payloads.
+migrations. Attempts history and the operator surface are later
+#140 slices. No OTP codes or secrets in job or outbox payloads.
 
 Who may import: any product surface or universal package. This
 package imports only `drizzle-orm` (schema subpath).

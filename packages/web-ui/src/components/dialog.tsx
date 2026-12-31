@@ -6,7 +6,7 @@ import { cn } from "cn"
 
 import { Button } from "@avuny/web-ui/components/button"
 import { XIcon } from "lucide-react"
-import { useUiLabels } from "@avuny/web-ui/providers/ui-labels-provider"
+import { useCloseLabel } from "@avuny/web-ui/providers/ui-labels-provider"
 
 function Dialog({ ...props }: DialogPrimitive.Root.Props) {
   return <DialogPrimitive.Root data-slot="dialog" {...props} />
@@ -48,7 +48,7 @@ function DialogContent({
 }: DialogPrimitive.Popup.Props & {
   showCloseButton?: boolean
 }) {
-  const { closeLabel } = useUiLabels()
+  const closeLabel = useCloseLabel()
   return (
     <DialogPortal>
       <DialogOverlay />
@@ -109,12 +109,24 @@ function DialogFooter({
       {...props}
     >
       {children}
-      {showCloseButton && (
-        <DialogPrimitive.Close render={<Button variant="outline" />}>
-          Close
-        </DialogPrimitive.Close>
-      )}
+      {showCloseButton && <DialogFooterCloseButton />}
     </div>
+  )
+}
+
+/**
+ * Footer close action (#387 gate finding 1): its visible text is the
+ * host-supplied `closeLabel`, never a literal English "Close". Split
+ * into its own component so the guard hook runs only when the button
+ * is actually rendered — a footer without it needs no provider, and
+ * asking for the button without one throws instead of falling back.
+ */
+function DialogFooterCloseButton() {
+  const closeLabel = useCloseLabel()
+  return (
+    <DialogPrimitive.Close render={<Button variant="outline" />}>
+      {closeLabel}
+    </DialogPrimitive.Close>
   )
 }
 

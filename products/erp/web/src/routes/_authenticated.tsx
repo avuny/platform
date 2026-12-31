@@ -1,10 +1,13 @@
-import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
+import { AuthenticatedLayout } from "../adapters/authenticated-layout.js";
 import { resolveGuard } from "../lib/guard.js";
 import { hasSession } from "../lib/session.js";
 
-// beforeLoad guard with return-to (frontend-standards §3.2); no
-// session exists until the auth contracts merge, so protected
-// routes honestly redirect to sign-in today.
+// Thin route: beforeLoad guard with return-to (frontend-standards
+// §3.2) plus the shell layout component; no translation in the
+// route (surfaces/web/AGENTS.md). No session exists until the auth
+// contracts merge, so protected routes honestly redirect to
+// sign-in today.
 export const Route = createFileRoute("/_authenticated")({
   beforeLoad: ({ location }) => {
     const decision = resolveGuard(hasSession(), location.pathname);
@@ -15,5 +18,5 @@ export const Route = createFileRoute("/_authenticated")({
       });
     }
   },
-  component: () => <Outlet />,
+  component: AuthenticatedLayout,
 });

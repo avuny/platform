@@ -1,10 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
-import { ApiError } from "./errors.js";
+import { ApiError, MAX_RETRY_AFTER_SECONDS, parseRetryAfter } from "./errors.js";
 import { createFetchMutator } from "./mutator.js";
 
-const jsonResponse = (body: unknown, status = 200) =>
+const jsonResponse = (
+  body: unknown,
+  status = 200,
+  headers: Record<string, string> = {},
+) =>
   new Response(JSON.stringify(body), {
-    status, headers: { "content-type": "application/json" },
+    status, headers: { "content-type": "application/json", ...headers },
   });
 
 describe("createFetchMutator", () => {
@@ -37,12 +41,16 @@ describe("createFetchMutator", () => {
     expect(new Headers(init.headers).get("authorization")).toBe("Bearer tok");
   });
 
-  it("unwraps success envelope, throws ApiError on error wire shape", async () => {
+  it("returns a domain { success: true } body intact, throws ApiError on error wire shape", async () => {
     const ok = createFetchMutator({
       baseUrl: "/api",
-      fetchImpl: (async () => jsonResponse({ success: true, data: { id: 1 } })) as typeof fetch,
+      fetchImpl: (async () =>
+        jsonResponse({ success: true, data: { id: 1 } })) as typeof fetch,
     });
-    await expect(ok({ url: "/things" })).resolves.toEqual({ id: 1 });
+    // No success-sniffing unwrap (#285): body is the payload as sent.
+    await expect(ok({ url: "/things" })).resolves.toEqual({
+      success: true, data: { id: 1 },
+    });
 
     const bad = createFetchMutator({
       baseUrl: "/api",
@@ -52,6 +60,110 @@ describe("createFetchMutator", () => {
     await expect(bad({ url: "/auth/me" })).rejects.toMatchObject({
       code: "UNAUTHENTICATED", messageKey: "auth:errors.UNAUTHENTICATED", status: 401,
     });
+  });
+
+  it("surfaces Retry-After on ApiError: seconds, HTTP-date, invalid ignored", async () => {
+    const limited = (headers: Record<string, string>) =>
+      createFetchMutator({
+        baseUrl: "/api",
+        fetchImpl: (async () =>
+          jsonResponse({ error: "RATE_LIMITED" }, 429, headers)) as typeof fetch,
+      });
+    await expect(
+      limited({ "retry-after": "30" })({ url: "/x" }),
+    ).rejects.toMatchObject({ status: 429, retryAfterSeconds: 30 });
+
+    const at = new Date(Date.now() + 90_000).toUTCString();
+    const dated = await limited({ "retry-after": at })({ url: "/x" }).catch(
+      (e: unknown) => e,
+    );
+    expect(dated).toBeInstanceOf(ApiError);
+    expect((dated as ApiError).retryAfterSeconds).toBeGreaterThanOrEqual(88);
+    expect((dated as ApiError).retryAfterSeconds).toBeLessThanOrEqual(90);
+
+    const invalid = await limited({ "retry-after": "soon" })({
+      url: "/x",
+    }).catch((e: unknown) => e);
+    expect(invalid).toBeInstanceOf(ApiError);
+    expect((invalid as ApiError).retryAfterSeconds).toBeUndefined();
+  });
+
+  it("parseRetryAfter rejects malformed-but-parseable dates, clamps oversized values", () => {
+    const now = Date.UTC(2026, 11, 28, 8);
+    // Date.parse would accept these; they are not HTTP-dates.
+    expect(parseRetryAfter("-1", now)).toBeUndefined();
+    expect(parseRetryAfter("2026-12-29", now)).toBeUndefined();
+    expect(parseRetryAfter("", now)).toBeUndefined();
+    expect(parseRetryAfter(null, now)).toBeUndefined();
+    // Valid IMF-fixdate still parses; past date clamps to 0.
+    expect(parseRetryAfter("Mon, 28 Dec 2026 08:01:30 GMT", now)).toBe(90);
+    expect(parseRetryAfter("Mon, 28 Dec 2026 07:00:00 GMT", now)).toBe(0);
+    // Oversized delta-seconds clamp exactly, never Infinity/rounded.
+    expect(parseRetryAfter("9007199254740993", now)).toBe(
+      MAX_RETRY_AFTER_SECONDS,
+    );
+    expect(parseRetryAfter("9".repeat(400), now)).toBe(
+      MAX_RETRY_AFTER_SECONDS,
+    );
+    expect(parseRetryAfter(String(MAX_RETRY_AFTER_SECONDS), now)).toBe(
+      MAX_RETRY_AFTER_SECONDS,
+    );
+    // HTTP-date semantics (advisory 8146919043): asctime is UTC in
+    // every host timezone, impossible dates are ignored, and the
+    // RFC 850 two-digit year 50 denotes 2050 from 2026 (cap applies).
+    expect(parseRetryAfter("Mon Dec 28 08:01:30 2026", now)).toBe(90);
+    expect(
+      parseRetryAfter("Mon, 30 Feb 2026 08:01:30 GMT", now),
+    ).toBeUndefined();
+    expect(parseRetryAfter("Wednesday, 28-Dec-50 08:01:30 GMT", now)).toBe(
+      MAX_RETRY_AFTER_SECONDS,
+    );
+    expect(parseRetryAfter("Monday, 28-Dec-26 08:01:30 GMT", now)).toBe(90);
+    // Exact 50-calendar-year boundary stays future (cap); one second
+    // beyond it reinterprets to the past century (clamps to 0).
+    expect(parseRetryAfter("Monday, 28-Dec-76 08:00:00 GMT", now)).toBe(
+      MAX_RETRY_AFTER_SECONDS,
+    );
+    // +1s reinterprets to 1976, whose 28 Dec is a Tuesday: the
+    // Tuesday token proves the pivot (past date clamps to 0), the
+    // Monday token contradicts the resolved year and is ignored.
+    expect(parseRetryAfter("Tuesday, 28-Dec-76 08:00:01 GMT", now)).toBe(0);
+    expect(
+      parseRetryAfter("Monday, 28-Dec-76 08:00:01 GMT", now),
+    ).toBeUndefined();
+    // Weekday tokens are enumerated grammar, not any title-case word.
+    expect(
+      parseRetryAfter("Xyz, 28 Dec 2026 08:01:30 GMT", now),
+    ).toBeUndefined();
+    expect(
+      parseRetryAfter("Funday, 28-Dec-26 08:01:30 GMT", now),
+    ).toBeUndefined();
+    expect(parseRetryAfter("Xyz Dec 28 08:01:30 2026", now)).toBeUndefined();
+    // A weekday contradicting the calendar date is invalid in all
+    // three forms (28 Dec 2026 is a Monday), not honoured.
+    expect(
+      parseRetryAfter("Tue, 28 Dec 2026 08:01:30 GMT", now),
+    ).toBeUndefined();
+    expect(
+      parseRetryAfter("Tuesday, 28-Dec-26 08:01:30 GMT", now),
+    ).toBeUndefined();
+    expect(parseRetryAfter("Tue Dec 28 08:01:30 2026", now)).toBeUndefined();
+    // Leap second 23:59:60 is valid (gate 8150199451): weekday/date
+    // validate against 28 Dec (Monday), instant is next midnight.
+    // 08:00 -> next midnight is 16h = 57,600s.
+    expect(parseRetryAfter("Mon, 28 Dec 2026 23:59:60 GMT", now)).toBe(
+      57_600,
+    );
+    expect(
+      parseRetryAfter("Tue, 28 Dec 2026 23:59:60 GMT", now),
+    ).toBeUndefined();
+    // :60 anywhere else is not a leap second and is ignored.
+    expect(
+      parseRetryAfter("Mon, 28 Dec 2026 08:00:60 GMT", now),
+    ).toBeUndefined();
+    expect(
+      parseRetryAfter("Mon, 28 Dec 2026 23:58:60 GMT", now),
+    ).toBeUndefined();
   });
 
   it("network failure is NETWORK_ERROR; abort passes through; 204 is undefined", async () => {

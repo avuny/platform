@@ -108,6 +108,10 @@
 - The OpenAPI document is generated at build time and served as
   constant bytes, never built per request in the Worker (books
   #1641: building it cost 444-1,093 ms CPU and 503/1102'd docs).
+- Route work follows `.agents/skills/api-hono-routes/SKILL.md`:
+  the checklist, the target shape and what must not be copied from
+  books live there; this file keeps only the must/must-not sentences
+  above.
 - `@avuny/hono` (migrating, issue #18) owns `createOpenAPIRouter`,
   the validation hook and `handleResult`; until it lands, local
   equivalents are named dependencies to swap, not new patterns.

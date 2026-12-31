@@ -5,31 +5,34 @@ path you will touch. Nearest wins; exceptions are written explicitly.
 
 ## Map
 - Products: `products/workout/AGENTS.md`, `products/erp/AGENTS.md`
-- Surfaces: `surfaces/web/AGENTS.md`, `surfaces/mobile/AGENTS.md`,
-  `surfaces/api/AGENTS.md`
+- Surfaces: `surfaces/web/AGENTS.md`, `surfaces/mobile/AGENTS.md`, `surfaces/api/AGENTS.md`
 - Universal packages: `packages/*/AGENTS.md` (single-owner each)
 - Product-specific packages: `products/*/packages/*/AGENTS.md`
 - Rules (one home each): `.agents/rules/`
 - Procedures: `.agents/skills/` · Operating flow: `.agents/workflows/`
 - Roles: `.agents/roles/ROSTER.md` — find yourself, read your
-  role file + latest #6 delta + lane issue before each job
+  role file + lane issue before each job; interim until
+  structured state is enabled (55-state.md): also latest
+  #226 delta
 - Decisions: `docs/decisions/INDEX.md` (one file per decision, generated index)
 - Auth: `docs/plans/auth-build-plan.md` + `docs/decisions/auth-divergence-log.md`
-- Books migration and operating lessons: `docs/books-migration-map.md`,
-  `docs/books-operating-lessons.md`, `docs/decisions/D-0007-saas-kernels-seeds.md`
+- API routes: `.agents/skills/api-hono-routes/SKILL.md` (route checklist + target shape; any `*.route.ts` PR names it)
+- Books migration/lessons: `docs/books-migration-map.md`, `docs/books-operating-lessons.md`, `docs/decisions/D-0007-saas-kernels-seeds.md`
+- Research (24-25 Dec, checked on delivery): `docs/platform-map.md`, `docs/platform-analysis.md`, `docs/books-analysis.md`, `docs/plans/kernels-plan.md`
 - Frontend migration/entitlements: `docs/patterns/frontend-migration.md`, `docs/plans/entitlements-kernel-prep.md`
-- Testing: `packages/test-support/AGENTS.md` + `README.md` (tier
-  contract, advisory CI-tier step), `docs/decisions/D-0008-test-support-home.md` (#84)
-- Versioning/changelog/proof: `docs/versioning.md` (proof first,
-  bump after; root `CHANGELOG.md` link index is created in
-  the first bump PR, entries live beside bumped packages)
-- Repo memory: `docs/memory/` (roster/lanes, decisions index,
-  lessons, dated board snapshot; pointers, never copies)
+- Testing: `packages/test-support/AGENTS.md` + `README.md` (tier contract, advisory CI-tier step), `docs/decisions/D-0008-test-support-home.md` (#84)
+- Versioning/changelog/proof: `docs/versioning.md` (proof first, bump after; root `CHANGELOG.md` link index created in first bump PR, entries live beside bumped packages)
+- Repo memory: `docs/memory/` (roster/lanes, decisions index, lessons, dated board snapshot; pointers, never copies)
 - Enforcement: `.github/workflows/`, `packages/lint-config/`
 
 ## Non-negotiables (details in rules)
 - Identity, evidence, owner-only areas: `.agents/rules/00-identity.md`,
-  `10-evidence.md`, `20-owner-only.md`
+  `10-evidence.md`, `20-owner-only.md`; owner seat
+  (approved, decision 16; effective on landing):
+  `.agents/roles/owner.md`
+- Outcome, coordinator charter, security, state (approved
+  decision 16, 2026-12-27; effective on landing): `05-outcome.md`, `15-coordinator.md`,
+  `25-security.md`, `55-state.md` in `.agents/rules/`
 - Boundaries: products -> packages only, never product -> product;
   universal vs product-specific package homes, promotion at second need;
   migrate only books-used code, kebab-case filenames.
@@ -45,13 +48,13 @@ path you will touch. Nearest wins; exceptions are written explicitly.
   [shared-hooks](docs/patterns/shared-hooks.md),
   [async-combobox](docs/patterns/async-combobox.md),
   [frontend-standards](docs/frontend-standards.md).
-- One lane, finish-first; a gate blocks one step, never the
-  lane: `.agents/rules/50-lanes.md`
+- Seats, parking, WIP limits, pull assignment, locks:
+  `.agents/rules/50-lanes.md`
 - Version bump = version + changelog entry + proof links, or no
   merge; proof first, bump after, no tag/main/release without
   Khaled: `docs/versioning.md`
 - Review: `.agents/skills/review/SKILL.md` — sole binding home.
-- Fleet Sync board: check issue #226 before starting/resuming work
-  (#6 is frozen history); post per cadence/shape in `.agents/rules/50-lanes.md`.
-- Watch reviews, act as a real agent, never wait to be prompted (every agent): `.agents/rules/50-lanes.md`.
+- Fleet Sync #226 (#6 frozen) governs interim until
+  structured state exists (`55-state.md`); decision 16,
+  Khaled own voice 2026-12-27 21:23 EET.
 - No CLAUDE.md anywhere; this file family is the single source.

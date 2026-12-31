@@ -444,9 +444,214 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
       });
     },
 
+    // S3 criterion: the last verified identifier cannot be removed under
+    // parallel requests. Two mechanisms, because one is not enough:
+    //
+    // - The per-identity advisory lock serialises the decision. Without
+    //   it, two concurrent removals of two identifiers each read a count
+    //   of two under READ COMMITTED and both delete, leaving none - the
+    //   classic lost update, and exactly what the criterion forbids.
+    // - The delete is still conditional on the id and the identity, so a
+    //   row that vanished between the read and the delete answers
+    //   "missing" rather than being audited as removed.
+    //
+    // The audit row is written in the same transaction as the delete, so
+    // a failed audit cannot leave a removal with no evidence, and an
+    // unverified identifier can still be removed when it is the last one
+    // - it is not a sign-in method, so the rule does not reach it.
+    async removeIdentifierGuarded({ identityId, identifierId, event, proof, now }) {
+      try {
+        return await db.transaction(async (tx) => {
+        await tx.execute(sql`
+          select pg_advisory_xact_lock(hashtextextended(${"identifier:" + identityId}, 0))`);
+        const target = await tx.execute(sql`
+          select verified_at, is_primary from auth_identity_identifiers
+          where id = ${identifierId} and identity_id = ${identityId} limit 1`);
+        const row = target.rows[0] as Row | undefined;
+        if (!row) return "missing";
+        // Conservative default for review finding 4 (main, 09:08 EET 30 Dec):
+        // removing the primary leaves the identity with no primary, and there
+        // is no promote rule to give it one, so the removal is refused with the
+        // same answer the last-method rule gives. Refusing is the reversible
+        // direction: a promote flow can loosen this later, while a primary-less
+        // identity cannot be undone from the UI. Decided before the proof is
+        // spent, so the refusal leaves the proof usable.
+        if (row.is_primary) return "last";
+        if (row.verified_at !== null) {
+          const live = await tx.execute(sql`
+            select count(*)::int as live from auth_identity_identifiers
+            where identity_id = ${identityId} and verified_at is not null
+              and tombstoned_until is null`);
+          const liveCount = Number((live.rows[0] as Row).live ?? 0);
+          if (liveCount <= 1) return "last";
+        }
+        // Plan 4.4: spend the re-auth proof here, after every refusal that
+        // must leave it usable and before the write. One statement, so two
+        // concurrent removals holding the same proof cannot both consume it.
+        const consumed = await tx.execute(sql`
+          update auth_otp_challenges set consumed_at = ${now.toISOString()}
+          where id = ${proof.challengeId}
+            and verified_at is not null and consumed_at is null
+            and purpose = ${proof.purpose}
+            and identifier_hmac = ${proof.identifierHmac}
+          returning id`);
+        if (consumed.rows.length === 0) throw new Refused("proof_invalid");
+        const deleted = await tx.execute(sql`
+          delete from auth_identity_identifiers
+          where id = ${identifierId} and identity_id = ${identityId}
+          returning id`);
+        if (deleted.rows.length === 0) throw new Refused("missing");
+        await writeAudit(tx as never, event);
+        return "removed";
+        });
+      } catch (error) {
+        if (
+          error instanceof Refused &&
+          (error.outcome === "missing" || error.outcome === "proof_invalid")
+        ) {
+          return error.outcome;
+        }
+        throw error;
+      }
+    },
+
+    // S3 criterion 1: the password write and the revocation of every
+    // other session are one transaction, and the whole thing is
+    // conditional on the security version the caller was authorised
+    // against. The version bump is the first statement, so two concurrent
+    // changes cannot both proceed: the loser's bump matches no row and it
+    // returns "version_conflict" having written nothing - no password, no
+    // revocation, no audit. A version that moved for any other reason (a
+    // reset, a suspension) is refused the same way.
+    //
+    // The caller's own session is kept: changing a password should not
+    // sign the person out of the device they are holding.
+    async changePasswordRevokingOthers({
+      identityId, expectedSecurityVersion, hash, keepSessionId, now, event,
+    }) {
+      return db.transaction(async (tx) => {
+        // The caller's session must still be live: if it was revoked (a
+        // sign-out-all, a suspension, another device) after the request
+        // was authorised, this request has no live caller to keep and must
+        // write nothing.
+        const keep = await tx.execute(sql`
+          select id from auth_sessions
+          where id = ${keepSessionId} and identity_id = ${identityId}
+            and revoked_at is null
+            and idle_expires_at > ${now.toISOString()}
+            and absolute_expires_at > ${now.toISOString()}
+          limit 1`);
+        if (keep.rows.length === 0) return "session_dead";
+        // The bump is conditional on the version the caller was authorised
+        // against AND on the identity still being active. Suspension moves
+        // the version too (setIdentityStatus), so the version alone would
+        // catch that race; the status condition stays as the second,
+        // independent check, because a status written by any other path
+        // would not move it.
+        const bumped = await tx.execute(sql`
+          update auth_identities set security_version = security_version + 1
+          where id = ${identityId} and security_version = ${expectedSecurityVersion}
+            and status = 'active'
+          returning security_version`);
+        if (bumped.rows.length === 0) return "version_conflict";
+        await tx.execute(sql`
+          insert into auth_password_credentials (identity_id, hash, updated_at)
+          values (${identityId}, ${hash}, ${now.toISOString()})
+          on conflict (identity_id) do update
+            set hash = excluded.hash, updated_at = excluded.updated_at`);
+        const revoked = await tx.execute(sql`
+          update auth_sessions set revoked_at = ${now.toISOString()},
+            revoke_reason = 'password_changed'
+          where identity_id = ${identityId} and revoked_at is null
+            and id <> ${keepSessionId}
+          returning id`);
+        await writeAudit(tx as never, {
+          ...event,
+          metadata: { ...(event.metadata ?? {}), revokedSessions: revoked.rows.length },
+        });
+        return { revoked: revoked.rows.length };
+      });
+    },
+
+    // S3 criterion 1, the reset half. The version bump is the first write,
+    // so two resets, or a reset racing a change, cannot both proceed: the
+    // loser matches no row and returns "version_conflict" having written
+    // nothing. Every session of the identity is revoked, including the
+    // caller's, because a reset is what an owner does when the password is
+    // gone and a surviving session would be exactly what an attacker with
+    // the old password keeps.
+    async resetPasswordRevokingAll({
+      identityId, expectedSecurityVersion, hash, now, event, proof,
+    }) {
+      try {
+        return await db.transaction(async (tx) => {
+        // Plan 4.4: the proof is spent in this transaction, but only after
+        // the version conflict is decided - a conflict must leave the proof
+        // usable, and returning from this callback would COMMIT a consume
+        // taken before it. The row is locked so the check and the bump below
+        // cannot interleave with a concurrent change.
+        const current = await tx.execute(sql`
+          select status, security_version from auth_identities
+          where id = ${identityId} for update`);
+        const held = current.rows[0] as Row | undefined;
+        if (
+          !held || held.status !== "active" ||
+          Number(held.security_version) !== expectedSecurityVersion
+        ) {
+          throw new Refused("version_conflict");
+        }
+        const consumed = await tx.execute(sql`
+          update auth_otp_challenges set consumed_at = ${now.toISOString()}
+          where id = ${proof.challengeId}
+            and verified_at is not null and consumed_at is null
+            and purpose = ${proof.purpose}
+            and identifier_hmac = ${proof.identifierHmac}
+          returning id`);
+        if (consumed.rows.length === 0) throw new Refused("proof_invalid");
+        const bumped = await tx.execute(sql`
+          update auth_identities set security_version = security_version + 1
+          where id = ${identityId} and security_version = ${expectedSecurityVersion}
+            and status = 'active'
+          returning security_version`);
+        if (bumped.rows.length === 0) throw new Refused("version_conflict");
+        await tx.execute(sql`
+          insert into auth_password_credentials (identity_id, hash, updated_at)
+          values (${identityId}, ${hash}, ${now.toISOString()})
+          on conflict (identity_id) do update
+            set hash = excluded.hash, updated_at = excluded.updated_at`);
+        const revoked = await tx.execute(sql`
+          update auth_sessions set revoked_at = ${now.toISOString()},
+            revoke_reason = 'password_reset'
+          where identity_id = ${identityId} and revoked_at is null
+          returning id`);
+        await writeAudit(tx as never, {
+          ...event,
+          metadata: { ...(event.metadata ?? {}), revokedSessions: revoked.rows.length },
+        });
+        return { revoked: revoked.rows.length };
+        });
+      } catch (error) {
+        if (
+          error instanceof Refused &&
+          (error.outcome === "version_conflict" || error.outcome === "proof_invalid")
+        ) {
+          return error.outcome;
+        }
+        throw error;
+      }
+    },
+
+    // The version moves with the status, which is the invariant the twin
+    // already held and this store did not: plan 4.3 lists suspension and
+    // deletion alongside a reset as things that invalidate a credential
+    // decision taken before them. Without the bump a suspension only
+    // stopped a password change through the separate status condition, so
+    // the two mechanisms could disagree - and the twin, which bumped, could
+    // not catch the store's condition being removed. One mechanism now.
     async setIdentityStatus(identityId, status, now) {
       const { rows } = await db.execute(sql`
         update auth_identities set status = ${status},
+          security_version = security_version + 1,
           deleted_at = case when ${status} = 'deleted' then ${now.toISOString()}::timestamptz else deleted_at end
         where id = ${identityId} returning *`);
       return rows[0] ? toIdentity(rows[0] as Row) : null;
@@ -687,4 +892,16 @@ export function createDrizzleSignUpStore(db: Db): SignUpStore {
 }
 
 class DuplicateIdentifier extends Error {}
+
+/**
+ * A refusal raised inside a store transaction so that the transaction ROLLS
+ * BACK. Drizzle commits whatever the callback returned, so a refusal taken
+ * after a write - or after a proof consume - has to throw to leave the
+ * database untouched, and the caller maps the sentinel to its outcome.
+ */
+class Refused extends Error {
+  constructor(readonly outcome: "version_conflict" | "proof_invalid" | "missing") {
+    super(outcome);
+  }
+}
 

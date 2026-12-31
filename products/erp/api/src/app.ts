@@ -1,53 +1,28 @@
 import {
-  createAuthService, createOtpService, createSignUpService,
-  type AuthDeps, type AuthService, type OtpDelivery, type OtpKeys,
-  type OtpService, type OtpStore, type SignUpService, type SignUpStore,
+  createAuthService, createIdentifierService, createIssuanceService, createOtpService,
+  createResetService, createSignUpService,
+  type AuthDeps, type AuthService, type IdentifierService, type OtpDelivery,
+  type OtpKeys, type OtpService, type OtpStore, type ResetService,
+  type SignUpService, type SignUpStore,
 } from "@avuny/auth";
-import { authErrorMessageKey, authErrorSchema } from "@avuny/auth/contracts";
-import {
-  createAuthRoutes, createOtpRoutes, createSignUpRoutes,
-  requireAuthFromHeader, type AuthRoutesOptions, type OtpRoutesOptions,
+import type {
+  AuthRoutesOptions, OtpRoutesOptions,
 } from "@avuny/auth/hono";
-import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
+import type { OpenAPIHono } from "@hono/zod-openapi";
 import { swaggerUI } from "@hono/swagger-ui";
-import { z } from "@avuny/zod";
-import { requestLogger } from "@avuny/hono";
+import { createOpenAPIRouter, requestLogger } from "@avuny/hono";
 import type { Logger } from "@avuny/logger";
-import { translateAuthError } from "./intl/auth-messages.js";
+import { assertNoMountOverrides, moduleMounts } from "./modules/index.js";
 
 // Composition root wiring (books apps/server cleaned: app factory
 // separate from the server entry, modules mounted explicitly).
 // Hono OpenAPI like books (Khaled 2026-12-22): createRoute
 // definitions on OpenAPIHono, /openapi.json + /docs swagger UI.
-// Named dependency: @avuny/hono migration (issue #18) brings
-// createOpenAPIRouter/handleResult and books' build-time generated
-// OpenAPI document (constant bytes, never built per request in the
-// Worker, books #1641); until then the document is built once at
-// app creation and served as a constant string.
+// Router/validation from @avuny/hono (issue #174); the OpenAPI
+// document is built once at app creation and served as constant
+// bytes, never per request in the Worker (books #1641).
 // Auth errors carry code + stable message key; this api's intl
 // layer owns en/ar catalogues and fills `msg` per request locale.
-const meRoute = createRoute({
-  method: "get",
-  path: "/auth/me",
-  operationId: "getMe",
-  tags: ["auth"],
-  summary: "Get current signed-in identity",
-  responses: {
-    200: {
-      description: "Current identity",
-      content: {
-        "application/json": {
-          schema: z.object({ identityId: z.string(), sessionId: z.string() }),
-        },
-      },
-    },
-    401: {
-      description: "Authentication required",
-      content: { "application/json": { schema: authErrorSchema } },
-    },
-  },
-});
-
 /**
  * OTP + sign-up mount deps (issue #83, coordinator routing
  * 8027748805). Optional until the persisted store lands (Khaled
@@ -78,9 +53,12 @@ export interface ErpApiAppOptions {
   docsEnabled?: boolean;
   /**
    * Logger constructed by the entry AFTER parseEnv (level from
-   * validated config, #162). When present, requestLogger mounts
-   * first with this logger injected — never the import-time
-   * singleton. Absent in tests that do not assert logging.
+   * validated config, #162). When present it is the one requestLogger
+   * uses — never the import-time singleton. When absent the mount
+   * still happens and the middleware's own default (the singleton)
+   * applies: a host that passes no logger gets a request id, a logger
+   * child on the context and the completion line, rather than a silent
+   * gap (#310).
    */
   logger?: Logger;
 }
@@ -91,6 +69,15 @@ export interface ErpApiApp {
   /** Present only when OTP/sign-up deps were mounted. */
   otp?: OtpService;
   signUp?: SignUpService;
+  /**
+   * S3 account management (issue #12), present on the same condition as the
+   * OTP mount: a reset is authorised by a forgotten-password proof, so without
+   * the proof keys there is nothing to verify and the routes are not mounted.
+   */
+  reset?: ResetService;
+  identifiers?: IdentifierService;
+  /** #383: proof issuance, present on the same condition as the account routes. */
+  issuance?: ReturnType<typeof createIssuanceService>;
 }
 
 export function createErpApiApp(
@@ -100,16 +87,19 @@ export function createErpApiApp(
   options: ErpApiAppOptions = {},
 ): ErpApiApp {
   const auth = createAuthService(authDeps);
-  const app = new OpenAPIHono();
-  if (options.logger) {
-    app.use("*", requestLogger(options.logger));
-  }
-  app.route(
-    "/",
-    createAuthRoutes(auth, { translateError: translateAuthError, ...routeOptions }),
-  );
+  const app = createOpenAPIRouter();
+  // Mounted unconditionally (#310). The guard that used to sit here
+  // (`if (options.logger)`) meant a host that passed no logger got no
+  // requestLogger at all: no `x-request-id`, no `c.set("logger", …)`,
+  // no completion line, and nothing that failed. The middleware
+  // already defaults to the import-time singleton, so the guard bought
+  // nothing but the gap.
+  app.use("*", requestLogger(options.logger));
   let otp: ReturnType<typeof createOtpService> | undefined;
   let signUp: ReturnType<typeof createSignUpService> | undefined;
+  let reset: ReturnType<typeof createResetService> | undefined;
+  let identifiers: ReturnType<typeof createIdentifierService> | undefined;
+  let issuance: ReturnType<typeof createIssuanceService> | undefined;
   if (otpSignUpDeps) {
     otp = createOtpService({
       store: otpSignUpDeps.otpStore,
@@ -125,43 +115,69 @@ export function createErpApiApp(
       },
       now: otpSignUpDeps.now,
     });
-    app.route(
-      "/",
-      createOtpRoutes(otp, {
-        delivery: otpSignUpDeps.delivery,
-        scheduleAfterResponse: otpSignUpDeps.scheduleAfterResponse,
-        nodeEnv: routeOptions.nodeEnv,
-        translateError: translateAuthError,
-      }),
-    );
-    app.route(
-      "/",
-      createSignUpRoutes(signUp, {
-        ...routeOptions,
-        translateError: translateAuthError,
-      }),
-    );
-  }
-  app.openapi(meRoute, async (c) => {
-    const result = await requireAuthFromHeader(
+    // S3 account management (issue #12). The reset service needs the OTP
+    // proof secret and the identifier service needs the access-token keys the
+    // session was minted with, which is why both live inside this block: the
+    // routes exist exactly when the credentials they verify exist.
+    reset = createResetService({
+      store: authDeps.store,
+      keys: {
+        otpSecret: otpSignUpDeps.keys.otpSecret,
+        keyVersion: otpSignUpDeps.keys.keyVersion,
+        proofSecret: otpSignUpDeps.keys.proofSecret,
+        proofKid: otpSignUpDeps.keys.proofKid,
+      },
+      now: otpSignUpDeps.now,
+    });
+    // #383: issuance is what makes the account endpoints reachable at all.
+    // Without it the mount could issue SIGN_UP proofs only, so no client could
+    // obtain the FORGET_PASSWORD proof a reset redeems or the session-bound
+    // REAUTHENTICATE proof a removal requires.
+    issuance = createIssuanceService({
+      otp,
       auth,
-      c.req.header("authorization"),
-    );
-    if (!result.ok) {
-      return c.json(
-        {
-          error: result.error,
-          messageKey: authErrorMessageKey[result.error],
-          msg: translateAuthError(
-            result.error,
-            c.req.header("accept-language") ?? null,
-          ),
-        },
-        401,
-      );
-    }
-    return c.json(result.data, 200);
-  });
+      store: authDeps.store,
+      delivery: otpSignUpDeps.delivery,
+      ...(otpSignUpDeps.scheduleAfterResponse
+        ? { schedule: otpSignUpDeps.scheduleAfterResponse }
+        : {}),
+    });
+    identifiers = createIdentifierService({
+      store: authDeps.store,
+      auth,
+      keys: {
+        keyVersion: otpSignUpDeps.keys.keyVersion,
+        proofSecret: otpSignUpDeps.keys.proofSecret,
+        proofKid: otpSignUpDeps.keys.proofKid,
+        identifierHmacKey: authDeps.keys.identifierHmacKey,
+        accessTokenKey: authDeps.keys.accessTokenKey,
+        accessTokenKid: authDeps.keys.accessTokenKid,
+        accessTokenKeys: authDeps.keys.accessTokenKeys,
+      },
+      now: otpSignUpDeps.now,
+    });
+  }
+  // Module mount block (issue #174): modules mount only through
+  // the registry in src/modules/index.ts; the guard refuses a
+  // duplicate mount that would override an earlier module.
+  assertNoMountOverrides(moduleMounts);
+  for (const moduleMount of moduleMounts) {
+    moduleMount.mount(app, {
+      auth,
+      routeOptions,
+      otp,
+      signUp,
+      reset,
+      identifiers,
+      issuance,
+      otpRouteOptions: otpSignUpDeps
+        ? {
+            delivery: otpSignUpDeps.delivery,
+            scheduleAfterResponse: otpSignUpDeps.scheduleAfterResponse,
+          }
+        : undefined,
+    });
+  }
   app.get("/health", (c) => c.json({ ok: true }));
 
   // OpenAPI docs (books pattern), gated by validated config
@@ -181,5 +197,5 @@ export function createErpApiApp(
     );
     app.get("/docs", swaggerUI({ url: "/openapi.json" }));
   }
-  return { app, auth, otp, signUp };
+  return { app, auth, otp, signUp, reset, identifiers, issuance };
 }

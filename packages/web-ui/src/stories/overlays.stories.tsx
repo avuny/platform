@@ -77,6 +77,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "../components/tooltip"
+import { UiLabelsProvider } from "../providers/ui-labels-provider"
 import { useBoardCopy } from "../../.storybook/locale"
 
 const meta: Meta = { title: "Primitives/Overlays" }
@@ -87,6 +88,7 @@ export const Dialogs: Story = {
   render: () => {
     const t = useBoardCopy()
     return (
+      <UiLabelsProvider closeLabel={t("Close", "إغلاق")}>
       <div className="flex flex-wrap gap-2">
         <Dialog>
           <DialogTrigger render={<Button />}>
@@ -99,7 +101,7 @@ export const Dialogs: Story = {
                 {t("Changes apply to new invoices.", "تسري التغييرات على الفواتير الجديدة.")}
               </DialogDescription>
             </DialogHeader>
-            <DialogFooter>
+            <DialogFooter showCloseButton>
               <Button>{t("Save", "حفظ")}</Button>
             </DialogFooter>
           </DialogContent>
@@ -135,6 +137,7 @@ export const Dialogs: Story = {
           </SheetContent>
         </Sheet>
       </div>
+      </UiLabelsProvider>
     )
   },
 }
@@ -214,6 +217,15 @@ export const SidebarShell: Story = {
   render: () => {
     const t = useBoardCopy()
     return (
+      <UiLabelsProvider
+        closeLabel={t("Close", "إغلاق")}
+        sidebarTitle={t("Sidebar", "الشريط الجانبي")}
+        sidebarDescription={t(
+          "Displays the mobile sidebar.",
+          "يعرض الشريط الجانبي للجوال."
+        )}
+        toggleSidebarLabel={t("Toggle Sidebar", "تبديل الشريط الجانبي")}
+      >
       <SidebarProvider>
         <Sidebar>
           <SidebarContent>
@@ -237,6 +249,7 @@ export const SidebarShell: Story = {
           <p className="text-sm">{t("Content area", "منطقة المحتوى")}</p>
         </SidebarInset>
       </SidebarProvider>
+      </UiLabelsProvider>
     )
   },
 }

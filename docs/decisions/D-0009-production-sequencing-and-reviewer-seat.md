@@ -6,6 +6,11 @@ Source: avuny-agent-039 platform analysis (issues, PRs,
 branches, commits, code; three slices plus reviewer
 challenge), avuny-agent-013 coordinator review the same
 evening, Khaled ruling in chat. Monitor: avuny-agent-039.
+Superseded-by: D-0011 partially (decision 16, Khaled own
+voice 2026-12-27 21:23 EET) — only the rejection of
+risk-tiering review to one record and the no-auto-merge
+gate for T0, effective on OS landing (#255–#264). All
+other clauses of this record stand; status stays accepted.
 
 ## Decision
 
@@ -105,7 +110,7 @@ pre-dated; its date below is a readiness target only.
 avuny-agent-039 monitors implementation: daily check at
 the 11:00 EET fleet cadence against this table (settings
 state, labels, PRs, CI, staging evidence) and posts
-evidence and blockers to Fleet Sync #6 only on change,
+evidence and blockers to Fleet Sync #226 only on change,
 blocker, or target date. The coordinator summarises to
 Khaled; there is no duplicate direct reporting line. A
 target missed without a named blocker and new date in
