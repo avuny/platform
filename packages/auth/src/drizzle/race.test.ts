@@ -1110,6 +1110,57 @@ withDatabase("drizzle store races against Postgres", () => {
     expect(password.rows[0].hash).toBe("old-hash");
   });
 
+  // Debt from the schema guard (#407, issue #413): revokeAllSessions had no
+  // real-Postgres case. It is what a suspension calls, so its WHERE clause is the
+  // difference between signing out one identity and signing out the wrong one.
+  it("revokes every live session of one identity and leaves the rest alone", async () => {
+    const store = createDrizzleAuthStore(db as never);
+    const identityId = await seedIdentity(client);
+    const otherIdentity = await seedIdentity(client);
+    const now = new Date("2026-12-31T10:00:00Z");
+
+    async function session(owner: string, revoked?: { at: Date; reason: string }): Promise<string> {
+      const id = uuidv7();
+      await client.query(
+        `insert into auth_sessions (
+           id, identity_id, platform, authenticated_at,
+           idle_expires_at, absolute_expires_at, created_at, revoked_at, revoke_reason
+         ) values ($1, $2, 'web', now(), now() + interval '1 hour', now() + interval '1 day', now(), $3, $4)`,
+        [id, owner, revoked?.at ?? null, revoked?.reason ?? null],
+      );
+      return id;
+    }
+
+    const earlier = new Date("2026-12-30T08:00:00Z");
+    const mine = [await session(identityId), await session(identityId)];
+    const alreadyRevoked = await session(identityId, { at: earlier, reason: "sign_out" });
+    const theirs = [await session(otherIdentity), await session(otherIdentity)];
+
+    expect(await store.revokeAllSessions(identityId, "suspended", now)).toBe(mine.length);
+
+    const revoked = await client.query(
+      "select id, revoked_at, revoke_reason from auth_sessions where identity_id = $1 order by id",
+      [identityId]);
+    for (const row of revoked.rows) {
+      expect(row.revoked_at).not.toBeNull();
+      if (row.id === alreadyRevoked) {
+        // The earlier revocation keeps its own reason: the WHERE excludes rows that
+        // are already revoked, so a later suspension cannot rewrite the history.
+        expect(row.revoke_reason).toBe("sign_out");
+        expect((row.revoked_at as Date).toISOString()).toBe(earlier.toISOString());
+      } else {
+        expect(row.revoke_reason).toBe("suspended");
+      }
+    }
+
+    // Another identity is untouched, and a second call has nothing left to revoke.
+    const others = await client.query(
+      "select count(*)::int as live from auth_sessions where identity_id = $1 and revoked_at is null",
+      [otherIdentity]);
+    expect(others.rows[0].live).toBe(theirs.length);
+    expect(await store.revokeAllSessions(identityId, "suspended", now)).toBe(0);
+  });
+
   it("serialises concurrent audit appends into one linear chain", async () => {
     // Two properties, both checked here because either one alone passes
     // for a broken chain:
