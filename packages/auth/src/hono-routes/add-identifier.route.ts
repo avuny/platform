@@ -20,10 +20,11 @@ import { bearerToken, type AccountRouteDeps, type AuthRouter } from "./route-dep
 // recently, and it is bound to this identity and to this session, so a proof
 // earned on one device cannot be spent from another.
 //
-// The row this creates is unverified: conservative default awaiting Khaled's
-// ruling (board 8236068698, decision 2). It cannot sign in or reset until a
-// verify step sets verified_at, and the response says `verified: false` rather
-// than implying the method already works.
+// The row this creates is unverified: owner-approved policy, the register at
+// #420 comment 8253385924 section 3B (recorded as D-AUTH-11 in the divergence
+// log). It cannot sign in or reset until a verify step sets verified_at, and
+// the response says `verified: false` rather than implying the method already
+// works.
 const addIdentifierRoute = createRoute({
   method: "post",
   path: "/auth/identifiers",

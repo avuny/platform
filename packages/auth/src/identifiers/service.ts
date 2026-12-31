@@ -1,10 +1,10 @@
-import { randomUUID } from "node:crypto";
 import { verifyProof } from "../crypto/otp.js";
 import { AuthErrorCode, fail, ok, type AuthResult } from "../errors.js";
 import type { AuthStore } from "../ports.js";
 import { classifyIdentifier } from "../rules.js";
 import { AuthAuditEvent } from "../types.js";
 import type { AuthService } from "../service.js";
+import { uuidv7 } from "../ids.js";
 
 // S3 identifier removal (issue #12). Two rules meet here and both are the
 // criterion's words:
@@ -145,8 +145,9 @@ export function createIdentifierService(deps: {
   // keeps it - so it takes the same REAUTHENTICATE proof, bound to this
   // identity and to this session.
   //
-  // Conservative defaults awaiting Khaled's ruling (board 8236068698, decision
-  // 2 escalated): (1) a fresh re-auth proof is required; (2) the identifier is
+  // Owner-approved rules, not defaults: the owner decisions register, #420
+  // comment 8253385924 section 3B, with the divergence recorded as D-AUTH-11.
+  // (1) a fresh re-auth proof is required; (2) the identifier is
   // stored unverified and can neither sign in nor reset until it is verified;
   // (3) a value somebody already holds answers exactly what a success answers
   // and nothing is added - a distinct status there would be an enumeration
@@ -226,13 +227,15 @@ export function createIdentifierService(deps: {
     if (outcome.outcome === "limit") return fail(AuthErrorCode.VALIDATION_ERROR);
     if (outcome.outcome === "duplicate") {
       // The decoy: the same shape a success answers, naming a row that does not
-      // exist. A later verify or remove on it behaves like a row that is gone,
+      // exist - including the id's version and format, because a v4 decoy next
+      // to a v7 row tells "taken" from "free" by looking at one nibble (gate
+      // finding 1 on PR #403). A later verify or remove on it behaves like a row that is gone,
       // which is indistinguishable from an expired challenge. Nothing is added,
       // nothing is sent to the other account. The proof was spent by the store
       // on this path exactly as it is on a success, so replaying it adds nothing
       // - an unspent proof here would itself say "taken".
       return ok({
-        id: randomUUID(),
+        id: uuidv7(),
         type: classified.type,
         verified: false as const,
       });

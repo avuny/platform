@@ -238,10 +238,11 @@ export const addIdentifierHeadersSchema = z.object({
 });
 export type AddIdentifierHeaders = z.infer<typeof addIdentifierHeadersSchema>;
 
-// Conservative default awaiting Khaled's ruling (issue #12 decision 2): a new
-// identifier is stored unverified and cannot sign in or reset until it is
-// verified, so the response says `verified: false` rather than implying the
-// method already works. A ruling can loosen this in one line.
+// Owner-approved policy, register #420 comment 8253385924 section 3B (recorded
+// as D-AUTH-11): a new identifier is stored unverified and cannot sign in or
+// reset until it is verified, so the response says `verified: false` rather
+// than implying the method already works. The ruling is on the rule, not on any
+// pull request at its head.
 export const addIdentifierResponseSchema = z.object({
   id: z.string(),
   type: z.string(),

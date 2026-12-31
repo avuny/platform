@@ -1,5 +1,5 @@
-import { randomBytes } from "node:crypto";
 import { sql } from "drizzle-orm";
+import { uuidv7 } from "../ids.js";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { AuthStore } from "../ports.js";
 import type { OtpChallengeRecord, OtpStore } from "../otp/ports.js";
@@ -21,19 +21,9 @@ import type {
 
 type Db = NodePgDatabase<Record<string, never>>;
 
-// L2: primary keys are app-generated UUIDv7, so the id is time-ordered
-// and no database default is needed (schema.ts has no defaultRandom()).
-export function uuidv7(): string {
-  const bytes = randomBytes(16);
-  const ts = BigInt(Date.now());
-  for (let i = 0; i < 6; i += 1) {
-    bytes[i] = Number((ts >> BigInt(8 * (5 - i))) & 0xffn);
-  }
-  bytes[6] = (bytes[6] & 0x0f) | 0x70;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = bytes.toString("hex");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
+// L2: primary keys are app-generated UUIDv7 - the generator lives in ../ids.ts
+// so the identifiers service can mint a decoy of the same version and format.
+export { uuidv7 };
 type Row = Record<string, unknown>;
 
 const date = (v: unknown): Date | null => (v == null ? null : v instanceof Date ? v : new Date(String(v)));
