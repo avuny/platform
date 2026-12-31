@@ -503,6 +503,40 @@ for (const [name, sentence] of [
   });
 }
 
+// Gate 8258155341 (head 472eabc5, router 035): the distant
+// subject patterns were singular-only, so a plural weakening
+// after filler passed green. Each plural variant must go red as
+// a direct reversal; the legitimate plural statement must stay
+// green (positive control).
+for (const [name, sentence] of [
+  ["gates may be skipped", "All exact-head review gates may be skipped for low-risk PRs."],
+  ["steps can be omitted", "These review steps can be omitted for small PRs."],
+  ["gates are optional", "The exact-head review gates are optional for low-risk PRs."],
+  ["requirements are not required", "These requirements are not required for documentation PRs."],
+]) {
+  test(`distant plural weakening sentence fails: ${name}`, () => {
+    const filler = " Unrelated filler sentence for spacing.".repeat(10);
+    assert.ok(filler.length > 200);
+    const file = join(mkdtempSync(join(tmpdir(), "review-skill-")), "SKILL.md");
+    writeFileSync(file, real + "\n" + filler + "\n" + sentence + "\n");
+    const r = run(file);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /weakened binding clause \[direct reversal\]/);
+  });
+}
+
+test("distant legitimate plural gate statement stays green", () => {
+  const filler = " Unrelated filler sentence for spacing.".repeat(10);
+  assert.ok(filler.length > 200);
+  const file = join(mkdtempSync(join(tmpdir(), "review-skill-")), "SKILL.md");
+  writeFileSync(
+    file,
+    real + "\n" + filler + "\nAll exact-head review gates must pass before any PR merges.\n",
+  );
+  const r = run(file);
+  assert.equal(r.status, 0, r.stderr);
+});
+
 // Gate 6552967881 (head 93368179, router 006): distant
 // optionality with a modified subject ("The Codex/GPT review gate
 // is optional.") passed green — the older reversal form required

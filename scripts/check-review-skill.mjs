@@ -984,7 +984,13 @@ const REVERSALS = [
   // anywhere in the file, not only inside a clause's 200-char
   // window. Checked against the live file: no "may be"/"can be"
   // phrasing exists there today, so this cannot false-red it.
-  /\b(?:step|gate|requirement|clause|disposition|rule|review|check|verification) (?:may|can) be (?:skipped|omitted|waived|bypassed|ignored)\b/i,
+  // Gate 8258155341 (head 472eabc5, router 035): plural subjects
+  // passed green at a distance ("All exact-head review gates may
+  // be skipped for low-risk PRs." after filler) — both distant
+  // subject patterns below were singular-only. Plural forms are
+  // direct reversals anywhere too. Checked against the live file:
+  // no plural subject + skippable/optional phrasing exists there.
+  /\b(?:step|gate|requirement|clause|disposition|rule|review|check|verification)s? (?:may|can) be (?:skipped|omitted|waived|bypassed|ignored)\b/i,
   // Gate 6552967881 (head 93368179, router 006): the same distant
   // form with a modified subject and optionality wording passed
   // green ("The Codex/GPT review gate is optional." after filler;
@@ -995,7 +1001,7 @@ const REVERSALS = [
   // included: "advisory only" is legitimate for CodeRabbit/other
   // external reviews, and "Codex/GPT need not approve" stays green.
   // Checked against the live file: no such phrasing exists there.
-  /\b(?:step|gate|requirement|clause|disposition|rule|review|check|verification) (?:is|are) (?:now )?(?:optional|not required|not mandatory|not binding|no longer (?:required|mandatory|binding))\b/i,
+  /\b(?:step|gate|requirement|clause|disposition|rule|review|check|verification)s? (?:is|are) (?:now )?(?:optional|not required|not mandatory|not binding|no longer (?:required|mandatory|binding))\b/i,
   // Gate 8249250724 (head ac0f88f0, router 035): the passive
   // waiver form passed green at a distance ("The Codex/GPT
   // review gate is waived for all PRs." after filler) — the
