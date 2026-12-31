@@ -115,6 +115,10 @@ jobs:
             await client.end();
           "
           DATABASE_URL="$TEST_DATABASE_URL" pnpm db:migrate:ci
+          # Playwright config imports @avuny/test-support from dist at
+          # load time, before any webServer starts: build the erp-web
+          # dependency closure first (advisory 8247535312 P1).
+          pnpm exec turbo run build --filter=@avuny/erp-web
           pnpm --filter @avuny/erp-web exec playwright install --with-deps chromium
           pnpm --filter @avuny/erp-web exec playwright test e2e/session-persisted.e2e.ts
 

@@ -152,6 +152,10 @@ describe("_authenticated beforeLoad hydration (route wiring)", () => {
     return { Route, getAccessToken, fetchImpl };
   };
 
+  // Explicit timeouts: loadRoute cold-imports the real route +
+  // layout chain (dev #324 web-ui/base-ui) inside the test; on a
+  // cold CI runner that import alone can exceed the 5s default
+  // (exact-head verify timeout at 36ee1fdd, advisory 8247535312).
   it("reload/deep-link with valid cookie: beforeLoad hydrates and allows", async () => {
     const { Route, getAccessToken, fetchImpl } = await loadRoute(200);
     const beforeLoad = Route.options.beforeLoad as (ctx: {
@@ -165,7 +169,7 @@ describe("_authenticated beforeLoad hydration (route wiring)", () => {
     ).resolves.toBeUndefined();
     expect(getAccessToken()).toBe("token-hydrated");
     expect(fetchImpl).toHaveBeenCalledTimes(1);
-  });
+  }, 20_000);
 
   it("no valid cookie: beforeLoad redirects to sign-in with return-to", async () => {
     const { Route, getAccessToken } = await loadRoute(401);
@@ -179,5 +183,5 @@ describe("_authenticated beforeLoad hydration (route wiring)", () => {
     // TanStack redirect object: carries the target + search.
     expect(JSON.stringify(thrown)).toContain("/sign-in");
     expect(JSON.stringify(thrown)).toContain("/dashboard");
-  });
+  }, 20_000);
 });
