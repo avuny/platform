@@ -1030,7 +1030,16 @@ const REVERSALS = [
   // sits between auxiliary and "been" ("has now been waived") —
   // allow now/hereby in every auxiliary slot, not only before
   // "waived".
-  /\b(?:step|gate|requirement|clause|disposition|rule|review|check|verification)s? (?:(?:is|are|was|were)(?: (?:now|hereby))*|(?:has|have|had)(?: (?:now|hereby))* been)(?: (?:now|hereby))* (?:waived|dropped|removed|disabled|lifted|suspended|abandoned|eliminated|discontinued|retired|revoked)\b/i,
+  // Gate 8261347386 (head 6ab5585c, router 035): the passive
+  // pattern's verb list was narrower than the modal/local list —
+  // "The Codex/GPT review gate is bypassed/skipped/ignored for
+  // low-risk PRs." after filler passed green (reproduced exit 0,
+  // "is omitted" likewise). The passive form therefore carries
+  // exactly the same whole verb class as the modal form above
+  // (skipped/omitted/waived/bypassed/ignored plus the removal
+  // verbs), so the two lists cannot drift apart again. Checked
+  // against the live file: no such phrasing exists there.
+  /\b(?:step|gate|requirement|clause|disposition|rule|review|check|verification)s? (?:(?:is|are|was|were)(?: (?:now|hereby))*|(?:has|have|had)(?: (?:now|hereby))* been)(?: (?:now|hereby))* (?:skipped|omitted|waived|bypassed|ignored|dropped|removed|disabled|lifted|suspended|abandoned|eliminated|discontinued|retired|revoked)\b/i,
   // Gate 8259957106 (head 935d0fc9, router 035): the applicability
   // reversal was local-window-only ("The Codex/GPT review gate no
   // longer applies to low-risk PRs." after filler passed green;

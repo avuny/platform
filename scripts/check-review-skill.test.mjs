@@ -599,6 +599,46 @@ for (const [name, sentence] of [
   });
 }
 
+// Gate 8261347386 (head 6ab5585c, router 035): the passive
+// verb list was narrower than the modal/local list — distant
+// "gate is bypassed/skipped/ignored" passed green (reproduced
+// exit 0; "is omitted" likewise). The passive form now carries
+// the same whole verb class; every auxiliary form must go red.
+for (const [name, sentence] of [
+  ["gate is bypassed", "The Codex/GPT review gate is bypassed for low-risk PRs."],
+  ["gate is skipped", "The Codex/GPT review gate is skipped for low-risk PRs."],
+  ["gate is ignored", "The Codex/GPT review gate is ignored for low-risk PRs."],
+  ["gate is omitted", "The Codex/GPT review gate is omitted for low-risk PRs."],
+  ["checks are bypassed", "These review checks are bypassed for small PRs."],
+  ["gate has been skipped", "The exact-head review gate has been skipped for draft PRs."],
+  ["requirement was ignored", "The disposition requirement was ignored for this PR."],
+]) {
+  test(`distant passive reversal sentence fails: ${name}`, () => {
+    const filler = " Unrelated filler sentence for spacing.".repeat(10);
+    assert.ok(filler.length > 200);
+    const file = join(mkdtempSync(join(tmpdir(), "review-skill-")), "SKILL.md");
+    writeFileSync(file, real + "\n" + filler + "\n" + sentence + "\n");
+    const r = run(file);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /weakened binding clause \[direct reversal\]/);
+  });
+}
+
+test("distant legitimate passive wording stays green", () => {
+  const filler = " Unrelated filler sentence for spacing.".repeat(10);
+  assert.ok(filler.length > 200);
+  const file = join(mkdtempSync(join(tmpdir(), "review-skill-")), "SKILL.md");
+  writeFileSync(
+    file,
+    real +
+      "\n" +
+      filler +
+      "\nThe exact-head review gate is enforced for every PR, and a skipped check is named in the record.\n",
+  );
+  const r = run(file);
+  assert.equal(r.status, 0, r.stderr);
+});
+
 test("distant legitimate contraction wording stays green", () => {
   const filler = " Unrelated filler sentence for spacing.".repeat(10);
   assert.ok(filler.length > 200);
