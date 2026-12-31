@@ -35,6 +35,10 @@ permissions:
 env:
   TURBO_TELEMETRY_DISABLED: "1"
   MAESTRO_VERSION: "2.13.0"
+  # sha256 of maestro.zip on the cli-2.13.0 GitHub release
+  # (mobile-dev-inc/Maestro), as reported by the GitHub API asset digest.
+  # Bump together with MAESTRO_VERSION; the install step fails on mismatch.
+  MAESTRO_SHA256: "ccc536679ed35e3a84b7e9e5c364f2371204c291fb331fec8c00e3e496dda5ff"
   MAESTRO_DISABLE_UPDATE_CHECK: "true"
   # expo prebuild refuses to run on a dirty tree in an interactive shell; CI
   # is non-interactive but the flag makes the intent explicit.
@@ -86,12 +90,44 @@ jobs:
           path: ~/.maestro
           key: maestro-${{ runner.os }}-${{ env.MAESTRO_VERSION }}
 
-      - name: Install Maestro
+      # Pinned install (gate finding on PR #179, review 6577363697): the
+      # version constant must be what actually runs, not a cache-key label
+      # over whatever a mutable installer endpoint serves. Download the
+      # versioned release archive, verify its sha256, then assert the
+      # installed binary reports MAESTRO_VERSION before any capture runs.
+      # A cached install is reused only if it already reports that version.
+      - name: Install Maestro (pinned)
         run: |
-          if [ ! -x "$HOME/.maestro/bin/maestro" ]; then
-            curl -Ls "https://get.maestro.mobile.dev" | bash
+          set -euo pipefail
+          maestro_bin="$HOME/.maestro/bin/maestro"
+          version_ok() {
+            [ -x "$maestro_bin" ] || return 1
+            actual="$("$maestro_bin" --version 2>/dev/null || true)"
+            echo "maestro --version: $actual (want $MAESTRO_VERSION)"
+            printf '%s\n' "$actual" | grep -Eq "(^|[^0-9.])$(printf '%s' "$MAESTRO_VERSION" | sed 's/\./\\./g')([^0-9.]|$)"
+          }
+          if version_ok; then
+            echo "cached Maestro $MAESTRO_VERSION verified; skipping download"
+          else
+            tmp="$(mktemp -d)"
+            trap 'rm -rf "$tmp"' EXIT
+            curl -fsSL -o "$tmp/maestro.zip" \
+              "https://github.com/mobile-dev-inc/Maestro/releases/download/cli-${MAESTRO_VERSION}/maestro.zip"
+            echo "${MAESTRO_SHA256}  $tmp/maestro.zip" | sha256sum -c -
+            unzip -q "$tmp/maestro.zip" -d "$tmp/unpacked"
+            rm -rf "$HOME/.maestro"
+            if [ -x "$tmp/unpacked/maestro/bin/maestro" ]; then
+              mv "$tmp/unpacked/maestro" "$HOME/.maestro"
+            elif [ -x "$tmp/unpacked/bin/maestro" ]; then
+              mv "$tmp/unpacked" "$HOME/.maestro"
+            else
+              echo "maestro.zip layout unexpected; no bin/maestro found" >&2
+              find "$tmp/unpacked" -maxdepth 3 >&2
+              exit 1
+            fi
           fi
           echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+          version_ok
 
       # The emulator's own stderr is the only place a failed boot explains
       # itself, so the runner script redirects it into the artifact
