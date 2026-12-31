@@ -24,6 +24,13 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AddIdentifier201,
+  AddIdentifier400,
+  AddIdentifier401,
+  AddIdentifier403,
+  AddIdentifier422,
+  AddIdentifier500,
+  AddIdentifierBody,
   ChangePassword200,
   ChangePassword401,
   ChangePassword403,
@@ -133,6 +140,117 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   }
   return result;
 };
+
+export type addIdentifierResponse201 = {
+  data: AddIdentifier201
+  status: 201
+}
+
+export type addIdentifierResponse400 = {
+  data: AddIdentifier400
+  status: 400
+}
+
+export type addIdentifierResponse401 = {
+  data: AddIdentifier401
+  status: 401
+}
+
+export type addIdentifierResponse403 = {
+  data: AddIdentifier403
+  status: 403
+}
+
+export type addIdentifierResponse422 = {
+  data: AddIdentifier422
+  status: 422
+}
+
+export type addIdentifierResponse500 = {
+  data: AddIdentifier500
+  status: 500
+}
+
+export type addIdentifierResponseSuccess = (addIdentifierResponse201) & {
+  headers: Headers;
+};
+export type addIdentifierResponseError = (addIdentifierResponse400 | addIdentifierResponse401 | addIdentifierResponse403 | addIdentifierResponse422 | addIdentifierResponse500) & {
+  headers: Headers;
+};
+
+export type addIdentifierResponse = (addIdentifierResponseSuccess | addIdentifierResponseError)
+
+export const getAddIdentifierUrl = () => {
+
+
+
+
+  return `/auth/identifiers`
+}
+
+/**
+ * @summary Add a sign-in method, stored unverified, behind a fresh re-authentication proof
+ */
+export const addIdentifier = async (addIdentifierBody: AddIdentifierBody, options?: Parameters<typeof customInstance>[1]): Promise<addIdentifierResponse> => {
+
+  return customInstance<addIdentifierResponse>(getAddIdentifierUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(addIdentifierBody)
+  }
+);}
+
+
+
+
+
+export const getAddIdentifierMutationKey = () => ['addIdentifier'] as const;
+
+export const getAddIdentifierMutationOptions = <TError = AddIdentifier400 | AddIdentifier401 | AddIdentifier403 | AddIdentifier422 | AddIdentifier500,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof addIdentifier>>, TError,AddIdentifierMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof addIdentifier>>, TError,AddIdentifierMutationVariables, TContext> => {
+
+const mutationKey = getAddIdentifierMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof addIdentifier>>, AddIdentifierMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  addIdentifier(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AddIdentifierMutationResult = NonNullable<Awaited<ReturnType<typeof addIdentifier>>>
+    export type AddIdentifierMutationBody = AddIdentifierBody
+    export type AddIdentifierMutationError = AddIdentifier400 | AddIdentifier401 | AddIdentifier403 | AddIdentifier422 | AddIdentifier500
+    export type AddIdentifierMutationVariables = {data: AddIdentifierBody}
+
+    /** @summary Add a sign-in method, stored unverified, behind a fresh re-authentication proof */
+export const useAddIdentifier = <TError = AddIdentifier400 | AddIdentifier401 | AddIdentifier403 | AddIdentifier422 | AddIdentifier500,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof addIdentifier>>, TError,AddIdentifierMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof addIdentifier>>,
+        TError,
+        AddIdentifierMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAddIdentifierMutationOptions(options), queryClient);
+    }
 
 export type removeIdentifierResponse200 = {
   data: RemoveIdentifier200
