@@ -65,19 +65,15 @@ function readSchema(dir: string): ParsedSchema {
     // could miss the same shape twice and still agree.
     createTableCount += (sql.match(/\bCREATE\s+TABLE\b/gi) ?? []).length;
 
-    // Any ALTER that touches a column stops the run until the reader handles it.
-    // Column additions are tested before constraint additions, so a statement that
-    // does both is a column finding rather than being waved through as a
-    // constraint.
+    // One allowed form, everything else stops the run: ALTER TABLE ... ADD
+    // CONSTRAINT ... FOREIGN KEY. A list of forbidden spellings was the wrong
+    // shape - it missed RENAME COLUMN, ADD PRIMARY KEY and ADD CONSTRAINT CHECK
+    // (col IS NOT NULL) - so the next shape nobody thought of now fails by
+    // default instead of passing silently.
     for (const statement of sql.match(/ALTER TABLE[^;]*;/gi) ?? []) {
-      const flat = statement.replace(/\s+/g, " ");
-      const addsColumn =
-        /\bADD\s+COLUMN\b/i.test(flat) ||
-        /\bADD\s+"?\w+"?\s+(?:uuid|text|integer|int|bigint|smallint|boolean|timestamptz|timestamp|jsonb|numeric|varchar|serial)\b/i.test(flat);
-      const touchesNullability = /\bALTER\s+COLUMN\b/i.test(flat) || /\b(?:SET|DROP)\s+NOT\s+NULL\b/i.test(flat);
-      if (addsColumn || touchesNullability) {
-        alterFindings.push(`${name}: ${flat.trim().slice(0, 70)}`);
-      }
+      const flat = statement.replace(/\s+/g, " ").trim();
+      const allowed = /^ALTER TABLE\s+"?\w+"?\s+ADD\s+CONSTRAINT\s+"?\w+"?\s+FOREIGN\s+KEY/i.test(flat);
+      if (!allowed) alterFindings.push(`${name}: ${flat.slice(0, 70)}`);
     }
 
     const tableRe = /CREATE TABLE (?:IF NOT EXISTS )?"?(\w+)"?\s*\(([\s\S]*?)\n\s*\);/g;
@@ -92,7 +88,11 @@ function readSchema(dir: string): ParsedSchema {
           unparsedColumnLines.push(`${name}: ${line.slice(0, 60)}`);
           continue;
         }
-        const rest = stripParens(column[2]).toUpperCase();
+        // A DEFAULT belongs to the column only if it is the column's own: an
+        // inline comment that mentions the word, or a REFERENCES clause ending
+        // ON DELETE SET DEFAULT, is not a default for this column.
+        const definition = column[2].replace(/--.*$/, "").replace(/\bREFERENCES\b[\s\S]*$/i, "");
+        const rest = stripParens(definition).toUpperCase();
         columns.push({
           name: column[1],
           notNull: rest.includes("NOT NULL"),
@@ -251,22 +251,98 @@ describe("a store method that writes has a real-Postgres case", () => {
 
   // Comments and skipped cases do not count as coverage: a mention in prose or a
   // call inside `it.skip` says nothing about whether the statement ran.
+  // Comment markers inside a string are not comments, and a parenthesis inside a
+  // string is not a bracket: both are scanned with strings honoured, or a `)` in a
+  // test name silently truncates the block it is inside.
+  function stripComments(text: string): string {
+    let out = "";
+    let index = 0;
+    while (index < text.length) {
+      const char = text[index];
+      if (char === '"' || char === "'" || char === "`") {
+        const quote = char;
+        out += char;
+        index += 1;
+        while (index < text.length) {
+          out += text[index];
+          if (text[index] === "\\") {
+            out += text[index + 1] ?? "";
+            index += 2;
+            continue;
+          }
+          if (text[index] === quote) {
+            index += 1;
+            break;
+          }
+          index += 1;
+        }
+        continue;
+      }
+      if (char === "/" && text[index + 1] === "/") {
+        while (index < text.length && text[index] !== "\n") index += 1;
+        continue;
+      }
+      if (char === "/" && text[index + 1] === "*") {
+        index += 2;
+        while (index < text.length && !(text[index] === "*" && text[index + 1] === "/")) index += 1;
+        index += 2;
+        continue;
+      }
+      out += char;
+      index += 1;
+    }
+    return out;
+  }
+
+  function closingParen(text: string, openIndex: number): number {
+    let depth = 0;
+    let index = openIndex;
+    while (index < text.length) {
+      const char = text[index];
+      if (char === '"' || char === "'" || char === "`") {
+        const quote = char;
+        index += 1;
+        while (index < text.length) {
+          if (text[index] === "\\") {
+            index += 2;
+            continue;
+          }
+          if (text[index] === quote) {
+            index += 1;
+            break;
+          }
+          index += 1;
+        }
+        continue;
+      }
+      if (char === "(") depth += 1;
+      else if (char === ")") {
+        depth -= 1;
+        if (depth === 0) return index;
+      }
+      index += 1;
+    }
+    return -1;
+  }
+
   function coverageText(): string {
-    let text = postgresSuites.map((file) => readFileSync(file, "utf8")).join("\n");
-    text = text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-    for (const marker of ["it.skip(", "test.skip(", "describe.skip(", "it.todo("]) {
+    let text = stripComments(postgresSuites.map((file) => readFileSync(file, "utf8")).join("\n"));
+    const markers = [
+      "it.skip(",
+      "test.skip(",
+      "describe.skip(",
+      "it.todo(",
+      "xit(",
+      "it.concurrent.skip(",
+      "test.concurrent.skip(",
+      "describe.todo(",
+    ];
+    for (const marker of markers) {
       let index = text.indexOf(marker);
       while (index !== -1) {
-        let depth = 0;
-        let cursor = text.indexOf("(", index);
-        for (; cursor < text.length; cursor += 1) {
-          if (text[cursor] === "(") depth += 1;
-          else if (text[cursor] === ")") {
-            depth -= 1;
-            if (depth === 0) break;
-          }
-        }
-        text = text.slice(0, index) + text.slice(cursor + 1);
+        const close = closingParen(text, text.indexOf("(", index));
+        if (close === -1) break;
+        text = text.slice(0, index) + text.slice(close + 1);
         index = text.indexOf(marker);
       }
     }
