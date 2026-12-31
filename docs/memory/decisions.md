@@ -101,6 +101,7 @@ cannot be found does not count.
   Khaled's own message and timestamp for anything above that.
   Decision 4's Maestro rejection therefore still stands; this
   is the live status, not the queue's silence.
+- 2026-12-31 14:01 EET: owner as `khni` on #420 comment 8253385924 approved Maestro capture, root `packages/mobile-capture` home, and the two capture workflows with limits; D-0017 `PROPOSED` -> `accepted`. Not merge approval (gate/dual/CI/non-author press still required; #332 stands).
 
 ## Auth rulings D-AUTH-05..08 (2026-12-22)
 

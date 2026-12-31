@@ -117,21 +117,18 @@ name the images inspected.
 - **Android only.** The workflow runs `ubuntu-latest`. iOS would need a
   `macos-latest` job with Xcode; nothing in this repository has one, and
   this package does not pretend otherwise.
-- **Maestro.** The driver is Maestro because that is what the source
-  harness used. `packages/test-support/README.md` records Maestro as
-  rejected under decision 4. The conflict is real. The reported
-  decision 17 is recorded `PROPOSED` in
-  `docs/decisions/D-0017-maestro-capture-only.md` and does not supersede
-  decision 4 until the owner's own message is cited there, so this
-  package claims no sanction for Maestro and a seat adopting it inherits
-  the conflict rather than a ruling.
+- **Maestro.** The driver is Maestro, approved for capture and
+  related validation (not as the exclusive testing framework for all
+  mobile behaviour) by the owner as `khni` on #420, comment
+  8253385924 (https://github.com/avuny/platform/issues/420#issuecomment-8253385924), recorded `accepted` in
+  `docs/decisions/D-0017-maestro-capture-only.md`, which supersedes
+  decision 4's Maestro rejection for that scope only.
 - **Home.** The package sits at root `packages/` with one caller
-  (the ERP workflow), which is short of the promotion rule in
-  `.agents/rules/30-boundaries.md` (second real need, not a guessed
-  future one). A root home exception has been **requested and not
-  granted**: no owner source approves it, and this README does not
-  assert one. Until an exception is recorded, treat the root home as
-  provisional and the promotion rule as the standard.
+  (the ERP workflow), short of the promotion rule in
+  `.agents/rules/30-boundaries.md`. The root-level home was authorised
+  by the same owner ruling as a shared infrastructure component, not a
+  place for arbitrary application-specific logic; the promotion rule
+  remains the standard for other packages.
 - **No store credentials, no device.** The emulator path needs neither.
   TestFlight/Play uploads and real-device runs are a different job.
 - **The Android build is the app's.** The harness runs `gradleTask` in

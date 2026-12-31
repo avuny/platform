@@ -7,32 +7,45 @@
   different driver (cost: the native proof waits on a new harness);
   (c) leave the choice open and hold the native proof (cost: #179/#83
   cannot close, and the fleet keeps re-deciding it per PR).
-- **Ruling (reported, not recorded from the owner):** option (a) —
-  Maestro capture-only, sign-in scope, seed deferred; capture route
-  stays the EAS/device route ruled 2026-12-27 00:27 EET.
-- **Ruler:** Khaled. Reported by coordinator 013 at 22:17 EET on
-  2026-12-28, quoting chat words that are **not openable from this
-  repository**. No owner message and timestamp exist here to cite.
-- **Date:** 2026-12-28 22:16 EET, as reported.
-- **Status:** `PROPOSED`. This directory's README is explicit: a record
-  claiming owner approval without Khaled's own message and timestamp is
-  `PROPOSED`, whatever its header says. This one has no such citation,
-  so it binds nothing, authorises nothing, and supersedes nothing. The
-  fleet has worked to the relay since 22:17 EET; that is the fleet's
-  reading of a relay, not a status this record can grant itself.
-- **Expiry / review trigger:** immediately on Khaled's own message being
-  cited here; otherwise at the D-0009 risk-tiering revisit.
-- **Supersedes:** nothing. Decision 4's rejection of Maestro stands until
-  this record moves off `PROPOSED`. The conflict is named in
-  `packages/test-support/README.md` (S5) and
-  `packages/mobile-capture/README.md`, and those two files now point here
-  instead of each describing it separately.
+- **Ruling:** option (a), approved with scope and conditions by the
+  owner on #420 (citation below): Maestro is the standard mobile UI
+  capture tool for Avuny mobile applications (capture and related
+  validation, not the exclusive testing framework for all mobile
+  behaviour); the proposed root-level package location for the shared
+  mobile capture harness (`packages/mobile-capture`) is authorised as
+  a shared infrastructure component, not a place for arbitrary
+  application-specific logic; the two proposed GitHub Actions workflow
+  files required to run and validate mobile captures are authorised;
+  and this record is amended from `PROPOSED` to an approved decision
+  reflecting that authorisation. Captures must support English and
+  Arabic, light and dark, LTR and RTL, consistent artifact naming and
+  storage, reliable execution and artifact validation, and fresh
+  captures after relevant UI changes.
+- **Ruler:** Khaled, posting as `khni` on the Owner Decisions issue
+  #420, comment 8253385924: https://github.com/avuny/platform/issues/420#issuecomment-8253385924
+- **Date:** 2026-12-31 14:01 EET (12:01 UTC), the `khni` comment above.
+- **Status:** `accepted`. The citation above is the owner's own
+  message and timestamp, so this record is no longer `PROPOSED`.
+  Approval of direction is not merge approval: a fresh exact-head
+  gate, independent reviews, green CI, and a non-author press are
+  still required for #179.
+- **Limits (from the same ruling):** the current-head capture artifact
+  must be opened and visually inspected before it counts as accepted
+  evidence; #332 must resolve the dark-mode email/password placeholder
+  readability defect before that visual requirement can pass; Android
+  evidence is not proof of iOS compatibility; live API sign-in,
+  physical-device SecureStore durability, and refresh-token lifecycle
+  remain unproven until separately tested.
+- **Expiry / review trigger:** at the D-0009 risk-tiering revisit, or
+  when a second mobile product adopts the harness and the shared-home
+  scope is re-checked against real use.
+- **Supersedes:** decision 4's rejection of Maestro, for capture and
+  related validation only. It does not supersede any other testing
+  rule.
 
-Source: coordinator 013's relay, board #226 comment 8163053509 (22:17 EET
-28 Dec 2026), and the same text on PR #319 comment 8163057056. No other
-file in this tree is cited: a pointer to a document that is not on `dev`
-would dangle at every head that does not carry it.
-
-This record does not approve the `.github/workflows` change in #179, and
-it does not approve a root package home for the capture harness — see
-`packages/mobile-capture/README.md`.
+History: this record was first written as `PROPOSED` from coordinator
+013's relay (board #226 comment 8163053509, 22:17 EET 28 Dec 2026,
+quoting chat words not openable from this repository; Khaled clarified
+on 2026-12-29 that root-home and the two capture workflow files were
+not approved by that earlier ruling). That history stands; the status
+changed only when the owner ruled in his own voice on #420 above.
