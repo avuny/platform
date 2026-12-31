@@ -26,15 +26,29 @@
 // redirection (`true >/dev/null`) is still a no-op, and a pipe
 // (`vitest run | true`, status is the last command's) plus unquoted
 // subshell/command substitution fail closed outside the supported
-// grammar. A redirection `&` (`2>&1`, `>&2`, `&>file`) is not
+// grammar. A status-preserving redirection (`2>&1`, `>&2`) is not
 // backgrounding and stays allowed.
-// Named limit (gate 011 on #380): only the shapes above are
-// recognised — `node -e "process.exit(0)"`, `sh -c 'exit 0'`,
-// `console.log(<expression>)` (print-only literals only are recognised,
-// so an expression argument is treated as real code), and trivially
-// succeeding real commands (`test 1 = 1`, `sleep 0`, `pwd`) all pass.
-// This is a guard against false-green scripts, not a shell/JavaScript
-// analyser.
+// Third gate round on #380 (8254948013, khni decision 5E on #420:
+// no meaningful test execution must not appear healthy) closed four
+// more: `&>file`/`&>>file` is Bash-only syntax that backgrounds the
+// runner under POSIX `/bin/sh` (pnpm's default script shell), so it
+// fails closed; a non-final `exec` replaces the shell and skips the
+// runner; negation (`! vitest run`) and shell control flow
+// (`if`/`for`/`while`/`case`/`{ ...; }` and kin) are unsupported
+// grammar and fail closed rather than being read as proof; and
+// inline-interpreter wrappers (`node -e`, `sh -c`, `python -c`, ...)
+// plus known trivially succeeding commands (`pwd`, `sleep 0`,
+// `test 1 = 1`, shell builtins and info utilities) are no-ops, so a
+// script made only of them needs the placeholder label + allowlist
+// like any other placeholder — real code belongs in a file a
+// reviewer can read (`node --test x.test.mjs`), not an inline string.
+// Command names are anchored to a whole token, so a runner named
+// `true-tests` is not the `true` builtin.
+// Remaining limit, stated plainly: an unrecognised command name is
+// treated as real work (a custom runner binary is indistinguishable
+// from a trivial one by name alone), and a file-based script's
+// contents are trusted as reviewable code. This guard enforces the
+// enumerated false-green shapes; it is not a shell analyser.
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 const root = process.cwd();
@@ -62,21 +76,54 @@ const pkgs = [];
   if (e.isDirectory()) walk(p); else if (e.name === "package.json") pkgs.push(p);
 }})(root);
 const errors = []; const seen = new Set();
-// Print-only console.log: a literal argument (or none) proves nothing; an
-// expression argument may run real code, so it is not a recognised no-op.
-const PRINT_ONLY =
-  String.raw`(?:\\?'(?:[^'\\]|\\.)*\\?'|\\?"(?:[^"\\]|\\.)*\\?"|` +
-  "`(?:[^`\\\\$]|\\\\.)*`" +
-  String.raw`|-?\d+(?:\.\d+)?|true|false|null|undefined)?`;
 // Simple redirections trailing a no-op (`true >/dev/null`,
-// `exit 0 2>&1`, `true &>file`) do not make it real work.
-const REDIRECT = String.raw`(?:\s+(?:\d*>>?|&>>?|<<<?)\s*(?:&\d+|\S+))*`;
+// `exit 0 2>&1`) do not make it real work. `&>file` is deliberately
+// absent: under POSIX sh it backgrounds the command (see header).
+const REDIRECT = String.raw`(?:\s+(?:\d*>>?|<<<?)\s*(?:&\d+|\S+))*`;
 const EXIT_SEGMENT = new RegExp(
   String.raw`^(?:exit(?:\s+0)?|return\s+0)${REDIRECT}$`,
 );
+// Wrappers and prefixes that do not change what runs: assignments,
+// `env`, `command`/`builtin`/`exec`, `time`, `nice`, `timeout <dur>`,
+// `stdbuf`, `cross-env`, package-runner shims (`npx`, `pnpm exec`).
+const PREFIX = String.raw`(?:(?:[A-Za-z_]\w*=\S+|env(?:\s+(?:-\S+|\S+=\S+))*|command|builtin|exec|time|nice(?:\s+-\d+)?|timeout(?:\s+-\S+(?:\s+\S+)?)*\s+\S+|stdbuf(?:\s+-\S+)+|cross-env(?:\s+\S+=\S+)*|(?:npx|pnpx|bunx)(?:\s+-\S+)*|(?:pnpm|yarn|npm)\s+(?:exec|dlx|x))\s+)*`;
+// Optional path prefix (`/bin/true`, `./node_modules/.bin/true`); the
+// command name itself must be a whole token, so `true-tests` and
+// `echo-foo` are not the `true`/`echo` builtins.
+const CMD = String.raw`(?:\S*/)?`;
+// Known commands that succeed (or print) without checking anything:
+// shell builtins, info/print utilities, and the named trivial forms.
+const TRIVIAL = [
+  "true", "false", "echo", "printf", "pwd", "sleep", "test", "\\[",
+  "ls", "dir", "vdir", "cat", "head", "tail", "wc", "stat", "file",
+  "whoami", "who", "users", "hostname", "hostid", "id", "groups",
+  "logname", "uname", "arch", "nproc", "date", "uptime", "tty",
+  "env", "printenv", "basename", "dirname", "realpath", "readlink",
+  "pathchk", "seq", "expr", "factor", "numfmt", "cksum", "sum",
+  "md5sum", "sha1sum", "sha224sum", "sha256sum", "sha384sum",
+  "sha512sum", "b2sum", "comm", "join", "paste", "cut", "expand",
+  "unexpand", "fold", "fmt", "nl", "od", "pr", "ptx", "shuf",
+  "sort", "tac", "tr", "uniq", "df", "du", "sync", "stty", "link",
+  "alias", "bg", "bind", "builtin", "caller", "cd", "command",
+  "compgen", "complete", "compopt", "declare", "dirs", "disown",
+  "enable", "export", "fc", "fg", "getopts", "hash", "help",
+  "history", "jobs", "let", "local", "logout", "mapfile", "popd",
+  "pushd", "readonly", "readarray", "set", "shift", "shopt",
+  "suspend", "times", "type", "typeset", "ulimit", "umask",
+  "unalias", "unset", "wait", "which", "whereis", "whatis",
+].join("|");
+// Inline-interpreter wrappers: the code is a string no reviewer
+// reads as a file, and `node -e "process.exit(0)"` / `sh -c 'exit 0'`
+// are the canonical false-green. Any inline form is a no-op here,
+// including the labelled-placeholder `node -e "console.log(...)"`,
+// which then needs the allowlist like every placeholder.
+const INLINE = String.raw`(?:(?:node|bun|deno|tsx|ts-node)\s+(?:-e|--eval|-p|--print|eval)\b.*|(?:sh|bash|dash|zsh|ksh|ash)\s+-c\b.*|(?:python3?|perl|ruby|php|lua|Rscript|osascript)\s+-(?:c|e|E|r)\b.*|(?:pwsh|powershell)\s+-(?:c|Command)\b.*|cmd\s+/c\b.*)`;
 const NOOP_SEGMENT = new RegExp(
-  String.raw`^(?:(?:command|builtin|exec)\s+)?(?:echo\b.*|printf\b.*|(?:true|false)\b.*|:(?:\s.*)?|!\s+false\b.*|(?:exit(?:\s+0)?|return\s+0)${REDIRECT}|node\s+-e\s+(["'])console\.log\(\s*${PRINT_ONLY}\s*\)\s*;?\1)$`,
+  String.raw`^${PREFIX}(?:${CMD}(?:${TRIVIAL})(?:\s.*|>>?.*)?|:(?:\s.*)?|${INLINE}|(?:exit(?:\s+0)?|return\s+0)${REDIRECT}|(?:\d*>>?\s*\S+\s*)+)$`,
 );
+// A non-final `exec` replaces the shell process: everything after it
+// never runs (`exec true; vitest run`).
+const EXEC_SEGMENT = new RegExp(String.raw`^(?:command\s+)?exec(?:\s|$)`);
 // Split on &&, ||, ;, & and newlines only outside quotes, keeping the
 // operator before each segment, so printed text such as
 // `echo "placeholder; done"` stays one segment (CodeRabbit on #380).
@@ -106,8 +153,10 @@ const splitSegments = (v) => {
     } else if (ch === "#" && (i === 0 || /\s/.test(v[i - 1]))) {
       while (i < v.length && v[i] !== "\n") i += 1;
       i -= 1;
-    } else if (ch === "&" && (v[i - 1] === ">" || v[i + 1] === ">")) {
-      current += ch; // redirection (`2>&1`, `>&2`, `&>file`), not background
+    } else if (ch === "&" && v[i - 1] === ">" && /[0-9-]/.test(v[i + 1] ?? "")) {
+      current += ch; // fd duplication (`2>&1`, `>&2`), not background.
+      // `&>file` falls through to the operator branch: Bash-only
+      // syntax that backgrounds the command under POSIX sh.
     } else if (ch === ";" || ch === "\n" || v.startsWith("&&", i) ||
                v.startsWith("||", i) || ch === "&" || ch === "|") {
       push();
@@ -156,6 +205,18 @@ const maskingShape = (v, parts) => {
     return "| hands the exit status to the last pipeline command";
   if (parts.slice(0, -1).some((p) => EXIT_SEGMENT.test(p.text)))
     return "a non-final exit 0 skips everything after it";
+  if (parts.slice(0, -1).some((p) => EXEC_SEGMENT.test(p.text)))
+    return "a non-final exec replaces the shell and skips everything after it";
+  // Negation inverts the runner's status; control-flow keywords and
+  // brace groups can skip it entirely. Both are unsupported grammar:
+  // fail closed instead of reading them as proof. Only a segment's
+  // first token counts, so quoted text (`echo "if only"`) is safe.
+  // `eval`/`trap` hide code in a string the same way inline
+  // interpreters do, and a trap can rewrite the exit status.
+  const CONTROL =
+    /^(?:!|if|then|elif|else|fi|for|while|until|do|done|case|esac|select|function|coproc|eval|trap|\{|\}|\[\[)(?:\s|$)/;
+  if (parts.some((p) => CONTROL.test(p.text)))
+    return "shell negation/control flow/eval/trap is outside the supported grammar and can skip or invert the real command";
   if (!isNoop(parts))
     for (let i = 1; i < parts.length; i += 1)
       if (parts[i].operator === ";" &&

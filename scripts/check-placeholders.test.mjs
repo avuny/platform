@@ -185,8 +185,12 @@ test("redirection is not backgrounding and stays allowed", () => {
   for (const script of [
     "vitest run 2>&1",
     "vitest run >&2",
-    "vitest run &>test.log",
     "echo start && vitest run",
+    // A sole/final exec hands the shell to the runner: status kept.
+    "exec vitest run",
+    // Whole-token anchoring: not the `true`/`echo` builtins.
+    "true-tests run",
+    "echo-foo --check",
   ]) {
     const result = run((root) =>
       writePkg(root, "packages/real", "@avuny/real", { test: script }),
@@ -203,11 +207,54 @@ test("allowlisted debt line names an owner field", () => {
   assert.match(result.stdout, /allowlisted-placeholder: @avuny\/sync — owner: /);
 });
 
-test("console.log with an expression argument is real code, not a no-op", () => {
-  const result = run((root) =>
-    writePkg(root, "packages/real", "@avuny/real", {
-      test: "node -e \"console.log(require('node:assert').strictEqual(1, 1))\"",
-    }),
-  );
-  assert.equal(result.status, 0, result.stderr);
+test("third gate round false-greens fail closed (8254948013)", () => {
+  for (const script of [
+    // Bash-only &> backgrounds the runner under POSIX sh.
+    "vitest run &>test.log",
+    "vitest run &>>test.log",
+    "true &>test.log",
+    // Non-final exec replaces the shell; the runner never starts.
+    "exec true; vitest run",
+    "exec true && vitest run",
+    // Negation inverts a failing runner; conditionals skip it.
+    "! vitest run",
+    "if false; then vitest run; fi",
+    "for f in x; do vitest run; done",
+    "{ vitest run; }",
+    "eval 'exit 0'; vitest run",
+    // Inline interpreters and trivial commands prove nothing alone.
+    'node -e "process.exit(0)"',
+    "node -e \"console.log(require('node:assert').strictEqual(1, 1))\"",
+    "sh -c 'exit 0'",
+    "bash -c 'vitest run'",
+    "python3 -c 'pass'",
+    "test 1 = 1",
+    "sleep 0",
+    "pwd",
+    "ls -la",
+    "env FOO=1 true",
+    "timeout 5 true",
+    "npx true",
+    "/bin/true",
+    ">test.log",
+    "vitest run; >test.log",
+  ]) {
+    const result = run((root) =>
+      writePkg(root, "packages/new", "@avuny/new", { test: script }),
+    );
+    assert.equal(result.status, 1, script);
+  }
+  // Real code in a file stays real; prep segments before a runner
+  // do not turn the script into a placeholder.
+  for (const script of [
+    "node --test unit.test.mjs",
+    "cd packages/x && vitest run",
+    "export CI=1 && vitest run",
+    "timeout 60 vitest run",
+  ]) {
+    const result = run((root) =>
+      writePkg(root, "packages/real", "@avuny/real", { test: script }),
+    );
+    assert.equal(result.status, 0, `${script}: ${result.stderr}`);
+  }
 });
