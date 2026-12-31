@@ -315,6 +315,27 @@ describe("POST /auth/identifiers", () => {
     expect(retry.status).toBe(201);
   });
 
+  it("refuses a username, which this route cannot verify", async () => {
+    // Usernames are exempt from verification because they cannot receive an OTP,
+    // so a username added here would be a sign-in method that skips the rule this
+    // route enforces. Refused before the proof is spent; a username slice decides
+    // its own policy.
+    const { app, signIn, reauthProof, mem } = await setup();
+    const session = await signIn();
+    const proof = await reauthProof(session.sessionId, session.identityId);
+    const res = await add(app, "khaled.ops", {
+      origin, authorization: `Bearer ${session.accessToken}`, "x-reauth-proof": proof,
+    });
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as { error: string }).error).toBe("VALIDATION_ERROR");
+    expect(await mem.store.findIdentifier("username", "khaled.ops")).toBeNull();
+    // The refusal changed nothing, so the proof is still usable for an email.
+    const retry = await add(app, fresh, {
+      origin, authorization: `Bearer ${session.accessToken}`, "x-reauth-proof": proof,
+    });
+    expect(retry.status).toBe(201);
+  });
+
   it("refuses a request from an origin that is not allowed", async () => {
     const { app, signIn, reauthProof } = await setup();
     const session = await signIn();

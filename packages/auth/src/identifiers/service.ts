@@ -166,6 +166,13 @@ export function createIdentifierService(deps: {
     const classified = classifyIdentifier(input.identifier);
     if (!classified) return fail(AuthErrorCode.VALIDATION_ERROR);
 
+    // Usernames are exempt from verification - a username cannot receive an OTP,
+    // which is why the sign-in refusal is type-aware - so adding one through this
+    // route would create a sign-in method that skips the rule the route exists to
+    // enforce. Refused here rather than half-enforced; a later username slice
+    // decides its own policy.
+    if (classified.type === "username") return fail(AuthErrorCode.VALIDATION_ERROR);
+
     const at = now();
     const proof = verifyReauthProof(input.reauthProof, caller.data, at);
     if (!proof) return fail(AuthErrorCode.VERIFICATION_TOKEN_INVALID);
