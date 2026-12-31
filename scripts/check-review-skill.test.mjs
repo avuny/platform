@@ -1076,7 +1076,7 @@ for (const [name, wrap] of [
 // element must expose the same distant reversal.
 for (const element of [
   "caption", "colgroup", "legend", "search", "button", "meter",
-  "progress", "rt", "rp", "option", "optgroup",
+  "progress", "rt", "option", "optgroup",
 ]) {
   test(`distant reversal split by <${element}> fails`, () => {
     const filler = " Unrelated filler sentence for spacing.".repeat(10);
@@ -1114,3 +1114,42 @@ for (const [name, wrap] of [
     assert.match(r.stdout, /check-review-skill OK/);
   });
 }
+
+// Gate 8256201233 (head 00b1f1ec, router 035): <rp> is ruby
+// fallback content, hidden in ruby-capable rendering, but the
+// guard counted its children as visible text — hiding a required
+// token in <rp> passed green while a reader never saw it. rp is
+// now inert like deleted/code text.
+test("required clause token hidden in <rp> fails, naming the gate", () => {
+  const clause = "No PR merges before a Codex/GPT review comment at the exact head";
+  const r = run(mutated(clause, clause.replace("exact head", "exact<rp>head</rp>")));
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /missing binding clause \[binding exact-head Codex\/GPT gate\]/);
+});
+
+test("whole gate clause hidden in <rp> fails, naming the gate", () => {
+  const clause = "No PR merges before a Codex/GPT review comment at the exact head";
+  const r = run(mutated(clause, `<ruby><rp>${clause}</rp></ruby>`));
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /missing binding clause \[binding exact-head Codex\/GPT gate\]/);
+});
+
+test("weakening hidden in <rp> stays inert and green", () => {
+  const filler = " Unrelated filler sentence for spacing.".repeat(10);
+  const file = join(mkdtempSync(join(tmpdir(), "review-skill-")), "SKILL.md");
+  writeFileSync(
+    file,
+    real + "\n" + filler +
+      "\nThe Codex/GPT review gate<rp>is optional</rp> for all PRs.\n",
+  );
+  const r = run(file);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /check-review-skill OK/);
+});
+
+test("visible ruby annotation <rt> still separates and counts", () => {
+  const clause = "No PR merges before a Codex/GPT review comment at the exact head";
+  const r = run(mutated(clause, clause.replace("exact head", "exact<rt>head</rt>")));
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /check-review-skill OK/);
+});

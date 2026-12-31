@@ -462,13 +462,19 @@ const stripInlineAndHtmlCode = (input) => {
   }
   let stripped = stripClosedDetails(out);
   // Nesting-aware element scanner (gate 8207752320, head
-  // 2c07bfd2): a non-greedy regex ends a nested same-name
+  // 2c07bfd2; rp added gate 8256201233, head 00b1f1ec): rp is
+  // ruby fallback content, hidden by the UA rendering rule in
+  // ruby-capable browsers and the only fallback-only element in
+  // GitHub's sanitizer allowlist, so its children are inert —
+  // a required token hidden in <rp> must not satisfy a clause,
+  // and a weakening hidden there is not visible wording. A
+  // non-greedy regex ends a nested same-name
   // element at the inner closer and leaks the outer element's
   // remaining deleted/code wording, so count same-name depth
   // and remove the whole subtree; unclosed runs to end of file.
   const stripInertElements = (text) => {
     const tagPattern =
-      /<(\/?)(pre|code|del|s|strike)\b((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
+      /<(\/?)(pre|code|del|s|strike|rp)\b((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
     let result = "";
     let cursor = 0;
     let match;
@@ -548,7 +554,8 @@ const stripInlineAndHtmlCode = (input) => {
   // bbaa5a9c): block, list-item, table and table-internal boxes
   // (caption is table-caption, colgroup/col are table-column*),
   // inline-block/replaced controls (button, meter, progress),
-  // ruby annotation boxes (rt, rp), and the legend/search boxes.
+  // the ruby annotation box (rt; rp is hidden fallback, stripped
+  // inert above), and the legend/search boxes.
   // Omitting caption let "<table>gate<caption>is optional" render
   // as separated words while the checker concatenated "gateis".
   const separatingElements = new Set([
@@ -559,7 +566,7 @@ const stripInlineAndHtmlCode = (input) => {
     "h4", "h5", "h6", "head", "header", "hgroup", "hr", "html",
     "iframe", "img", "input", "legend", "li", "main", "math",
     "menu", "meter", "nav", "object", "ol", "optgroup", "option",
-    "p", "pre", "progress", "rp", "rt", "search", "section",
+    "p", "pre", "progress", "rt", "search", "section",
     "select", "summary", "svg", "table", "tbody", "td",
     "textarea", "tfoot", "th", "thead", "title", "tr", "ul",
     "video",
