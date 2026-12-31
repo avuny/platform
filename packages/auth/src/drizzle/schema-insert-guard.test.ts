@@ -59,17 +59,41 @@ function stripParens(text: string): string {
 // PRIMARY KEY, and except a CHECK that asserts IS NOT NULL, is the line that
 // keeps the zero-downtime shape from coming back as silence without blocking
 // honest migrations.
+function splitTopLevel(text: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let current = "";
+  for (const char of text) {
+    if (char === "(") depth += 1;
+    else if (char === ")") depth -= 1;
+    if (char === "," && depth === 0) {
+      parts.push(current.trim());
+      current = "";
+      continue;
+    }
+    current += char;
+  }
+  if (current.trim()) parts.push(current.trim());
+  return parts;
+}
+
 function alterProblem(statement: string): string | null {
   const flat = statement.replace(/\s+/g, " ").trim().replace(/;$/, "");
   const target = /^ALTER TABLE\s+(?:IF\s+EXISTS\s+)?(?:"?\w+"?\s*\.\s*)?"?\w+"?/i.exec(flat);
   if (!target) return flat;
   const rest = flat.slice(target[0].length).trim();
-  if (/^DROP\s+CONSTRAINT\b/i.test(rest)) return null;
-  const addConstraint = /^ADD\s+CONSTRAINT\b/i.exec(rest);
-  if (!addConstraint) return flat;
-  const body = rest.slice(addConstraint[0].length).trim();
-  if (/^"?\w+"?\s+PRIMARY\s+KEY\b/i.test(body)) return flat;
-  if (/\bCHECK\b/i.test(body) && /\bIS\s+NOT\s+NULL\b/i.test(body)) return flat;
+  // Every action in the statement has to be allowed, not just the first: a
+  // DROP CONSTRAINT followed by an ADD COLUMN, or an allowed constraint followed
+  // by ALTER COLUMN ... SET NOT NULL, would otherwise ride through on the first
+  // action's answer and leave a NOT NULL column out of the schema map.
+  for (const action of splitTopLevel(rest)) {
+    if (/^DROP\s+CONSTRAINT\b/i.test(action)) continue;
+    const addConstraint = /^ADD\s+CONSTRAINT\b/i.exec(action);
+    if (!addConstraint) return flat;
+    const body = action.slice(addConstraint[0].length).trim();
+    if (/^"?\w+"?\s+PRIMARY\s+KEY\b/i.test(body)) return flat;
+    if (/\bCHECK\b/i.test(body) && /\bIS\s+NOT\s+NULL\b/i.test(body)) return flat;
+  }
   return null;
 }
 
@@ -204,6 +228,9 @@ describe("every insert matches the migrated schema", () => {
       'ALTER TABLE "auth_sessions" RENAME COLUMN "ip" TO "ip_address";',
       'ALTER TABLE "auth_sessions" ADD COLUMN "region" text;',
       'ALTER TABLE "auth_sessions" ADD CONSTRAINT "nn" CHECK ("region" IS NOT NULL);',
+      // A multi-action statement is decided by every action, not the first.
+      'ALTER TABLE "auth_sessions" DROP CONSTRAINT "fk", ADD COLUMN "region" text;',
+      'ALTER TABLE "auth_sessions" ADD CONSTRAINT "u" UNIQUE ("id"), ALTER COLUMN "ip" SET NOT NULL;',
     ]) {
       expect(alterProblem(statement)).not.toBeNull();
     }
