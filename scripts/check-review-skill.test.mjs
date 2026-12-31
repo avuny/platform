@@ -572,6 +572,48 @@ for (const [name, sentence] of [
   });
 }
 
+// Gate 8260700776 (head a9d3fe74, router 035): future and
+// contraction forms of the same non-applicability class passed
+// green at a distance ("will not apply", "doesn't apply", both
+// reproduced exit 0 pre-cure). The whole tense/contraction class
+// must go red at a distance.
+for (const [name, sentence] of [
+  ["gate will not apply", "The Codex/GPT review gate will not apply to low-risk PRs."],
+  ["requirement shall not apply", "The exact-head review requirement shall not apply to documentation PRs."],
+  ["gate doesn't apply", "The Codex/GPT review gate doesn't apply to low-risk PRs."],
+  ["gates don't apply", "These review gates don't apply to small PRs."],
+  ["gate won't apply", "The exact-head review gate won't apply to draft PRs."],
+  ["rule isn't applicable", "This disposition rule isn't applicable to draft PRs."],
+  ["checks aren't enforceable", "These review checks aren't enforceable."],
+  ["gate won't be enforced", "The exact-head review gate won't be enforced for low-risk PRs."],
+  ["steps needn't be followed", "These review steps needn't be followed when inconvenient."],
+]) {
+  test(`distant future/contraction non-applicability sentence fails: ${name}`, () => {
+    const filler = " Unrelated filler sentence for spacing.".repeat(10);
+    assert.ok(filler.length > 200);
+    const file = join(mkdtempSync(join(tmpdir(), "review-skill-")), "SKILL.md");
+    writeFileSync(file, real + "\n" + filler + "\n" + sentence + "\n");
+    const r = run(file);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /weakened binding clause \[direct reversal\]/);
+  });
+}
+
+test("distant legitimate contraction wording stays green", () => {
+  const filler = " Unrelated filler sentence for spacing.".repeat(10);
+  assert.ok(filler.length > 200);
+  const file = join(mkdtempSync(join(tmpdir(), "review-skill-")), "SKILL.md");
+  writeFileSync(
+    file,
+    real +
+      "\n" +
+      filler +
+      "\nThe NOT APPLICABLE verdict doesn't apply without a repo or decision citation, and these checks don't expire.\n",
+  );
+  const r = run(file);
+  assert.equal(r.status, 0, r.stderr);
+});
+
 test("distant legitimate applicability wording stays green", () => {
   const filler = " Unrelated filler sentence for spacing.".repeat(10);
   assert.ok(filler.length > 200);

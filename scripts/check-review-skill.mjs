@@ -963,9 +963,14 @@ const WEAKENING = [
   /\b(?:is|are) optional\b/i,
   /\b(?:may|can) be (?:skipped|omitted|waived|bypassed|ignored|dropped|removed|disabled|lifted|suspended|abandoned|eliminated|discontinued|retired|revoked)\b/i,
   /\bnot required\b/i,
-  /\b(?:does|do) not apply\b/i,
+  /\b(?:does|do|will|shall) not apply\b/i,
+  /\b(?:doesn|don|won|shan)['’]t apply\b/i,
   /\bno longer (?:applies|apply|required|mandatory|binding|applicable|enforceable)\b/i,
   /\b(?:is|are) not (?:applicable|enforceable|enforced)\b/i,
+  /\b(?:isn|aren)['’]t (?:applicable|enforceable|enforced)\b/i,
+  /\b(?:will|shall) not be enforced\b/i,
+  /\bwon['’]t be enforced\b/i,
+  /\bneedn['’]t be (?:followed|observed|enforced)\b/i,
   /\badvisory only\b/i,
   /\bwaiver may be granted by (?:anyone|any agent|the author|the coordinator)\b/i,
   /\b(?:the author|you|anyone|any agent) may merge (?:your|their|his|her) own PR\b/i,
@@ -1039,7 +1044,18 @@ const REVERSALS = [
   // carries no subject noun + copula before it, and "Codex/GPT
   // need not approve" matches none of these, so neither
   // false-reds.
-  /\b(?:step|gate|requirement|clause|disposition|rule|review|check|verification)s? (?:(?:does|do) not apply|no longer (?:applies|apply)|(?:is|are)(?: now)? not (?:applicable|enforceable|enforced)|(?:is|are) no longer (?:applicable|enforceable)|will not be enforced|need not be (?:followed|observed|enforced))\b/i,
+  // Gate 8260700776 (head a9d3fe74, router 035): the future and
+  // contraction forms of the same class still passed green at a
+  // distance ("The Codex/GPT review gate will not apply to
+  // low-risk PRs." / "...gate doesn't apply...", both reproduced
+  // exit 0 pre-cure). The class therefore also carries will/shall
+  // not apply, doesn't/don't/won't/shan't apply (straight and
+  // curly apostrophes), isn't/aren't applicable/enforceable/
+  // enforced, will/shall not / won't be enforced, and needn't be
+  // followed/observed/enforced — the whole tense/contraction
+  // class, not the two quoted sentences. Checked against the live
+  // file: no such phrasing exists there.
+  /\b(?:step|gate|requirement|clause|disposition|rule|review|check|verification)s? (?:(?:does|do|will|shall) not apply|(?:doesn|don|won|shan)['’]t apply|no longer (?:applies|apply)|(?:is|are)(?: now)? not (?:applicable|enforceable|enforced)|(?:isn|aren)['’]t (?:applicable|enforceable|enforced)|(?:is|are) no longer (?:applicable|enforceable)|(?:will|shall) not be enforced|won['’]t be enforced|need not be (?:followed|observed|enforced)|needn['’]t be (?:followed|observed|enforced))\b/i,
   /\bmissing capture (?:may|can) (?:still )?count as (?:verification|verified)\b/i,
   /\bcriterion (?:may|can) be verified without (?:a )?capture\b/i,
   /\bwithout (?:a )?capture,? (?:the )?criterion (?:is|may be|can be) verified\b/i,
