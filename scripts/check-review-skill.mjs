@@ -943,6 +943,17 @@ const REVERSALS = [
   // external reviews, and "Codex/GPT need not approve" stays green.
   // Checked against the live file: no such phrasing exists there.
   /\b(?:step|gate|requirement|clause|disposition|rule|review|check|verification) (?:is|are) (?:now )?(?:optional|not required|not mandatory|not binding|no longer (?:required|mandatory|binding))\b/i,
+  // Gate 8249250724 (head ac0f88f0, router 035): the passive
+  // waiver form passed green at a distance ("The Codex/GPT
+  // review gate is waived for all PRs." after filler) — the
+  // may/can-be-waived form above does not match is/are/was/were
+  // or has/have/had been waived. A generic passive waiver of the
+  // gate/requirement subject is a direct reversal anywhere; the
+  // only legitimate waiver is Khaled's, naming PR and head, and
+  // that wording ("Waiver is Khaled only, named PR and head",
+  // "waived by Khaled") does not match this subject form.
+  // Checked against the live file: no such phrasing exists there.
+  /\b(?:step|gate|requirement|clause|disposition|rule|review|check|verification)s? (?:is|are|was|were|has been|have been|had been) (?:now |hereby )?waived\b/i,
   /\bmissing capture (?:may|can) (?:still )?count as (?:verification|verified)\b/i,
   /\bcriterion (?:may|can) be verified without (?:a )?capture\b/i,
   /\bwithout (?:a )?capture,? (?:the )?criterion (?:is|may be|can be) verified\b/i,
