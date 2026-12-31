@@ -195,9 +195,9 @@ export interface AuthStore {
    * (type, value_normalised) decides it under the per-identity advisory
    * lock, so two concurrent adds of one value cannot both win.
    *
-   * The new row is unverified (conservative default awaiting Khaled's ruling,
-   * issue #12 decision 2): it can neither sign in nor reset until a verify
-   * step sets verified_at, and it is never primary.
+   * The new row is unverified (owner-approved policy, the register at #420
+   * comment 8253385924 section 3B): it can neither sign in nor reset until a
+   * verify step sets verified_at, and it is never primary.
    */
   addIdentifierGuarded(input: {
     identityId: string;

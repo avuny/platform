@@ -119,8 +119,9 @@ export function createAuthService(deps: AuthDeps) {
       });
       return fail(AuthErrorCode.INVALID_CREDENTIALS);
     }
-    // Conservative default awaiting Khaled's ruling (issue #12 decision 2): an
-    // identifier that was added but never verified is not a sign-in method yet.
+    // Owner-approved policy, the register at #420 comment 8253385924 section
+    // 3A: an identifier that was added but never verified is not a sign-in
+    // method yet.
     // The answer is the same one a wrong password gets, so it cannot be used to
     // test which addresses an identity holds - and it comes after the password
     // check, so an unverified row does not answer faster than a wrong password.

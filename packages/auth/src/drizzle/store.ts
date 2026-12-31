@@ -517,9 +517,9 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
     // 500. The index is partial on tombstoned_until, so an erased
     // identifier's value is claimable again.
     //
-    // The row is inserted unverified and never primary: conservative default
-    // awaiting Khaled's ruling (issue #12 decision 2). Nothing can sign in or
-    // reset through it until a verify step sets verified_at.
+    // The row is inserted unverified and never primary: owner-approved policy,
+    // the register at #420 comment 8253385924 section 3B. Nothing can sign in
+    // or reset through it until a verify step sets verified_at.
     async addIdentifierGuarded({ identityId, sessionId, expectedSecurityVersion, type, valueNormalised, event, duplicateEvent, proof, now }) {
       try {
         return await db.transaction(async (tx) => {

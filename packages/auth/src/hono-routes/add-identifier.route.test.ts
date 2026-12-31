@@ -1,3 +1,4 @@
+import { createOnError, globalErrorResponses } from "@avuny/hono";
 import { describe, expect, it } from "vitest";
 import { hashPassword } from "../crypto/password.js";
 import { createIdentifierService, type IdentifierKeys } from "../identifiers/service.js";
@@ -13,8 +14,8 @@ import { createAccountRoutes } from "../hono.js";
 // The HTTP surface of POST /auth/identifiers: the same two credentials the
 // removal route takes (a bearer token for who is calling, a re-authentication
 // proof for how recently they proved it), the session binding that makes a
-// proof from one device useless on another, and the three conservative
-// defaults awaiting Khaled's ruling (board 8236068698) - the proof is
+// proof from one device useless on another, and the three rules the owner
+// register settles (board #420 comment 8253385924 section 3B) - the proof is
 // required, the row lands unverified and cannot sign in, and a value somebody
 // already holds is refused rather than reported as success.
 
@@ -35,7 +36,7 @@ const password = "correct-horse-9";
 const origin = "https://erp.example.com";
 const ip = "203.0.113.23";
 
-async function setup(extraCount = 1) {
+async function setup(extraCount = 1, options: { failAdd?: boolean } = {}) {
   const otpMem = createMemoryOtpStore();
   const mem = createMemoryAuthStore({ challenges: otpMem.challenges });
   const extras = Array.from({ length: extraCount }, (_, i) => ({
@@ -58,7 +59,16 @@ async function setup(extraCount = 1) {
   const otp = createOtpService({ store: otpMem.store, keys, now });
   const auth = createAuthService({ store: mem.store, keys, now });
   const reset = createResetService({ store: mem.store, keys, now });
-  const identifiers = createIdentifierService({ store: mem.store, auth, keys, now });
+  // A dependency that rejects is the case the route's declared 500 is for; the
+  // twin is a plain object, so a spread overrides one method.
+  const failingStore: typeof mem.store = {
+    ...mem.store,
+    addIdentifierGuarded: () => Promise.reject(new Error("store unavailable")),
+  };
+  const identifiers = createIdentifierService({
+    store: options.failAdd ? failingStore : mem.store,
+    auth, keys, now,
+  });
   const issuance = createIssuanceService({
     otp, auth, store: mem.store, delivery: sink.delivery,
     schedule: (task) => { pending.push(task); },
@@ -117,7 +127,7 @@ describe("POST /auth/identifiers", () => {
     expect(res.status).toBe(201);
     const body = (await res.json()) as { id: string; type: string; verified: boolean };
     expect(body.type).toBe("email");
-    // Default 2, awaiting Khaled's ruling: the row is not a sign-in method yet.
+    // Register 3B: the row is not a sign-in method yet.
     expect(body.verified).toBe(false);
     const stored = await mem.store.findIdentifier("email", fresh);
     expect(stored?.identifier.identityId).toBe(session.identityId);
@@ -531,5 +541,31 @@ describe("POST /auth/identifiers", () => {
     expect(body.error).toBe("INVALID_CREDENTIALS");
     expect(body.messageKey).toBe("auth:errors.INVALID_CREDENTIALS");
     expect(typeof body.msg).toBe("string");
+  });
+
+  it("answers the declared 500 envelope when the store fails", async () => {
+    // Gate finding 3 at ad55482: this route spreads `...globalErrorResponses`,
+    // so an uncaught dependency failure has to leave as that declared envelope
+    // rather than as whatever the framework answers by default. Mounted with
+    // the app's own error handler, because that is what the composition root
+    // does; without it this test would only be proving Hono's fallback.
+    const { app, signIn, reauthProof } = await setup(1, { failAdd: true });
+    app.onError(createOnError());
+    const session = await signIn();
+    const res = await add(app, fresh, {
+      origin,
+      authorization: `Bearer ${session.accessToken}`,
+      "x-reauth-proof": await reauthProof(session.sessionId, session.identityId),
+    });
+    expect(res.status).toBe(500);
+    const body = (await res.json()) as Record<string, unknown>;
+    // Parsed against the route's own declared schema rather than restated here:
+    // a drift on either side fails this, and a hand-written copy would not.
+    const declared = globalErrorResponses[500].content["application/json"].schema;
+    expect(declared.safeParse(body).success).toBe(true);
+    // The handler adds a request id the schema does not declare; null because
+    // this test mounts no requestLogger, which is getRequestId's documented
+    // answer when the host never published one.
+    expect(body).toHaveProperty("requestId", null);
   });
 });
