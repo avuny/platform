@@ -52,6 +52,27 @@ function stripParens(text: string): string {
   }
 }
 
+// Which ALTER TABLE statements are allowed on a migrated table. The list is
+// narrow on purpose: a statement that changes what an insert must supply - a
+// column added, renamed or made NOT NULL - must stop the run, while a statement
+// that only adds a constraint does not. Allowing every ADD CONSTRAINT except
+// PRIMARY KEY, and except a CHECK that asserts IS NOT NULL, is the line that
+// keeps the zero-downtime shape from coming back as silence without blocking
+// honest migrations.
+function alterProblem(statement: string): string | null {
+  const flat = statement.replace(/\s+/g, " ").trim().replace(/;$/, "");
+  const target = /^ALTER TABLE\s+(?:IF\s+EXISTS\s+)?(?:"?\w+"?\s*\.\s*)?"?\w+"?/i.exec(flat);
+  if (!target) return flat;
+  const rest = flat.slice(target[0].length).trim();
+  if (/^DROP\s+CONSTRAINT\b/i.test(rest)) return null;
+  const addConstraint = /^ADD\s+CONSTRAINT\b/i.exec(rest);
+  if (!addConstraint) return flat;
+  const body = rest.slice(addConstraint[0].length).trim();
+  if (/^"?\w+"?\s+PRIMARY\s+KEY\b/i.test(body)) return flat;
+  if (/\bCHECK\b/i.test(body) && /\bIS\s+NOT\s+NULL\b/i.test(body)) return flat;
+  return null;
+}
+
 function readSchema(dir: string): ParsedSchema {
   const tables = new Map<string, Column[]>();
   const unparsedColumnLines: string[] = [];
@@ -65,15 +86,9 @@ function readSchema(dir: string): ParsedSchema {
     // could miss the same shape twice and still agree.
     createTableCount += (sql.match(/\bCREATE\s+TABLE\b/gi) ?? []).length;
 
-    // One allowed form, everything else stops the run: ALTER TABLE ... ADD
-    // CONSTRAINT ... FOREIGN KEY. A list of forbidden spellings was the wrong
-    // shape - it missed RENAME COLUMN, ADD PRIMARY KEY and ADD CONSTRAINT CHECK
-    // (col IS NOT NULL) - so the next shape nobody thought of now fails by
-    // default instead of passing silently.
     for (const statement of sql.match(/ALTER TABLE[^;]*;/gi) ?? []) {
-      const flat = statement.replace(/\s+/g, " ").trim();
-      const allowed = /^ALTER TABLE\s+"?\w+"?\s+ADD\s+CONSTRAINT\s+"?\w+"?\s+FOREIGN\s+KEY/i.test(flat);
-      if (!allowed) alterFindings.push(`${name}: ${flat.slice(0, 70)}`);
+      const problem = alterProblem(statement);
+      if (problem) alterFindings.push(`${name}: ${problem.slice(0, 70)}`);
     }
 
     const tableRe = /CREATE TABLE (?:IF NOT EXISTS )?"?(\w+)"?\s*\(([\s\S]*?)\n\s*\);/g;
@@ -170,6 +185,28 @@ describe("every insert matches the migrated schema", () => {
 
   it("has no ALTER that touches a column the reader does not handle", () => {
     expect(parsed.alterFindings).toEqual([]);
+  });
+
+  it("allows constraint-only ALTERs and stops on anything that changes a column", () => {
+    // Allowed: they cannot change what an insert must supply.
+    for (const statement of [
+      'ALTER TABLE "auth_sessions" ADD CONSTRAINT "fk" FOREIGN KEY ("identity_id") REFERENCES "public"."auth_identities"("id");',
+      'ALTER TABLE "public"."auth_sessions" ADD CONSTRAINT "u" UNIQUE ("id");',
+      'ALTER TABLE IF EXISTS "auth_sessions" ADD CONSTRAINT "c" CHECK ("ip" <> '');',
+      'ALTER TABLE "auth_sessions" DROP CONSTRAINT "fk";',
+    ]) {
+      expect(alterProblem(statement)).toBeNull();
+    }
+    // Stopped: each one changes a column, or asserts NOT NULL without a rewrite.
+    for (const statement of [
+      'ALTER TABLE "auth_sessions" ADD PRIMARY KEY ("id");',
+      'ALTER TABLE "auth_sessions" ADD CONSTRAINT "pk" PRIMARY KEY ("id");',
+      'ALTER TABLE "auth_sessions" RENAME COLUMN "ip" TO "ip_address";',
+      'ALTER TABLE "auth_sessions" ADD COLUMN "region" text;',
+      'ALTER TABLE "auth_sessions" ADD CONSTRAINT "nn" CHECK ("region" IS NOT NULL);',
+    ]) {
+      expect(alterProblem(statement)).not.toBeNull();
+    }
   });
 
   it("knows the required columns of the tables this class touched", () => {
