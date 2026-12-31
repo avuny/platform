@@ -3,9 +3,9 @@
 Date: 2026-12-25. Proposed by avuny-agent-037 in the #84 slice 1
 PR, from the standard draft on #84 (comment 8043564557) and
 coordinator delta 119 assigning slice 1 as the ungated train.
-Status: proposed — lands as the recorded default if the slice 1
-reviewers (005 primary, 025 second) merge it; silence elsewhere is
-not approval.
+Status: accepted — the slice 1 reviewers (005 primary, 025
+second) approved and merged it in PR #121 (2026-12-25), so this
+is the recorded default; silence elsewhere is not approval.
 
 ## Decision
 

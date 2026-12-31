@@ -525,8 +525,59 @@ test("eighth gate round import-only targets prove nothing (8263808658)", () => {
     'import { test } from "node:test";\ntest("x", () => {});\n',
     'import { it } from "node:test";\nit("x", () => {});\n',
     'import { describe, it } from "node:test";\ndescribe("x", () => { it("y", () => {}); });\n',
-    'import { suite } from "node:test";\nsuite("x", () => {});\n',
+    'import { suite, it } from "node:test";\nsuite("x", () => { it("y", () => {}); });\n',
     'import { test } from "node:test";\ntest.only("x", () => {});\n',
+  ]) {
+    const result = run((root) => {
+      writePkg(root, "packages/real", "@avuny/real", {
+        test: "node --test unit.test.mjs",
+      });
+      writeFileSync(join(root, "packages/real/unit.test.mjs"), body);
+    });
+    assert.equal(result.status, 0, `${body}: ${result.stderr}`);
+  }
+});
+
+test("ninth gate round unexecuted registrations prove nothing (8265883778)", () => {
+  // A registration that never runs when the file loads registers
+  // zero tests and exits 0: inside an uninvoked helper, a false
+  // branch, a loop, a guarded expression, after a top-level exit,
+  // or behind a shadowed binding (destructured, imported from
+  // elsewhere, reassigned). An empty describe/suite likewise.
+  for (const body of [
+    'import { test } from "node:test";\nfunction neverCalled() {\n  test("decoy", () => {});\n}\n',
+    'const { test } = { test() {} };\ntest("decoy", () => {});\n',
+    'import { test } from "node:test";\nif (false) { test("x", () => {}); }\n',
+    'import { test } from "node:test";\nif (false) test("x", () => {});\n',
+    'import { test } from "node:test";\nfor (const x of []) test("x", () => {});\n',
+    'import { test } from "node:test";\nfalse && test("x", () => {});\n',
+    'import { test } from "node:test";\nconst register = () => test("x", () => {});\n',
+    'import { test } from "./fake.mjs";\ntest("x", () => {});\n',
+    'import { test } from "node:test";\ntest = () => {};\ntest("x", () => {});\n',
+    'const [test] = [() => {}];\ntest("x", () => {});\n',
+    'import { describe } from "node:test";\ndescribe("x", () => {});\n',
+    'import { describe, it } from "node:test";\ndescribe("x", () => { function h() { it("y", () => {}); } });\n',
+    'import { test } from "node:test";\nprocess.exit(0);\ntest("x", () => {});\n',
+  ]) {
+    const result = run((root) => {
+      writePkg(root, "packages/new", "@avuny/new", {
+        test: "node --test unit.test.mjs",
+      });
+      writeFileSync(join(root, "packages/new/unit.test.mjs"), body);
+    });
+    assert.equal(result.status, 1, body);
+  }
+  // Unguarded top-level registrations stay real, every binding
+  // spelling node:test offers, and a conditional setup block before
+  // them does not poison the proof.
+  for (const body of [
+    'import { test } from "node:test";\ntest("x", () => {});\n',
+    'const { test } = require("node:test");\ntest("x", () => {});\n',
+    'const test = require("node:test");\ntest("x", () => {});\n',
+    'import test from "node:test";\ntest("x", () => {});\n',
+    'import { describe, it } from "node:test";\ndescribe("x", () => { it("y", () => {}); });\n',
+    'import { suite, it } from "node:test";\nsuite("x", () => { it("y", () => {}); });\n',
+    'import { test } from "node:test";\nif (process.env.X) { console.log("setup"); }\ntest("x", () => {});\n',
   ]) {
     const result = run((root) => {
       writePkg(root, "packages/real", "@avuny/real", {

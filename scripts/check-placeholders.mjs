@@ -83,6 +83,16 @@
 // cases under `node --test`, exit 0, and prove nothing. An
 // aliased registration (`import { test as t }`) is not recognised
 // and fails closed; rename the import, not the guard.
+// Ninth gate round on #380 (8265883778) closed the unexecuted-
+// registration residual of the eighth: a registration call inside
+// an uninvoked helper, a false branch, a loop, or any other nested
+// or guarded position registers nothing when the file runs, and a
+// destructured/parameter/imported local binding shadows the
+// runner's name the same way a plain declaration does. Only an
+// unguarded top-level registration statement counts as proof (a
+// `describe`/`suite` counts only with a direct inner `test`/`it`);
+// conditional or helper-mediated registration fails closed —
+// register at top level, not behind a helper or a branch.
 // Remaining limit, stated plainly: an unrecognised command name is
 // treated as real work (a custom runner binary is indistinguishable
 // from a trivial one by name alone), and a file-based script's
@@ -266,22 +276,125 @@ const VALUE_FLAGS = new Set([
 // reviewable code (see header limit).
 const REGISTRATION =
   /(?<![\w$.])(test|it|describe|suite)\s*(?:\.\s*(?:only|concurrent)\s*)?\(/g;
+const REG_NAMES = new Set(["test", "it", "describe", "suite"]);
+// A registration proves something only where it actually runs when
+// the file loads: unguarded at top level. Nested (helper, branch,
+// loop, block, callback, argument) or guarded (`if (false) test()`,
+// `false && test()`, a ternary, an arrow body) registrations are
+// not proof and fail closed, as does one after a top-level
+// `return`/`process.exit`. A `describe`/`suite` additionally needs
+// a direct inner `test`/`it`, or it registers an empty suite.
+const depthsAt = (src, idx) => {
+  let brace = 0, paren = 0, bracket = 0;
+  for (let i = 0; i < idx; i += 1) {
+    const ch = src[i];
+    if (ch === "{") brace += 1; else if (ch === "}") brace -= 1;
+    else if (ch === "(") paren += 1; else if (ch === ")") paren -= 1;
+    else if (ch === "[") bracket += 1; else if (ch === "]") bracket -= 1;
+  }
+  return { brace, paren, bracket };
+};
+const GUARD = /\b(?:if|else|for|while|do|switch|catch|function)\b|=>|&&|\|\||\?/;
 const fileProvesNothing = (p) => {
   try {
-    const src = readFileSync(p, "utf8")
+    const raw = readFileSync(p, "utf8");
+    // Bindings of a registration name from `node:test` are the real
+    // registration; the same name bound from anywhere else (import,
+    // require, destructuring, declaration, reassignment) shadows it.
+    // Checked on the raw source, before string literals are stripped.
+    const realBound = new Set(); const bindingShadow = new Set();
+    const noteBinding = (imported, bound, source) => {
+      if (!REG_NAMES.has(bound)) return;
+      if (source === "node:test" && imported === bound) realBound.add(bound);
+      else bindingShadow.add(bound);
+    };
+    for (const m of raw.matchAll(
+      /import\s+(?:\{([^}]*)\}|(\w+))\s+from\s*["']([^"']+)["']/g)) {
+      if (m[1] != null)
+        for (const e of m[1].split(",")) {
+          const parts = e.trim().split(/\s+as\s+/);
+          if (parts[0]) noteBinding(parts[0], parts.at(-1), m[3]);
+        }
+      else noteBinding(m[2] === "test" ? "test" : "default", m[2], m[3]);
+    }
+    for (const m of raw.matchAll(
+      /\b(?:const|let|var)\s*\{([^}]*)\}\s*=\s*require\(\s*["']([^"']+)["']\s*\)/g))
+      for (const e of m[1].split(",")) {
+        const parts = e.trim().split(/\s*:\s*/);
+        if (parts[0]) noteBinding(parts[0], parts.at(-1).split("=")[0].trim(), m[2]);
+      }
+    for (const m of raw.matchAll(
+      /\b(?:const|let|var)\s+(test|it|describe|suite)\s*=\s*require\(\s*["']([^"']+)["']\s*\)(?:\s*\.\s*(\w+))?/g))
+      noteBinding(m[3] ?? m[1], m[1], m[2]);
+    const src = raw
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/(^|\s)\/\/.*$/gm, "$1")
       .replace(/'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`/g, '""');
-    // A locally declared `test`/`it`/`describe`/`suite` shadows the
-    // runner's registration, so calls to it register nothing.
     const shadowed = new Set(
-      [...src.matchAll(
-        /\b(?:function|class)\s+(test|it|describe|suite)\b|\b(?:const|let|var)\s+(test|it|describe|suite)\s*=/g,
-      )].map((m) => m[1] ?? m[2]),
-    );
-    for (const m of src.matchAll(REGISTRATION))
-      if (!shadowed.has(m[1]) &&
-          !/\bfunction\s*$/.test(src.slice(0, m.index))) return false;
+      [...bindingShadow].filter((n) => !realBound.has(n)));
+    for (const m of src.matchAll(
+      /\b(?:function|class)\s+(test|it|describe|suite)\b|\b(?:const|let|var)\s+(test|it|describe|suite)\s*=/g))
+      if (!realBound.has(m[1] ?? m[2])) shadowed.add(m[1] ?? m[2]);
+    // Destructured bindings: `const { test } = { test() {} }`,
+    // `const { x: test } = ...`, `const [test] = ...` shadow too
+    // (`{ test: t }` binds `t`, not `test`, and does not).
+    for (const m of src.matchAll(
+      /\b(?:const|let|var)\s*[\[{]([^\]}]*)[\]}]\s*=/g))
+      for (const name of REG_NAMES)
+        if (new RegExp(
+          `(?:^|[,{])\\s*${name}\\s*(?:[,}=]|$)|:\\s*${name}\\s*(?:[,}]|$)`,
+        ).test(m[1]) && !realBound.has(name)) shadowed.add(name);
+    // Reassignment replaces the imported registration.
+    for (const m of src.matchAll(
+      /(?<![\w$.])(test|it|describe|suite)\s*=(?![=>])/g))
+      if (!/\b(?:const|let|var)\s*$/.test(src.slice(0, m.index)))
+        shadowed.add(m[1]);
+    // Top-level statement boundaries and the first top-level exit:
+    // a registration after `return`/`process.exit(...)` never runs.
+    const boundaries = [0]; let exitAt = Infinity;
+    {
+      let brace = 0, paren = 0, bracket = 0, stmtStart = 0;
+      for (let i = 0; i < src.length; i += 1) {
+        const ch = src[i];
+        if (ch === "{") brace += 1;
+        else if (ch === "}") { brace -= 1; if (brace === 0 && paren === 0) { boundaries.push(i + 1); stmtStart = i + 1; } }
+        else if (ch === "(") paren += 1; else if (ch === ")") paren -= 1;
+        else if (ch === "[") bracket += 1; else if (ch === "]") bracket -= 1;
+        else if (ch === ";" && brace === 0 && paren === 0 && bracket === 0) {
+          if (/^\s*(?:return\b|process\.exit\s*\()/.test(src.slice(stmtStart, i)))
+            exitAt = Math.min(exitAt, stmtStart);
+          boundaries.push(i + 1); stmtStart = i + 1;
+        }
+      }
+    }
+    const segmentBefore = (idx) => {
+      let start = 0;
+      for (const b of boundaries) if (b <= idx) start = b;
+      return src.slice(start, idx);
+    };
+    for (const m of src.matchAll(REGISTRATION)) {
+      if (shadowed.has(m[1]) || m.index > exitAt) continue;
+      if (/\bfunction\s*$/.test(src.slice(0, m.index))) continue;
+      const d = depthsAt(src, m.index);
+      if (d.brace !== 0 || d.paren !== 0 || d.bracket !== 0) continue;
+      if (GUARD.test(segmentBefore(m.index))) continue;
+      if (m[1] === "test" || m[1] === "it") return false;
+      // describe/suite: needs a direct inner test/it in its callback.
+      let paren = 0, end = src.length;
+      for (let i = m.index; i < src.length; i += 1) {
+        if (src[i] === "(") paren += 1;
+        else if (src[i] === ")" && (paren -= 1) === 0) { end = i; break; }
+      }
+      const body = src.slice(m.index, end);
+      for (const inner of body.matchAll(REGISTRATION)) {
+        if (inner[1] !== "test" && inner[1] !== "it") continue;
+        if (shadowed.has(inner[1])) continue;
+        if (depthsAt(body, inner.index).brace !== 1) continue;
+        const segStart = Math.max(
+          body.lastIndexOf(";", inner.index), body.lastIndexOf("{", inner.index));
+        if (!GUARD.test(body.slice(segStart + 1, inner.index))) return false;
+      }
+    }
     return true;
   } catch { return true; }
 };
