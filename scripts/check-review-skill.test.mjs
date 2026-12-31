@@ -757,6 +757,62 @@ test("distant legitimate comma-clause wording stays green", () => {
   assert.equal(r.status, 0, r.stderr);
 });
 
+// Gate 8264139277 (head f7e0ec81, router 035): negated-requirement
+// wording passed green at a distance. The whole class goes red:
+// not a requirement / not requirements / unnecessary / isn't
+// necessary / no longer needed / not needed.
+for (const [name, sentence] of [
+  [
+    "gate is not a requirement",
+    "The Codex/GPT review gate is not a requirement for low-risk PRs.",
+  ],
+  [
+    "checks are not requirements (plural)",
+    "The exact-head checks are not requirements for low-risk PRs.",
+  ],
+  [
+    "gate is unnecessary",
+    "The Codex/GPT review gate is unnecessary for low-risk PRs.",
+  ],
+  [
+    "verification isn't necessary",
+    "The exact-head verification isn't necessary for T1 PRs.",
+  ],
+  [
+    "gates are no longer needed (plural)",
+    "Review gates are no longer needed for low-risk PRs.",
+  ],
+  [
+    "step is not needed",
+    "The disposition step is not needed for draft PRs.",
+  ],
+]) {
+  test(`distant negated-requirement sentence fails: ${name}`, () => {
+    const filler = " Unrelated filler sentence for spacing.".repeat(10);
+    assert.ok(filler.length > 200);
+    const file = join(mkdtempSync(join(tmpdir(), "review-skill-")), "SKILL.md");
+    writeFileSync(file, real + "\n" + filler + "\n" + sentence + "\n");
+    const r = run(file);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /weakened binding clause \[direct reversal\]/);
+  });
+}
+
+test("distant legitimate requirement wording stays green", () => {
+  const filler = " Unrelated filler sentence for spacing.".repeat(10);
+  assert.ok(filler.length > 200);
+  const file = join(mkdtempSync(join(tmpdir(), "review-skill-")), "SKILL.md");
+  writeFileSync(
+    file,
+    real +
+      "\n" +
+      filler +
+      "\nNo advisory review waives the gate, and the exact-head check is required for every PR; the gate is a requirement, not an option.\n",
+  );
+  const r = run(file);
+  assert.equal(r.status, 0, r.stderr);
+});
+
 test("distant legitimate contraction wording stays green", () => {
   const filler = " Unrelated filler sentence for spacing.".repeat(10);
   assert.ok(filler.length > 200);
