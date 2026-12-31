@@ -457,6 +457,11 @@ for (const [name, wrap] of [
   ["HTML del", (c) => "<del>" + c + "</del>"],
   ["HTML del with attributes", (c) => '<del class="removed">' + c + "</del>"],
   ["HTML s", (c) => "<s>" + c + "</s>"],
+  // Gate 8248134508, finding 1: del/code are non-void, so a
+  // trailing slash does not self-close them; the clause up to
+  // the explicit closer is still deleted/code text.
+  ["HTML del slash form", (c) => "<del/>" + c + "</del>"],
+  ["HTML code slash form", (c) => "<code/>" + c + "</code>"],
   ["nested del inside strike-through", (c) => "~~<del>" + c + "</del>~~"],
 ]) {
   test(`gate clause only as deleted text fails: ${name}`, () => {
@@ -537,6 +542,46 @@ for (const [name, sentence] of [
     assert.match(r.stdout, /check-review-skill OK/);
   });
 }
+
+// Gate 8248134508, finding 2: character references render as
+// their characters, so an entity-encoded weakening appended after
+// filler ("opt&#105;onal") is the visible word "optional" and
+// must go red as a direct reversal — decimal, hex, and named
+// whitespace forms alike. Positive controls: a clause written
+// with a visible character reference still counts, and an
+// escaped \& renders literally, so "opt\&#105;onal" is not the
+// word "optional" and stays green.
+for (const [name, sentence] of [
+  ["decimal reference", "The Codex/GPT review gate is opt&#105;onal."],
+  ["hex reference", "The Codex/GPT review gate is opt&#x69;onal."],
+  ["named whitespace reference", "The Codex/GPT review gate is&Tab;optional."],
+]) {
+  test(`entity-encoded distant weakening fails: ${name}`, () => {
+    const filler = " Unrelated filler sentence for spacing.".repeat(10);
+    assert.ok(filler.length > 200);
+    const file = join(mkdtempSync(join(tmpdir(), "review-skill-")), "SKILL.md");
+    writeFileSync(file, real + "\n" + filler + "\n" + sentence + "\n");
+    const r = run(file);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /weakened binding clause \[direct reversal\]/);
+  });
+}
+
+test("gate clause written with a visible character reference still counts", () => {
+  const clause = "No PR merges before a Codex/GPT review comment at the exact head";
+  const r = run(mutated(clause, clause.replace("Codex/GPT", "Codex&#47;GPT")));
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /check-review-skill OK/);
+});
+
+test("escaped ampersand does not start a character reference", () => {
+  const filler = " Unrelated filler sentence for spacing.".repeat(10);
+  const file = join(mkdtempSync(join(tmpdir(), "review-skill-")), "SKILL.md");
+  writeFileSync(file, real + "\n" + filler + "\nThe Codex/GPT review gate is opt\\&#105;onal.\n");
+  const r = run(file);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /check-review-skill OK/);
+});
 
 test("a live gate clause beside struck-through wording still counts", () => {
   const clause = "No PR merges before a Codex/GPT review comment at the exact head";

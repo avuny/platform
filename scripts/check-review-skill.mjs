@@ -391,7 +391,10 @@ const stripClosedDetails = (text) => {
           if (close) summaryText = rest.slice(0, close.index);
           break;
         }
-        if (!voidTags.has(name) && !/\/\s*$/.test(tagMatch[3])) depth += 1;
+        // A trailing slash does not close a non-void element in
+        // HTML (gate 8248134508): <span/> still opens the span,
+        // so only true void tags skip the depth count.
+        if (!voidTags.has(name)) depth += 1;
       }
     }
     result += text.slice(i, match.index) + " " + summaryText + " ";
@@ -471,7 +474,11 @@ const stripInlineAndHtmlCode = (input) => {
     let match;
     while ((match = tagPattern.exec(text)) !== null) {
       if (match[1] === "/" || isEscaped(text, match.index)) continue;
-      if (/\/\s*$/.test(match[3])) continue;
+      // pre/code/del/s/strike are non-void: a trailing slash
+      // (<del/>) does not self-close them in HTML, so the text
+      // up to the explicit closer is still deleted/code text
+      // (gate 8248134508, finding 1). Treat slash forms as the
+      // opening tags they render as.
       const name = match[2].toLowerCase();
       let depth = 1;
       let end = text.length;
@@ -484,7 +491,7 @@ const stripInlineAndHtmlCode = (input) => {
       while ((inner = innerPattern.exec(text)) !== null) {
         if (isEscaped(text, inner.index)) continue;
         if (inner[1] === "/") depth -= 1;
-        else if (!/\/\s*>$/.test(inner[0])) depth += 1;
+        else depth += 1;
         if (depth === 0) {
           end = innerPattern.lastIndex;
           break;
@@ -540,8 +547,42 @@ const stripInlineAndHtmlCode = (input) => {
   // Codex\/GPT is the same clause, so decode escapes last — after
   // every inert form above has been stripped, so decoding cannot
   // resurrect a hidden clause, it only renders visible text.
+  // Character references render as their characters too (gate
+  // 8248134508, finding 2): "opt&#105;onal" is the visible word
+  // "optional", so decode numeric references and the named
+  // references that yield ASCII or whitespace in the same final
+  // pass — one left-to-right scan, so an escaped \& stays a
+  // literal ampersand and cannot start a reference, and decoded
+  // angle brackets are visible text, never re-read as markup.
+  // Named references outside this ASCII/whitespace set render as
+  // non-ASCII characters that cannot spell a pinned clause or a
+  // weakening phrase, so they are left as written.
+  const namedReferences = {
+    amp: "&", AMP: "&", lt: "<", LT: "<", gt: ">", GT: ">",
+    quot: '"', QUOT: '"', apos: "'", nbsp: "\u00A0",
+    Tab: "\t", NewLine: "\n", sol: "/", bsol: "\\", colon: ":",
+    semi: ";", period: ".", comma: ",", excl: "!", quest: "?",
+    commat: "@", dollar: "$", percnt: "%", lpar: "(", rpar: ")",
+    ast: "*", plus: "+", equals: "=", lsqb: "[", rsqb: "]",
+    lcub: "{", rcub: "}", verbar: "|", hat: "^", lowbar: "_",
+    grave: "`", tilde: "~", num: "#", hyphen: "-", minus: "-",
+    ensp: "\u2002", emsp: "\u2003", thinsp: "\u2009",
+    ThickSpace: "\u205F\u200A", hairsp: "\u200A", shy: "\u00AD",
+    zwnj: "\u200C", zwj: "\u200D", lrm: "\u200E", rlm: "\u200F",
+    fjlig: "fj",
+  };
   return stripped
-    .replace(/\\([!"#$%&'()*+,\-.\/:;<=>?@\[\\\]^_`{|}~])/g, "$1")
+    .replace(
+      /\\([!"#$%&'()*+,\-.\/:;<=>?@\[\\\]^_`{|}~])|&(?:#(\d+)|#[xX]([0-9a-fA-F]+)|([a-zA-Z][a-zA-Z0-9]+));/g,
+      (token, escaped, decimal, hex, name) => {
+        if (escaped !== undefined) return escaped;
+        if (name !== undefined) return namedReferences[name] ?? token;
+        const code = decimal !== undefined ? Number(decimal) : parseInt(hex, 16);
+        if (!code || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff))
+          return "\uFFFD";
+        return String.fromCodePoint(code);
+      },
+    )
     .replace(/\uE000(\d+)\uE001/g, (_match, index) =>
       protectedTokens[Number(index)] ?? " ",
     );
