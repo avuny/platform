@@ -961,7 +961,7 @@ for (const [group, groupPatterns] of CLAUSES) {
 const WEAKENING = [
   /\b(?:this|the|that) (?:requirement|rule|gate|clause|step|disposition) is (?:optional|advisory|not required|not binding|no longer required)\b/i,
   /\b(?:is|are) optional\b/i,
-  /\b(?:may|can) be (?:skipped|omitted)\b/i,
+  /\b(?:may|can) be (?:skipped|omitted|waived|bypassed|ignored|dropped|removed|disabled|lifted|suspended|abandoned|eliminated|discontinued|retired|revoked)\b/i,
   /\bnot required\b/i,
   /\bdoes not apply\b/i,
   /\bno longer (?:applies|required|binding)\b/i,
@@ -990,7 +990,15 @@ const REVERSALS = [
   // subject patterns below were singular-only. Plural forms are
   // direct reversals anywhere too. Checked against the live file:
   // no plural subject + skippable/optional phrasing exists there.
-  /\b(?:step|gate|requirement|clause|disposition|rule|review|check|verification)s? (?:may|can) be (?:skipped|omitted|waived|bypassed|ignored)\b/i,
+  // Gate 8259372553 (head bef41520, router 035): the verb list
+  // itself was the bypass ("All exact-head review gates can be
+  // dropped for low-risk PRs." after filler passed green). The
+  // modal and passive patterns below therefore carry the whole
+  // removal-verb class (dropped/removed/disabled/lifted/
+  // suspended/abandoned/eliminated/discontinued/retired/revoked),
+  // not one verb per gate round. Checked against the live file:
+  // no subject + removal-verb phrasing exists there.
+  /\b(?:step|gate|requirement|clause|disposition|rule|review|check|verification)s? (?:may|can) be (?:skipped|omitted|waived|bypassed|ignored|dropped|removed|disabled|lifted|suspended|abandoned|eliminated|discontinued|retired|revoked)\b/i,
   // Gate 6552967881 (head 93368179, router 006): the same distant
   // form with a modified subject and optionality wording passed
   // green ("The Codex/GPT review gate is optional." after filler;
@@ -1016,7 +1024,7 @@ const REVERSALS = [
   // sits between auxiliary and "been" ("has now been waived") —
   // allow now/hereby in every auxiliary slot, not only before
   // "waived".
-  /\b(?:step|gate|requirement|clause|disposition|rule|review|check|verification)s? (?:(?:is|are|was|were)(?: (?:now|hereby))*|(?:has|have|had)(?: (?:now|hereby))* been)(?: (?:now|hereby))* waived\b/i,
+  /\b(?:step|gate|requirement|clause|disposition|rule|review|check|verification)s? (?:(?:is|are|was|were)(?: (?:now|hereby))*|(?:has|have|had)(?: (?:now|hereby))* been)(?: (?:now|hereby))* (?:waived|dropped|removed|disabled|lifted|suspended|abandoned|eliminated|discontinued|retired|revoked)\b/i,
   /\bmissing capture (?:may|can) (?:still )?count as (?:verification|verified)\b/i,
   /\bcriterion (?:may|can) be verified without (?:a )?capture\b/i,
   /\bwithout (?:a )?capture,? (?:the )?criterion (?:is|may be|can be) verified\b/i,
