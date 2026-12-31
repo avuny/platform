@@ -119,8 +119,10 @@ export function createAuthService(deps: AuthDeps) {
       });
       return fail(AuthErrorCode.INVALID_CREDENTIALS);
     }
-    // Conservative default awaiting Khaled's ruling (issue #12 decision 2): an
-    // identifier that was added but never verified is not a sign-in method yet.
+    // Owner-approved policy, not a default: an identifier that was added but
+    // never verified is not a sign-in method. Khaled's ruling is the owner
+    // decisions register, #420 comment 8253385924 section 3A, and the divergence
+    // it authorises is recorded as D-AUTH-10 in docs/decisions/auth-divergence-log.md.
     // The answer is the same one a wrong password gets, so it cannot be used to
     // test which addresses an identity holds - and it comes after the password
     // check, so an unverified row does not answer faster than a wrong password.
