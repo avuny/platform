@@ -29,15 +29,60 @@ export function createMemoryAuthStore(deps: {
    */
   identifiers?: IdentifierRecord[];
   passwords?: Map<string, string>;
+  /**
+   * Shared refresh-token rows, same one-database argument: passing
+   * the sign-up store's map here is what makes refresh after
+   * sign-up provable in tests (issue #83).
+   */
+  refreshTokens?: Map<string, RefreshTokenRecord>;
+  /**
+   * The OTP challenge map, same one-database argument: the reset and
+   * removal paths spend a proof, and in production that spend is an
+   * UPDATE on the challenge row in the same transaction as their writes.
+   * Pass the OTP store's map so the twin can spend it too; without it the
+   * twin has no challenges and every proof reads as already spent.
+   */
+  challenges?: Map<string, import("./otp/ports.js").OtpChallengeRecord>;
 } = {}) {
   const identities = deps.identities ?? new Map<string, Identity>();
   const identifiers = deps.identifiers ?? [];
   const passwords = deps.passwords ?? new Map<string, string>();
   const sessions = deps.sessions ?? new Map<string, SessionRecord>();
-  const refreshTokens = new Map<string, RefreshTokenRecord>();
+  const refreshTokens = deps.refreshTokens ?? new Map<string, RefreshTokenRecord>();
+  const challenges = deps.challenges;
+  /**
+   * The twin of the store's conditional consume (plan 4.4): true only for
+   * the call that finds a verified, unspent row whose purpose and
+   * identifier binding match. Absent map means no proof can be spent, which
+   * fails closed - a caller that forgot to wire it gets a refusal, never a
+   * silent free pass.
+   */
+  const consumeProof = (proof: import("./ports.js").ProofConsume, at: Date) => {
+    const row = challenges?.get(proof.challengeId);
+    if (
+      !row || !row.verifiedAt || row.consumedAt ||
+      row.purpose !== proof.purpose || row.identifierHmac !== proof.identifierHmac
+    ) {
+      return false;
+    }
+    row.consumedAt = at;
+    return true;
+  };
   const throttle = new Map<string, number>();
   const audit: AuditEventInput[] = [];
   const tKey = (scope: string, key: string, ws: Date) => `${scope}:${key}:${ws.getTime()}`;
+  // Postgres enforces `auth_refresh_tokens_token_hash_uidx`; a hash
+  // conflict is not a typed port result, so the drizzle inserts throw
+  // and their transactions roll back (issue #364, same class as #361).
+  // Mirror that: throw before any write, leaving no partial state.
+  const assertRefreshHashUnique = (tokenHash: string) => {
+    if ([...refreshTokens.values()].some((t) => t.tokenHash === tokenHash)) {
+      throw new Error(
+        'duplicate key value violates unique constraint ' +
+          '"auth_refresh_tokens_token_hash_uidx"',
+      );
+    }
+  };
 
   const store: AuthStore = {
     async findIdentifier(type, valueNormalised) {
@@ -73,6 +118,7 @@ export function createMemoryAuthStore(deps: {
       const identity = identities.get(input.identityId);
       if (!identity || identity.status !== "active" ||
           identity.securityVersion !== input.expectedSecurityVersion) return null;
+      assertRefreshHashUnique(input.refreshTokenHash);
       const session: SessionRecord = {
         id: randomUUID(), identityId: input.identityId, platform: input.platform,
         idleExpiresAt: input.idleExpiresAt, absoluteExpiresAt: input.absoluteExpiresAt,
@@ -137,6 +183,7 @@ export function createMemoryAuthStore(deps: {
       const isUsed = Boolean(presented.usedAt);
       if (expectation === "current" && isUsed) return null;
       if (expectation === "used" && !isUsed) return null;
+      assertRefreshHashUnique(newTokenHash);
       if (!isUsed) presented.usedAt = now;
       // 6A sliding expiry: the rotation moves the session's idle window,
       // which the service has already clamped to the absolute expiry.
@@ -196,18 +243,26 @@ export function createMemoryAuthStore(deps: {
     // the count and the delete cannot interleave and the parallel case the
     // race suite exercises cannot arise here - which is why the proof of
     // the guard lives in the drizzle race suite, not in this file.
-    async removeIdentifierGuarded({ identityId, identifierId, event }) {
+    async removeIdentifierGuarded({ identityId, identifierId, event, proof, now }) {
       const index = identifiers.findIndex(
         (i) => i.id === identifierId && i.identityId === identityId,
       );
       if (index === -1) return "missing";
       const target = identifiers[index];
+      // Review finding 4: no promote rule exists, so the primary is refused
+      // with the last-method answer rather than left absent (see the drizzle
+      // twin for why refusing is the reversible direction).
+      if (target.isPrimary) return "last";
       if (target.verifiedAt) {
         const live = identifiers.filter(
           (i) => i.identityId === identityId && i.verifiedAt !== null,
         );
         if (live.length <= 1) return "last";
       }
+      // Refusals above change nothing, so they must not spend the proof.
+      // The spend comes here, before the write, and a proof that was
+      // already spent answers the same as a forged one.
+      if (!consumeProof(proof, now)) return "proof_invalid";
       audit.push(event);
       identifiers.splice(index, 1);
       return "removed";
@@ -249,6 +304,37 @@ export function createMemoryAuthStore(deps: {
       audit.push({ ...event, metadata: { ...(event.metadata ?? {}), revokedSessions: revoked } });
       return { revoked };
     },
+    // S3 reset: the in-memory twin of the reset. Synchronous, so the
+    // version check, the password write, the revocation of every session
+    // and the audit row cannot interleave; the transaction proof lives in
+    // the drizzle race suite.
+    async resetPasswordRevokingAll({
+      identityId, expectedSecurityVersion, hash, now, event, proof,
+    }) {
+      const identity = identities.get(identityId);
+      if (
+        !identity || identity.securityVersion !== expectedSecurityVersion ||
+        identity.status !== "active"
+      ) {
+        return "version_conflict";
+      }
+      // The version conflict is decided before the spend, so that refusal
+      // leaves the proof usable; a proof already spent answers
+      // "proof_invalid" and writes nothing.
+      if (!consumeProof(proof, now)) return "proof_invalid";
+      identity.securityVersion += 1;
+      passwords.set(identityId, hash);
+      let revoked = 0;
+      for (const session of sessions.values()) {
+        if (session.identityId === identityId && !session.revokedAt) {
+          session.revokedAt = now;
+          session.revokeReason = "password_reset";
+          revoked++;
+        }
+      }
+      audit.push({ ...event, metadata: { ...(event.metadata ?? {}), revokedSessions: revoked } });
+      return { revoked };
+    },
     async setIdentityStatus(identityId, status) {
       const i = identities.get(identityId);
       if (!i) return null;
@@ -276,6 +362,7 @@ export function createMemoryAuthStore(deps: {
   return {
     store,
     audit,
+    refreshTokens,
     passwordHashOf: (identityId: string) => passwords.get(identityId) ?? null,
     /** Reservation counts per scope, so a test can see the counters. */
     throttleCounts: (scope: "identifier" | "ip") =>
@@ -292,6 +379,8 @@ export function createMemoryAuthStore(deps: {
     seedIdentity(input: {
       identity?: Partial<Identity>;
       identifier: Omit<IdentifierRecord, "id" | "identityId">;
+      /** Further identifiers for the same identity (S3 removal tests). */
+      extraIdentifiers?: Array<Omit<IdentifierRecord, "id" | "identityId">>;
       passwordHash: string | null;
     }) {
       const identity: Identity = {
@@ -300,6 +389,9 @@ export function createMemoryAuthStore(deps: {
       };
       identities.set(identity.id, identity);
       identifiers.push({ id: randomUUID(), identityId: identity.id, ...input.identifier });
+      for (const extra of input.extraIdentifiers ?? []) {
+        identifiers.push({ id: randomUUID(), identityId: identity.id, ...extra });
+      }
       if (input.passwordHash) passwords.set(identity.id, input.passwordHash);
       return identity;
     },

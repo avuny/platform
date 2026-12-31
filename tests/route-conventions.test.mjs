@@ -41,9 +41,17 @@ describe("discovery", () => {
   it("finds every route file in the tree, not an empty set", () => {
     const files = discoverRouteFiles(root)
     // A guard that discovers nothing always passes; pin the real set.
-    assert.equal(files.length, 11)
+    // The count grows with the tree; the debt count does not (11 above).
+    // 15 since #383: the forgot-password send and the re-auth issuance routes.
+    assert.equal(files.length, 15)
     assert.ok(files.includes("products/erp/api/src/modules/auth/hono-routes/get-me.route.ts"))
     assert.ok(files.includes("packages/auth/src/hono-routes/sign-in.route.ts"))
+    // The two S3 account routes (#12): new files, no allowlist entry.
+    assert.ok(files.includes("packages/auth/src/hono-routes/reset-password.route.ts"))
+    assert.ok(files.includes("packages/auth/src/hono-routes/remove-identifier.route.ts"))
+    // The two issuance routes (#383): new files, no allowlist entry either.
+    assert.ok(files.includes("packages/auth/src/hono-routes/forgot-password.route.ts"))
+    assert.ok(files.includes("packages/auth/src/hono-routes/re-auth.route.ts"))
   })
 })
 
@@ -176,6 +184,253 @@ describe("the guard bites", () => {
     })
     assert.equal(result.ok, false)
     assert.ok(rules(result).includes("global-errors-last"))
+  })
+
+  // The fixture's 422 declares domain codes and no envelope. `withEnvelope`
+  // adds the canonical schema and its import; every other case starts from one
+  // of those two states so the difference under test is the only difference.
+  const ENVELOPE_IMPORT =
+    'import { AuthErrorCode } from "@avuny/auth"\nimport { apiValidationErrorSchema } from "../contracts.js"'
+  const FIXTURE_422 =
+    '422: jsonError("Refused: the last sign-in method", [\n      AuthErrorCode.LAST_IDENTIFIER,\n      AuthErrorCode.VALIDATION_ERROR,\n    ]),'
+  const withEnvelope = (read) => (file) =>
+    read(file)
+      .replace('import { AuthErrorCode } from "@avuny/auth"', ENVELOPE_IMPORT)
+      .replace(
+        FIXTURE_422,
+        "422: jsonError(\"Refused: the last sign-in method\", [AuthErrorCode.LAST_IDENTIFIER], apiValidationErrorSchema),",
+      )
+
+  it("fails a 422 that carries no validation envelope", () => {
+    const result = run([fixture("validation-envelope-missing.route.ts")])
+    assert.equal(result.ok, false)
+    assert.deepEqual(rules(result), ["validation-envelope"])
+    assert.ok(result.violations[0].detail.includes("apiValidationErrorSchema"))
+  })
+
+  it("passes the same 422 once the envelope and its import are there", () => {
+    const result = checkRouteConventions({
+      files: [fixture("validation-envelope-missing.route.ts")],
+      allowlist: [],
+      read: withEnvelope(read),
+    })
+    assert.deepEqual(result.violations, [])
+  })
+
+  it("does not let a comment satisfy the envelope rule", () => {
+    const result = checkRouteConventions({
+      files: [fixture("validation-envelope-missing.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        read(file).replace(
+          "    422: jsonError(",
+          "    // the envelope is apiValidationErrorSchema, passed as the third argument\n    422: jsonError(",
+        ),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("validation-envelope"))
+  })
+
+  it("fails the schema name spelled as a string", () => {
+    const result = checkRouteConventions({
+      files: [fixture("validation-envelope-missing.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        withEnvelope(read)(file).replace(
+          ", [AuthErrorCode.LAST_IDENTIFIER], apiValidationErrorSchema)",
+          ', [AuthErrorCode.LAST_IDENTIFIER], "apiValidationErrorSchema")',
+        ),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("validation-envelope"))
+  })
+
+  it("fails a member access that only ends in the schema name", () => {
+    const result = checkRouteConventions({
+      files: [fixture("validation-envelope-missing.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        withEnvelope(read)(file).replace(
+          ", [AuthErrorCode.LAST_IDENTIFIER], apiValidationErrorSchema)",
+          ", [AuthErrorCode.LAST_IDENTIFIER], schemas.apiValidationErrorSchema)",
+        ),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("validation-envelope"))
+  })
+
+  it("fails an explicit undefined in the envelope position", () => {
+    const result = checkRouteConventions({
+      files: [fixture("validation-envelope-missing.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        withEnvelope(read)(file).replace(
+          ", [AuthErrorCode.LAST_IDENTIFIER], apiValidationErrorSchema)",
+          ", [AuthErrorCode.LAST_IDENTIFIER], undefined)",
+        ),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("validation-envelope"))
+  })
+
+  it("fails a success schema in the envelope position", () => {
+    const result = checkRouteConventions({
+      files: [fixture("validation-envelope-missing.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        withEnvelope(read)(file).replace(
+          ", [AuthErrorCode.LAST_IDENTIFIER], apiValidationErrorSchema)",
+          ", [AuthErrorCode.LAST_IDENTIFIER], RevokeSessionsResponse)",
+        ),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("validation-envelope"))
+  })
+
+  it("fails a local binding that shadows the canonical schema", () => {
+    // jsonError takes any Zod schema, so a look-alike name would pass a
+    // spelling check while shipping a different shape.
+    const result = checkRouteConventions({
+      files: [fixture("validation-envelope-missing.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        withEnvelope(read)(file).replace(
+          "export const removeIdentifierRoute = createRoute({",
+          "const apiValidationErrorSchema = RevokeSessionsResponse\nexport const removeIdentifierRoute = createRoute({",
+        ),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("validation-envelope"))
+    assert.ok(result.violations[0].detail.includes("local binding"))
+  })
+
+  it("fails the schema name when the file never imports it", () => {
+    const result = checkRouteConventions({
+      files: [fixture("validation-envelope-missing.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        withEnvelope(read)(file).replace(
+          'import { apiValidationErrorSchema } from "../contracts.js"\n',
+          "",
+        ),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("validation-envelope"))
+    assert.ok(result.violations[0].detail.includes("without importing it"))
+  })
+
+  it("fails the real reset-password route the moment its envelope argument goes", () => {
+    // The mutation the advisory gate asked for, on the tree rather than a
+    // fixture: reset-password declares [WEAK_PASSWORD] and carries the
+    // envelope; removing the third argument must fail the guard.
+    const file = "packages/auth/src/hono-routes/reset-password.route.ts"
+    const result = checkRouteConventions({
+      files: [file],
+      allowlist: [],
+      read: (target) =>
+        read(target).replace(
+          ', [AuthErrorCode.WEAK_PASSWORD], apiValidationErrorSchema)',
+          ", [AuthErrorCode.WEAK_PASSWORD])",
+        ),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("validation-envelope"))
+  })
+
+  it("fails a 422 declared with a success helper", () => {
+    // jsonOk documents a success shape for a status the validation hook
+    // answers with an error body.
+    const result = checkRouteConventions({
+      files: [fixture("validation-envelope-missing.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        read(file).replace(
+          '422: jsonError("Refused: the last sign-in method", [',
+          '422: jsonOk("Refused: the last sign-in method", [',
+        ),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("validation-envelope"))
+    assert.ok(result.violations[0].detail.includes("not declared with jsonError"))
+  })
+
+  it("fails a same-named schema imported from another module", () => {
+    const result = checkRouteConventions({
+      files: [fixture("validation-envelope-missing.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        withEnvelope(read)(file).replace(
+          'import { apiValidationErrorSchema } from "../contracts.js"',
+          'import { apiValidationErrorSchema } from "./other-schema.js"',
+        ),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("validation-envelope"))
+    assert.ok(result.violations[0].detail.includes("contracts module"))
+  })
+
+  it("fails an import path that only ends in contracts", () => {
+    // ./fake/contracts.js is not the contracts module; the basename alone is
+    // not proof of where the schema comes from.
+    const result = checkRouteConventions({
+      files: [fixture("validation-envelope-missing.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        withEnvelope(read)(file).replace(
+          'import { apiValidationErrorSchema } from "../contracts.js"',
+          'import { apiValidationErrorSchema } from "./fake/contracts.js"',
+        ),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("validation-envelope"))
+  })
+
+  it("is not satisfied by import-shaped text inside a string", () => {
+    // A string literal that spells the canonical import is not an import.
+    const result = checkRouteConventions({
+      files: [fixture("validation-envelope-missing.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        withEnvelope(read)(file)
+          .replace(
+            'import { apiValidationErrorSchema } from "../contracts.js"',
+            'import { apiValidationErrorSchema } from "./fake/contracts.js"',
+          )
+          .replace(
+            "export const removeIdentifierRoute = createRoute({",
+            'const note = \'import { apiValidationErrorSchema } from "../contracts.js"\'\nexport const removeIdentifierRoute = createRoute({',
+          ),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("validation-envelope"))
+  })
+
+  it("fails a parameter that shadows the imported schema", () => {
+    const result = checkRouteConventions({
+      files: [fixture("validation-envelope-missing.route.ts")],
+      allowlist: [],
+      read: (file) =>
+        withEnvelope(read)(file).replace(
+          "export const removeIdentifierRoute = createRoute({",
+          "export const buildRoute = (apiValidationErrorSchema: unknown) => {\n  void apiValidationErrorSchema\n}\nexport const removeIdentifierRoute = createRoute({",
+        ),
+    })
+    assert.equal(result.ok, false)
+    assert.ok(rules(result).includes("validation-envelope"))
+  })
+
+  it("passes the real 422s that carry the envelope", () => {
+    const result = checkRouteConventions({
+      files: [
+        "packages/auth/src/hono-routes/forgot-password.route.ts",
+        "packages/auth/src/hono-routes/re-auth.route.ts",
+        "packages/auth/src/hono-routes/reset-password.route.ts",
+        "packages/auth/src/hono-routes/remove-identifier.route.ts",
+      ],
+      allowlist: [],
+      read,
+    })
+    assert.deepEqual(result.violations, [])
   })
 
   it("fails when the global 500 spread appears only in a comment", () => {

@@ -29,7 +29,13 @@ exists yet. First consumer: `products/erp/web` spreads
   own config; the harness itself stays with the product (#115
   erp/web first) so there is no duplicate harness.
 - **Captures** — real app + real test DB, EN/AR × light/dark,
-  exact-head artifact, human-inspected, no pixel-diff (S5).
+  exact-head artifact, human-inspected, no pixel-diff (S5). The
+  matrix itself is shared code, not per-harness convention:
+  `captureMatrix()` in `src/capture-matrix.ts` yields the four
+  locale/theme entries with direction and capture naming
+  (`captureFileName`), unit-tested so a dropped combination fails
+  a test instead of a review. Harnesses iterate it; erp/web smoke
+  is the first consumer.
 
 Capture, never send: no tier has a real message sender. The
 `createCaptureSink` shape records what the app tried to deliver.
@@ -89,6 +95,29 @@ adds no job; it proves the rule end-to-end on real diffs before
 S4 lets it gate expensive jobs. An unreadable diff classifies as
 empty and fails safe to the full expensive tier in the report.
 
+## CI affected resolution (#84 CI cure; workflow switch is Khaled T3)
+
+`resolveCiAffectedBase` cures the silent-empty affected step:
+the workflow's hard-coded `--filter='...[origin/dev]'` resolves
+0 packages on a push to dev (HEAD *is* `origin/dev`), so the
+step passed having run nothing. The helper returns the real
+base — PR: `origin/<baseRef>`; push: the event before-sha
+(missing: `HEAD^`; zero/malformed: full suite); dispatch and
+schedule: full suite — and `assertResolvedPackages` fails loud
+when a filter resolves zero packages on a non-docs diff
+(docs-only may resolve zero). `scripts/ci-affected.mjs` is the
+thin shell (`CI_AFFECTED_*` env + changed-file list in,
+shell-quoted `mode`/`base`/`filter`/`reason` assignment lines
+out — safe to `eval`, prose `reason` included; only Markdown
+counts as docs-only, so code under `docs/` still fails loud).
+Known limit: a non-package config diff that turbo resolves to
+zero packages also fails loud by design — that is the guard
+working, and the cure is the full-suite resolution, not a
+quieter guard. Wiring it into
+`.github/workflows/ci.yml` is a one-line Khaled T3 edit; until
+it lands, the interim rule stands: a merge-commit green is not
+evidence of a test run.
+
 ## Books base: TAKE / FIX / ABANDON
 
 - **TAKE** — safe-DB guard (name segment + local host + strict
@@ -141,3 +170,39 @@ No integration rig, no e2e journey run, and the tier decision
 gates no job yet. Proof for this slice: this package's unit
 tests (rule + CLI adapter) and the advisory step's job summary
 on the PR's exact head.
+
+## Capture manifest check (#353)
+
+`validateCaptureManifest` decides whether a proof's capture manifest lists every
+cell of the matrix, once, at the head it claims. It is the API contract for
+`scripts/check-capture-manifest.mjs`; both are slice #353, owner 009, package
+contract owner 037.
+
+- **Shape:** `{ head: string, entries: Array<{ file, sha256, bytes, head }> }`.
+  `file` is a filename only, matching the matrix convention
+  `<id>--<state>--<locale>--<theme>.png`.
+- **Inputs:** the manifest, the required filenames, and the expected head. The
+  caller supplies the required filenames from a trusted source; the CLI reads
+  them from the pinned `scripts/fixtures/capture-manifest/matrix.json`, which a
+  test in `@avuny/mobile-ui` holds to `captureMatrix`.
+- **Failure vocabulary:** `missing-cell`, `unexpected-file`, `duplicate-file`,
+  `wrong-head`, `wrong-manifest-head`, `empty-file`, `implausible-size`,
+  `malformed-entry`, `empty-required-list`, `duplicate-required-cell`. The last
+  two check the required list itself: an empty list proves nothing, and a
+  repeated name would otherwise collapse in the set comparison while the count
+  kept the array length, so a complete set could be reported over fewer distinct
+  cells than it claims.
+- **Which matrix:** the CLI covers exactly one matrix, the mobile-ui board
+  matrix (`captureMatrix` in `packages/mobile-ui/src/board/capture-matrix.ts`),
+  368 cells named `<id>--<state>--<locale>--<theme>.png`. That is not the
+  four-case EN/AR x light/dark matrix documented above: `captureMatrix()` in
+  this package yields four locale/theme entries for harness captures, and the
+  board matrix is a different, larger list. Another capture matrix needs its own
+  pinned list and its own CLI; passing one here fails as a wall of missing and
+  unexpected cells, which is correct but reads as a validator bug if the two are
+  confused.
+- **Self-reported only:** this reads no files. It cannot establish that a
+  capture exists, that its bytes hash to the declared sha256, that it was taken
+  at the declared head, or that the image shows what its name says. Those stay
+  human inspection and tooling elsewhere, and no result from this package may be
+  cited as proof of them.

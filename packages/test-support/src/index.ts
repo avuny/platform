@@ -22,6 +22,16 @@ export {
 } from "./ci-tier.js"
 export { formatCiTierSummary, parseCiTierEnv } from "./ci-tier-cli.js"
 export {
+  assertResolvedPackages,
+  resolveCiAffectedBase,
+  type CiAffectedInput,
+  type CiAffectedResolution,
+} from "./ci-affected.js"
+export {
+  formatCiAffectedResolution,
+  parseCiAffectedEnv,
+} from "./ci-affected-cli.js"
+export {
   checkTestTierPaths,
   classifyTestFile,
   TEST_TIER_ALLOWLIST,
@@ -35,3 +45,21 @@ export {
   playwrightDefaults,
   type PlaywrightDefaults,
 } from "./playwright-defaults.js"
+export {
+  validateCaptureManifest,
+  type CaptureManifest,
+  type CaptureManifestEntry,
+  type CaptureManifestFailure,
+  type CaptureManifestResult,
+} from "./capture-manifest.js"
+export {
+  CAPTURE_LOCALES,
+  CAPTURE_THEMES,
+  captureDirection,
+  captureFileName,
+  captureMatrix,
+  type CaptureDirection,
+  type CaptureLocale,
+  type CaptureMatrixEntry,
+  type CaptureTheme,
+} from "./capture-matrix.js"

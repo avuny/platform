@@ -11,10 +11,9 @@ import { createErpApiApp } from "./app.js";
 // leg waits on Khaled decision 1 (schema/store gate). The memory
 // stores share the rows production shares in one database — OTP
 // challenges into sign-up, sign-up identities/sessions/identifiers/
-// passwords into auth — so `/auth/me` on a just-signed-up session and
-// sign-in after sign-up ARE proven here in-memory. Refresh after
-// sign-up is still not proven: the sign-up memory store drops the
-// refresh-token row.
+// passwords/refresh-tokens into auth — so `/auth/me` on a
+// just-signed-up session, sign-in after sign-up and refresh after
+// sign-up ARE proven here in-memory.
 function setup() {
   const clock = { at: new Date("2026-12-24T12:00:00Z") };
   const now = () => clock.at;
@@ -31,6 +30,7 @@ function setup() {
         sessions: signUpMem.sessions,
         identifiers: signUpMem.identifiers,
         passwords: signUpMem.passwords,
+        refreshTokens: signUpMem.refreshTokens,
       }).store,
       keys: {
         identifierHmacKey: "test-hmac", keyVersion: 1,
@@ -243,13 +243,93 @@ describe("erp/api OTP + sign-up mount (in-memory proof)", () => {
     });
   });
 
-  it("mounted app serves exactly the eleven auth paths in OpenAPI", async () => {
+  it("web refresh after sign-up: cookie rotates, body stays token-free, /auth/me same session", async () => {
+    const s = setup();
+    const identifier = "refresh-web@example.com";
+    const verificationToken = await proofFor(s, identifier);
+    const created = await s.app.request("/auth/sign-up", json(
+      { verificationToken, identifier, password: "correct-horse-9" },
+      { origin: "https://erp.example" },
+    ));
+    expect(created.status).toBe(201);
+    const createdBody = await created.json() as {
+      identityId: string; sessionId: string;
+    };
+    const cookiePair = (created.headers.get("set-cookie") ?? "").split(";")[0];
+    expect(cookiePair).toMatch(/^refresh_token=.+/);
+
+    // The refresh #83's signed-in landing will execute: cookie in,
+    // cookie out (plan 4.6), CSRF header required on the cookie path.
+    const refreshed = await s.app.request("/auth/refresh", json({}, {
+      origin: "https://erp.example",
+      cookie: cookiePair,
+      "x-requested-with": "XMLHttpRequest",
+    }));
+    expect(refreshed.status).toBe(200);
+    const rotatedPair = (refreshed.headers.get("set-cookie") ?? "").split(";")[0];
+    expect(rotatedPair).toMatch(/^refresh_token=.+/);
+    expect(rotatedPair).not.toBe(cookiePair);
+    const body = await refreshed.json() as {
+      identityId: string; sessionId: string; accessToken: string;
+      refreshToken?: string;
+    };
+    expect(body.refreshToken).toBeUndefined();
+    expect(body.identityId).toBe(createdBody.identityId);
+    expect(body.sessionId).toBe(createdBody.sessionId);
+
+    const me = await s.app.request("/auth/me", {
+      headers: { authorization: `Bearer ${body.accessToken}` },
+    });
+    expect(me.status).toBe(200);
+    expect(await me.json()).toEqual({
+      identityId: createdBody.identityId,
+      sessionId: createdBody.sessionId,
+    });
+  });
+
+  it("mobile refresh after sign-up: body token rotates, no cookie", async () => {
+    const s = setup();
+    const identifier = "refresh-mobile@example.com";
+    const verificationToken = await proofFor(s, identifier);
+    const created = await s.app.request("/auth/sign-up", json(
+      { verificationToken, identifier, password: "correct-horse-9" },
+      { "x-client-platform": "mobile" },
+    ));
+    expect(created.status).toBe(201);
+    const createdBody = await created.json() as {
+      identityId: string; sessionId: string; refreshToken: string;
+    };
+
+    const refreshed = await s.app.request("/auth/refresh", json(
+      { refreshToken: createdBody.refreshToken },
+      { "x-client-platform": "mobile" },
+    ));
+    expect(refreshed.status).toBe(200);
+    expect(refreshed.headers.get("set-cookie")).toBeNull();
+    const body = await refreshed.json() as {
+      identityId: string; sessionId: string; refreshToken: string;
+    };
+    expect(body.identityId).toBe(createdBody.identityId);
+    expect(body.sessionId).toBe(createdBody.sessionId);
+    expect(body.refreshToken).toEqual(expect.any(String));
+    expect(body.refreshToken).not.toBe(createdBody.refreshToken);
+  });
+
+  it("mounted app serves exactly the fifteen auth paths in OpenAPI", async () => {
     const { app } = setup();
     const doc = await app.request("/openapi.json");
     expect(doc.status).toBe(200);
     const body = await doc.json() as { paths: Record<string, unknown> };
     expect(Object.keys(body.paths).sort()).toEqual([
-      "/auth/me", "/auth/password", "/auth/refresh", "/auth/send-otp",
+      // The two S3 account routes (#12) are mounted by the same condition as
+      // the OTP mount: both need the proof keys the reset verifies with.
+      "/auth/identifiers/{identifierId}",
+      "/auth/me", "/auth/password", "/auth/password/forgot", "/auth/password/reset",
+      "/auth/re-auth", "/auth/refresh",
+      // #383: the two issuance routes above, mounted with the account routes
+      // because without them the reset and removal endpoints cannot be reached
+      // by a client at all.
+      "/auth/send-otp",
       "/auth/sessions", "/auth/sessions/sign-out-all", "/auth/sessions/{sessionId}",
       "/auth/sign-in", "/auth/sign-out", "/auth/sign-up", "/auth/verify-otp",
     ]);

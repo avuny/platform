@@ -459,15 +459,24 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
     // a failed audit cannot leave a removal with no evidence, and an
     // unverified identifier can still be removed when it is the last one
     // - it is not a sign-in method, so the rule does not reach it.
-    async removeIdentifierGuarded({ identityId, identifierId, event }) {
-      return db.transaction(async (tx) => {
+    async removeIdentifierGuarded({ identityId, identifierId, event, proof, now }) {
+      try {
+        return await db.transaction(async (tx) => {
         await tx.execute(sql`
           select pg_advisory_xact_lock(hashtextextended(${"identifier:" + identityId}, 0))`);
         const target = await tx.execute(sql`
-          select verified_at from auth_identity_identifiers
+          select verified_at, is_primary from auth_identity_identifiers
           where id = ${identifierId} and identity_id = ${identityId} limit 1`);
         const row = target.rows[0] as Row | undefined;
         if (!row) return "missing";
+        // Conservative default for review finding 4 (main, 09:08 EET 30 Dec):
+        // removing the primary leaves the identity with no primary, and there
+        // is no promote rule to give it one, so the removal is refused with the
+        // same answer the last-method rule gives. Refusing is the reversible
+        // direction: a promote flow can loosen this later, while a primary-less
+        // identity cannot be undone from the UI. Decided before the proof is
+        // spent, so the refusal leaves the proof usable.
+        if (row.is_primary) return "last";
         if (row.verified_at !== null) {
           const live = await tx.execute(sql`
             select count(*)::int as live from auth_identity_identifiers
@@ -476,14 +485,34 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
           const liveCount = Number((live.rows[0] as Row).live ?? 0);
           if (liveCount <= 1) return "last";
         }
+        // Plan 4.4: spend the re-auth proof here, after every refusal that
+        // must leave it usable and before the write. One statement, so two
+        // concurrent removals holding the same proof cannot both consume it.
+        const consumed = await tx.execute(sql`
+          update auth_otp_challenges set consumed_at = ${now.toISOString()}
+          where id = ${proof.challengeId}
+            and verified_at is not null and consumed_at is null
+            and purpose = ${proof.purpose}
+            and identifier_hmac = ${proof.identifierHmac}
+          returning id`);
+        if (consumed.rows.length === 0) throw new Refused("proof_invalid");
         const deleted = await tx.execute(sql`
           delete from auth_identity_identifiers
           where id = ${identifierId} and identity_id = ${identityId}
           returning id`);
-        if (deleted.rows.length === 0) return "missing";
+        if (deleted.rows.length === 0) throw new Refused("missing");
         await writeAudit(tx as never, event);
         return "removed";
-      });
+        });
+      } catch (error) {
+        if (
+          error instanceof Refused &&
+          (error.outcome === "missing" || error.outcome === "proof_invalid")
+        ) {
+          return error.outcome;
+        }
+        throw error;
+      }
     },
 
     // S3 criterion 1: the password write and the revocation of every
@@ -542,6 +571,74 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
         });
         return { revoked: revoked.rows.length };
       });
+    },
+
+    // S3 criterion 1, the reset half. The version bump is the first write,
+    // so two resets, or a reset racing a change, cannot both proceed: the
+    // loser matches no row and returns "version_conflict" having written
+    // nothing. Every session of the identity is revoked, including the
+    // caller's, because a reset is what an owner does when the password is
+    // gone and a surviving session would be exactly what an attacker with
+    // the old password keeps.
+    async resetPasswordRevokingAll({
+      identityId, expectedSecurityVersion, hash, now, event, proof,
+    }) {
+      try {
+        return await db.transaction(async (tx) => {
+        // Plan 4.4: the proof is spent in this transaction, but only after
+        // the version conflict is decided - a conflict must leave the proof
+        // usable, and returning from this callback would COMMIT a consume
+        // taken before it. The row is locked so the check and the bump below
+        // cannot interleave with a concurrent change.
+        const current = await tx.execute(sql`
+          select status, security_version from auth_identities
+          where id = ${identityId} for update`);
+        const held = current.rows[0] as Row | undefined;
+        if (
+          !held || held.status !== "active" ||
+          Number(held.security_version) !== expectedSecurityVersion
+        ) {
+          throw new Refused("version_conflict");
+        }
+        const consumed = await tx.execute(sql`
+          update auth_otp_challenges set consumed_at = ${now.toISOString()}
+          where id = ${proof.challengeId}
+            and verified_at is not null and consumed_at is null
+            and purpose = ${proof.purpose}
+            and identifier_hmac = ${proof.identifierHmac}
+          returning id`);
+        if (consumed.rows.length === 0) throw new Refused("proof_invalid");
+        const bumped = await tx.execute(sql`
+          update auth_identities set security_version = security_version + 1
+          where id = ${identityId} and security_version = ${expectedSecurityVersion}
+            and status = 'active'
+          returning security_version`);
+        if (bumped.rows.length === 0) throw new Refused("version_conflict");
+        await tx.execute(sql`
+          insert into auth_password_credentials (identity_id, hash, updated_at)
+          values (${identityId}, ${hash}, ${now.toISOString()})
+          on conflict (identity_id) do update
+            set hash = excluded.hash, updated_at = excluded.updated_at`);
+        const revoked = await tx.execute(sql`
+          update auth_sessions set revoked_at = ${now.toISOString()},
+            revoke_reason = 'password_reset'
+          where identity_id = ${identityId} and revoked_at is null
+          returning id`);
+        await writeAudit(tx as never, {
+          ...event,
+          metadata: { ...(event.metadata ?? {}), revokedSessions: revoked.rows.length },
+        });
+        return { revoked: revoked.rows.length };
+        });
+      } catch (error) {
+        if (
+          error instanceof Refused &&
+          (error.outcome === "version_conflict" || error.outcome === "proof_invalid")
+        ) {
+          return error.outcome;
+        }
+        throw error;
+      }
     },
 
     // The version moves with the status, which is the invariant the twin
@@ -795,4 +892,16 @@ export function createDrizzleSignUpStore(db: Db): SignUpStore {
 }
 
 class DuplicateIdentifier extends Error {}
+
+/**
+ * A refusal raised inside a store transaction so that the transaction ROLLS
+ * BACK. Drizzle commits whatever the callback returned, so a refusal taken
+ * after a write - or after a proof consume - has to throw to leave the
+ * database untouched, and the caller maps the sentinel to its outcome.
+ */
+class Refused extends Error {
+  constructor(readonly outcome: "version_conflict" | "proof_invalid" | "missing") {
+    super(outcome);
+  }
+}
 

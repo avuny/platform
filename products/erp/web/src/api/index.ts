@@ -30,15 +30,40 @@ import type {
   ChangePassword422,
   ChangePassword429,
   ChangePasswordBody,
+  ForgotPassword202,
+  ForgotPassword403,
+  ForgotPassword422,
+  ForgotPassword429,
+  ForgotPassword500,
+  ForgotPasswordBody,
   GetMe200,
   GetMe401,
   ListSessions200,
   ListSessions401,
+  ReAuth202,
+  ReAuth401,
+  ReAuth403,
+  ReAuth422,
+  ReAuth429,
+  ReAuth500,
+  ReAuthBody,
   RefreshToken200,
   RefreshToken401,
   RefreshToken403,
   RefreshToken422,
   RefreshTokenBody,
+  RemoveIdentifier200,
+  RemoveIdentifier400,
+  RemoveIdentifier401,
+  RemoveIdentifier403,
+  RemoveIdentifier422,
+  RemoveIdentifier500,
+  ResetPassword200,
+  ResetPassword400,
+  ResetPassword403,
+  ResetPassword422,
+  ResetPassword500,
+  ResetPasswordBody,
   RevokeSession401,
   RevokeSession403,
   SendOtp202,
@@ -108,6 +133,117 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   }
   return result;
 };
+
+export type removeIdentifierResponse200 = {
+  data: RemoveIdentifier200
+  status: 200
+}
+
+export type removeIdentifierResponse400 = {
+  data: RemoveIdentifier400
+  status: 400
+}
+
+export type removeIdentifierResponse401 = {
+  data: RemoveIdentifier401
+  status: 401
+}
+
+export type removeIdentifierResponse403 = {
+  data: RemoveIdentifier403
+  status: 403
+}
+
+export type removeIdentifierResponse422 = {
+  data: RemoveIdentifier422
+  status: 422
+}
+
+export type removeIdentifierResponse500 = {
+  data: RemoveIdentifier500
+  status: 500
+}
+
+export type removeIdentifierResponseSuccess = (removeIdentifierResponse200) & {
+  headers: Headers;
+};
+export type removeIdentifierResponseError = (removeIdentifierResponse400 | removeIdentifierResponse401 | removeIdentifierResponse403 | removeIdentifierResponse422 | removeIdentifierResponse500) & {
+  headers: Headers;
+};
+
+export type removeIdentifierResponse = (removeIdentifierResponseSuccess | removeIdentifierResponseError)
+
+export const getRemoveIdentifierUrl = (identifierId: string,) => {
+
+
+
+
+  return `/auth/identifiers/${identifierId}`
+}
+
+/**
+ * @summary Remove a sign-in method, behind a fresh re-authentication proof
+ */
+export const removeIdentifier = async (identifierId: string, options?: Parameters<typeof customInstance>[1]): Promise<removeIdentifierResponse> => {
+
+  return customInstance<removeIdentifierResponse>(getRemoveIdentifierUrl(identifierId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getRemoveIdentifierMutationKey = () => ['removeIdentifier'] as const;
+
+export const getRemoveIdentifierMutationOptions = <TError = RemoveIdentifier400 | RemoveIdentifier401 | RemoveIdentifier403 | RemoveIdentifier422 | RemoveIdentifier500,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof removeIdentifier>>, TError,RemoveIdentifierMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof removeIdentifier>>, TError,RemoveIdentifierMutationVariables, TContext> => {
+
+const mutationKey = getRemoveIdentifierMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof removeIdentifier>>, RemoveIdentifierMutationVariables> = (props) => {
+          const {identifierId} = props ?? {};
+
+          return  removeIdentifier(identifierId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RemoveIdentifierMutationResult = NonNullable<Awaited<ReturnType<typeof removeIdentifier>>>
+
+    export type RemoveIdentifierMutationError = RemoveIdentifier400 | RemoveIdentifier401 | RemoveIdentifier403 | RemoveIdentifier422 | RemoveIdentifier500
+    export type RemoveIdentifierMutationVariables = {identifierId: string}
+
+    /** @summary Remove a sign-in method, behind a fresh re-authentication proof */
+export const useRemoveIdentifier = <TError = RemoveIdentifier400 | RemoveIdentifier401 | RemoveIdentifier403 | RemoveIdentifier422 | RemoveIdentifier500,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof removeIdentifier>>, TError,RemoveIdentifierMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof removeIdentifier>>,
+        TError,
+        RemoveIdentifierMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRemoveIdentifierMutationOptions(options), queryClient);
+    }
 
 export type getMeResponse200 = {
   data: GetMe200
@@ -334,6 +470,329 @@ export const useChangePassword = <TError = ChangePassword401 | ChangePassword403
         TContext
       > => {
       return useMutation(getChangePasswordMutationOptions(options), queryClient);
+    }
+
+export type forgotPasswordResponse202 = {
+  data: ForgotPassword202
+  status: 202
+}
+
+export type forgotPasswordResponse403 = {
+  data: ForgotPassword403
+  status: 403
+}
+
+export type forgotPasswordResponse422 = {
+  data: ForgotPassword422
+  status: 422
+}
+
+export type forgotPasswordResponse429 = {
+  data: ForgotPassword429
+  status: 429
+}
+
+export type forgotPasswordResponse500 = {
+  data: ForgotPassword500
+  status: 500
+}
+
+export type forgotPasswordResponseSuccess = (forgotPasswordResponse202) & {
+  headers: Headers;
+};
+export type forgotPasswordResponseError = (forgotPasswordResponse403 | forgotPasswordResponse422 | forgotPasswordResponse429 | forgotPasswordResponse500) & {
+  headers: Headers;
+};
+
+export type forgotPasswordResponse = (forgotPasswordResponseSuccess | forgotPasswordResponseError)
+
+export const getForgotPasswordUrl = () => {
+
+
+
+
+  return `/auth/password/forgot`
+}
+
+/**
+ * @summary Send a forgotten-password code for an identifier
+ */
+export const forgotPassword = async (forgotPasswordBody?: ForgotPasswordBody, options?: Parameters<typeof customInstance>[1]): Promise<forgotPasswordResponse> => {
+
+  return customInstance<forgotPasswordResponse>(getForgotPasswordUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(forgotPasswordBody)
+  }
+);}
+
+
+
+
+
+export const getForgotPasswordMutationKey = () => ['forgotPassword'] as const;
+
+export const getForgotPasswordMutationOptions = <TError = ForgotPassword403 | ForgotPassword422 | ForgotPassword429 | ForgotPassword500,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof forgotPassword>>, TError,ForgotPasswordMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof forgotPassword>>, TError,ForgotPasswordMutationVariables, TContext> => {
+
+const mutationKey = getForgotPasswordMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof forgotPassword>>, ForgotPasswordMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  forgotPassword(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ForgotPasswordMutationResult = NonNullable<Awaited<ReturnType<typeof forgotPassword>>>
+    export type ForgotPasswordMutationBody = ForgotPasswordBody | undefined
+    export type ForgotPasswordMutationError = ForgotPassword403 | ForgotPassword422 | ForgotPassword429 | ForgotPassword500
+    export type ForgotPasswordMutationVariables = {data?: ForgotPasswordBody}
+
+    /** @summary Send a forgotten-password code for an identifier */
+export const useForgotPassword = <TError = ForgotPassword403 | ForgotPassword422 | ForgotPassword429 | ForgotPassword500,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof forgotPassword>>, TError,ForgotPasswordMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof forgotPassword>>,
+        TError,
+        ForgotPasswordMutationVariables,
+        TContext
+      > => {
+      return useMutation(getForgotPasswordMutationOptions(options), queryClient);
+    }
+
+export type resetPasswordResponse200 = {
+  data: ResetPassword200
+  status: 200
+}
+
+export type resetPasswordResponse400 = {
+  data: ResetPassword400
+  status: 400
+}
+
+export type resetPasswordResponse403 = {
+  data: ResetPassword403
+  status: 403
+}
+
+export type resetPasswordResponse422 = {
+  data: ResetPassword422
+  status: 422
+}
+
+export type resetPasswordResponse500 = {
+  data: ResetPassword500
+  status: 500
+}
+
+export type resetPasswordResponseSuccess = (resetPasswordResponse200) & {
+  headers: Headers;
+};
+export type resetPasswordResponseError = (resetPasswordResponse400 | resetPasswordResponse403 | resetPasswordResponse422 | resetPasswordResponse500) & {
+  headers: Headers;
+};
+
+export type resetPasswordResponse = (resetPasswordResponseSuccess | resetPasswordResponseError)
+
+export const getResetPasswordUrl = () => {
+
+
+
+
+  return `/auth/password/reset`
+}
+
+/**
+ * @summary Redeem a forgotten-password proof, set a new password and end every session
+ */
+export const resetPassword = async (resetPasswordBody?: ResetPasswordBody, options?: Parameters<typeof customInstance>[1]): Promise<resetPasswordResponse> => {
+
+  return customInstance<resetPasswordResponse>(getResetPasswordUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(resetPasswordBody)
+  }
+);}
+
+
+
+
+
+export const getResetPasswordMutationKey = () => ['resetPassword'] as const;
+
+export const getResetPasswordMutationOptions = <TError = ResetPassword400 | ResetPassword403 | ResetPassword422 | ResetPassword500,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resetPassword>>, TError,ResetPasswordMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof resetPassword>>, TError,ResetPasswordMutationVariables, TContext> => {
+
+const mutationKey = getResetPasswordMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof resetPassword>>, ResetPasswordMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  resetPassword(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ResetPasswordMutationResult = NonNullable<Awaited<ReturnType<typeof resetPassword>>>
+    export type ResetPasswordMutationBody = ResetPasswordBody | undefined
+    export type ResetPasswordMutationError = ResetPassword400 | ResetPassword403 | ResetPassword422 | ResetPassword500
+    export type ResetPasswordMutationVariables = {data?: ResetPasswordBody}
+
+    /** @summary Redeem a forgotten-password proof, set a new password and end every session */
+export const useResetPassword = <TError = ResetPassword400 | ResetPassword403 | ResetPassword422 | ResetPassword500,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resetPassword>>, TError,ResetPasswordMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof resetPassword>>,
+        TError,
+        ResetPasswordMutationVariables,
+        TContext
+      > => {
+      return useMutation(getResetPasswordMutationOptions(options), queryClient);
+    }
+
+export type reAuthResponse202 = {
+  data: ReAuth202
+  status: 202
+}
+
+export type reAuthResponse401 = {
+  data: ReAuth401
+  status: 401
+}
+
+export type reAuthResponse403 = {
+  data: ReAuth403
+  status: 403
+}
+
+export type reAuthResponse422 = {
+  data: ReAuth422
+  status: 422
+}
+
+export type reAuthResponse429 = {
+  data: ReAuth429
+  status: 429
+}
+
+export type reAuthResponse500 = {
+  data: ReAuth500
+  status: 500
+}
+
+export type reAuthResponseSuccess = (reAuthResponse202) & {
+  headers: Headers;
+};
+export type reAuthResponseError = (reAuthResponse401 | reAuthResponse403 | reAuthResponse422 | reAuthResponse429 | reAuthResponse500) & {
+  headers: Headers;
+};
+
+export type reAuthResponse = (reAuthResponseSuccess | reAuthResponseError)
+
+export const getReAuthUrl = () => {
+
+
+
+
+  return `/auth/re-auth`
+}
+
+/**
+ * @summary Send a re-authentication code for the caller's own identifier
+ */
+export const reAuth = async (reAuthBody?: ReAuthBody, options?: Parameters<typeof customInstance>[1]): Promise<reAuthResponse> => {
+
+  return customInstance<reAuthResponse>(getReAuthUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(reAuthBody)
+  }
+);}
+
+
+
+
+
+export const getReAuthMutationKey = () => ['reAuth'] as const;
+
+export const getReAuthMutationOptions = <TError = ReAuth401 | ReAuth403 | ReAuth422 | ReAuth429 | ReAuth500,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reAuth>>, TError,ReAuthMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof reAuth>>, TError,ReAuthMutationVariables, TContext> => {
+
+const mutationKey = getReAuthMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof reAuth>>, ReAuthMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  reAuth(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReAuthMutationResult = NonNullable<Awaited<ReturnType<typeof reAuth>>>
+    export type ReAuthMutationBody = ReAuthBody | undefined
+    export type ReAuthMutationError = ReAuth401 | ReAuth403 | ReAuth422 | ReAuth429 | ReAuth500
+    export type ReAuthMutationVariables = {data?: ReAuthBody}
+
+    /** @summary Send a re-authentication code for the caller's own identifier */
+export const useReAuth = <TError = ReAuth401 | ReAuth403 | ReAuth422 | ReAuth429 | ReAuth500,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reAuth>>, TError,ReAuthMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof reAuth>>,
+        TError,
+        ReAuthMutationVariables,
+        TContext
+      > => {
+      return useMutation(getReAuthMutationOptions(options), queryClient);
     }
 
 export type refreshTokenResponse200 = {

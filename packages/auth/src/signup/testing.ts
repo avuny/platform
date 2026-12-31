@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { OtpChallengeRecord } from "../otp/ports.js";
 import {
   AuthAuditEvent, type AuditEventInput, type Identity,
-  type IdentifierRecord, type SessionRecord,
+  type IdentifierRecord, type RefreshTokenRecord, type SessionRecord,
 } from "../types.js";
 import type { RedeemSignUpInput, SignUpStore } from "./ports.js";
 
@@ -33,11 +33,20 @@ export function createMemorySignUpStore(deps: {
    */
   identifiers?: IdentifierRecord[];
   passwords?: Map<string, string>;
+  /**
+   * Shared refresh-token rows, same one-database argument: the
+   * drizzle redeem inserts the session's first refresh token in the
+   * sign-up transaction, so passing the same map to
+   * createMemoryAuthStore is what makes refresh after sign-up
+   * provable in tests (issue #83).
+   */
+  refreshTokens?: Map<string, RefreshTokenRecord>;
 }) {
   const identities = deps.identities ?? new Map<string, Identity>();
   const identifiers = deps.identifiers ?? [];
   const passwords = deps.passwords ?? new Map<string, string>();
   const sessions = deps.sessions ?? new Map<string, SessionRecord>();
+  const refreshTokens = deps.refreshTokens ?? new Map<string, RefreshTokenRecord>();
   const audit: AuditEventInput[] = [];
   const { challenges } = deps;
 
@@ -80,6 +89,27 @@ export function createMemorySignUpStore(deps: {
         return { kind: "duplicate" };
       }
 
+      // The refresh-token hash is unique in Postgres
+      // (`auth_refresh_tokens_token_hash_uidx`), and a conflict there
+      // is not the duplicate-identifier case: the drizzle redeem only
+      // catches DuplicateIdentifier, so the insert error propagates
+      // and the whole transaction rolls back, proof consume included.
+      // Mirror that: throw, no account writes, proof unconsumed.
+      // Checked after the identifier duplicate above because Postgres
+      // reaches the identifier insert first and would report the
+      // duplicate instead.
+      if (
+        [...refreshTokens.values()].some(
+          (t) => t.tokenHash === account.refreshTokenHash,
+        )
+      ) {
+        row.consumedAt = null;
+        throw new Error(
+          'duplicate key value violates unique constraint ' +
+            '"auth_refresh_tokens_token_hash_uidx"',
+        );
+      }
+
       const identity: Identity = {
         id: randomUUID(), status: "active", securityVersion: 1,
         lastSignInAt: now, lastActiveAt: now, deletedAt: null,
@@ -99,6 +129,15 @@ export function createMemorySignUpStore(deps: {
       });
       passwords.set(identity.id, account.passwordHash);
       sessions.set(session.id, session);
+      // The session's first refresh token, as the drizzle redeem
+      // inserts it in the same transaction: dropping this row made
+      // refresh after sign-up unprovable in every memory suite.
+      const refreshToken: RefreshTokenRecord = {
+        id: randomUUID(), sessionId: session.id, parentId: null,
+        tokenHash: account.refreshTokenHash, usedAt: null, retiredAt: null,
+        createdAt: now,
+      };
+      refreshTokens.set(refreshToken.id, refreshToken);
       audit.push({
         eventType: AuthAuditEvent.SIGN_UP, outcome: "success",
         subjectIdentityId: identity.id, sessionId: session.id,
@@ -117,6 +156,7 @@ export function createMemorySignUpStore(deps: {
     sessions,
     identifiers,
     passwords,
+    refreshTokens,
     passwordHashOf: (identityId: string) => passwords.get(identityId) ?? null,
     identifierOwner: (normalised: string) =>
       identifiers.find((i) => i.valueNormalised === normalised)?.identityId ?? null,
