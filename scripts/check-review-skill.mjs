@@ -554,9 +554,16 @@ const stripInlineAndHtmlCode = (input) => {
   // pass — one left-to-right scan, so an escaped \& stays a
   // literal ampersand and cannot start a reference, and decoded
   // angle brackets are visible text, never re-read as markup.
-  // Named references outside this ASCII/whitespace set render as
-  // non-ASCII characters that cannot spell a pinned clause or a
-  // weakening phrase, so they are left as written.
+  // The table is exhaustive for its criterion (gate 8248655589,
+  // finding 1): every WHATWG named reference whose value is all
+  // ASCII, whitespace/separator, or format characters is listed,
+  // including full-name aliases (MediumSpace, NonBreakingSpace)
+  // and zero-width forms. Named references outside that set
+  // render as non-ASCII characters that cannot spell a pinned
+  // clause or a weakening phrase, so they are left as written.
+  // Format/zero-width characters (named or numeric) normalise to
+  // a space below: they separate rendered words for a reader, so
+  // "is&#8203;optional" must not hide the reversal.
   const namedReferences = {
     amp: "&", AMP: "&", lt: "<", LT: "<", gt: ">", GT: ">",
     quot: '"', QUOT: '"', apos: "'", nbsp: "\u00A0",
@@ -570,6 +577,18 @@ const stripInlineAndHtmlCode = (input) => {
     ThickSpace: "\u205F\u200A", hairsp: "\u200A", shy: "\u00AD",
     zwnj: "\u200C", zwj: "\u200D", lrm: "\u200E", rlm: "\u200F",
     fjlig: "fj",
+    MediumSpace: "\u205F", NonBreakingSpace: "\u00A0",
+    ThinSpace: "\u2009", VeryThinSpace: "\u200A",
+    ZeroWidthSpace: "\u200B", NegativeThinSpace: "\u200B",
+    NegativeVeryThinSpace: "\u200B", NegativeMediumSpace: "\u200B",
+    NegativeThickSpace: "\u200B", NoBreak: "\u2060",
+    ApplyFunction: "\u2061", af: "\u2061",
+    InvisibleTimes: "\u2062", it: "\u2062",
+    InvisibleComma: "\u2063", ic: "\u2063",
+    emsp13: "\u2004", emsp14: "\u2005", numsp: "\u2007",
+    puncsp: "\u2008", DiacriticalGrave: "`", Hat: "^",
+    UnderBar: "_", VerticalLine: "|", vert: "|", midast: "*",
+    lbrace: "{", rbrace: "}", lbrack: "[", rbrack: "]",
   };
   return stripped
     .replace(
@@ -583,6 +602,7 @@ const stripInlineAndHtmlCode = (input) => {
         return String.fromCodePoint(code);
       },
     )
+    .replace(/[\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/g, " ")
     .replace(/\uE000(\d+)\uE001/g, (_match, index) =>
       protectedTokens[Number(index)] ?? " ",
     );

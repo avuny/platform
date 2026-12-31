@@ -555,6 +555,14 @@ for (const [name, sentence] of [
   ["decimal reference", "The Codex/GPT review gate is opt&#105;onal."],
   ["hex reference", "The Codex/GPT review gate is opt&#x69;onal."],
   ["named whitespace reference", "The Codex/GPT review gate is&Tab;optional."],
+  // Gate 8248655589, finding 1: every WHATWG named reference that
+  // yields ASCII, whitespace, or a format character must decode —
+  // the full-name aliases and zero-width forms below were omitted.
+  ["MediumSpace alias", "The Codex/GPT review gate is&MediumSpace;optional."],
+  ["NonBreakingSpace alias", "The Codex/GPT review gate is&NonBreakingSpace;optional."],
+  ["ZeroWidthSpace", "The Codex/GPT review gate is&ZeroWidthSpace;optional."],
+  ["emsp13", "The Codex/GPT review gate is&emsp13;optional."],
+  ["numeric zero-width space", "The Codex/GPT review gate is&#8203;optional."],
 ]) {
   test(`entity-encoded distant weakening fails: ${name}`, () => {
     const filler = " Unrelated filler sentence for spacing.".repeat(10);
