@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest"
-import { applyBoardGlobals } from "./board-globals"
+import { cleanup, render } from "@testing-library/react"
+import { afterEach, describe, expect, it } from "vitest"
+import { applyBoardGlobals, BoardGlobals } from "./board-globals"
 
 // Guard for issue #398: portal overlays (Dialog, Sheet, AlertDialog)
 // render into document.body, outside any decorator wrapper. Dark must
@@ -30,5 +31,40 @@ describe("applyBoardGlobals", () => {
     expect(doc.documentElement.classList.contains("dark")).toBe(false)
     expect(doc.documentElement.lang).toBe("en")
     expect(doc.documentElement.dir).toBe("ltr")
+  })
+})
+
+// Wiring pin (advisory P2 on PR #400): the helper tests above stay
+// green if the decorator's effect is dropped or its dependencies
+// narrowed, and captures cannot fail later. Rendering the wrapper
+// the decorator actually uses pins mount + theme/locale switching.
+describe("BoardGlobals wiring", () => {
+  afterEach(() => {
+    cleanup()
+    document.documentElement.classList.remove("dark")
+    document.documentElement.lang = ""
+    document.documentElement.dir = ""
+  })
+
+  it("applies dark/ar/rtl at the root on mount and clears it for light/en", () => {
+    const { rerender } = render(
+      <BoardGlobals dark locale="ar">
+        <div>story</div>
+      </BoardGlobals>,
+    )
+
+    expect(document.documentElement.classList.contains("dark")).toBe(true)
+    expect(document.documentElement.lang).toBe("ar")
+    expect(document.documentElement.dir).toBe("rtl")
+
+    rerender(
+      <BoardGlobals dark={false} locale="en">
+        <div>story</div>
+      </BoardGlobals>,
+    )
+
+    expect(document.documentElement.classList.contains("dark")).toBe(false)
+    expect(document.documentElement.lang).toBe("en")
+    expect(document.documentElement.dir).toBe("ltr")
   })
 })

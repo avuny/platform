@@ -15,7 +15,7 @@ Arabic; light cells unchanged (white surface). Sheet dark cells
 show a dark surface in both locales. Named observation, not fixed
 here: in the Arabic Sheet capture the close glyph overlaps the
 title's first letters — pre-existing sheet header layout, out of
-#398 scope.
+#398 scope; tracked as issue #419.
 
 Computed-style probe at capture time: dark Dialog/Sheet background
 `oklch(0.225 0.019 276)`, text `oklch(0.968 0.006 276)`, root
