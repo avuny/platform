@@ -67,6 +67,13 @@
 // spelling), list/collect-only runner forms, and a package manager
 // `run` with no script name (`npm run` only lists scripts), kin
 // included. `node --test <existing test file>` stays real.
+// Seventh gate round on #380 (8262334905) closed two residuals of
+// the sixth: package-manager global options before the subcommand
+// (`npm --silent run`, `pnpm --filter <pkg> run`) no longer hide a
+// bare `run`, and a Node test target must contain something that
+// can run — an empty, whitespace-only, comment-only or
+// declaration-only file (or a directory/glob matching only such
+// files) executes zero tests and proves nothing.
 // Remaining limit, stated plainly: an unrecognised command name is
 // treated as real work (a custom runner binary is indistinguishable
 // from a trivial one by name alone), and a file-based script's
@@ -159,7 +166,14 @@ const INFO_ONLY = String.raw`(?:\S+(?:\s+(?:--version|-v|--help|-h|version|help)
 // script name only lists scripts (`npm run`, kin `pnpm`/`yarn`/
 // `bun`, `run-script`), and a bare package manager prints help or
 // installs — neither checks anything.
-const EMPTY_RUN = String.raw`(?:${CMD}(?:vitest|jest)(?:\s.*)?\s--pass(?:WithNoTests|-with-no-tests)(?:=(?:true|1))?(?:\s.*)?|${CMD}(?:vitest\s+list|jest(?:\s.*)?\s--listTests|pytest(?:\s.*)?\s--collect-only|mocha(?:\s.*)?\s--dry-run)(?:\s.*)?|${CMD}(?:npm|pnpm|yarn|bun)(?:\s+(?:run|run-script))?(?:\s+-\S+(?:=\S+)?)*${REDIRECT})`;
+// Package-manager global options may sit before the subcommand
+// (`npm --silent run`, `pnpm --filter <pkg> run`, `yarn --cwd . run`)
+// and must not hide a bare `run`. Known boolean globals consume no
+// value, so `npm --silent test` stays a real test run; any other
+// option may consume one value token (never `run` itself), so an
+// unrecognised layout fails closed instead of reading as proof.
+const MANAGER_FLAG = String.raw`\s+(?:--?(?:silent|workspace-root|recursive|if-present|ignore-scripts|parallel|stream|s|w|r)(?=\s|$)|-(?!--?(?:silent|workspace-root|recursive|if-present|ignore-scripts|parallel|stream|s|w|r)(?=\s|$))\S+(?:=\S+|\s+(?!(?:run|run-script)(?:\s|$))[^-\s]\S*)?)`;
+const EMPTY_RUN = String.raw`(?:${CMD}(?:vitest|jest)(?:\s.*)?\s--pass(?:WithNoTests|-with-no-tests)(?:=(?:true|1))?(?:\s.*)?|${CMD}(?:vitest\s+list|jest(?:\s.*)?\s--listTests|pytest(?:\s.*)?\s--collect-only|mocha(?:\s.*)?\s--dry-run)(?:\s.*)?|${CMD}(?:npm|pnpm|yarn|bun)(?:${MANAGER_FLAG})*(?:\s+(?:run|run-script))?(?:${MANAGER_FLAG})*${REDIRECT})`;
 // Zero-argument wrappers (`exec`, `nice`, `ionice`, `prlimit` with
 // only flags/redirections) run nothing; in front of a command they
 // are PREFIX and the command decides. They cannot sit in TRIVIAL:
@@ -230,12 +244,37 @@ const VALUE_FLAGS = new Set([
   "--test-shard", "--experimental-test-coverage", "--conditions",
   "--import", "--require", "--loader", "--max-old-space-size",
 ]);
-const dirHasFile = (d) => {
+// A named target proves nothing if nothing in it can run: an empty,
+// whitespace-only, comment-only or declaration-only file executes
+// zero tests under `node --test` and exits 0. Meaningful means the
+// comment-stripped source declares/imports/asserts or calls
+// something; a file's deeper contents stay trusted as reviewable
+// code (see header limit).
+const fileProvesNothing = (p) => {
   try {
-    return readdirSync(d, { withFileTypes: true }).some((e) =>
-      !skip.has(e.name) &&
-      (e.isFile() || (e.isDirectory() && dirHasFile(join(d, e.name)))));
-  } catch { return false; }
+    const src = readFileSync(p, "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/(^|\s)\/\/.*$/gm, "$1")
+      .trim();
+    return src === "" ||
+      !/(?:\b(?:test|it|describe|assert|expect|throw|await|import|require)\b|[\w$.)\]]\s*\()/.test(src);
+  } catch { return true; }
+};
+// `node --test <dir>` only discovers test-pattern files, so a
+// directory proves something only if a meaningful test-pattern
+// file lives under it.
+const TEST_FILE = /(?:\.test|-test|^test-)\.[cm]?[jt]s$/;
+const dirProvesNothing = (d, inTestDir = false) => {
+  try {
+    return !readdirSync(d, { withFileTypes: true }).some((e) => {
+      if (skip.has(e.name)) return false;
+      const p = join(d, e.name);
+      if (e.isDirectory())
+        return !dirProvesNothing(p, inTestDir || e.name === "test" || e.name === "tests");
+      return e.isFile() && (inTestDir || TEST_FILE.test(e.name)) &&
+        !fileProvesNothing(p);
+    });
+  } catch { return true; }
 };
 const nodeTestProvesNothing = (text, pkgDir) => {
   const m = NODE_TEST.exec(text.replace(/(?:\s+\d*>>?\s*\S+)+$/, ""));
@@ -253,12 +292,18 @@ const nodeTestProvesNothing = (text, pkgDir) => {
   if (targets.length === 0) return true;
   return targets.every((t) => {
     if (/[*?[\]]/.test(t)) {
-      try { return globSync(t, { cwd: pkgDir }).length === 0; }
-      catch { return true; }
+      try {
+        return globSync(t, { cwd: pkgDir }).every((m) => {
+          const p = join(pkgDir, m);
+          return !existsSync(p) || statSync(p).isDirectory()
+            ? dirProvesNothing(p)
+            : fileProvesNothing(p);
+        });
+      } catch { return true; }
     }
     const p = join(pkgDir, t);
     if (!existsSync(p)) return true;
-    return statSync(p).isDirectory() && !dirHasFile(p);
+    return statSync(p).isDirectory() ? dirProvesNothing(p) : fileProvesNothing(p);
   });
 };
 const isNoopSegment = (text, pkgDir) =>

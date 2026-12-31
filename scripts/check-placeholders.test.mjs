@@ -395,7 +395,7 @@ test("sixth gate round empty runs fail closed (8257886464)", () => {
   ]) {
     const result = run((root) => {
       writePkg(root, "packages/real", "@avuny/real", { test: script });
-      writeFileSync(join(root, "packages/real/unit.test.mjs"), "");
+      writeFileSync(join(root, "packages/real/unit.test.mjs"), "import { test } from \"node:test\";\ntest(\"x\", () => {});\n");
     });
     assert.equal(result.status, 0, `${script}: ${result.stderr}`);
   }
@@ -403,7 +403,79 @@ test("sixth gate round empty runs fail closed (8257886464)", () => {
     writePkg(root, "packages/real", "@avuny/real", {
       test: "node --test unit.test.mjs",
     });
-    writeFileSync(join(root, "packages/real/unit.test.mjs"), "");
+    writeFileSync(join(root, "packages/real/unit.test.mjs"), "import { test } from \"node:test\";\ntest(\"x\", () => {});\n");
   });
   assert.equal(present.status, 0, present.stderr);
+});
+
+test("seventh gate round manager globals and empty targets fail closed (8262334905)", () => {
+  // F1: global options before a bare run, every manager, standalone
+  // and as a masking suffix.
+  for (const script of [
+    "npm --silent run",
+    "npm -s run",
+    "npm --prefix . run",
+    "npm --prefix=. run",
+    "npm --silent run-script",
+    "pnpm --filter @avuny/x run",
+    "pnpm --workspace-root run",
+    "yarn --cwd . run",
+    "bun --cwd . run",
+    "vitest run; npm --silent run",
+  ]) {
+    const result = run((root) =>
+      writePkg(root, "packages/new", "@avuny/new", { test: script }),
+    );
+    assert.equal(result.status, 1, script);
+  }
+  // Real script names behind globals, and npm's own test subcommand,
+  // stay real.
+  for (const script of [
+    "npm --silent run test:unit",
+    "pnpm --filter @avuny/x run test",
+    "yarn --cwd . run test",
+    "npm --silent test",
+  ]) {
+    const result = run((root) =>
+      writePkg(root, "packages/real", "@avuny/real", { test: script }),
+    );
+    assert.equal(result.status, 0, `${script}: ${result.stderr}`);
+  }
+  // F2: a target with nothing that can run proves nothing — empty,
+  // whitespace-only, comment-only, declaration-only, behind a
+  // directory or a glob alike.
+  for (const [script, files] of [
+    ["node --test empty.test.mjs", { "empty.test.mjs": "" }],
+    ["node --test empty.test.mjs", { "empty.test.mjs": "  \n\t\n" }],
+    ["node --test empty.test.mjs", { "empty.test.mjs": "// todo: tests\n/* later */\n" }],
+    ["node --test empty.test.mjs", { "empty.test.mjs": "export {};\nconst x = 1;\n" }],
+    ["node --test tests/", { "tests/empty.test.mjs": "" }],
+    ["node --test tests/", { "tests/README.md": "# tests\n" }],
+    ["node --test 'src/*.test.mjs'", { "src/empty.test.mjs": "" }],
+  ]) {
+    const result = run((root) => {
+      writePkg(root, "packages/new", "@avuny/new", { test: script });
+      for (const [rel, body] of Object.entries(files)) {
+        mkdirSync(join(root, "packages/new", rel, ".."), { recursive: true });
+        writeFileSync(join(root, "packages/new", rel), body);
+      }
+    });
+    assert.equal(result.status, 1, `${script} ${JSON.stringify(files)}`);
+  }
+  // A real test body stays real, named, in a directory, or globbed.
+  const body = "import { test } from \"node:test\";\ntest(\"x\", () => {});\n";
+  for (const [script, files] of [
+    ["node --test unit.test.mjs", { "unit.test.mjs": body }],
+    ["node --test tests/", { "tests/unit.test.mjs": body }],
+    ["node --test 'src/*.test.mjs'", { "src/unit.test.mjs": body }],
+  ]) {
+    const result = run((root) => {
+      writePkg(root, "packages/real", "@avuny/real", { test: script });
+      for (const [rel, content] of Object.entries(files)) {
+        mkdirSync(join(root, "packages/real", rel, ".."), { recursive: true });
+        writeFileSync(join(root, "packages/real", rel), content);
+      }
+    });
+    assert.equal(result.status, 0, `${script}: ${result.stderr}`);
+  }
 });
