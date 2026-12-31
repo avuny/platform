@@ -8,8 +8,10 @@
 // read from `assertVisible` blocks only (a string in a comment or a tap
 // does not count); a capture flow may not use `runFlow`, because a
 // sub-flow's assertions would be invisible to this checker and therefore
-// unverified; an assertion may not carry `optional: true` or an
-// interpolated `when:`, because Maestro lets both continue without stopping
+// unverified; an assertion may not carry an `optional:` key in any form
+// (any YAML spelling of its value - `TRUE`, `!!bool true`, an alias -
+// because this checker does not parse YAML, so it rejects the key itself)
+// or an interpolated `when:`, because Maestro lets both continue without stopping
 // the flow, so the step would prove nothing while the index claimed it had;
 // and a capture flow may not use `repeat` or `while`, because an assertion
 // nested inside one may never run while looking unconditional above the
@@ -27,10 +29,23 @@ const isComment = (line: string): boolean => /^\s*#/.test(line);
 // Anchored on the shapes that actually disable an assertion, not on the bare
 // words: UI copy legitimately contains "When: 10:00" or a label starting
 // "Optional:", and rejecting that would fail a correct flow for its text.
-const MODIFIER = /\b(optional\s*:\s*true|when\s*:\s*\$\{)/;
+// Quoted copy is stripped before matching, so only an unquoted key counts;
+// a quoted key (`"optional":`) is unquoted first, because YAML treats it as
+// the same key. The `optional` key is rejected whatever its value: YAML
+// spells boolean true many ways (`true`, `True`, `TRUE`, `!!bool true`, an
+// alias to an anchored true) and this checker does not parse YAML, so
+// matching one spelling would let the others disable the assertion while
+// the index claimed it ran (gate finding on PR #179). Dropping the key is
+// always available; `optional: false` proves nothing extra either.
+const unquoteModifierKey = (line: string): string =>
+  line.replace(/(["'])(optional|when)\1(\s*:)/g, "$2$3");
+const stripQuotedCopy = (line: string): string =>
+  unquoteModifierKey(line).replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, '""');
+const MODIFIER = /\b(optional\s*:|when\s*:\s*\$\{)/;
 
 const modifierName = (text: string): string =>
-  /optional\s*:\s*true/.test(text) ? "optional" : "when";
+  /\boptional\s*:/.test(stripQuotedCopy(text)) ? "optional" : "when";
+const hasModifier = (line: string): boolean => MODIFIER.test(stripQuotedCopy(line));
 const startsItem = (line: string): boolean => /^\s*-(\s|$)/.test(line);
 
 const splitLines = (flowText: string): string[] => flowText.split(/\r?\n/);
@@ -105,14 +120,14 @@ export const assertionModifiers = (flowText: string): FlowModifier[] => {
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index] ?? "";
     if (!/^\s*-\s*assertVisible\s*:/.test(line)) continue;
-    if (MODIFIER.test(line)) {
+    if (hasModifier(line)) {
       out.push({ blockLine: index + 1, line: index + 1, modifier: modifierName(line) });
     }
     for (let next = index + 1; next < lines.length; next += 1) {
       const child = lines[next] ?? "";
       if (startsItem(child)) break;
       if (isComment(child)) continue;
-      if (MODIFIER.test(child)) {
+      if (hasModifier(child)) {
         out.push({ blockLine: index + 1, line: next + 1, modifier: modifierName(child) });
       }
     }

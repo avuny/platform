@@ -98,6 +98,37 @@ describe("flowProblems", () => {
     expect(problems.some((problem) => problem.includes("optional at line 2"))).toBe(true);
   });
 
+  it("rejects every YAML spelling of an optional assertion, not just `true`", () => {
+    // YAML boolean true has many spellings, and an alias/tag can carry it
+    // without the word appearing at all; the key itself is what is rejected.
+    const variants = [
+      "optional: TRUE",
+      "optional: True",
+      "optional: !!bool true",
+      "optional: *anchored-true",
+      "optional: &flag true",
+      '"optional": true',
+      "'optional': TRUE",
+      "optional : true",
+      "optional: false",
+    ];
+    for (const variant of variants) {
+      const flow = `---\n- assertVisible:\n    text: "Theme: Dark"\n    ${variant}\n- takeScreenshot: x\n`;
+      const problems = flowProblems(cell("en-dark"), flow);
+      expect(
+        problems.some((problem) => problem.includes("optional at line 4")),
+        variant,
+      ).toBe(true);
+    }
+    const inline =
+      '---\n- assertVisible: { text: "Theme: Dark", optional: TRUE }\n- takeScreenshot: x\n';
+    expect(
+      flowProblems(cell("en-dark"), inline).some((problem) =>
+        problem.includes("optional at line 2"),
+      ),
+    ).toBe(true);
+  });
+
   it("does not mistake UI copy for a modifier", () => {
     const flow = '---\n- assertVisible: "When: 10:00"\n- takeScreenshot: x\n';
     expect(flowProblems(cell("en-dark"), flow)).toHaveLength(1); // missing Theme: Dark, not a modifier
