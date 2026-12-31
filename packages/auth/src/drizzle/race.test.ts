@@ -1157,7 +1157,7 @@ withDatabase("drizzle store races against Postgres", () => {
 
     // Only the two spends that succeeded are consumed; the refused rows are intact.
     const rows = await client.query(
-      "select id, consumed_at from auth_otp_challenges order by identifier_hmac");
+      "select identifier_hmac, consumed_at from auth_otp_challenges order by identifier_hmac");
     const consumed = rows.rows.filter((row) => row.consumed_at !== null).map((row) => row.identifier_hmac);
     expect(consumed.sort()).toEqual(["foreign-hmac", "spend-hmac"]);
   });
