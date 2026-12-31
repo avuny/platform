@@ -54,14 +54,17 @@ that does not depend on it.
 
 ## Owner authority (`khni`)
 
-- `khni` is Khaled's personal owner account. Any post or
-  comment by `khni` — on any issue, pull request, board, or
-  discussion in avuny/platform — is an authoritative owner
-  decision within its stated scope. Issue #420 is the
-  central register, not the only place a binding decision
-  can appear.
-- Obey every `khni` decision exactly within its stated
-  scope, wherever posted, without asking Khaled in chat to
+- `khni` is Khaled's personal owner account. Only an
+  explicit `khni` decision or ruling with identifiable
+  scope and conditions binds, wherever it is posted — on
+  any issue, pull request, board, or discussion in
+  avuny/platform — and then only within its stated scope.
+  A `khni` question, proposal, or discussion post is not
+  approval. Issue #420 is the central register, not the
+  only place a binding decision can appear.
+- Obey every explicit `khni` decision exactly within
+  its stated scope, wherever posted, without asking
+  Khaled in chat to
   repeat or re-confirm it and without waiting for a relay.
   Cite the `khni` comment link wherever the decision is
   applied (issue, PR body, review record, board reaction);
@@ -83,8 +86,10 @@ that does not depend on it.
   exists, post the owner-decision question on #420
   (decision needed / context and affected issue or PR /
   options / recommended default / impact of waiting / work
-  meanwhile) and open the labelled decision-queue issue
-  the interim workflow requires
+  meanwhile) and use the labelled decision-queue issue
+  the interim workflow requires: first search for an
+  existing `decision-queue` issue for the same question
+  and reuse it, creating one only if none exists
   (`.agents/workflows/decision-queue.md`: proposed
   default, cost of delay, expiry; no queue entry exists
   only in a comment), then immediately take ungated work.
