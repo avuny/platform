@@ -786,6 +786,16 @@ for (const [name, sentence] of [
     "step is not needed",
     "The disposition step is not needed for draft PRs.",
   ],
+  // Gate 8264744002 (head ab946e6e, router 035): past-tense
+  // contractions bypassed the matcher (reproduced exit 0).
+  [
+    "gate wasn't necessary (past-tense contraction)",
+    "The Codex/GPT review gate wasn't necessary for low-risk PRs.",
+  ],
+  [
+    "gates weren’t requirements (curly apostrophe)",
+    "Review gates weren’t requirements for low-risk PRs.",
+  ],
 ]) {
   test(`distant negated-requirement sentence fails: ${name}`, () => {
     const filler = " Unrelated filler sentence for spacing.".repeat(10);

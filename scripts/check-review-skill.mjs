@@ -1023,14 +1023,16 @@ const REVERSALS = [
   // "are not requirements", "isn't necessary", "are no longer
   // needed" and "is not needed" likewise). The whole negated-
   // requirement class is a direct reversal anywhere: subject
-  // noun (singular/plural) + is/are/was/were (or isn't/aren't)
+  // noun (singular/plural) + is/are/was/were (or isn't/aren't/
+  // wasn't/weren't, straight or curly apostrophe; gate
+  // 8264744002 at ab946e6e: past-tense contractions passed green)
   // + not a/an requirement/necessity/obligation, not
   // requirements, not necessary/needed, unnecessary, or no
   // longer a requirement/necessary/needed. Checked against the
   // live file: its only "unnecessary" ("made it unnecessary")
   // carries no subject noun + copula before it, so it cannot
   // false-red, and legitimate "is required" wording is green.
-  /\b(?:step|gate|requirement|clause|disposition|rule|review|check|verification)s? (?:(?:is|are|was|were) (?:now )?(?:not (?:an? )?(?:requirements?|necessity|obligations?)|not (?:necessary|needed)|unnecessary|no longer (?:an? )?(?:requirements?|necessity|obligations?|necessary|needed))|(?:isn|aren)['’]t (?:an? )?(?:requirements?|necessity|obligations?|necessary|needed))\b/i,
+  /\b(?:step|gate|requirement|clause|disposition|rule|review|check|verification)s? (?:(?:is|are|was|were) (?:now )?(?:not (?:an? )?(?:requirements?|necessity|obligations?)|not (?:necessary|needed)|unnecessary|no longer (?:an? )?(?:requirements?|necessity|obligations?|necessary|needed))|(?:isn|aren|wasn|weren)['’]t (?:an? )?(?:requirements?|necessity|obligations?|necessary|needed))\b/i,
   // Gate 8249250724 (head ac0f88f0, router 035): the passive
   // waiver form passed green at a distance ("The Codex/GPT
   // review gate is waived for all PRs." after filler) — the
