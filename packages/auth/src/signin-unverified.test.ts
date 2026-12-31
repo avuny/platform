@@ -80,6 +80,31 @@ describe("sign-in through an identifier that was never verified", () => {
     expect(failure?.metadata?.reason).toBe("wrong_password");
   });
 
+  it("refuses an unverified phone number too", async () => {
+    // The type-aware rule is email AND phone, not email only: a phone number is
+    // verifiable by OTP, so an unverified one is refused exactly as an email is
+    // (review N1 at 25b7a13b).
+    const mem = createMemoryAuthStore();
+    mem.seedIdentity({
+      identifier: {
+        type: "phone", valueNormalised: "+201000000000", isPrimary: true, verifiedAt: null,
+      },
+      passwordHash: await hashPassword(password),
+    });
+    const auth = createAuthService({
+      store: mem.store, keys, now: () => new Date("2026-12-29T20:10:00Z"),
+    });
+    const attempt = await auth.signIn({
+      identifier: "+201000000000", password, platform: "web", ip: null, userAgent: null,
+    });
+    expect(attempt.ok).toBe(false);
+    if (!attempt.ok) expect(attempt.error).toBe("INVALID_CREDENTIALS");
+    const failure = mem.audit.find(
+      (row) => row.eventType === "auth.sign_in" && row.outcome === "failure",
+    );
+    expect(failure?.metadata?.reason).toBe("unverified_identifier");
+  });
+
   it("still signs in through a username whose verified_at is null", async () => {
     // Books' data model permits null verified_at for usernames only, because a
     // username cannot receive an OTP. A blanket null check would lock that
