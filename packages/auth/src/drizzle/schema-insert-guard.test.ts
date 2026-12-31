@@ -15,15 +15,15 @@ import { describe, expect, it } from "vitest";
 // 2. a store method that writes has at least one real-Postgres case, with the
 //    current gaps pinned so a new one cannot appear quietly.
 //
-// The guard fails closed. Everything it cannot parse is a finding, not a skip: an
-// unreadable CREATE TABLE, a column line it does not consume, an insert with no
-// column list, an ALTER that adds a column, and a statement shape it does not
-// handle all fail the run. A skip reads as clean, which is the one failure a guard
-// cannot report on itself.
+// The standard this file is written to: everything it cannot parse is a finding.
+// An unreadable CREATE TABLE, a column line it does not consume, an insert whose
+// target it cannot resolve, an insert with no column list, an ALTER that touches a
+// column, and a statement shape it does not handle all fail the run. A skip reads
+// as clean, which is the one failure a guard cannot report on itself.
 //
-// This is a guard, not a type checker. Still outside it, named rather than
-// implied: a column list built at runtime, a raw query outside `drizzle/store.ts`,
-// and a write two calls deep behind a helper (the walk is one level).
+// Still outside it, named rather than implied: a column list built at runtime, a
+// raw query outside `drizzle/store.ts`, and a write more than one call deep behind
+// a helper (the walk is one level).
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, "../../../..");
@@ -31,36 +31,55 @@ const migrationsDir = join(repoRoot, "products/erp/packages/db/drizzle");
 const packageSrc = join(here, "..");
 
 type Column = { name: string; notNull: boolean; hasDefault: boolean };
-type Site = { file: string; line: number; table: string; columns: string[] | null };
+type Site = { file: string; line: number; table: string; columns: string[] | null; resolved: boolean };
 
 type ParsedSchema = {
   tables: Map<string, Column[]>;
   createTableCount: number;
   unparsedColumnLines: string[];
-  alterAdds: string[];
+  alterFindings: string[];
 };
+
+// Parenthesised expressions say nothing about whether a column is optional, and
+// stripping them first is what stops `CHECK (status <> 'DEFAULT')` from reading as
+// a DEFAULT for the column.
+function stripParens(text: string): string {
+  let current = text;
+  for (;;) {
+    const next = current.replace(/\([^()]*\)/g, "");
+    if (next === current) return current;
+    current = next;
+  }
+}
 
 function readSchema(dir: string): ParsedSchema {
   const tables = new Map<string, Column[]>();
   const unparsedColumnLines: string[] = [];
-  const alterAdds: string[] = [];
+  const alterFindings: string[] = [];
   let createTableCount = 0;
 
   for (const name of readdirSync(dir).filter((f) => f.endsWith(".sql")).sort()) {
     const sql = readFileSync(join(dir, name), "utf8");
-    createTableCount += (sql.match(/CREATE TABLE (?:IF NOT EXISTS )?"?\w+"?\s*\(/g) ?? []).length;
 
-    // Any ALTER that adds a column stops the run until the reader handles it. The
-    // migrations use ALTER only for constraints today, so this is a tripwire for
-    // the first migration that adds a NOT NULL column without a default - the
-    // exact case this guard exists to catch.
+    // Counted independently of the reader below: the same regex on both sides
+    // could miss the same shape twice and still agree.
+    createTableCount += (sql.match(/\bCREATE\s+TABLE\b/gi) ?? []).length;
+
+    // Any ALTER that touches a column stops the run until the reader handles it.
+    // Column additions are tested before constraint additions, so a statement that
+    // does both is a column finding rather than being waved through as a
+    // constraint.
     for (const statement of sql.match(/ALTER TABLE[^;]*;/gi) ?? []) {
-      if (/ADD\s+CONSTRAINT/i.test(statement)) continue;
-      if (/ADD\s+(?:COLUMN\s+)?"?\w+"?/i.test(statement)) alterAdds.push(`${name}: ${statement.trim().slice(0, 60)}`);
+      const flat = statement.replace(/\s+/g, " ");
+      const addsColumn =
+        /\bADD\s+COLUMN\b/i.test(flat) ||
+        /\bADD\s+"?\w+"?\s+(?:uuid|text|integer|int|bigint|smallint|boolean|timestamptz|timestamp|jsonb|numeric|varchar|serial)\b/i.test(flat);
+      const touchesNullability = /\bALTER\s+COLUMN\b/i.test(flat) || /\b(?:SET|DROP)\s+NOT\s+NULL\b/i.test(flat);
+      if (addsColumn || touchesNullability) {
+        alterFindings.push(`${name}: ${flat.trim().slice(0, 70)}`);
+      }
     }
 
-    // Tolerant of the closing paren's indentation and of unquoted names; the
-    // count assertion below is what proves the tolerance is enough.
     const tableRe = /CREATE TABLE (?:IF NOT EXISTS )?"?(\w+)"?\s*\(([\s\S]*?)\n\s*\);/g;
     let match: RegExpExecArray | null;
     while ((match = tableRe.exec(sql)) !== null) {
@@ -73,18 +92,18 @@ function readSchema(dir: string): ParsedSchema {
           unparsedColumnLines.push(`${name}: ${line.slice(0, 60)}`);
           continue;
         }
-        const rest = column[2].toUpperCase();
+        const rest = stripParens(column[2]).toUpperCase();
         columns.push({
           name: column[1],
           notNull: rest.includes("NOT NULL"),
-          hasDefault: rest.includes("DEFAULT") || rest.includes("GENERATED"),
+          hasDefault: /\bDEFAULT\b/.test(rest) || /\bGENERATED\b/.test(rest),
         });
       }
       tables.set(match[1], columns);
     }
   }
 
-  return { tables, createTableCount, unparsedColumnLines, alterAdds };
+  return { tables, createTableCount, unparsedColumnLines, alterFindings };
 }
 
 function requiredColumns(tables: Map<string, Column[]>): Map<string, string[]> {
@@ -107,15 +126,15 @@ function sourceFiles(dir: string, acc: string[] = []): string[] {
   return acc;
 }
 
-// Matches the table first and the column list second, so an insert without a
-// column list is a site with `columns: null` - a finding - rather than a line that
-// quietly does not match.
+// The table is matched first, an optional schema qualifier is accepted, and the
+// column list is optional - so an insert with no column list, or one into a table
+// the schema reader does not know, is a site with a problem rather than a line
+// that quietly does not match.
 function insertSites(text: string, tables: Map<string, Column[]>, label = ""): Site[] {
   const sites: Site[] = [];
-  const re = /insert\s+into\s+"?(\w+)"?(\s*\(([^)]*)\))?/gi;
+  const re = /insert\s+into\s+(?:"?\w+"?\s*\.\s*)?"?(\w+)"?(\s*\(([^)]*)\))?/gi;
   let match: RegExpExecArray | null;
   while ((match = re.exec(text)) !== null) {
-    if (!tables.has(match[1])) continue;
     sites.push({
       file: label,
       line: text.slice(0, match.index).split("\n").length,
@@ -124,6 +143,7 @@ function insertSites(text: string, tables: Map<string, Column[]>, label = ""): S
         match[3] === undefined
           ? null
           : match[3].split(",").map((c) => c.trim().replace(/"/g, "")).filter(Boolean),
+      resolved: tables.has(match[1]),
     });
   }
   return sites;
@@ -131,6 +151,7 @@ function insertSites(text: string, tables: Map<string, Column[]>, label = ""): S
 
 function problemsWith(site: Site, required: Map<string, string[]>): string[] {
   const where = `${site.file}:${site.line} ${site.table}`;
+  if (!site.resolved) return [`${where} targets a table the schema reader does not know`];
   if (site.columns === null) return [`${where} has no column list`];
   return (required.get(site.table) ?? [])
     .filter((c) => !site.columns?.includes(c))
@@ -142,16 +163,13 @@ describe("every insert matches the migrated schema", () => {
   const required = requiredColumns(parsed.tables);
 
   it("parses every CREATE TABLE and every column line in the migrations", () => {
-    // The pin is against the input, not against a number: a table the reader
-    // misses, or a column line it does not consume, fails here rather than
-    // silently shrinking what the next case requires.
     expect(parsed.createTableCount).toBeGreaterThanOrEqual(10);
     expect(parsed.tables.size).toBe(parsed.createTableCount);
     expect(parsed.unparsedColumnLines).toEqual([]);
   });
 
-  it("has no ALTER that adds a column the reader does not handle", () => {
-    expect(parsed.alterAdds).toEqual([]);
+  it("has no ALTER that touches a column the reader does not handle", () => {
+    expect(parsed.alterFindings).toEqual([]);
   });
 
   it("knows the required columns of the tables this class touched", () => {
@@ -194,6 +212,21 @@ describe("every insert matches the migrated schema", () => {
     expect(site).toBeDefined();
     expect(problemsWith(site, required)).toEqual(["fixture:1 auth_identities has no column list"]);
   });
+
+  it("flags an insert into a table the reader does not know", () => {
+    const [site] = insertSites("insert into auth_sessionz (id) values ($1)", parsed.tables, "fixture");
+    expect(site).toBeDefined();
+    expect(problemsWith(site, required)[0]).toContain("does not know");
+  });
+
+  it("resolves a schema-qualified insert into a known table instead of skipping it", () => {
+    // The name is read past the qualifier, so the insert is checked like any
+    // other - and with only `id` given it must come back missing the rest.
+    const [site] = insertSites('insert into "public"."auth_sessions" (id) values ($1)', parsed.tables, "fixture");
+    expect(site?.table).toBe("auth_sessions");
+    expect(site?.resolved).toBe(true);
+    expect(problemsWith(site!, required).join(" ")).toContain("missing identity_id");
+  });
 });
 
 describe("a store method that writes has a real-Postgres case", () => {
@@ -210,8 +243,8 @@ describe("a store method that writes has a real-Postgres case", () => {
     });
 
   // A renamed suite removes its coverage and the guard fails loudly, which is the
-  // right direction; the failure will read as new gaps rather than as one missing
-  // file, so the count is asserted below to make that legible.
+  // right direction; this floor makes that failure legible instead of reading as
+  // eleven new gaps.
   it("reads the Postgres suites it depends on", () => {
     expect(postgresSuites.length).toBeGreaterThanOrEqual(3);
   });
@@ -242,19 +275,31 @@ describe("a store method that writes has a real-Postgres case", () => {
 
   const postgresText = coverageText();
 
-  const WRITE = /insert\s+into|update\s+\w+\s+set|delete\s+from/i;
+  // Quoted or unquoted table, optional schema qualifier: `update "sessions" set`
+  // writes exactly as `update sessions set` does.
+  const WRITE = /insert\s+into|update\s+(?:"?\w+"?\s*\.\s*)?"?\w+"?\s+set|delete\s+from/i;
 
-  // Module-level helpers that write, so a method whose only write is a call to one
-  // is still a writing method. `writeAudit` is the one today; without this, an
-  // audit-only method would need neither a Postgres case nor a debt entry.
+  // Module-level helpers that write, declared as `async function`, as a const
+  // arrow, or as a const function expression. A method whose only write is a call
+  // to one of these is a writing method; without this, an audit-only method would
+  // need neither a Postgres case nor a debt entry.
   function writingHelpers(): string[] {
-    const helpers: string[] = [];
-    for (const match of storeSource.matchAll(/^(?:export\s+)?async function (\w+)\(/gm)) {
-      const end = storeSource.indexOf("\n}", match.index);
-      const body = storeSource.slice(match.index, end === -1 ? undefined : end);
-      if (WRITE.test(body)) helpers.push(match[1]);
+    const helpers = new Set<string>();
+    const declarations = [
+      /^(?:export\s+)?async function (\w+)\s*\(/gm,
+      /^(?:export\s+)?function (\w+)\s*\(/gm,
+      /^(?:export\s+)?const (\w+)\s*=\s*async\b/gm,
+      /^(?:export\s+)?const (\w+)\s*=\s*\([^)]*\)\s*=>/gm,
+    ];
+    for (const declaration of declarations) {
+      for (const match of storeSource.matchAll(declaration)) {
+        const ends = [storeSource.indexOf("\n}", match.index), storeSource.indexOf("\n};", match.index)]
+          .filter((index) => index !== -1);
+        const end = ends.length ? Math.min(...ends) : storeSource.length;
+        if (WRITE.test(storeSource.slice(match.index, end))) helpers.add(match[1]);
+      }
     }
-    return helpers;
+    return [...helpers];
   }
 
   function writingMethods(): string[] {
@@ -263,9 +308,8 @@ describe("a store method that writes has a real-Postgres case", () => {
     for (const body of storeSource.split(/\n    async /).slice(1)) {
       const name = /^(\w+)\(/.exec(body)?.[1];
       if (!name) continue;
-      const direct = WRITE.test(body);
       const viaHelper = helpers.some((helper) => new RegExp(`\\b${helper}\\s*\\(`).test(body));
-      if (direct || viaHelper) writers.add(name);
+      if (WRITE.test(body) || viaHelper) writers.add(name);
     }
     return [...writers];
   }
