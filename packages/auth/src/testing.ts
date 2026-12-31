@@ -301,14 +301,17 @@ export function createMemoryAuthStore(deps: {
         return { outcome: "duplicate" };
       }
       audit.push(event);
-      const id = randomUUID();
+      // Same generator as production (uuidv7): a decoy that must be
+      // indistinguishable from a real row cannot be distinguished by the
+      // memory store answering a different id version.
+      const id = uuidv7();
       identifiers.push({
         id,
         identityId,
         type,
         valueNormalised,
         isPrimary: false,
-        // Conservative default awaiting Khaled's ruling (issue #12 decision 2).
+        // Owner-approved policy, register #420 comment 8253385924 section 3B.
         verifiedAt: null,
       });
       return { outcome: "added", identifierId: id };
