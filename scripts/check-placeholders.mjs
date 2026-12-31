@@ -93,7 +93,15 @@
 // `describe`/`suite` counts only with a direct inner `test`/`it`);
 // conditional or helper-mediated registration fails closed —
 // register at top level, not behind a helper or a branch.
-// Remaining limit, stated plainly: an unrecognised command name is
+// Tenth gate round on #380 (8267294914) closed the semicolonless
+// early-exit residual of the ninth: a top-level `return` (CommonJS)
+// or `process.exit(0)` separated from a later registration only by
+// a newline (ASI) still makes that registration unreachable, so the
+// exit scan no longer depends on a terminating semicolon or on the
+// exit starting its statement (`const x = process.exit(0)` kin,
+// member-access spellings included). A guarded conditional exit
+// (`if (false) process.exit(0)`) does not poison a later
+// registration. Remaining limit, stated plainly: an unrecognised command name is
 // treated as real work (a custom runner binary is indistinguishable
 // from a trivial one by name alone), and a file-based script's
 // contents are trusted as reviewable code. This guard enforces the
@@ -349,22 +357,21 @@ const fileProvesNothing = (p) => {
       /(?<![\w$.])(test|it|describe|suite)\s*=(?![=>])/g))
       if (!/\b(?:const|let|var)\s*$/.test(src.slice(0, m.index)))
         shadowed.add(m[1]);
-    // Top-level statement boundaries and the first top-level exit:
-    // a registration after `return`/`process.exit(...)` never runs.
-    const boundaries = [0]; let exitAt = Infinity;
+    // Top-level statement boundaries (`;` and closing `}`), used to
+    // tell whether a registration sits in a guarded segment. Newlines
+    // are deliberately not boundaries here: `if (false)\ntest(...)`
+    // must keep its guard.
+    const boundaries = [0];
     {
-      let brace = 0, paren = 0, bracket = 0, stmtStart = 0;
+      let brace = 0, paren = 0, bracket = 0;
       for (let i = 0; i < src.length; i += 1) {
         const ch = src[i];
         if (ch === "{") brace += 1;
-        else if (ch === "}") { brace -= 1; if (brace === 0 && paren === 0) { boundaries.push(i + 1); stmtStart = i + 1; } }
+        else if (ch === "}") { brace -= 1; if (brace === 0 && paren === 0) boundaries.push(i + 1); }
         else if (ch === "(") paren += 1; else if (ch === ")") paren -= 1;
         else if (ch === "[") bracket += 1; else if (ch === "]") bracket -= 1;
-        else if (ch === ";" && brace === 0 && paren === 0 && bracket === 0) {
-          if (/^\s*(?:return\b|process\.exit\s*\()/.test(src.slice(stmtStart, i)))
-            exitAt = Math.min(exitAt, stmtStart);
-          boundaries.push(i + 1); stmtStart = i + 1;
-        }
+        else if (ch === ";" && brace === 0 && paren === 0 && bracket === 0)
+          boundaries.push(i + 1);
       }
     }
     const segmentBefore = (idx) => {
@@ -372,6 +379,39 @@ const fileProvesNothing = (p) => {
       for (const b of boundaries) if (b <= idx) start = b;
       return src.slice(start, idx);
     };
+    // First unguarded top-level exit: a registration after it never
+    // runs. Semicolonless ASI forms count (`return\ntest(...)`,
+    // `process.exit(0)\ntest(...)`), as do exits that do not start
+    // their statement (`const x = process.exit(0)`) and member-access
+    // spellings (`process . exit (0)`, `.call`/`.apply`, computed
+    // `process["exit"](0)` — strings are stripped above, so any
+    // computed call on `process` fails closed). A guarded exit
+    // (`if (...)`/`else`/`&&`/`||`/ternary/arrow immediately before
+    // it) is conditional and does not poison a later registration.
+    const exitGuarded = (idx) => {
+      const before = src.slice(0, idx).replace(/\s+$/, "");
+      if (/(?:&&|\|\||\?|=>|\belse|\bdo)$/.test(before)) return true;
+      // Ternary colon guards; a label colon (`x: process.exit(0)`)
+      // executes unconditionally and does not.
+      if (before.endsWith(":") && segmentBefore(idx).includes("?"))
+        return true;
+      if (!before.endsWith(")")) return false;
+      let depth = 0;
+      for (let i = before.length - 1; i >= 0; i -= 1) {
+        if (before[i] === ")") depth += 1;
+        else if (before[i] === "(" && (depth -= 1) === 0)
+          return /\b(?:if|for|while|switch|catch)\s*$/
+            .test(before.slice(0, i));
+      }
+      return false;
+    };
+    let exitAt = Infinity;
+    for (const m of src.matchAll(
+      /(?<![\w$.])(?:return\b|process\s*(?:\.\s*(?:exit|abort)(?:\s*\.\s*(?:call|apply))?|\[[^\]]*\])\s*\()/g)) {
+      if (depthsAt(src, m.index).brace !== 0) continue;
+      if (exitGuarded(m.index)) continue;
+      exitAt = Math.min(exitAt, m.index);
+    }
     for (const m of src.matchAll(REGISTRATION)) {
       if (shadowed.has(m[1]) || m.index > exitAt) continue;
       if (/\bfunction\s*$/.test(src.slice(0, m.index))) continue;

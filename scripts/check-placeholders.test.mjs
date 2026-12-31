@@ -588,3 +588,56 @@ test("ninth gate round unexecuted registrations prove nothing (8265883778)", () 
     assert.equal(result.status, 0, `${body}: ${result.stderr}`);
   }
 });
+
+test("tenth gate round semicolonless early exits prove nothing (8267294914)", () => {
+  // ASI separates the exit from the registration just as a semicolon
+  // does: both gate fixtures register zero tests and exit 0. Kin:
+  // trailing comment, exit not starting its statement, member-access
+  // spellings, and a label colon (unconditional, unlike a ternary).
+  for (const body of [
+    'import { test } from "node:test"\nprocess.exit(0)\ntest("never registers", () => {})\n',
+    'import { test } from "node:test"\nprocess.exit(0) // done\ntest("x", () => {})\n',
+    'import { test } from "node:test";\nconst x = process.exit(0)\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nprocess . exit (0)\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nprocess["exit"](0);\ntest("x", () => {});\n',
+    'import { test } from "node:test";\ndone: process.exit(0);\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nif (false)\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nfalse &&\ntest("x", () => {});\n',
+  ]) {
+    const result = run((root) => {
+      writePkg(root, "packages/new", "@avuny/new", {
+        test: "node --test unit.test.mjs",
+      });
+      writeFileSync(join(root, "packages/new/unit.test.mjs"), body);
+    });
+    assert.equal(result.status, 1, body);
+  }
+  // The CommonJS gate fixture, in a .cjs target where top-level
+  // `return` is valid and the registration after it never runs.
+  const cjs = run((root) => {
+    writePkg(root, "packages/new", "@avuny/new", {
+      test: "node --test unit.test.cjs",
+    });
+    writeFileSync(
+      join(root, "packages/new/unit.test.cjs"),
+      'const { test } = require("node:test")\nreturn\ntest("never registers", () => {})\n',
+    );
+  });
+  assert.equal(cjs.status, 1, cjs.stdout);
+  // Semicolonless real registrations, a guarded conditional exit, and
+  // an exit after registration all stay real.
+  for (const body of [
+    'import { test } from "node:test"\ntest("x", () => {})\n',
+    'import { test } from "node:test";\nif (false) process.exit(0);\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nif (false)\nprocess.exit(0);\ntest("x", () => {});\n',
+    'import { test } from "node:test"\ntest("x", () => {})\nprocess.exit(0)\n',
+  ]) {
+    const result = run((root) => {
+      writePkg(root, "packages/real", "@avuny/real", {
+        test: "node --test unit.test.mjs",
+      });
+      writeFileSync(join(root, "packages/real/unit.test.mjs"), body);
+    });
+    assert.equal(result.status, 0, `${body}: ${result.stderr}`);
+  }
+});
