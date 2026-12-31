@@ -1,9 +1,14 @@
 # Lanes
 
 Dated 2026-12-29 11:00 EET snapshot, pointers corrected
-2026-12-31. Live board is successor #343; #226 is capped
-and remains authoritative until the formal transition is
-recorded. Owner-decision register is #420. This file is
+2026-12-31. Successor board #343 is created; #226 is
+capped and remains the authoritative board until
+coordinator 013 posts the formal transition record
+(predecessor, transition date, carried-forward state,
+maintenance/authority rules) required by owner decision 9
+(`khni` #420 comment 8253385924). Until that record
+lands, #343 is the created successor only, not the
+authoritative board. Owner-decision register is #420. This file is
 the roster shape and trains at the snapshot date.
 Roster home is `.agents/roles/ROSTER.md`.
 
@@ -47,10 +52,11 @@ Roster home is `.agents/roles/ROSTER.md`.
   D-0009); roster home is `.agents/roles/ROSTER.md`.
 
 ## Current trains (2026-12-29 11:00 EET, fleet post
-8180231607 on #226; live state is board #343, with
-#226 authoritative until the formal transition is
-recorded, and wins over this file — rows are dated
-pointers, not a second tracking home)
+8180231607 on #226; #226 remains authoritative until
+the formal transition to successor #343 is recorded
+(owner decision 9, `khni` #420 comment 8253385924),
+and wins over this file — rows are dated pointers, not
+a second tracking home)
 
 - Critical path: #179 mobile capture (032; D-0017
   APPROVED per `khni` #420 comment 8253385924
@@ -71,7 +77,8 @@ pointers, not a second tracking home)
   schema gate, erp/admin; #346 D1-D25 remain PROPOSED
   (direction only) and #358/Q13 is plan/dry-run only
   per `khni` #420 comment 8253385924 decisions 5B/7.
-  Queue pointers on #420 / #343 / #129; silence is
+  Queue pointers on #420 / #226 / #129 (successor #343
+  created, transition record owed by 013); silence is
   not approval.
 - 013: coordination only; fleet posts, deltas, audits.
 
