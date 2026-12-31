@@ -77,6 +77,19 @@ function splitTopLevel(text: string): string[] {
   return parts;
 }
 
+// A CHECK that asserts a column is not null changes what an insert must supply,
+// whichever way it is spelled: IS NOT NULL, IS DISTINCT FROM NULL, a NOT around
+// an IS NULL test, and any of those with parentheses around the column. IS NOT
+// DISTINCT FROM NULL is the opposite assertion (the column must be null) and does
+// not stop the run.
+function assertsNotNull(checkBody: string): boolean {
+  const flat = checkBody.replace(/\s+/g, " ");
+  if (/\bIS\s+NOT\s+NULL\b/i.test(flat)) return true;
+  if (/\bIS\s+DISTINCT\s+FROM\s+NULL\b/i.test(flat)) return true;
+  if (/\bNOT\b[^,]*\bIS\s+NULL\b/i.test(flat)) return true;
+  return false;
+}
+
 function alterProblem(statement: string): string | null {
   const flat = statement.replace(/\s+/g, " ").trim().replace(/;$/, "");
   const target = /^ALTER TABLE\s+(?:IF\s+EXISTS\s+)?(?:"?\w+"?\s*\.\s*)?"?\w+"?/i.exec(flat);
@@ -92,7 +105,7 @@ function alterProblem(statement: string): string | null {
     if (!addConstraint) return flat;
     const body = action.slice(addConstraint[0].length).trim();
     if (/^"?\w+"?\s+PRIMARY\s+KEY\b/i.test(body)) return flat;
-    if (/\bCHECK\b/i.test(body) && /\bIS\s+NOT\s+NULL\b/i.test(body)) return flat;
+    if (/\bCHECK\b/i.test(body) && assertsNotNull(body)) return flat;
   }
   return null;
 }
@@ -218,6 +231,9 @@ describe("every insert matches the migrated schema", () => {
       'ALTER TABLE "public"."auth_sessions" ADD CONSTRAINT "u" UNIQUE ("id");',
       'ALTER TABLE IF EXISTS "auth_sessions" ADD CONSTRAINT "c" CHECK (length("ip") > 0);',
       'ALTER TABLE "auth_sessions" DROP CONSTRAINT "fk";',
+      // The opposite assertion: the column must be null, so nothing about what an
+      // insert has to supply changes.
+      'ALTER TABLE "auth_sessions" ADD CONSTRAINT "null_only" CHECK ("region" IS NOT DISTINCT FROM NULL);',
     ]) {
       expect(alterProblem(statement)).toBeNull();
     }
@@ -228,6 +244,9 @@ describe("every insert matches the migrated schema", () => {
       'ALTER TABLE "auth_sessions" RENAME COLUMN "ip" TO "ip_address";',
       'ALTER TABLE "auth_sessions" ADD COLUMN "region" text;',
       'ALTER TABLE "auth_sessions" ADD CONSTRAINT "nn" CHECK ("region" IS NOT NULL);',
+      'ALTER TABLE "auth_sessions" ADD CONSTRAINT "nn2" CHECK (("region") IS NOT NULL);',
+      'ALTER TABLE "auth_sessions" ADD CONSTRAINT "nn3" CHECK ("region" IS DISTINCT FROM NULL);',
+      'ALTER TABLE "auth_sessions" ADD CONSTRAINT "nn4" CHECK (NOT ("region" IS NULL));',
       // A multi-action statement is decided by every action, not the first.
       'ALTER TABLE "auth_sessions" DROP CONSTRAINT "fk", ADD COLUMN "region" text;',
       'ALTER TABLE "auth_sessions" ADD CONSTRAINT "u" UNIQUE ("id"), ALTER COLUMN "ip" SET NOT NULL;',
