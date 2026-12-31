@@ -78,9 +78,17 @@ the first migration creates three enum types before it creates any table,
 so a type-only schema passes a table-only check.
 
 ```bash
-psql "<branch connection string>" \
-  -c '\dt public.*' -c '\dT public.*'
+# psql takes its connection from the environment, so the string is never an
+# argument and never lands in shell history.
+set -a; . products/erp/api/.dev.vars; set +a
+psql -c '\dt public.*' -c '\dT public.*'
 ```
+
+`psql` reads `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER` and `PGPASSWORD`
+from the environment, so `.dev.vars` carries those five alongside
+`DATABASE_URL`: split the branch URL once, inside the file. If you have not
+created `.dev.vars` yet, make the copy from step 4 first; the file is
+gitignored.
 
 Both must list no relations. A row count in `drizzle.__drizzle_migrations`
 does not settle it: on a schema-only copy of a migrated parent that table
@@ -97,7 +105,10 @@ project.
 **Never put a real connection string in git, a commit, an issue, a board
 post or a chat message.** It goes into `products/erp/api/.dev.vars`
 (step 4) and into the environment of the migration command (step 3), and
-nowhere else.
+nowhere else. **Do not type it on a command line either.** A value typed at
+a prompt is kept in shell history, and a value passed as an argument is
+visible in that process's arguments to anything running as your user. Load
+it from the file, as both commands below do.
 
 ## 3. Migrations
 
@@ -122,8 +133,13 @@ warning in section 2 first.
    environment:
 
    ```bash
-   DATABASE_URL="<development connection string>" pnpm --filter @avuny/erp-db db:migrate
+   set -a; . products/erp/api/.dev.vars; set +a
+   pnpm --filter @avuny/erp-db db:migrate
    ```
+
+   The value comes from the ignored `.dev.vars`, never from the command
+   line: typed there it would be kept in shell history and passed to the
+   process as an argument.
 
    The variable is `DATABASE_URL`, not `DATABASE_URL_MIGRATE`:
    `products/erp/packages/db/drizzle.config.ts` reads
@@ -215,8 +231,10 @@ therefore cannot complete today. The web UI is email-only in any case.
 ## 6. Start the API and prove it
 
 The API package has **no server `dev` script**: its `dev` script is a
-TypeScript build watcher, and Wrangler is not a repository dependency, so
-you run Wrangler through `npx` from the API directory.
+TypeScript build watcher. Wrangler is a `devDependency` of
+`products/erp/api`, so `pnpm install` already provides it; run it through
+`npx wrangler` from the API directory, where `npx` resolves that installed
+copy.
 
 **Build the API and its workspace dependencies first.** Workspace packages
 export `dist` only, and the Worker imports `@avuny/logger`,
@@ -231,8 +249,9 @@ cd products/erp/api
 npx wrangler dev --port 8787
 ```
 
-`npx` fetches Wrangler on first use; that download is the only step here
-that needs network access beyond `pnpm install`.
+`npx` uses the Wrangler installed in this package by `pnpm install`; it
+downloads nothing extra, so the workspace install is the only step on this
+page that needs network access.
 
 Then prove the API is up:
 
