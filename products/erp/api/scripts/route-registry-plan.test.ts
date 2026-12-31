@@ -48,6 +48,8 @@ interface PlanModule {
     mountPath: string;
     factory: string;
     ownership: string;
+    conditional: boolean;
+    condition?: string;
     override?: PlanOverride;
   }[];
 }
@@ -106,7 +108,7 @@ describe("route-registry plan (dry-run only)", () => {
       "get /billing/invoices/:invoiceId getInvoice",
     ]);
     expect(plan.modules[0]?.externalMounts).toEqual([
-      { mountPath: "/", factory: "createAuthRoutes", ownership: "delegated-root" },
+      { mountPath: "/", factory: "createAuthRoutes", ownership: "delegated-root", conditional: false },
     ]);
     expect(snapshot(root)).toBe(before);
   });
@@ -824,6 +826,223 @@ describe("route-registry plan (dry-run only)", () => {
         (src) => src.replace("registerGetMeRoute(app);", "return;\n  registerGetMeRoute(app);")),
       /has return before registerGetMeRoute\(app, \.\.\.\) delegation/,
     ],
+    // Gate 8267354533 F-01: external factory mounts are
+    // classified truthfully. A plain top-level mount is
+    // unconditional; a plain mount inside a plain top-level
+    // if (condition) { ... } block without else is conditional
+    // and inventories with its condition (positive cases below,
+    // as the real auth tree's deps-gated factories require).
+    // Every other nesting -- literal-false condition, else,
+    // nested block, try/catch/finally, loop, callback, switch,
+    // ternary/&&, unbraced or deeper conditional -- and any
+    // mount after a preceding return/throw/await, or with an
+    // exit inside its conditional block before it, never
+    // provably executes as inventoried and must refuse instead
+    // of planning as live or conditional. The exit mutations
+    // delegate first so the refusal isolates the external-mount
+    // guard, not the delegation guard.
+    [
+      "false conditional braced external mount (gate 8267354533 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps));',
+          'if (false) { app.route("/", createAuthRoutes(deps)); }')),
+      /app\.route call is in a literal-false conditional if \(false\) inside mountAuthModuleRoutes/,
+    ],
+    [
+      "negated-true conditional external mount (gate 8267354533 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps));',
+          'if (!true) { app.route("/", createAuthRoutes(deps)); }')),
+      /app\.route call is in a literal-false conditional if \(!true\) inside mountAuthModuleRoutes/,
+    ],
+    [
+      "zero conditional external mount (gate 8267354533 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps));',
+          'if (0) { app.route("/", createAuthRoutes(deps)); }')),
+      /app\.route call is in a literal-false conditional if \(0\) inside mountAuthModuleRoutes/,
+    ],
+    [
+      "null conditional external mount (gate 8267354533 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps));',
+          'if (null) { app.route("/", createAuthRoutes(deps)); }')),
+      /app\.route call is in a literal-false conditional if \(null\) inside mountAuthModuleRoutes/,
+    ],
+    [
+      "undefined conditional external mount (gate 8267354533 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps));',
+          'if (undefined) { app.route("/", createAuthRoutes(deps)); }')),
+      /app\.route call is in a literal-false conditional if \(undefined\) inside mountAuthModuleRoutes/,
+    ],
+    [
+      "empty-string conditional external mount (gate 8267354533 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps));',
+          'if ("") { app.route("/", createAuthRoutes(deps)); }')),
+      /app\.route call is in a literal-false conditional if \(""\) inside mountAuthModuleRoutes/,
+    ],
+    [
+      "unbraced conditional external mount (gate 8267354533 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps));',
+          'if (false) app.route("/", createAuthRoutes(deps));')),
+      /mount or delegation is not a plain statement/,
+    ],
+    [
+      "nested-block external mount (gate 8267354533 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps));',
+          '{ app.route("/", createAuthRoutes(deps)); }')),
+      /app\.route call is only in a nested or conditional statement inside mountAuthModuleRoutes/,
+    ],
+    [
+      "else-branch braced external mount (gate 8267354533 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps));',
+          'if (deps) {} else { app.route("/", createAuthRoutes(deps)); }')),
+      /app\.route call is only in a nested or conditional statement inside mountAuthModuleRoutes/,
+    ],
+    [
+      "try-block external mount (gate 8267354533 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps));',
+          'try { app.route("/", createAuthRoutes(deps)); } catch {}')),
+      /app\.route call is only in a nested or conditional statement inside mountAuthModuleRoutes/,
+    ],
+    [
+      "catch-block external mount (gate 8267354533 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps));',
+          'try {} catch { app.route("/", createAuthRoutes(deps)); }')),
+      /app\.route call is only in a nested or conditional statement inside mountAuthModuleRoutes/,
+    ],
+    [
+      "loop external mount (gate 8267354533 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps));',
+          'while (false) { app.route("/", createAuthRoutes(deps)); }')),
+      /app\.route call is only in a nested or conditional statement inside mountAuthModuleRoutes/,
+    ],
+    [
+      "callback external mount (gate 8267354533 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps));',
+          '[1].forEach(() => { app.route("/", createAuthRoutes(deps)); });')),
+      /app\.route call is only in a nested or conditional statement inside mountAuthModuleRoutes/,
+    ],
+    [
+      "second external mount literal-false conditional beside canonical mount (gate 8267354533 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps));',
+          'app.route("/", createAuthRoutes(deps));\n  if (false) { app.route("/auth", createOtpRoutes(deps)); }')),
+      /app\.route call is in a literal-false conditional if \(false\) inside mountAuthModuleRoutes/,
+    ],
+    [
+      "second external mount else-branch beside canonical mount (gate 8267354533 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps));',
+          'app.route("/", createAuthRoutes(deps));\n  if (deps) {} else { app.route("/auth", createOtpRoutes(deps)); }')),
+      /app\.route call is only in a nested or conditional statement inside mountAuthModuleRoutes/,
+    ],
+    [
+      "conditional external mount with else attached (gate 8267354533 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps));',
+          'if (deps.otp) { app.route("/", createAuthRoutes(deps)); } else {}')),
+      /whose if block has an else branch/,
+    ],
+    [
+      "else-if conditional external mount (gate 8267354533 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps));',
+          'if (deps) {} else if (deps.otp) { app.route("/", createAuthRoutes(deps)); }')),
+      /app\.route call is only in a nested or conditional statement inside mountAuthModuleRoutes/,
+    ],
+    [
+      "nested conditional external mount at depth three (gate 8267354533 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps));',
+          'if (deps) { if (deps.otp) { app.route("/", createAuthRoutes(deps)); } }')),
+      /app\.route call is only in a nested or conditional statement inside mountAuthModuleRoutes/,
+    ],
+    [
+      "finally-block external mount (gate 8267354533 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps));',
+          'try {} finally { app.route("/", createAuthRoutes(deps)); }')),
+      /app\.route call is only in a nested or conditional statement inside mountAuthModuleRoutes/,
+    ],
+    [
+      "switch external mount (gate 8267354533 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps));',
+          'switch (deps) { case deps: app.route("/", createAuthRoutes(deps)); break; }')),
+      /mount or delegation is not a plain statement|app\.route call is only in a nested or conditional statement/,
+    ],
+    [
+      "logical-and external mount (gate 8267354533 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps));',
+          'deps && app.route("/", createAuthRoutes(deps));')),
+      /mount or delegation is not a plain statement/,
+    ],
+    [
+      "ternary external mount (gate 8267354533 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps));',
+          'deps ? app.route("/", createAuthRoutes(deps)) : undefined;')),
+      /mount or delegation is not a plain statement/,
+    ],
+    [
+      "return before external mount (gate 8267354533 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace(
+          'app.route("/", createAuthRoutes(deps));\n  registerGetMeRoute(app);',
+          'registerGetMeRoute(app);\n  return;\n  app.route("/", createAuthRoutes(deps));')),
+      /has return before app\.route\(\.\.\.\) external mount in mountAuthModuleRoutes/,
+    ],
+    [
+      "throw before external mount (gate 8267354533 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace(
+          'app.route("/", createAuthRoutes(deps));\n  registerGetMeRoute(app);',
+          'registerGetMeRoute(app);\n  throw new Error("unreachable");\n  app.route("/", createAuthRoutes(deps));')),
+      /has throw before app\.route\(\.\.\.\) external mount in mountAuthModuleRoutes/,
+    ],
+    [
+      "await before external mount in async mount (gate 8267354533 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src
+          .replace("export function mountAuthModuleRoutes", "export async function mountAuthModuleRoutes")
+          .replace(
+            'app.route("/", createAuthRoutes(deps));\n  registerGetMeRoute(app);',
+            'registerGetMeRoute(app);\n  await deps;\n  app.route("/", createAuthRoutes(deps));')),
+      /has await before app\.route\(\.\.\.\) external mount in mountAuthModuleRoutes/,
+    ],
+    [
+      "conditional external mount after top-level return (gate 8267354533 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace(
+          'app.route("/", createAuthRoutes(deps));\n  registerGetMeRoute(app);',
+          'registerGetMeRoute(app);\n  return;\n  if (deps.otp) { app.route("/", createAuthRoutes(deps)); }')),
+      /has return before conditional app\.route\(\.\.\.\) external mount in mountAuthModuleRoutes/,
+    ],
+    [
+      "return inside conditional block before external mount (gate 8267354533 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps));',
+          'if (deps.otp) { return; app.route("/", createAuthRoutes(deps)); }')),
+      /has return before app\.route\(\.\.\.\) external mount inside its conditional block in mountAuthModuleRoutes/,
+    ],
+    [
+      "throw inside conditional block before external mount (gate 8267354533 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('app.route("/", createAuthRoutes(deps));',
+          'if (deps.otp) { throw new Error("unreachable"); app.route("/", createAuthRoutes(deps)); }')),
+      /has throw before app\.route\(\.\.\.\) external mount inside its conditional block in mountAuthModuleRoutes/,
+    ],
     [
       "aliased register import (gate 8266430219 F-01)",
       (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
@@ -1126,7 +1345,7 @@ describe("route-registry plan (dry-run only)", () => {
       expect(
         plan.modules.find((m) => m.name === "auth")?.externalMounts,
       ).toEqual([
-        { mountPath: "/", factory: "createAuthRoutes", ownership: "delegated-root" },
+        { mountPath: "/", factory: "createAuthRoutes", ownership: "delegated-root", conditional: false },
       ]);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
@@ -1154,7 +1373,7 @@ describe("route-registry plan (dry-run only)", () => {
       expect(
         plan.modules.find((m) => m.name === "auth")?.externalMounts,
       ).toEqual([
-        { mountPath: "/", factory: "createAuthRoutes", ownership: "delegated-root" },
+        { mountPath: "/", factory: "createAuthRoutes", ownership: "delegated-root", conditional: false },
       ]);
       expect(
         plan.modules.find((m) => m.name === "auth")?.routes.map((x) => x.path),
@@ -1184,7 +1403,7 @@ describe("route-registry plan (dry-run only)", () => {
       expect(
         plan.modules.find((m) => m.name === "auth")?.externalMounts,
       ).toEqual([
-        { mountPath: "/", factory: "createAuthRoutes", ownership: "delegated-root" },
+        { mountPath: "/", factory: "createAuthRoutes", ownership: "delegated-root", conditional: false },
       ]);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
@@ -1226,7 +1445,7 @@ describe("route-registry plan (dry-run only)", () => {
       expect(plan.inSync).toBe(true);
       expect(plan.modules[0]?.mount).toBe("mountAuthModuleRoutes");
       expect(plan.modules[0]?.externalMounts).toEqual([
-        { mountPath: "/", factory: "createAuthRoutes", ownership: "delegated-root" },
+        { mountPath: "/", factory: "createAuthRoutes", ownership: "delegated-root", conditional: false },
       ]);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
@@ -1269,6 +1488,103 @@ describe("route-registry plan (dry-run only)", () => {
       const r = run(root, ["--json", "--check"]);
       expect(r.status, r.stderr).toBe(0);
       expect(planOf(r.stdout).inSync).toBe(true);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("canonical top-level external mount still plans after a nested-arrow return (gate 8267354533 F-01)", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "route-registry-plan-"));
+    try {
+      const root = join(tmp, "api");
+      cpSync(fixture("valid-two-modules"), root, { recursive: true });
+      mutate(root, "src/modules/auth/hono-routes/index.ts", (src) =>
+        src.replace(
+          'app.route("/", createAuthRoutes(deps));',
+          'const ready = () => { return true; }; ready();\n  app.route("/", createAuthRoutes(deps));',
+        ),
+      );
+      const r = run(root, ["--json", "--check"]);
+      expect(r.status, r.stderr).toBe(0);
+      const plan = planOf(r.stdout);
+      expect(plan.inSync).toBe(true);
+      expect(plan.modules[0]?.externalMounts).toEqual([
+        { mountPath: "/", factory: "createAuthRoutes", ownership: "delegated-root", conditional: false },
+      ]);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("deps-conditional external mount plans as conditional with its condition in JSON and text (gate 8267354533 F-01)", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "route-registry-plan-"));
+    try {
+      const root = join(tmp, "api");
+      cpSync(fixture("valid-two-modules"), root, { recursive: true });
+      mutate(root, "src/modules/auth/hono-routes/index.ts", (src) =>
+        src.replace(
+          'app.route("/", createAuthRoutes(deps));',
+          "if (deps.otp && deps.otpRouteOptions) {\n" +
+            '    app.route("/", createAuthRoutes(deps));\n  }',
+        ),
+      );
+      const before = snapshot(tmp);
+      const json = run(root, ["--json", "--check"]);
+      expect(json.status, json.stderr).toBe(0);
+      const plan = planOf(json.stdout);
+      expect(plan.inSync).toBe(true);
+      expect(plan.modules[0]?.externalMounts).toEqual([
+        {
+          mountPath: "/",
+          factory: "createAuthRoutes",
+          ownership: "delegated-root",
+          conditional: true,
+          condition: "deps.otp && deps.otpRouteOptions",
+        },
+      ]);
+      const text = run(root);
+      expect(text.status, text.stderr).toBe(0);
+      expect(text.stdout).toContain(
+        'conditional=true condition="deps.otp && deps.otpRouteOptions"',
+      );
+      expect(snapshot(tmp)).toBe(before);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("second deps-conditional external mount beside canonical mount plans, canonical stays unconditional (gate 8267354533 F-01)", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "route-registry-plan-"));
+    try {
+      const root = join(tmp, "api");
+      cpSync(fixture("valid-two-modules"), root, { recursive: true });
+      mutate(root, "src/modules/auth/hono-routes/index.ts", (src) =>
+        src.replace(
+          'app.route("/", createAuthRoutes(deps));',
+          'app.route("/", createAuthRoutes(deps));\n' +
+            '  if (deps.otp) { app.route("/auth", createOtpRoutes(deps)); }',
+        ),
+      );
+      const before = snapshot(tmp);
+      const json = run(root, ["--json", "--check"]);
+      expect(json.status, json.stderr).toBe(0);
+      const plan = planOf(json.stdout);
+      expect(plan.inSync).toBe(true);
+      expect(plan.modules[0]?.externalMounts).toEqual([
+        { mountPath: "/", factory: "createAuthRoutes", ownership: "delegated-root", conditional: false },
+        {
+          mountPath: "/auth",
+          factory: "createOtpRoutes",
+          ownership: "owned-prefix",
+          conditional: true,
+          condition: "deps.otp",
+        },
+      ]);
+      const text = run(root);
+      expect(text.status, text.stderr).toBe(0);
+      expect(text.stdout).toContain("conditional=false");
+      expect(text.stdout).toContain('conditional=true condition="deps.otp"');
+      expect(snapshot(tmp)).toBe(before);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
@@ -1360,6 +1676,7 @@ describe("route-registry plan (dry-run only)", () => {
           mountPath: "/shared",
           factory: "createAuthRoutes",
           ownership: "override",
+          conditional: false,
           override: {
             target: "createAuthRoutes",
             value: "/shared",
@@ -1662,11 +1979,32 @@ describe("route-registry plan (dry-run only)", () => {
         (route) => `${route.method} ${route.path} ${route.operationId}`,
       ),
     ).toEqual(["get /auth/me getMe"]);
-    expect(plan.modules[0]?.externalMounts.map((m) => m.factory)).toEqual([
-      "createAccountRoutes",
-      "createAuthRoutes",
-      "createOtpRoutes",
-      "createSignUpRoutes",
+    // The real auth mount gates three factories on deps: they
+    // inventory as conditional with their exact conditions,
+    // never as unconditionally live (gate 8267354533 F-01).
+    expect(plan.modules[0]?.externalMounts).toEqual([
+      {
+        mountPath: "/",
+        factory: "createAccountRoutes",
+        ownership: "delegated-root",
+        conditional: true,
+        condition: "deps.reset && deps.identifiers && deps.issuance",
+      },
+      { mountPath: "/", factory: "createAuthRoutes", ownership: "delegated-root", conditional: false },
+      {
+        mountPath: "/",
+        factory: "createOtpRoutes",
+        ownership: "delegated-root",
+        conditional: true,
+        condition: "deps.otp && deps.otpRouteOptions",
+      },
+      {
+        mountPath: "/",
+        factory: "createSignUpRoutes",
+        ownership: "delegated-root",
+        conditional: true,
+        condition: "deps.signUp",
+      },
     ]);
   });
 });

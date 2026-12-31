@@ -70,7 +70,23 @@
 // a return/throw/await/yield in the mount/register control flow
 // before the delegation/registration refuses fail-closed, so
 // the plan inventories current registrations, not declarations.
-// still refuses. Mount syntax the scanner cannot prove —
+// External factory mounts are classified truthfully (gate
+// 8267354533 F-01): a plain top-level app.route statement with
+// no preceding exit is inventoried conditional:false; a plain
+// statement inside a plain top-level `if (<condition>) { ... }`
+// block with no else, no preceding exit before the if, no exit
+// inside the block before the mount and a condition that is not
+// a literal-false form is inventoried conditional:true with the
+// condition text (whitespace normalised) in JSON and text, so a
+// deps-gated factory is never reported as unconditionally live.
+// Every other nesting (else, try/catch/finally, loop, callback,
+// switch, ternary/&&, unbraced conditional, deeper nesting,
+// literal-false condition, preceding exit) refuses exit 2.
+// Residual limit, named: condition truth is not evaluated
+// beyond literal-false forms -- a non-literal condition that
+// happens never to hold at runtime still inventories as
+// conditional with its condition visible, never as live.
+// Mount syntax the scanner cannot prove —
 // optional chaining, computed members, aliases, comment-separated
 // or Unicode-escaped identifiers — refuses fail-closed instead of
 // being silently omitted from the inventory.
@@ -568,7 +584,8 @@ function braceDepthAt(masked, from, to) {
 /**
  * Refuse a return/throw/await/yield in the control flow of the
  * block opening at `from`, before offset `to`: the statement at
- * `to` (a register delegation or app.openapi registration) is
+ * `to` (a register delegation, app.openapi registration or
+ * external app.route mount) is
  * then conditional or unreachable, so registration cannot be
  * proven unconditional (gate 8266430219 F-01). Exits inside a
  * nested function/arrow/method body do not leave the block and
@@ -578,7 +595,14 @@ function braceDepthAt(masked, from, to) {
  * assumed to return normally: no static scan proves that, and
  * the plan does not claim it.
  */
-function refuseExitBefore(masked, label, from, to, what) {
+function refuseExitBefore(
+  masked,
+  label,
+  from,
+  to,
+  what,
+  consequence = "registration cannot be proven unconditional",
+) {
   const stack = [];
   for (let i = from; i < to; i += 1) {
     const ch = masked[i];
@@ -595,11 +619,30 @@ function refuseExitBefore(masked, label, from, to, what) {
             if (depth === 0) { open = j; break; }
           }
         }
+        // Capture the whole identifier, private-name `#` and
+        // unicode included: truncating `αif`/`#if` to the
+        // keyword `if` would misread a nested function body as
+        // a conditional block and its return as a mount exit.
         const name = open < 0
           ? null
-          : before.slice(0, open).match(/([A-Za-z_$][A-Za-z0-9_$]*)\s*$/)?.[1];
+          : before
+              .slice(0, open)
+              .match(
+                /(?<![\p{ID_Continue}$#.])(#?[\p{ID_Start}$_][\p{ID_Continue}$]*)\s*$/u,
+              )?.[1];
         fn = name !== null && name !== undefined &&
           !["if", "for", "while", "switch", "catch", "with"].includes(name);
+      }
+      if (!fn && /\)\s*:[^;{}]+$/.test(before)) {
+        // `name(params): ReturnType {` is a function/method
+        // signature, never a conditional: control-flow heads
+        // take no return annotation. Without this a nested
+        // annotated function body's return reads as a mount exit.
+        const sig = before.match(
+          /(?<![\p{ID_Continue}$#.])(#?[\p{ID_Start}$_][\p{ID_Continue}$]*)\s*\((?:[^()]|\([^()]*\))*\)\s*:[^;{}]+$/u,
+        );
+        fn = sig !== null &&
+          !["if", "for", "while", "switch", "catch", "with"].includes(sig[1]);
       }
       stack.push(fn);
       continue;
@@ -618,10 +661,565 @@ function refuseExitBefore(masked, label, from, to, what) {
     ) {
       refuse(
         `unregistered route declaration refused: ${label} has ${exit[1]} ` +
-          `before ${what}, so registration cannot be proven unconditional`,
+          `before ${what}, so ${consequence}`,
       );
     }
   }
+}
+
+/**
+ * Literal skippers for one `if (...)` condition, shared by the
+ * comment stripper and the top-level operator scanner below.
+ * Each returns the offset just past the literal starting at
+ * `start`, or the text length when unterminated.
+ */
+function skipQuotedLiteral(text, start) {
+  const quote = text[start];
+  let i = start + 1;
+  while (i < text.length && text[i] !== quote && text[i] !== "\n") {
+    if (text[i] === "\\") i += 1;
+    i += 1;
+  }
+  return Math.min(i + 1, text.length);
+}
+
+function skipTemplateLiteral(text, start) {
+  let i = start + 1;
+  while (i < text.length) {
+    if (text[i] === "\\") {
+      i += 2;
+      continue;
+    }
+    if (text[i] === "`") return i + 1;
+    if (text[i] === "$" && text[i + 1] === "{") {
+      let depth = 1;
+      i += 2;
+      while (i < text.length && depth > 0) {
+        const ch = text[i];
+        if (ch === '"' || ch === "'") {
+          i = skipQuotedLiteral(text, i);
+          continue;
+        }
+        if (ch === "`") {
+          i = skipTemplateLiteral(text, i);
+          continue;
+        }
+        if (ch === "{") depth += 1;
+        else if (ch === "}") depth -= 1;
+        i += 1;
+      }
+      continue;
+    }
+    i += 1;
+  }
+  return text.length;
+}
+
+function skipRegexLiteral(text, start) {
+  let i = start + 1;
+  let inClass = false;
+  while (i < text.length && text[i] !== "\n") {
+    const ch = text[i];
+    if (ch === "\\") {
+      i += 2;
+      continue;
+    }
+    if (ch === "[") inClass = true;
+    else if (ch === "]") inClass = false;
+    else if (ch === "/" && !inClass) {
+      i += 1;
+      while (i < text.length && /[a-z]/i.test(text[i])) i += 1;
+      return i;
+    }
+    i += 1;
+  }
+  return text.length;
+}
+
+/**
+ * True when a `/` at `index` can open a regex literal rather
+ * than divide: the previous significant token cannot end an
+ * operand, or is a keyword after which an expression follows.
+ * A postfix ++/-- ends an operand (`count++ / 2` divides).
+ */
+function regexAllowedAt(text, index, prevSignificant, prevWord) {
+  if (
+    prevWord !== null &&
+    [
+      "return", "typeof", "case", "in", "instanceof", "new",
+      "delete", "void", "yield", "await", "else", "do", "of",
+    ].includes(prevWord)
+  ) {
+    return true;
+  }
+  if (prevSignificant === null) return true;
+  if (!"(:,=:[!&|?{;+-*%<>^~".includes(prevSignificant)) return false;
+  if (prevSignificant === "+" || prevSignificant === "-") {
+    let p = index - 1;
+    while (p >= 0 && /\s/.test(text[p])) p -= 1;
+    if (p >= 1 && text[p] === prevSignificant && text[p - 1] === prevSignificant) {
+      let q = p - 2;
+      while (q >= 0 && /\s/.test(text[q])) q -= 1;
+      if (q >= 0 && /[\p{ID_Continue}$)\]]/u.test(text[q])) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Condition text with comments removed (replaced by a space),
+ * string/template/regex literals copied verbatim, so a comment
+ * can neither hide a literal-false condition (comment, then false)
+ * nor pollute the inventoried condition text.
+ */
+function stripConditionComments(condition) {
+  let out = "";
+  let prevSignificant = null;
+  let prevWord = null;
+  for (let i = 0; i < condition.length;) {
+    const ch = condition[i];
+    if (ch === '"' || ch === "'") {
+      const end = skipQuotedLiteral(condition, i);
+      out += condition.slice(i, end);
+      i = end;
+      prevSignificant = '"';
+      prevWord = null;
+      continue;
+    }
+    if (ch === "`") {
+      const end = skipTemplateLiteral(condition, i);
+      out += condition.slice(i, end);
+      i = end;
+      prevSignificant = "`";
+      prevWord = null;
+      continue;
+    }
+    if (ch === "/" && condition[i + 1] === "/") {
+      while (i < condition.length && condition[i] !== "\n") i += 1;
+      out += " ";
+      continue;
+    }
+    if (ch === "/" && condition[i + 1] === "*") {
+      const end = condition.indexOf("*/", i + 2);
+      i = end === -1 ? condition.length : end + 2;
+      out += " ";
+      continue;
+    }
+    if (ch === "/" && regexAllowedAt(condition, i, prevSignificant, prevWord)) {
+      const end = skipRegexLiteral(condition, i);
+      out += condition.slice(i, end);
+      i = end;
+      prevSignificant = "a";
+      prevWord = null;
+      continue;
+    }
+    const word = condition
+      .slice(i)
+      .match(/^[\p{ID_Start}$_][\p{ID_Continue}$\u200C\u200D]*/u)?.[0];
+    if (word) {
+      out += word;
+      i += word.length;
+      prevWord =
+        prevSignificant === "." || prevSignificant === "#" ? null : word;
+      prevSignificant = "a";
+      continue;
+    }
+    out += ch;
+    i += 1;
+    if (!/\s/.test(ch)) {
+      prevSignificant = ch;
+      prevWord = null;
+    }
+  }
+  return out;
+}
+
+/**
+ * Positions of the given operators at bracket depth zero in a
+ * comment-stripped condition. String/template/regex literals
+ * are skipped whole, so an operator inside one never splits;
+ * a word operator (`in`, `as`) after `.`/`#` is a property
+ * name, not an operator. A lone `?` never matches `??`/`?.`.
+ */
+function topLevelOperators(condition, operators) {
+  const wanted = [...operators].sort((a, b) => b.length - a.length);
+  const found = [];
+  let depth = 0;
+  let prevSignificant = null;
+  let prevWord = null;
+  for (let i = 0; i < condition.length;) {
+    const ch = condition[i];
+    if (ch === '"' || ch === "'") {
+      i = skipQuotedLiteral(condition, i);
+      prevSignificant = '"';
+      prevWord = null;
+      continue;
+    }
+    if (ch === "`") {
+      i = skipTemplateLiteral(condition, i);
+      prevSignificant = "`";
+      prevWord = null;
+      continue;
+    }
+    if (ch === "/" && regexAllowedAt(condition, i, prevSignificant, prevWord)) {
+      i = skipRegexLiteral(condition, i);
+      prevSignificant = "a";
+      prevWord = null;
+      continue;
+    }
+    const word = condition
+      .slice(i)
+      .match(/^[\p{ID_Start}$_][\p{ID_Continue}$\u200C\u200D]*/u)?.[0];
+    if (word) {
+      if (
+        depth === 0 &&
+        wanted.includes(word) &&
+        prevSignificant !== "." &&
+        prevSignificant !== "#"
+      ) {
+        found.push({ index: i, operator: word });
+      }
+      i += word.length;
+      prevWord =
+        prevSignificant === "." || prevSignificant === "#" ? null : word;
+      prevSignificant = "a";
+      continue;
+    }
+    if (ch === "(" || ch === "[" || ch === "{") depth += 1;
+    else if (ch === ")" || ch === "]" || ch === "}") {
+      depth -= 1;
+      if (depth < 0) return [];
+    } else if (depth === 0) {
+      const operator = wanted.find(
+        (candidate) =>
+          condition.startsWith(candidate, i) &&
+          !(
+            candidate === "?" &&
+            (condition[i + 1] === "?" || condition[i + 1] === ".")
+          ),
+      );
+      if (operator) {
+        found.push({ index: i, operator });
+        i += operator.length;
+        prevSignificant = operator[operator.length - 1];
+        prevWord = null;
+        continue;
+      }
+    }
+    i += 1;
+    if (!/\s/.test(ch)) {
+      prevSignificant = ch;
+      prevWord = null;
+    }
+  }
+  return depth === 0 ? found : [];
+}
+
+function splitTopLevel(condition, operator) {
+  const positions = topLevelOperators(condition, [operator]);
+  if (positions.length === 0) return [condition];
+  const parts = [];
+  let from = 0;
+  for (const { index } of positions) {
+    parts.push(condition.slice(from, index));
+    from = index + operator.length;
+  }
+  parts.push(condition.slice(from));
+  return parts;
+}
+
+const NUMERIC_LITERAL =
+  /^(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|(?:\d[\d_]*(?:\.[\d_]*)?|\.\d[\d_]*)(?:[eE][+-]?\d+)?)n?$/;
+
+/**
+ * Constant truthiness of a condition, for literal forms only:
+ * true, false, or null when not provably constant. Covers
+ * literal atoms (false/0/null/undefined/NaN/""/''/`` and their
+ * truthy counterparts), parentheses, `!`, `void`, `typeof`,
+ * signed numeric literals, and comma/ternary/??/||/&&
+ * combinations of those. Anything else -- a deps lookup, a
+ * comparison, a call, a cast -- is null: condition truth is
+ * not evaluated beyond literal forms (the named residual), and
+ * an unknown condition inventories as conditional with its
+ * text visible, never as unconditionally live.
+ */
+function constantConditionValue(raw) {
+  let condition = raw.trim();
+  if (condition === "") return null;
+  while (
+    condition.startsWith("(") &&
+    balancedEnd(condition, 0) === condition.length
+  ) {
+    condition = condition.slice(1, -1).trim();
+    if (condition === "") return null;
+  }
+  // A cast's type grammar (`as string extends string ? ...`)
+  // is not runtime control flow; never read it as one.
+  if (topLevelOperators(condition, ["as", "satisfies"]).length > 0) {
+    return null;
+  }
+  const sequence = splitTopLevel(condition, ",");
+  if (sequence.length > 1) {
+    return constantConditionValue(sequence[sequence.length - 1]);
+  }
+  const questions = topLevelOperators(condition, ["?"]);
+  if (questions.length > 0) {
+    const question = questions[0].index;
+    let nested = 0;
+    let colon = -1;
+    for (const mark of topLevelOperators(condition, ["?", ":"])) {
+      if (mark.index <= question) continue;
+      if (mark.operator === "?") nested += 1;
+      else if (nested === 0) {
+        colon = mark.index;
+        break;
+      } else nested -= 1;
+    }
+    if (colon === -1) return null;
+    const test = constantConditionValue(condition.slice(0, question));
+    const whenTrue = constantConditionValue(
+      condition.slice(question + 1, colon),
+    );
+    const whenFalse = constantConditionValue(condition.slice(colon + 1));
+    if (test === true) return whenTrue;
+    if (test === false) return whenFalse;
+    return whenTrue !== null && whenTrue === whenFalse ? whenTrue : null;
+  }
+  for (const operator of ["??", "||", "&&"]) {
+    const parts = splitTopLevel(condition, operator);
+    if (parts.length === 1) continue;
+    const values = parts.map((part) => constantConditionValue(part));
+    if (operator === "&&") {
+      if (values.includes(false)) return false;
+      return values.every((value) => value === true) ? true : null;
+    }
+    if (operator === "||") {
+      if (values.includes(true)) return true;
+      return values.every((value) => value === false) ? false : null;
+    }
+    // ??: truthiness alone cannot tell null/undefined (which
+    // falls through) from false/0/"" (which does not), so only
+    // a truthy first operand or an all-falsy chain is constant.
+    if (values[0] === true) return true;
+    return values.every((value) => value === false) ? false : null;
+  }
+  if (condition.startsWith("!") && condition[1] !== "=") {
+    const value = constantConditionValue(condition.slice(1));
+    return value === null ? null : !value;
+  }
+  const keyword = condition.match(/^(void|typeof)(?![\p{ID_Continue}$])/u);
+  if (keyword) {
+    const rest = condition.slice(keyword[1].length).trim();
+    // Only a plain operand: `void 0 === undefined` and
+    // `typeof deps === "string"` are comparisons, not the
+    // keyword's own constant result.
+    const operators = topLevelOperators(rest, [
+      ",", "?", ":", "??", "||", "&&", "===", "!==", "==", "!=",
+      "<=", ">=", "**", "<<", ">>>", ">>", "+", "-", "*", "/",
+      "%", "<", ">", "&", "|", "^", "=", "in", "instanceof",
+    ]);
+    if (rest === "" || operators.length > 0) return null;
+    return keyword[1] === "void" ? false : true;
+  }
+  if (
+    (condition[0] === "+" || condition[0] === "-") &&
+    NUMERIC_LITERAL.test(condition.slice(1).trim())
+  ) {
+    return Number(condition.slice(1).trim().replace(/[_n]/g, "")) !== 0;
+  }
+  if (
+    topLevelOperators(condition, [
+      "===", "!==", "==", "!=", "<=", ">=", "**", "<<", ">>>",
+      ">>", "+", "-", "*", "/", "%", "<", ">", "&", "|", "^",
+      "=", "in", "instanceof",
+    ]).length > 0
+  ) {
+    return null;
+  }
+  if (["false", "null", "undefined", "NaN"].includes(condition)) {
+    return false;
+  }
+  if (["true", "Infinity"].includes(condition)) return true;
+  if (NUMERIC_LITERAL.test(condition)) {
+    return Number(condition.replace(/[_n]/g, "")) !== 0;
+  }
+  if (
+    (condition[0] === '"' || condition[0] === "'") &&
+    skipQuotedLiteral(condition, 0) === condition.length
+  ) {
+    return condition.length > 2;
+  }
+  if (
+    condition[0] === "`" &&
+    skipTemplateLiteral(condition, 0) === condition.length &&
+    !condition.includes("${")
+  ) {
+    return condition.length > 2;
+  }
+  if (
+    (condition[0] === "[" || condition[0] === "{") &&
+    balancedEnd(condition, 0) === condition.length
+  ) {
+    return true;
+  }
+  return null;
+}
+
+/**
+ * Truthful classification of one external app.route mount
+ * (gate 8267354533 F-01). Depth exactly 1 in the exported
+ * mount body with no preceding exit is unconditional. Depth
+ * exactly 2 inside a plain top-level `if (<condition>) { ... }`
+ * block -- no else, condition not a literal-false form, no
+ * exit before the if, in the condition, or inside the block
+ * before the mount -- is conditional, inventoried with its
+ * condition. Every other nesting (else, try/catch/finally,
+ * loop, callback/arrow/function body, switch, deeper nesting)
+ * refuses: it cannot be proven to execute, conditionally or
+ * otherwise, from the condition text alone. Ternary/&& and
+ * unbraced conditionals never reach here; the plain-statement
+ * check on the app token refuses them first.
+ */
+function classifyExternalMount(
+  source,
+  masked,
+  label,
+  expectedMount,
+  mountBodyOpen,
+  mountEnd,
+  callIndex,
+) {
+  const refuseNested = () =>
+    refuse(
+      `unparseable external mount refused: ${label} app.route call ` +
+        `is only in a nested or conditional statement inside ` +
+        `${expectedMount}, not as a plain top-level statement or ` +
+        "a plain top-level if (condition) { ... } conditional " +
+        "mount, so the external mount cannot be proven to execute " +
+        "as inventoried (gate 8267354533 F-01)",
+    );
+  if (callIndex <= mountBodyOpen || callIndex >= mountEnd) refuseNested();
+  const depth = braceDepthAt(masked, mountBodyOpen, callIndex);
+  if (depth === 1) {
+    refuseExitBefore(
+      masked,
+      label,
+      mountBodyOpen,
+      callIndex,
+      `app.route(...) external mount in ${expectedMount}`,
+    );
+    return { conditional: false };
+  }
+  if (depth !== 2) refuseNested();
+  const stack = [];
+  for (let i = mountBodyOpen; i < callIndex; i += 1) {
+    if (masked[i] === "{") stack.push(i);
+    else if (masked[i] === "}") stack.pop();
+  }
+  const innerOpen = stack[stack.length - 1];
+  // The enclosing block must be the braced body of a plain
+  // top-level if: `if (<condition>) {` immediately before it,
+  // the if itself a plain statement in the mount body (so an
+  // else-if, a labelled if, or an unbraced outer conditional
+  // `if (a) if (b) { ... }` all refuse), at brace depth 1.
+  let condClose = innerOpen - 1;
+  while (condClose > mountBodyOpen && /\s/.test(masked[condClose])) {
+    condClose -= 1;
+  }
+  if (masked[condClose] !== ")") refuseNested();
+  let parenDepth = 0;
+  let condOpen = -1;
+  for (let i = condClose; i >= mountBodyOpen; i -= 1) {
+    if (masked[i] === ")") parenDepth += 1;
+    else if (masked[i] === "(") {
+      parenDepth -= 1;
+      if (parenDepth === 0) {
+        condOpen = i;
+        break;
+      }
+    }
+  }
+  if (condOpen === -1) refuseNested();
+  const head = masked
+    .slice(mountBodyOpen, condOpen)
+    .match(/(?<![\p{ID_Continue}$#.])if\s*$/u);
+  if (!head) refuseNested();
+  const ifStart = mountBodyOpen + head.index;
+  if (braceDepthAt(masked, mountBodyOpen, ifStart) !== 1) refuseNested();
+  let beforeIf = ifStart - 1;
+  while (beforeIf > mountBodyOpen && /\s/.test(masked[beforeIf])) {
+    beforeIf -= 1;
+  }
+  if (!["{", ";", "}"].includes(masked[beforeIf])) refuseNested();
+  const condition = stripConditionComments(
+    source.slice(condOpen + 1, condClose),
+  )
+    .replace(/\s+/g, " ")
+    .trim();
+  if (condition === "") refuseNested();
+  if (constantConditionValue(condition) === false) {
+    refuse(
+      `unparseable external mount refused: ${label} app.route call ` +
+        `is in a literal-false conditional if (${condition}) inside ` +
+        `${expectedMount}, so the external mount is unreachable ` +
+        "and cannot be inventoried as conditional or live " +
+        "(gate 8267354533 F-01)",
+    );
+  }
+  const consequence =
+    "the conditional mount cannot be proven to execute " +
+    "whenever its condition holds";
+  refuseExitBefore(
+    masked,
+    label,
+    mountBodyOpen,
+    ifStart,
+    `conditional app.route(...) external mount in ${expectedMount}`,
+    consequence,
+  );
+  refuseExitBefore(
+    masked,
+    label,
+    condOpen + 1,
+    condClose,
+    `conditional app.route(...) external mount in ${expectedMount}`,
+    consequence,
+  );
+  refuseExitBefore(
+    masked,
+    label,
+    innerOpen,
+    callIndex,
+    `app.route(...) external mount inside its conditional ` +
+      `block in ${expectedMount}`,
+    consequence,
+  );
+  for (const token of masked
+    .slice(innerOpen, callIndex)
+    .matchAll(/(?<![\p{ID_Continue}$#.])(break|continue)(?![\p{ID_Continue}$])/gu)) {
+    if (braceDepthAt(masked, mountBodyOpen, innerOpen + token.index) === 2) {
+      refuse(
+        `unparseable external mount refused: ${label} has ${token[1]} ` +
+          `before app.route(...) external mount inside its ` +
+          `conditional block in ${expectedMount}, so ${consequence} ` +
+          "(gate 8267354533 F-01)",
+      );
+    }
+  }
+  const blockEnd = balancedEnd(masked, innerOpen);
+  if (blockEnd === -1 || blockEnd > mountEnd) refuseNested();
+  const afterBlock = masked.slice(blockEnd).match(/^\s*(else)(?![\p{ID_Continue}$])/u);
+  if (afterBlock) {
+    refuse(
+      `unparseable external mount refused: ${label} app.route call ` +
+        `is only in a nested or conditional statement inside ` +
+        `${expectedMount} whose if block has an else branch, not ` +
+        "a plain top-level if (condition) { ... } conditional " +
+        "mount without else, so the external mount cannot be " +
+        "proven to execute as inventoried (gate 8267354533 F-01)",
+    );
+  }
+  return { conditional: true, condition };
 }
 
 function balancedEnd(masked, open) {
@@ -2450,6 +3048,30 @@ function parseExternalMounts(
           "only app.route mounts are statically provable",
       );
     }
+    // Gate 8267354533 F-01: an external factory mount is
+    // classified truthfully, never counted live by shape alone.
+    // A plain top-level statement inside the exact exported
+    // mount body with no return/throw/await/yield before it is
+    // unconditional; a plain statement inside a plain top-level
+    // if (condition) { ... } block (no else, condition not
+    // literal-false, no exit before the if or inside the block
+    // before the mount) is conditional and inventoried with its
+    // condition, as the real auth tree's deps-gated factories
+    // require. A braced conditional satisfies the plain-
+    // statement shape check above, so without this classification
+    // a mount that never executes (if (false) { app.route(...) },
+    // or a mount after an unconditional return) was inventoried
+    // as live, and a deps-gated mount was indistinguishable
+    // from an unconditional one.
+    const classification = classifyExternalMount(
+      source,
+      masked,
+      label,
+      expectedMount,
+      mountBodyOpen,
+      mountEnd,
+      call.index,
+    );
     const match = source
       .slice(call.index)
       .match(/^app\s*\.\s*route\s*\(\s*"([^"]*)"\s*,\s*([A-Za-z_$][\w$]*)\s*\(/);
@@ -2488,7 +3110,15 @@ function parseExternalMounts(
       }
       ownership = "override";
     }
-    const mount = { mountPath, factory: match[2], ownership };
+    const mount = {
+      mountPath,
+      factory: match[2],
+      ownership,
+      conditional: classification.conditional,
+    };
+    if (classification.conditional) {
+      mount.condition = classification.condition;
+    }
     if (override) {
       mount.override = {
         target: override.target,
@@ -2962,8 +3592,11 @@ function renderText(plan) {
           `value=${JSON.stringify(external.override.value)} ` +
           `reason=${JSON.stringify(external.override.reason)};`
         : "";
+      const conditional = external.conditional
+        ? `conditional=true condition=${JSON.stringify(external.condition)};`
+        : "conditional=false;";
       lines.push(
-        `  external ${external.factory} mounted at ${external.mountPath} (${external.ownership};${override} factory routes not local *.route.ts, listed, not scanned)`,
+        `  external ${external.factory} mounted at ${external.mountPath} (${external.ownership};${override} ${conditional} factory routes not local *.route.ts, listed, not scanned)`,
       );
     }
   }
