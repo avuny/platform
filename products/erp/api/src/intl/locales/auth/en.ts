@@ -22,4 +22,13 @@ export const authErrorsEn: Record<AuthErrorCode, string> = {
   OTP_RATE_LIMITED: "Too many codes requested. Please try again later.",
   OTP_DELIVERY_FAILED: "We could not send the code. Please try again.",
   VERIFICATION_TOKEN_INVALID: "That verification has expired. Request a new code.",
+  // True for both refusals the code covers: the only sign-in method, and the
+  // primary one while no promote rule exists. The old wording ("your only
+  // sign-in method") was false for a person with two identifiers who tried to
+  // remove the primary.
+  // Both refusals are true statements now: keep one method, and a primary one
+  // cannot be removed at all until a promote rule exists - adding a second
+  // identifier does not unlock it (CodeRabbit at f283656).
+  LAST_IDENTIFIER:
+    "You cannot remove this sign-in method. Keep at least one, and your primary one cannot be removed yet.",
 };

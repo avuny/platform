@@ -88,6 +88,7 @@ export const Dialogs: Story = {
   render: () => {
     const t = useBoardCopy()
     return (
+      <UiLabelsProvider closeLabel={t("Close", "إغلاق")}>
       <div className="flex flex-wrap gap-2">
         <Dialog>
           <DialogTrigger render={<Button />}>
@@ -100,7 +101,7 @@ export const Dialogs: Story = {
                 {t("Changes apply to new invoices.", "تسري التغييرات على الفواتير الجديدة.")}
               </DialogDescription>
             </DialogHeader>
-            <DialogFooter>
+            <DialogFooter showCloseButton>
               <Button>{t("Save", "حفظ")}</Button>
             </DialogFooter>
           </DialogContent>
@@ -136,6 +137,7 @@ export const Dialogs: Story = {
           </SheetContent>
         </Sheet>
       </div>
+      </UiLabelsProvider>
     )
   },
 }

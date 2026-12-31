@@ -22,4 +22,7 @@ export const authErrorsAr: Record<AuthErrorCode, string> = {
   OTP_RATE_LIMITED: "تم طلب رموز كثيرة جدًا. يرجى المحاولة لاحقًا.",
   OTP_DELIVERY_FAILED: "تعذّر إرسال الرمز. يرجى المحاولة مرة أخرى.",
   VERIFICATION_TOKEN_INVALID: "انتهت صلاحية هذا التحقق. اطلب رمزًا جديدًا.",
+  // Same rule as the English: true for the only method and for the primary one.
+  LAST_IDENTIFIER:
+    "لا يمكنك حذف وسيلة تسجيل الدخول هذه. احتفظ بوسيلة واحدة على الأقل، ولا يمكن حذف وسيلتك الأساسية حالياً.",
 };

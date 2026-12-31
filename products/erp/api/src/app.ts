@@ -1,7 +1,9 @@
 import {
-  createAuthService, createOtpService, createSignUpService,
-  type AuthDeps, type AuthService, type OtpDelivery, type OtpKeys,
-  type OtpService, type OtpStore, type SignUpService, type SignUpStore,
+  createAuthService, createIdentifierService, createIssuanceService, createOtpService,
+  createResetService, createSignUpService,
+  type AuthDeps, type AuthService, type IdentifierService, type OtpDelivery,
+  type OtpKeys, type OtpService, type OtpStore, type ResetService,
+  type SignUpService, type SignUpStore,
 } from "@avuny/auth";
 import type {
   AuthRoutesOptions, OtpRoutesOptions,
@@ -67,6 +69,15 @@ export interface ErpApiApp {
   /** Present only when OTP/sign-up deps were mounted. */
   otp?: OtpService;
   signUp?: SignUpService;
+  /**
+   * S3 account management (issue #12), present on the same condition as the
+   * OTP mount: a reset is authorised by a forgotten-password proof, so without
+   * the proof keys there is nothing to verify and the routes are not mounted.
+   */
+  reset?: ResetService;
+  identifiers?: IdentifierService;
+  /** #383: proof issuance, present on the same condition as the account routes. */
+  issuance?: ReturnType<typeof createIssuanceService>;
 }
 
 export function createErpApiApp(
@@ -86,6 +97,9 @@ export function createErpApiApp(
   app.use("*", requestLogger(options.logger));
   let otp: ReturnType<typeof createOtpService> | undefined;
   let signUp: ReturnType<typeof createSignUpService> | undefined;
+  let reset: ReturnType<typeof createResetService> | undefined;
+  let identifiers: ReturnType<typeof createIdentifierService> | undefined;
+  let issuance: ReturnType<typeof createIssuanceService> | undefined;
   if (otpSignUpDeps) {
     otp = createOtpService({
       store: otpSignUpDeps.otpStore,
@@ -101,6 +115,47 @@ export function createErpApiApp(
       },
       now: otpSignUpDeps.now,
     });
+    // S3 account management (issue #12). The reset service needs the OTP
+    // proof secret and the identifier service needs the access-token keys the
+    // session was minted with, which is why both live inside this block: the
+    // routes exist exactly when the credentials they verify exist.
+    reset = createResetService({
+      store: authDeps.store,
+      keys: {
+        otpSecret: otpSignUpDeps.keys.otpSecret,
+        keyVersion: otpSignUpDeps.keys.keyVersion,
+        proofSecret: otpSignUpDeps.keys.proofSecret,
+        proofKid: otpSignUpDeps.keys.proofKid,
+      },
+      now: otpSignUpDeps.now,
+    });
+    // #383: issuance is what makes the account endpoints reachable at all.
+    // Without it the mount could issue SIGN_UP proofs only, so no client could
+    // obtain the FORGET_PASSWORD proof a reset redeems or the session-bound
+    // REAUTHENTICATE proof a removal requires.
+    issuance = createIssuanceService({
+      otp,
+      auth,
+      store: authDeps.store,
+      delivery: otpSignUpDeps.delivery,
+      ...(otpSignUpDeps.scheduleAfterResponse
+        ? { schedule: otpSignUpDeps.scheduleAfterResponse }
+        : {}),
+    });
+    identifiers = createIdentifierService({
+      store: authDeps.store,
+      auth,
+      keys: {
+        keyVersion: otpSignUpDeps.keys.keyVersion,
+        proofSecret: otpSignUpDeps.keys.proofSecret,
+        proofKid: otpSignUpDeps.keys.proofKid,
+        identifierHmacKey: authDeps.keys.identifierHmacKey,
+        accessTokenKey: authDeps.keys.accessTokenKey,
+        accessTokenKid: authDeps.keys.accessTokenKid,
+        accessTokenKeys: authDeps.keys.accessTokenKeys,
+      },
+      now: otpSignUpDeps.now,
+    });
   }
   // Module mount block (issue #174): modules mount only through
   // the registry in src/modules/index.ts; the guard refuses a
@@ -112,6 +167,9 @@ export function createErpApiApp(
       routeOptions,
       otp,
       signUp,
+      reset,
+      identifiers,
+      issuance,
       otpRouteOptions: otpSignUpDeps
         ? {
             delivery: otpSignUpDeps.delivery,
@@ -139,5 +197,5 @@ export function createErpApiApp(
     );
     app.get("/docs", swaggerUI({ url: "/openapi.json" }));
   }
-  return { app, auth, otp, signUp };
+  return { app, auth, otp, signUp, reset, identifiers, issuance };
 }
