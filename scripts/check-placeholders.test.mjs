@@ -297,3 +297,55 @@ test("fourth gate round info commands fail closed (8255670002)", () => {
     assert.equal(result.status, 0, `${script}: ${result.stderr}`);
   }
 });
+
+test("fifth gate round false-greens fail closed (8257168751)", () => {
+  for (const script of [
+    // A comment after a control operator is still a comment.
+    "true;# comment",
+    "vitest run; true;# comment",
+    "vitest run; true&# comment",
+    // Substitution stays shell-active inside double quotes, and a
+    // bare expansion in command position runs nothing.
+    '"$(printf true)"',
+    '"`printf true`"',
+    'vitest run; "$(printf true)"',
+    '"${UNSET_XYZ:-true}"',
+    "${UNSET_XYZ:-true}",
+    "$UNSET_XYZ",
+    "vitest run; $UNSET_XYZ",
+    // Zero-argument wrappers and assignment-only segments succeed
+    // without running anything, standalone or masking a runner.
+    "exec",
+    "exec >/dev/null",
+    "nice",
+    "command exec",
+    "command nice",
+    "ionice",
+    "prlimit",
+    "break",
+    "FOO=bar",
+    'FOO="a b"',
+    "vitest run; FOO=bar",
+    "vitest run; exec",
+    "vitest run; nice",
+  ]) {
+    const result = run((root) =>
+      writePkg(root, "packages/new", "@avuny/new", { test: script }),
+    );
+    assert.equal(result.status, 1, script);
+  }
+  // The same wrappers in front of a real runner stay real, and
+  // single-quoted substitution text is inert.
+  for (const script of [
+    "exec vitest run",
+    "nice vitest run",
+    "nice -n 5 vitest run",
+    "FOO=bar vitest run",
+    "vitest run && echo '$(not run)'",
+  ]) {
+    const result = run((root) =>
+      writePkg(root, "packages/real", "@avuny/real", { test: script }),
+    );
+    assert.equal(result.status, 0, `${script}: ${result.stderr}`);
+  }
+});

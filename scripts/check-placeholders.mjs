@@ -49,6 +49,16 @@
 // (`pnpm --version`, `vitest --help`) and `git status` succeed
 // without checking anything, standalone or as a `;` suffix masking
 // a failing runner, so both are no-op segments.
+// Fifth gate round on #380 (8257168751) closed three more: a `#`
+// comment immediately after a control operator (`true;# comment`)
+// is still a comment, so it cannot hide the trailing no-op;
+// command/parameter substitution stays shell-active inside double
+// quotes (`"$(printf true)"`, `"${x:-true}"`) and a bare expansion
+// in command position (`$UNSET`) runs nothing, so all fail closed
+// like unquoted substitution; and zero-argument `exec`/`nice`
+// (kin: `ionice`, `prlimit`, assignment-only segments) succeed
+// without running anything, so they are no-op segments — while
+// `exec vitest run` / `nice vitest run` stay real via PREFIX.
 // Remaining limit, stated plainly: an unrecognised command name is
 // treated as real work (a custom runner binary is indistinguishable
 // from a trivial one by name alone), and a file-based script's
@@ -91,7 +101,7 @@ const EXIT_SEGMENT = new RegExp(
 // Wrappers and prefixes that do not change what runs: assignments,
 // `env`, `command`/`builtin`/`exec`, `time`, `nice`, `timeout <dur>`,
 // `stdbuf`, `cross-env`, package-runner shims (`npx`, `pnpm exec`).
-const PREFIX = String.raw`(?:(?:[A-Za-z_]\w*=\S+|env(?:\s+(?:-\S+|\S+=\S+))*|command|builtin|exec|time|nice(?:\s+-\d+)?|timeout(?:\s+-\S+(?:\s+\S+)?)*\s+\S+|stdbuf(?:\s+-\S+)+|cross-env(?:\s+\S+=\S+)*|(?:npx|pnpx|bunx)(?:\s+-\S+)*|(?:pnpm|yarn|npm)\s+(?:exec|dlx|x))\s+)*`;
+const PREFIX = String.raw`(?:(?:[A-Za-z_]\w*=\S+|env(?:\s+(?:-\S+|\S+=\S+))*|command|builtin|exec|time|nice(?:\s+(?:-n\s+\S+|-\d+))?|timeout(?:\s+-\S+(?:\s+\S+)?)*\s+\S+|stdbuf(?:\s+-\S+)+|cross-env(?:\s+\S+=\S+)*|(?:npx|pnpx|bunx)(?:\s+-\S+)*|(?:pnpm|yarn|npm)\s+(?:exec|dlx|x))\s+)*`;
 // Optional path prefix (`/bin/true`, `./node_modules/.bin/true`); the
 // command name itself must be a whole token, so `true-tests` and
 // `echo-foo` are not the `true`/`echo` builtins.
@@ -109,7 +119,11 @@ const TRIVIAL = [
   "sha512sum", "b2sum", "comm", "join", "paste", "cut", "expand",
   "unexpand", "fold", "fmt", "nl", "od", "pr", "ptx", "shuf",
   "sort", "tac", "tr", "uniq", "df", "du", "sync", "stty", "link",
-  "alias", "bg", "bind", "builtin", "caller", "cd", "command",
+  "break", "continue",
+  "ps", "top", "pgrep", "pidof", "free", "vmstat", "lscpu", "lsns",
+  "mount", "findmnt", "lsblk", "ip", "ss", "netstat", "getent",
+  "locale", "rev", "strings", "base64", "namei", "w", "last",
+  "pinky", "toe", "alias", "bg", "bind", "builtin", "caller", "cd", "command",
   "compgen", "complete", "compopt", "declare", "dirs", "disown",
   "enable", "export", "fc", "fg", "getopts", "hash", "help",
   "history", "jobs", "let", "local", "logout", "mapfile", "popd",
@@ -130,8 +144,13 @@ const INLINE = String.raw`(?:(?:node|bun|deno|tsx|ts-node)\s+(?:-e|--eval|-p|--p
 // keeps the segment real. `git status` (any flags) is the same
 // shape: it reports the tree and succeeds either way.
 const INFO_ONLY = String.raw`(?:\S+(?:\s+(?:--version|-v|--help|-h|version|help))+|${CMD}git\s+status(?:\s.*)?)`;
+// Zero-argument wrappers (`exec`, `nice`, `ionice`, `prlimit` with
+// only flags/redirections) run nothing; in front of a command they
+// are PREFIX and the command decides. They cannot sit in TRIVIAL:
+// regex backtracking would read `exec vitest run` as trivial `exec`
+// with arguments.
 const NOOP_SEGMENT = new RegExp(
-  String.raw`^${PREFIX}(?:${CMD}(?:${TRIVIAL})(?:\s.*|>>?.*)?|:(?:\s.*)?|${INLINE}|${INFO_ONLY}|(?:exit(?:\s+0)?|return\s+0)${REDIRECT}|(?:\d*>>?\s*\S+\s*)+)$`,
+  String.raw`^${PREFIX}(?:${CMD}(?:${TRIVIAL})(?:\s.*|>>?.*)?|:(?:\s.*)?|${INLINE}|${INFO_ONLY}|(?:exit(?:\s+0)?|return\s+0)${REDIRECT}|(?:\d*>>?\s*\S+\s*)+|(?:[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|\S*)\s*)+|(?:exec|nice|ionice|prlimit)(?:\s+-\S+(?:\s+\S+)?)*${REDIRECT})$`,
 );
 // A non-final `exec` replaces the shell process: everything after it
 // never runs (`exec true; vitest run`).
@@ -162,7 +181,7 @@ const splitSegments = (v) => {
       current += ch;
     } else if (ch === "\\" && i + 1 < v.length) {
       current += ch + v[++i];
-    } else if (ch === "#" && (i === 0 || /\s/.test(v[i - 1]))) {
+    } else if (ch === "#" && (i === 0 || /[\s;&|()<>]/.test(v[i - 1]))) {
       while (i < v.length && v[i] !== "\n") i += 1;
       i -= 1;
     } else if (ch === "&" && v[i - 1] === ">" && /[0-9-]/.test(v[i + 1] ?? "")) {
@@ -183,10 +202,12 @@ const splitSegments = (v) => {
 };
 const isNoop = (parts) =>
   parts.length > 0 && parts.every((p) => NOOP_SEGMENT.test(p.text));
-// Unquoted subshell / command substitution is outside the supported
-// grammar and fails closed: `(true)`, `$(true)` and backticks can hide
-// a no-op from segment classification. Quoted parentheses (the usual
-// `node -e "console.log('...')"` placeholder) are unaffected.
+// Subshell / command or parameter substitution is outside the
+// supported grammar and fails closed: `(true)`, `$(true)`, backticks
+// and `${x:-true}` can hide a no-op from segment classification, and
+// double quotes do not inert them. Single-quoted text and quoted
+// parentheses (the usual `node -e "console.log('...')"` placeholder)
+// are unaffected.
 const hasUnquotedSubshell = (v) => {
   let quote = null;
   for (let i = 0; i < v.length; i += 1) {
@@ -194,11 +215,16 @@ const hasUnquotedSubshell = (v) => {
     if (quote) {
       if (ch === "\\" && quote === '"') i += 1;
       else if (ch === quote) quote = null;
+      // Double quotes do not inert substitution: "$(printf true)",
+      // "`printf true`" and "${x:-true}" all expand before running.
+      else if (quote === '"' &&
+               (ch === "`" || v.startsWith("$(", i) || v.startsWith("${", i)))
+        return true;
     } else if (ch === '"' || ch === "'") quote = ch;
     else if (ch === "\\") i += 1;
-    else if (ch === "#" && (i === 0 || /\s/.test(v[i - 1]))) {
+    else if (ch === "#" && (i === 0 || /[\s;&|()<>]/.test(v[i - 1]))) {
       while (i < v.length && v[i] !== "\n") i += 1;
-    } else if (ch === "(" || ch === "`") return true;
+    } else if (ch === "(" || ch === "`" || v.startsWith("${", i)) return true;
   }
   return false;
 };
@@ -210,7 +236,12 @@ const hasUnquotedSubshell = (v) => {
 // is safe: it only runs when the runner already succeeded.
 const maskingShape = (v, parts) => {
   if (hasUnquotedSubshell(v))
-    return "unquoted subshell/command substitution is outside the supported grammar";
+    return "subshell/command or parameter substitution is outside the supported grammar";
+  // A bare expansion in command position (`$UNSET`, `"$@"`) expands
+  // to nothing or to an unreviewable command name; fail closed.
+  if (parts.some((p) =>
+    /^(?:(?:[A-Za-z_]\w*=\S+|command|builtin|exec|env|nice|time)\s+)*"?\$[A-Za-z_@*#?$!0-9-]/.test(p.text)))
+    return "a shell expansion in command position is outside the supported grammar";
   if (parts.some((p) => p.operator === "||")) return "|| can skip or mask the real command";
   if (parts.some((p) => p.operator === "&")) return "& backgrounds the real command";
   if (parts.some((p) => p.operator === "|"))
