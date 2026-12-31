@@ -74,6 +74,15 @@
 // can run — an empty, whitespace-only, comment-only or
 // declaration-only file (or a directory/glob matching only such
 // files) executes zero tests and proves nothing.
+// Eighth gate round on #380 (8263808658) closed the import-only
+// residual of the seventh: a Node test target is meaningful only
+// if it registers a test — a `test`/`it`/`describe`/`suite` call
+// (`.only`/`.concurrent` allowed, `.skip`/`.todo` register zero
+// running tests) outside comments and string literals. Imports,
+// requires, assertions or other calls alone execute zero test
+// cases under `node --test`, exit 0, and prove nothing. An
+// aliased registration (`import { test as t }`) is not recognised
+// and fails closed; rename the import, not the guard.
 // Remaining limit, stated plainly: an unrecognised command name is
 // treated as real work (a custom runner binary is indistinguishable
 // from a trivial one by name alone), and a file-based script's
@@ -244,20 +253,36 @@ const VALUE_FLAGS = new Set([
   "--test-shard", "--experimental-test-coverage", "--conditions",
   "--import", "--require", "--loader", "--max-old-space-size",
 ]);
-// A named target proves nothing if nothing in it can run: an empty,
-// whitespace-only, comment-only or declaration-only file executes
-// zero tests under `node --test` and exits 0. Meaningful means the
-// comment-stripped source declares/imports/asserts or calls
-// something; a file's deeper contents stay trusted as reviewable
-// code (see header limit).
+// A named target proves nothing unless it registers a test: an
+// empty, comment-only, declaration-only, import-only or
+// assert-only file executes zero test cases under `node --test`
+// and exits 0. Meaningful means a `test`/`it`/`describe`/`suite`
+// registration call (`.only`/`.concurrent` allowed; `.skip` and
+// `.todo` register zero running tests) in the source with
+// comments and string literals stripped, so neither can hide a
+// fake registration. A member call (`/x/.test(y)`), a declaration
+// (`function test(`) and an aliased import are not registrations
+// and fail closed. A registered test's body stays trusted as
+// reviewable code (see header limit).
+const REGISTRATION =
+  /(?<![\w$.])(test|it|describe|suite)\s*(?:\.\s*(?:only|concurrent)\s*)?\(/g;
 const fileProvesNothing = (p) => {
   try {
     const src = readFileSync(p, "utf8")
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/(^|\s)\/\/.*$/gm, "$1")
-      .trim();
-    return src === "" ||
-      !/(?:\b(?:test|it|describe|assert|expect|throw|await|import|require)\b|[\w$.)\]]\s*\()/.test(src);
+      .replace(/'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`/g, '""');
+    // A locally declared `test`/`it`/`describe`/`suite` shadows the
+    // runner's registration, so calls to it register nothing.
+    const shadowed = new Set(
+      [...src.matchAll(
+        /\b(?:function|class)\s+(test|it|describe|suite)\b|\b(?:const|let|var)\s+(test|it|describe|suite)\s*=/g,
+      )].map((m) => m[1] ?? m[2]),
+    );
+    for (const m of src.matchAll(REGISTRATION))
+      if (!shadowed.has(m[1]) &&
+          !/\bfunction\s*$/.test(src.slice(0, m.index))) return false;
+    return true;
   } catch { return true; }
 };
 // `node --test <dir>` only discovers test-pattern files, so a

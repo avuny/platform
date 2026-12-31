@@ -479,3 +479,61 @@ test("seventh gate round manager globals and empty targets fail closed (82623349
     assert.equal(result.status, 0, `${script}: ${result.stderr}`);
   }
 });
+
+test("eighth gate round import-only targets prove nothing (8263808658)", () => {
+  // Zero registered tests, however busy the file looks: import-only,
+  // require-only, assert-only, a registration hidden in a string or
+  // comment, a member `.test(` call, a `function test(` declaration,
+  // and skip/todo-only registrations all exit 0 under node --test
+  // having run zero test cases.
+  for (const body of [
+    'import { test } from "node:test";\n',
+    'const { test } = require("node:test");\n',
+    'import assert from "node:assert/strict";\nassert.equal(1, 1);\n',
+    'console.log("test(\\"x\\", () => {})");\n',
+    '// test("x", () => {});\nexport {};\n',
+    'const ok = /x/.test("x");\nif (!ok) throw new Error("x");\n',
+    "function test() {}\ntest();\n",
+    'import { test } from "node:test";\ntest.skip("x", () => {});\n',
+    'import { test } from "node:test";\ntest.todo("x");\n',
+  ]) {
+    const result = run((root) => {
+      writePkg(root, "packages/new", "@avuny/new", {
+        test: "node --test unit.test.mjs",
+      });
+      writeFileSync(join(root, "packages/new/unit.test.mjs"), body);
+    });
+    assert.equal(result.status, 1, body);
+  }
+  // The same zero-test file behind a directory or a glob alike.
+  for (const [script, rel] of [
+    ["node --test tests/", "tests/unit.test.mjs"],
+    ["node --test 'src/*.test.mjs'", "src/unit.test.mjs"],
+  ]) {
+    const result = run((root) => {
+      writePkg(root, "packages/new", "@avuny/new", { test: script });
+      mkdirSync(join(root, "packages/new", rel, ".."), { recursive: true });
+      writeFileSync(
+        join(root, "packages/new", rel),
+        'import { test } from "node:test";\n',
+      );
+    });
+    assert.equal(result.status, 1, script);
+  }
+  // Real registrations stay real, every spelling node:test offers.
+  for (const body of [
+    'import { test } from "node:test";\ntest("x", () => {});\n',
+    'import { it } from "node:test";\nit("x", () => {});\n',
+    'import { describe, it } from "node:test";\ndescribe("x", () => { it("y", () => {}); });\n',
+    'import { suite } from "node:test";\nsuite("x", () => {});\n',
+    'import { test } from "node:test";\ntest.only("x", () => {});\n',
+  ]) {
+    const result = run((root) => {
+      writePkg(root, "packages/real", "@avuny/real", {
+        test: "node --test unit.test.mjs",
+      });
+      writeFileSync(join(root, "packages/real/unit.test.mjs"), body);
+    });
+    assert.equal(result.status, 0, `${body}: ${result.stderr}`);
+  }
+});
