@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { uuidv7 } from "./ids.js";
 import type { AuthStore } from "./ports.js";
 import type {
   AuditEventInput, Identity, IdentifierRecord, RefreshTokenRecord, SessionRecord,
@@ -433,9 +434,9 @@ export function createMemoryAuthStore(deps: {
         lastSignInAt: null, lastActiveAt: null, deletedAt: null, ...input.identity,
       };
       identities.set(identity.id, identity);
-      identifiers.push({ id: randomUUID(), identityId: identity.id, ...input.identifier });
+      identifiers.push({ id: uuidv7(), identityId: identity.id, ...input.identifier });
       for (const extra of input.extraIdentifiers ?? []) {
-        identifiers.push({ id: randomUUID(), identityId: identity.id, ...extra });
+        identifiers.push({ id: uuidv7(), identityId: identity.id, ...extra });
       }
       if (input.passwordHash) passwords.set(identity.id, input.passwordHash);
       return identity;
