@@ -192,7 +192,7 @@ describe("every insert matches the migrated schema", () => {
     for (const statement of [
       'ALTER TABLE "auth_sessions" ADD CONSTRAINT "fk" FOREIGN KEY ("identity_id") REFERENCES "public"."auth_identities"("id");',
       'ALTER TABLE "public"."auth_sessions" ADD CONSTRAINT "u" UNIQUE ("id");',
-      'ALTER TABLE IF EXISTS "auth_sessions" ADD CONSTRAINT "c" CHECK ("ip" <> '');',
+      'ALTER TABLE IF EXISTS "auth_sessions" ADD CONSTRAINT "c" CHECK (length("ip") > 0);',
       'ALTER TABLE "auth_sessions" DROP CONSTRAINT "fk";',
     ]) {
       expect(alterProblem(statement)).toBeNull();
