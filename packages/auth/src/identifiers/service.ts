@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { verifyProof } from "../crypto/otp.js";
 import { AuthErrorCode, fail, ok, type AuthResult } from "../errors.js";
 import type { AuthStore } from "../ports.js";
@@ -147,9 +148,12 @@ export function createIdentifierService(deps: {
   // Conservative defaults awaiting Khaled's ruling (board 8236068698, decision
   // 2 escalated): (1) a fresh re-auth proof is required; (2) the identifier is
   // stored unverified and can neither sign in nor reset until it is verified;
-  // (3) a value somebody already holds is refused as a validation error rather
-  // than reported as success. Each is the stricter, reversible direction, and a
-  // ruling can loosen any of them in one line.
+  // (3) a value somebody already holds answers exactly what a success answers
+  // and nothing is added - a distinct status there would be an enumeration
+  // oracle (422 means taken, 201 means free) on a surface where any signed-in
+  // caller can mint a re-auth proof. The duplicate is recorded in the audit row
+  // for the operator and nothing is sent to the other account. Each default is
+  // the reversible direction and a ruling can replace it.
   async function addIdentifier(
     input: AddIdentifierInput,
   ): Promise<AuthResult<{ id: string; type: string; verified: false }>> {
@@ -184,8 +188,31 @@ export function createIdentifierService(deps: {
         requestId: input.requestId ?? null,
         keyVersion: keys.keyVersion,
       },
+      // The duplicate is recorded for the operator and nowhere else: same event
+      // type, outcome failure, reason in metadata, so a log reader can tell the
+      // two apart while the caller cannot.
+      duplicateEvent: {
+        eventType: AuthAuditEvent.IDENTIFIER_ADDED,
+        outcome: "failure",
+        subjectIdentityId: caller.data.identityId,
+        ipAddress: input.ip,
+        userAgent: input.userAgent,
+        requestId: input.requestId ?? null,
+        keyVersion: keys.keyVersion,
+        metadata: { reason: "duplicate_identifier" },
+      },
     });
-    if (outcome.outcome === "duplicate") return fail(AuthErrorCode.VALIDATION_ERROR);
+    if (outcome.outcome === "duplicate") {
+      // The decoy: the same shape a success answers, naming a row that does not
+      // exist. A later verify or remove on it behaves like a row that is gone,
+      // which is indistinguishable from an expired challenge. Nothing is added,
+      // nothing is sent to the other account.
+      return ok({
+        id: randomUUID(),
+        type: classified.type,
+        verified: false as const,
+      });
+    }
     // Already spent: the same answer as a forged proof.
     if (outcome.outcome === "proof_invalid") {
       return fail(AuthErrorCode.VERIFICATION_TOKEN_INVALID);

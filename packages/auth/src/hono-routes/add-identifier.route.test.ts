@@ -214,21 +214,33 @@ describe("POST /auth/identifiers", () => {
     );
   });
 
-  it("refuses a value somebody already holds, and leaves the proof usable", async () => {
-    const { app, signIn, reauthProof } = await setup();
+  it("answers a duplicate exactly as it answers a success, and adds nothing", async () => {
+    const { app, signIn, reauthProof, mem } = await setup();
     const session = await signIn();
     const proof = await reauthProof(session.sessionId, session.identityId);
     const duplicate = await add(app, secondary, {
       origin, authorization: `Bearer ${session.accessToken}`, "x-reauth-proof": proof,
     });
-    expect(duplicate.status).toBe(422);
-    expect(((await duplicate.json()) as { error: string }).error).toBe("VALIDATION_ERROR");
-    // Default 3: a refusal that changes nothing must not burn the proof, or a
-    // caller loses the whole flow to a typo'd address.
+    // Default 3, changed after review: a distinct status here would be an
+    // enumeration oracle - 422 means taken, 201 means free - on a surface any
+    // signed-in caller can reach with a re-auth proof. Same shape, decoy id.
+    expect(duplicate.status).toBe(201);
+    const body = (await duplicate.json()) as {
+      id: string; type: string; verified: boolean;
+    };
+    expect(body.type).toBe("email");
+    expect(body.verified).toBe(false);
+    // The decoy names no row, and the value still belongs to whoever held it.
+    const stored = await mem.store.findIdentifier("email", secondary);
+    expect(stored?.identifier.identityId).toBe(session.identityId);
+    expect(stored?.identifier.id).not.toBe(body.id);
+    // A refusal that changes nothing must not burn the proof, or a caller loses
+    // the whole flow to an address they already own.
     const retry = await add(app, fresh, {
       origin, authorization: `Bearer ${session.accessToken}`, "x-reauth-proof": proof,
     });
     expect(retry.status).toBe(201);
+    expect(await mem.store.findIdentifier("email", fresh)).not.toBeNull();
   });
 
   it("refuses a malformed identifier before spending the proof", async () => {

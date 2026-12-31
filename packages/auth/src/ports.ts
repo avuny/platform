@@ -204,6 +204,13 @@ export interface AuthStore {
     type: IdentifierRecord["type"];
     valueNormalised: string;
     event: Omit<AuditEventInput, "sessionId">;
+    /**
+     * Written instead of `event` when the value is already taken. The caller
+     * answers that case exactly as it answers a success, so this audit row is
+     * the only place the truth is recorded: the operator sees the duplicate,
+     * the client does not.
+     */
+    duplicateEvent: Omit<AuditEventInput, "sessionId">;
     proof: ProofConsume;
     now: Date;
   }): Promise<

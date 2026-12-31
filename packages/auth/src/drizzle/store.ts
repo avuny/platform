@@ -530,7 +530,7 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
     // The row is inserted unverified and never primary: conservative default
     // awaiting Khaled's ruling (issue #12 decision 2). Nothing can sign in or
     // reset through it until a verify step sets verified_at.
-    async addIdentifierGuarded({ identityId, type, valueNormalised, event, proof, now }) {
+    async addIdentifierGuarded({ identityId, type, valueNormalised, event, duplicateEvent, proof, now }) {
       try {
         return await db.transaction(async (tx) => {
           await tx.execute(sql`
@@ -539,7 +539,10 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
             select id from auth_identity_identifiers
             where type = ${type} and value_normalised = ${valueNormalised}
               and tombstoned_until is null limit 1`);
-          if (clash.rows.length > 0) return { outcome: "duplicate" as const };
+          if (clash.rows.length > 0) {
+            await writeAudit(tx as never, duplicateEvent);
+            return { outcome: "duplicate" as const };
+          }
           // Plan 4.4: one re-auth proof authorises one sensitive action. Spent
           // in one statement, so two concurrent adds holding the same proof
           // cannot both consume it.
@@ -557,7 +560,10 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
             values (${identityId}, ${type}, ${valueNormalised}, false, null, ${now.toISOString()})
             on conflict do nothing
             returning id`);
-          if (inserted.rows.length === 0) throw new Refused("duplicate");
+          if (inserted.rows.length === 0) {
+            await writeAudit(tx as never, duplicateEvent);
+            throw new Refused("duplicate");
+          }
           await writeAudit(tx as never, event);
           return {
             outcome: "added" as const,

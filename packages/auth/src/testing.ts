@@ -270,12 +270,17 @@ export function createMemoryAuthStore(deps: {
     // S3: the in-memory twin of the guarded add. Synchronous, so the duplicate
     // check and the insert cannot interleave; the drizzle twin gets the same
     // guarantee from the partial unique index instead.
-    async addIdentifierGuarded({ identityId, type, valueNormalised, event, proof, now }) {
+    async addIdentifierGuarded({ identityId, type, valueNormalised, event, duplicateEvent, proof, now }) {
       const clash = identifiers.find(
         (i) => i.type === type && i.valueNormalised === valueNormalised,
       );
-      // A refusal that changes nothing must not spend the proof.
-      if (clash) return { outcome: "duplicate" };
+      // A refusal that changes nothing must not spend the proof, and it answers
+      // the same shape a success answers: the audit row is where the duplicate
+      // is recorded, not the response.
+      if (clash) {
+        audit.push(duplicateEvent);
+        return { outcome: "duplicate" };
+      }
       if (!consumeProof(proof, now)) return { outcome: "proof_invalid" };
       audit.push(event);
       const id = randomUUID();
