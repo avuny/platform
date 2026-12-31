@@ -352,7 +352,7 @@ describe("POST /auth/identifiers", () => {
       keepSessionId: session.sessionId,
       now: new Date("2026-12-29T20:11:00Z"),
       event: { eventType: "auth.password_changed", outcome: "success" },
-    })).toBe("changed");
+    })).toEqual({ revoked: 0 });
     const outcome = await mem.store.addIdentifierGuarded({
       identityId: session.identityId,
       sessionId: session.sessionId,

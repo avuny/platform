@@ -49,7 +49,14 @@ export function createRequireAuth(deps: Pick<AuthModuleDeps, "auth">) {
         401,
       );
     }
-    c.set("user", result.data);
+    // The context carries identity and session only: requireAuth also returns
+    // the security version it authorised against, which is for the service that
+    // needs it, not for a response body. /auth/me and its tests see the shape
+    // they always saw.
+    c.set("user", {
+      identityId: result.data.identityId,
+      sessionId: result.data.sessionId,
+    });
     await next();
   });
 }
