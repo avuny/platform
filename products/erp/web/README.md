@@ -1,27 +1,33 @@
-# erp web
+# @avuny/erp-web
 
-ERP web surface scaffold (issue #31): TanStack Router shell with
-EN/AR RTL, dark/light theme roles in `src/global.css`, and the
-email-only sign-in shell. Domain screens land in later slices.
+The ERP web surface: TanStack Router with EN/AR RTL, dark/light theme
+roles in `src/global.css`, the auth module (sign-in and the three-step
+sign-up), and the authenticated dashboard shell. Domain screens land in
+later slices.
+
+**Running it locally, the `/api` proxy, and the sign-up flow end to end:
+see the runbook in [`../README.md`](../README.md).** This file carries only
+what is specific to the web surface.
 
 ```sh
-pnpm --filter @avuny/erp-web dev
+pnpm --filter @avuny/erp-web dev     # builds workspace deps, then Vite on 5173
 pnpm --filter @avuny/erp-web build
 pnpm --filter @avuny/erp-web test
 pnpm --filter @avuny/erp-web e2e
 ```
 
-Workspace packages export `dist` only (#164), so `dev` builds
-this app's workspace dependencies first; after editing a package
-such as `@avuny/web-ui`, rebuild it (`pnpm --filter @avuny/web-ui
-build`) or restart `dev` to pick the change up.
+Workspace packages export `dist` only (#164), so `dev` builds this app's
+workspace dependencies first; after editing a package such as
+`@avuny/web-ui`, rebuild it (`pnpm --filter @avuny/web-ui build`) or
+restart `dev` to pick the change up.
 
-`e2e` is the Playwright smoke + axe harness for the existing
-routes (issue #115): EN/AR x dark/light, captures in `captures/`,
-`/api/**` intercepted in the browser — in-memory labelled, no
-persisted-OTP or session claim. First run needs
+`e2e` is the Playwright smoke + axe harness (issue #115): EN/AR x
+dark/light, captures in `captures/`, `/api/**` intercepted in the browser —
+in-memory labelled, no persisted-OTP or session claim. First run needs
 `playwright install chromium` in this package.
 
-Auth is a named stub until `@avuny/auth/contracts` and the erp/api
-OpenAPI merge; UI primitives arrive with `@avuny/web-ui` (#35/#36).
-See `AGENTS.md` in this folder and `docs/frontend-standards.md`.
+Authentication is **not** a stub: the sign-in and sign-up flows call the
+real API through the Vite `/api` proxy, and the dashboard reads the live
+identity from `GET /auth/me`. What is still a shell is the dashboard's
+content, not its auth. See `AGENTS.md` in this folder and
+`docs/frontend-standards.md`.
