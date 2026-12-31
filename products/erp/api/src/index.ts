@@ -74,12 +74,43 @@ interface WorkerExecutionContext {
 
 const requestCtxStore = new AsyncLocalStorage<WorkerExecutionContext>();
 
+// Every promise handed to `waitUntil` is caught here and logged through
+// the composition's sanitized logger before it is tracked or forwarded,
+// so a raw rejection from a route scheduler that bypasses
+// `scheduleAfterResponse` (account issuance: forgot-password / re-auth)
+// is observable instead of silently rejected. Tasks scheduled through
+// `scheduleAfterResponse` already catch their own errors, so they never
+// reach this catch and are not logged twice.
+export function createTrackedExecutionContext(
+  ctx: WorkerExecutionContext,
+  logger: ReturnType<typeof createLogger>,
+): { ctx: WorkerExecutionContext; pending: Promise<unknown>[] } {
+  const pending: Promise<unknown>[] = [];
+  const trackedCtx: WorkerExecutionContext = {
+    waitUntil(promise) {
+      const tracked = Promise.resolve(promise).catch((error) => {
+        logger.error(
+          { err: error instanceof Error ? error.message : String(error) },
+          "Worker background task failed",
+        );
+      });
+      pending.push(tracked);
+      ctx.waitUntil(tracked);
+    },
+  };
+  return { ctx: trackedCtx, pending };
+}
+
 export interface WorkerComposition {
   app: ErpApiApp;
   dispatcher: ErpDispatcher;
+  logger: ReturnType<typeof createLogger>;
   close: () => Promise<void>;
 }
 
+// Convenience helper for callers that only need the app. It discards the
+// composition's `close` handle, so a caller that creates apps repeatedly
+// must use `createWorkerComposition` and close each composition itself.
 export function createWorkerApp(
   env: Record<string, string | undefined>,
 ): ErpApiApp {
@@ -96,7 +127,10 @@ export function createWorkerComposition(
   });
   const pool = new Pool({
     connectionString: config.databaseUrl,
-    max: 5,
+    // #130 decision 5: one connection per invocation by default. This
+    // composition is per fetch/scheduled invocation, so a higher cap
+    // would multiply across concurrent invocations.
+    max: 1,
     statement_timeout: 10_000,
   });
   const db = drizzle(pool);
@@ -184,7 +218,7 @@ export function createWorkerComposition(
     invokeSecret: config.dispatcherInvokeSecret,
     logger,
   });
-  return { app, dispatcher, close: () => pool.end() };
+  return { app, dispatcher, logger, close: () => pool.end() };
 }
 
 // Per-request composition in Cloudflare Workers: pg.Pool TCP sockets
@@ -198,13 +232,10 @@ export default {
     ctx: WorkerExecutionContext,
   ): Promise<Response> {
     const composition = createWorkerComposition(env);
-    const pending: Promise<unknown>[] = [];
-    const trackedCtx: WorkerExecutionContext = {
-      waitUntil(promise) {
-        pending.push(promise);
-        ctx.waitUntil(promise);
-      },
-    };
+    const { ctx: trackedCtx, pending } = createTrackedExecutionContext(
+      ctx,
+      composition.logger,
+    );
     try {
       // Internal dispatcher invoke (#140 decision 7): intercepted
       // before the app so it never enters the OpenAPI surface; the
