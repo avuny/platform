@@ -1110,6 +1110,54 @@ withDatabase("drizzle store races against Postgres", () => {
     expect(password.rows[0].hash).toBe("old-hash");
   });
 
+  // Debt from the schema guard (#407, issue #415): revokeSession had no
+  // real-Postgres case. It is the single-session revoke every reuse, sign-out and
+  // identity-not-active path calls, and its WHERE clause is what stops a second
+  // revoke from rewriting the first one's reason.
+  it("revokes one session, once, and leaves its neighbour alone", async () => {
+    const store = createDrizzleAuthStore(db as never);
+    const identityId = await seedIdentity(client);
+    const now = new Date("2026-12-31T10:30:00Z");
+
+    async function session(): Promise<string> {
+      const id = uuidv7();
+      await client.query(
+        `insert into auth_sessions (
+           id, identity_id, platform, authenticated_at,
+           idle_expires_at, absolute_expires_at, created_at
+         ) values ($1, $2, 'web', now(), now() + interval '1 hour', now() + interval '1 day', now())`,
+        [id, identityId],
+      );
+      return id;
+    }
+
+    const target = await session();
+    const neighbour = await session();
+
+    await store.revokeSession(target, "sign_out", now);
+    const first = await client.query(
+      "select revoked_at, revoke_reason from auth_sessions where id = $1", [target]);
+    expect((first.rows[0].revoked_at as Date).toISOString()).toBe(now.toISOString());
+    expect(first.rows[0].revoke_reason).toBe("sign_out");
+
+    // A second revoke changes nothing: the earlier reason and timestamp survive,
+    // which is what `revoked_at is null` in the WHERE is for.
+    const later = new Date("2026-12-31T11:00:00Z");
+    await store.revokeSession(target, "refresh_reuse", later);
+    const second = await client.query(
+      "select revoked_at, revoke_reason from auth_sessions where id = $1", [target]);
+    expect(second.rows[0].revoke_reason).toBe("sign_out");
+    expect((second.rows[0].revoked_at as Date).toISOString()).toBe(now.toISOString());
+
+    // An id that names no row is a no-op rather than an error.
+    await expect(store.revokeSession(uuidv7(), "sign_out", later)).resolves.toBeUndefined();
+
+    // The neighbouring session of the same identity is untouched.
+    const other = await client.query(
+      "select revoked_at from auth_sessions where id = $1", [neighbour]);
+    expect(other.rows[0].revoked_at).toBeNull();
+  });
+
   it("serialises concurrent audit appends into one linear chain", async () => {
     // Two properties, both checked here because either one alone passes
     // for a broken chain:
