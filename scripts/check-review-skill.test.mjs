@@ -671,6 +671,35 @@ for (const [name, sentence] of [
     "no disposition necessary (four modifiers, no copula)",
     "No ordinary low-risk exact-head routine disposition necessary for draft PRs.",
   ],
+  // Gate 8263308397 (head 362c399d, router 035): comma-separated
+  // modifiers passed green (reproduced exit 0). Intra-clause
+  // punctuation separators are the same class: comma, semicolon,
+  // Oxford comma, parenthetical and dash-set modifiers, and a
+  // parenthetical between subject and predicate all go red.
+  [
+    "no checks are needed (comma-separated modifiers)",
+    "No ordinary, low-risk exact-head routine checks are needed for T1 PRs.",
+  ],
+  [
+    "no checks are needed (semicolon-separated modifiers)",
+    "No ordinary; low-risk exact-head routine checks are needed for T1 PRs.",
+  ],
+  [
+    "no checks are needed (Oxford comma modifiers)",
+    "No ordinary, low-risk, and routine exact-head checks are needed for T1 PRs.",
+  ],
+  [
+    "no checks are needed (parenthetical modifiers)",
+    "No (ordinary, low-risk) routine exact-head checks are needed for T1 PRs.",
+  ],
+  [
+    "no check is required (parenthetical after subject)",
+    "No check, however routine, is required for T1 PRs.",
+  ],
+  [
+    "no checks are needed (dash-set modifiers)",
+    "No ordinary — low-risk — routine checks are needed for T1 PRs.",
+  ],
 ]) {
   test(`distant negative-determiner sentence fails: ${name}`, () => {
     const filler = " Unrelated filler sentence for spacing.".repeat(10);
@@ -708,6 +737,21 @@ test("distant legitimate long negative-determiner wording stays green", () => {
       "\n" +
       filler +
       "\nNo purely advisory external first-pass screening review waives the gate; the exact-head check remains required for every PR.\n",
+  );
+  const r = run(file);
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test("distant legitimate comma-clause wording stays green", () => {
+  const filler = " Unrelated filler sentence for spacing.".repeat(10);
+  assert.ok(filler.length > 200);
+  const file = join(mkdtempSync(join(tmpdir(), "review-skill-")), "SKILL.md");
+  writeFileSync(
+    file,
+    real +
+      "\n" +
+      filler +
+      "\nNo advisory review waives the gate, and the exact-head check is required for every PR.\n",
   );
   const r = run(file);
   assert.equal(r.status, 0, r.stderr);

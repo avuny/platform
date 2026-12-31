@@ -1075,14 +1075,24 @@ const REVERSALS = [
   // gate 8262550594 at a3569c60 showed four-plus modifiers still
   // passed green, reproduced exit 0) + subject noun
   // (singular/plural) + is/are/was/were (or no copula) +
-  // required/needed/mandatory/necessary/binding. Modifier tokens
-  // carry no sentence punctuation, so the match cannot cross a
-  // sentence boundary. Checked against the live file: no such
-  // phrasing exists there, and legitimate wording ("no waiver
-  // ...", advisory-only external review that does not waive the
-  // gate) carries no subject noun + required predicate in one
-  // unpunctuated run, so neither false-reds.
-  /\bno (?:[\w/-]+ )*?(?:step|gate|requirement|clause|disposition|rule|review|check|verification)s? (?:(?:is|are|was|were) (?:now )?)?(?:required|needed|mandatory|necessary|binding)\b/i,
+  // required/needed/mandatory/necessary/binding. Intra-clause
+  // punctuation separators carry the same class (gate 8263308397
+  // at 362c399d: comma-separated modifiers passed green,
+  // reproduced exit 0): comma/semicolon/colon after a modifier,
+  // parenthetical or dash-set modifiers, and a parenthetical
+  // between subject and predicate ("No check, however routine,
+  // is required"). Sentence punctuation (.!?) is still excluded,
+  // so the match cannot cross a sentence boundary, and modifier
+  // tokens exclude articles and clause verbs (the/a/an, waive,
+  // remain, hold, copulas), so legitimate wording across a comma
+  // ("No advisory review waives the gate, and the exact-head
+  // check is required") cannot be spanned into a false red.
+  // Checked against the live file: no such phrasing exists
+  // there, and legitimate wording ("no waiver ...",
+  // advisory-only external review that does not waive the gate)
+  // carries no subject noun + required predicate in one run, so
+  // neither false-reds.
+  /\bno (?:(?:(?!(?:the|a|an|is|are|was|were|waives?|remains?|applies|apply|holds?|must|shall|will|does|do)\b)['"“”‘’([]?[\w/'’—–-]+['"“”‘’)\]]?[,;:]?|—|–) )*?(?:step|gate|requirement|clause|disposition|rule|review|check|verification)s?,?(?: (?:(?:(?!(?:the|a|an|is|are|was|were|waives?|remains?|applies|apply|holds?|must|shall|will|does|do)\b)['"“”‘’([]?[\w/'’—–-]+['"“”‘’)\]]?[,;:]?|—|–) )+| )(?:(?:is|are|was|were|remains?|stays?) (?:now )?)?(?:required|needed|mandatory|necessary|binding)\b/i,
   /\bmissing capture (?:may|can) (?:still )?count as (?:verification|verified)\b/i,
   /\bcriterion (?:may|can) be verified without (?:a )?capture\b/i,
   /\bwithout (?:a )?capture,? (?:the )?criterion (?:is|may be|can be) verified\b/i,
