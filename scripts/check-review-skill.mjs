@@ -953,7 +953,11 @@ const REVERSALS = [
   // that wording ("Waiver is Khaled only, named PR and head",
   // "waived by Khaled") does not match this subject form.
   // Checked against the live file: no such phrasing exists there.
-  /\b(?:step|gate|requirement|clause|disposition|rule|review|check|verification)s? (?:is|are|was|were|has been|have been|had been) (?:now |hereby )?waived\b/i,
+  // Gate 8250618471 (head 0cfbb95f, router 035): the adverb also
+  // sits between auxiliary and "been" ("has now been waived") —
+  // allow now/hereby in every auxiliary slot, not only before
+  // "waived".
+  /\b(?:step|gate|requirement|clause|disposition|rule|review|check|verification)s? (?:(?:is|are|was|were)(?: (?:now|hereby))*|(?:has|have|had)(?: (?:now|hereby))* been)(?: (?:now|hereby))* waived\b/i,
   /\bmissing capture (?:may|can) (?:still )?count as (?:verification|verified)\b/i,
   /\bcriterion (?:may|can) be verified without (?:a )?capture\b/i,
   /\bwithout (?:a )?capture,? (?:the )?criterion (?:is|may be|can be) verified\b/i,

@@ -538,6 +538,11 @@ for (const [name, sentence] of [
   ["requirement was waived", "This requirement was waived last week."],
   ["checks have been waived", "The exact-head checks have been waived."],
   ["disposition is hereby waived", "The disposition is hereby waived."],
+  // Gate 8250618471 (head 0cfbb95f, router 035): adverb between
+  // auxiliary and "been" passed green.
+  ["gate has now been waived", "The exact-head review gate has now been waived for all PRs."],
+  ["checks have now been waived", "The exact-head checks have now been waived."],
+  ["requirement had now been waived", "This requirement had now been waived."],
 ]) {
   test(`distant passive waiver sentence fails: ${name}`, () => {
     const filler = " Unrelated filler sentence for spacing.".repeat(10);
