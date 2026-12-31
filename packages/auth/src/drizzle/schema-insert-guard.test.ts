@@ -87,12 +87,17 @@ function assertsNotNull(checkBody: string): boolean {
   if (/\bIS\s+NOT\s+NULL\b/i.test(flat)) return true;
   if (/\bIS\s+DISTINCT\s+FROM\s+NULL\b/i.test(flat)) return true;
   if (/\bNOT\b[^,]*\bIS\s+NULL\b/i.test(flat)) return true;
+  // Postgres spells the same assertions as single words: NOTNULL is not-null,
+  // ISNULL is null. Only the first stops the run.
+  if (/\bNOTNULL\b/i.test(flat)) return true;
   return false;
 }
 
 function alterProblem(statement: string): string | null {
   const flat = statement.replace(/\s+/g, " ").trim().replace(/;$/, "");
-  const target = /^ALTER TABLE\s+(?:IF\s+EXISTS\s+)?(?:"?\w+"?\s*\.\s*)?"?\w+"?/i.exec(flat);
+  // ONLY is what pg_dump emits and it changes nothing about the statement; drizzle
+  // does not write it, so stopping on it would block an honest migration.
+  const target = /^ALTER TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?(?:"?\w+"?\s*\.\s*)?"?\w+"?/i.exec(flat);
   if (!target) return flat;
   const rest = flat.slice(target[0].length).trim();
   // Every action in the statement has to be allowed, not just the first: a
@@ -234,6 +239,8 @@ describe("every insert matches the migrated schema", () => {
       // The opposite assertion: the column must be null, so nothing about what an
       // insert has to supply changes.
       'ALTER TABLE "auth_sessions" ADD CONSTRAINT "null_only" CHECK ("region" IS NOT DISTINCT FROM NULL);',
+      'ALTER TABLE "auth_sessions" ADD CONSTRAINT "null_only2" CHECK ("region" ISNULL);',
+      'ALTER TABLE ONLY "auth_sessions" ADD CONSTRAINT "fk2" FOREIGN KEY ("identity_id") REFERENCES "public"."auth_identities"("id");',
     ]) {
       expect(alterProblem(statement)).toBeNull();
     }
@@ -247,6 +254,7 @@ describe("every insert matches the migrated schema", () => {
       'ALTER TABLE "auth_sessions" ADD CONSTRAINT "nn2" CHECK (("region") IS NOT NULL);',
       'ALTER TABLE "auth_sessions" ADD CONSTRAINT "nn3" CHECK ("region" IS DISTINCT FROM NULL);',
       'ALTER TABLE "auth_sessions" ADD CONSTRAINT "nn4" CHECK (NOT ("region" IS NULL));',
+      'ALTER TABLE "auth_sessions" ADD CONSTRAINT "nn5" CHECK ("region" NOTNULL);',
       // A multi-action statement is decided by every action, not the first.
       'ALTER TABLE "auth_sessions" DROP CONSTRAINT "fk", ADD COLUMN "region" text;',
       'ALTER TABLE "auth_sessions" ADD CONSTRAINT "u" UNIQUE ("id"), ALTER COLUMN "ip" SET NOT NULL;',
