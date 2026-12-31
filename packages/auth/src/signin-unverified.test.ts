@@ -84,10 +84,14 @@ describe("sign-in through an identifier that was never verified", () => {
     // The type-aware rule is email AND phone, not email only: a phone number is
     // verifiable by OTP, so an unverified one is refused exactly as an email is
     // (review N1 at 25b7a13b).
+    //
+    // Non-primary on purpose: the Postgres schema refuses a primary identifier
+    // with a null verified_at, so seeding a primary one would prove the rule on a
+    // row only the memory store can hold (advisory pass at 01f12346).
     const mem = createMemoryAuthStore();
     mem.seedIdentity({
       identifier: {
-        type: "phone", valueNormalised: "+201000000000", isPrimary: true, verifiedAt: null,
+        type: "phone", valueNormalised: "+201000000000", isPrimary: false, verifiedAt: null,
       },
       passwordHash: await hashPassword(password),
     });
