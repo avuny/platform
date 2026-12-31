@@ -154,7 +154,7 @@ withDatabase("Worker entry lifecycle against the migrated schema", () => {
     ) {
       events.push("pool:end");
       endedPools.push(this);
-      await realEnd.call(this);
+      await (realEnd as (this: Pool) => Promise<void>).call(this);
     });
   };
 
