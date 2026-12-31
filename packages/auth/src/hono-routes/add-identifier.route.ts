@@ -56,6 +56,11 @@ const addIdentifierRoute = createRoute({
       [AuthErrorCode.VALIDATION_ERROR],
       apiValidationErrorSchema,
     ),
+    // The account router's bodyLimit refuses an oversized body before parsing
+    // (account-routes.ts), answering this same error shape with
+    // VALIDATION_ERROR; declared so the contract names every status the
+    // runtime can answer (gate finding 3 on PR #403).
+    413: jsonError("Request body too large", [AuthErrorCode.VALIDATION_ERROR]),
     ...globalErrorResponses,
   },
 });

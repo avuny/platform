@@ -6,6 +6,7 @@ import { createOtpService, type OtpKeys } from "../otp/service.js";
 import { createMemoryDelivery, createMemoryOtpStore } from "../otp/testing.js";
 import { createResetService } from "../reset/service.js";
 import { createAuthService } from "../service.js";
+import { authPolicy } from "../rules.js";
 import { createMemoryAuthStore } from "../testing.js";
 import { createAccountRoutes } from "../hono.js";
 
@@ -303,6 +304,30 @@ describe("POST /auth/identifiers", () => {
     const held = await mem.store.findIdentifier("email", secondary);
     expect(held?.identifier.id).not.toBe(decoyBody.id);
     expect(await mem.store.findIdentifier("email", fresh)).not.toBeNull();
+  });
+
+  it("answers 413 for a body past the input limit, in the shape the contract declares", async () => {
+    // Gate finding 3 on PR #403: the account router's bodyLimit answers 413
+    // before parsing, and the route did not declare that status. The declaration
+    // is only worth what the runtime does, so this crosses the real limit.
+    const { app, signIn, reauthProof } = await setup();
+    const session = await signIn();
+    const oversized = JSON.stringify({
+      identifier: fresh,
+      padding: "p".repeat(authPolicy.requestBodyMaxBytes),
+    });
+    expect(oversized.length).toBeGreaterThan(authPolicy.requestBodyMaxBytes);
+    const res = await add(app, oversized, {
+      origin, authorization: `Bearer ${session.accessToken}`,
+      "x-reauth-proof": await reauthProof(session.sessionId, session.identityId),
+    });
+    expect(res.status).toBe(413);
+    const body = (await res.json()) as { error: string; messageKey: string; msg: string };
+    // The declared body: VALIDATION_ERROR with the same three fields every error
+    // answers, so a generated client can model it.
+    expect(body.error).toBe("VALIDATION_ERROR");
+    expect(typeof body.messageKey).toBe("string");
+    expect(typeof body.msg).toBe("string");
   });
 
   it("refuses a fifth identifier and leaves the proof usable", async () => {

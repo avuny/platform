@@ -28,6 +28,7 @@ import type {
   AddIdentifier400,
   AddIdentifier401,
   AddIdentifier403,
+  AddIdentifier413,
   AddIdentifier422,
   AddIdentifier500,
   AddIdentifierBody,
@@ -161,6 +162,11 @@ export type addIdentifierResponse403 = {
   status: 403
 }
 
+export type addIdentifierResponse413 = {
+  data: AddIdentifier413
+  status: 413
+}
+
 export type addIdentifierResponse422 = {
   data: AddIdentifier422
   status: 422
@@ -174,7 +180,7 @@ export type addIdentifierResponse500 = {
 export type addIdentifierResponseSuccess = (addIdentifierResponse201) & {
   headers: Headers;
 };
-export type addIdentifierResponseError = (addIdentifierResponse400 | addIdentifierResponse401 | addIdentifierResponse403 | addIdentifierResponse422 | addIdentifierResponse500) & {
+export type addIdentifierResponseError = (addIdentifierResponse400 | addIdentifierResponse401 | addIdentifierResponse403 | addIdentifierResponse413 | addIdentifierResponse422 | addIdentifierResponse500) & {
   headers: Headers;
 };
 
@@ -208,7 +214,7 @@ export const addIdentifier = async (addIdentifierBody: AddIdentifierBody, option
 
 export const getAddIdentifierMutationKey = () => ['addIdentifier'] as const;
 
-export const getAddIdentifierMutationOptions = <TError = AddIdentifier400 | AddIdentifier401 | AddIdentifier403 | AddIdentifier422 | AddIdentifier500,
+export const getAddIdentifierMutationOptions = <TError = AddIdentifier400 | AddIdentifier401 | AddIdentifier403 | AddIdentifier413 | AddIdentifier422 | AddIdentifier500,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof addIdentifier>>, TError,AddIdentifierMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
 ): UseMutationOptions<Awaited<ReturnType<typeof addIdentifier>>, TError,AddIdentifierMutationVariables, TContext> => {
 
@@ -237,11 +243,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type AddIdentifierMutationResult = NonNullable<Awaited<ReturnType<typeof addIdentifier>>>
     export type AddIdentifierMutationBody = AddIdentifierBody
-    export type AddIdentifierMutationError = AddIdentifier400 | AddIdentifier401 | AddIdentifier403 | AddIdentifier422 | AddIdentifier500
+    export type AddIdentifierMutationError = AddIdentifier400 | AddIdentifier401 | AddIdentifier403 | AddIdentifier413 | AddIdentifier422 | AddIdentifier500
     export type AddIdentifierMutationVariables = {data: AddIdentifierBody}
 
     /** @summary Add a sign-in method, stored unverified, behind a fresh re-authentication proof */
-export const useAddIdentifier = <TError = AddIdentifier400 | AddIdentifier401 | AddIdentifier403 | AddIdentifier422 | AddIdentifier500,
+export const useAddIdentifier = <TError = AddIdentifier400 | AddIdentifier401 | AddIdentifier403 | AddIdentifier413 | AddIdentifier422 | AddIdentifier500,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof addIdentifier>>, TError,AddIdentifierMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof addIdentifier>>,

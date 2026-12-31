@@ -12,6 +12,8 @@ export * from './addIdentifier401.ts';
 export * from './addIdentifier401Error.ts';
 export * from './addIdentifier403.ts';
 export * from './addIdentifier403Error.ts';
+export * from './addIdentifier413.ts';
+export * from './addIdentifier413Error.ts';
 export * from './addIdentifier422.ts';
 export * from './addIdentifier500.ts';
 export * from './addIdentifier500Code.ts';
