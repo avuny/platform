@@ -197,9 +197,12 @@ describe("a store method that writes has a real-Postgres case", () => {
     // the first version asserted a method that lives on an unmerged branch and
     // failed on the head it was pushed to (job 163836141051).
     expect(writingMethods().length).toBeGreaterThanOrEqual(20);
-    expect(writingMethods()).toContain("writeAudit");
     expect(writingMethods()).toContain("createSession");
     expect(writingMethods()).toContain("removeIdentifierGuarded");
+    expect(writingMethods()).toContain("reserveThrottle");
+    // And the classifier must not call a read a write: these two only select.
+    expect(writingMethods()).not.toContain("getIdentity");
+    expect(writingMethods()).not.toContain("findIdentifier");
   });
 
   it("has no writing method outside the pinned gaps", () => {
