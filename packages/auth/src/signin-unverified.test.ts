@@ -85,13 +85,18 @@ describe("sign-in through an identifier that was never verified", () => {
     // verifiable by OTP, so an unverified one is refused exactly as an email is
     // (review N1 at 25b7a13b).
     //
+    // The number is the repository's placeholder, not a real one: this fixture
+    // carried the owner's own mobile number, which is his data and not this
+    // repo's, and it was replaced with the same-shape placeholder the messaging
+    // tests use.
+    //
     // Non-primary on purpose: the Postgres schema refuses a primary identifier
     // with a null verified_at, so seeding a primary one would prove the rule on a
     // row only the memory store can hold (advisory pass at 01f12346).
     const mem = createMemoryAuthStore();
     mem.seedIdentity({
       identifier: {
-        type: "phone", valueNormalised: "+201111192024", isPrimary: false, verifiedAt: null,
+        type: "phone", valueNormalised: "+201000000000", isPrimary: false, verifiedAt: null,
       },
       passwordHash: await hashPassword(password),
     });
@@ -99,7 +104,7 @@ describe("sign-in through an identifier that was never verified", () => {
       store: mem.store, keys, now: () => new Date("2026-12-29T20:10:00Z"),
     });
     const attempt = await auth.signIn({
-      identifier: "+201111192024", password, platform: "web", ip: null, userAgent: null,
+      identifier: "+201000000000", password, platform: "web", ip: null, userAgent: null,
     });
     expect(attempt.ok).toBe(false);
     if (!attempt.ok) expect(attempt.error).toBe("INVALID_CREDENTIALS");
