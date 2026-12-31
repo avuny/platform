@@ -178,16 +178,14 @@ export function createIdentifierService(deps: {
     const proof = verifyReauthProof(input.reauthProof, caller.data, at);
     if (!proof) return fail(AuthErrorCode.VERIFICATION_TOKEN_INVALID);
 
-    // The version the caller was authorised against. The store re-checks it
-    // inside its transaction, so a suspension or a password change landing
-    // between this read and the write makes the request write nothing.
-    const identity = await store.getIdentity(caller.data.identityId);
-    if (!identity) return fail(AuthErrorCode.UNAUTHENTICATED);
-
+    // The version the caller was authorised against, taken from the requireAuth
+    // snapshot and not re-read here. Re-reading adopted a version bumped after
+    // authorisation, so a password change landing in that gap passed the
+    // transaction check instead of rejecting the add (gate finding 1 on #403).
     const outcome = await store.addIdentifierGuarded({
       identityId: caller.data.identityId,
       sessionId: caller.data.sessionId,
-      expectedSecurityVersion: identity.securityVersion,
+      expectedSecurityVersion: caller.data.securityVersion,
       type: classified.type,
       valueNormalised: classified.valueNormalised,
       proof: {

@@ -306,6 +306,68 @@ describe("POST /auth/identifiers", () => {
     expect(await mem.store.findIdentifier("email", fresh)).not.toBeNull();
   });
 
+  it("authorises the add against the requireAuth snapshot, not a later identity read", async () => {
+    // Gate finding 1 on #403: the service re-read the identity after requireAuth
+    // and passed that later securityVersion to the transaction. A password
+    // change keeps the caller's own session alive by design, so a version bumped
+    // in that gap was adopted and the transaction check passed instead of
+    // rejecting the change that landed after authorisation. The cure is that the
+    // snapshot travels with the authorisation - so the identity is read once, and
+    // a second read is the defect coming back.
+    const { app, signIn, reauthProof, mem } = await setup();
+    const session = await signIn();
+    const proof = await reauthProof(session.sessionId, session.identityId);
+
+    const original = mem.store.getIdentity.bind(mem.store);
+    const seen: number[] = [];
+    mem.store.getIdentity = async (id: string) => {
+      const found = await original(id);
+      if (found) seen.push(found.securityVersion);
+      return found;
+    };
+
+    const res = await add(app, fresh, {
+      origin, authorization: `Bearer ${session.accessToken}`,
+      "x-reauth-proof": proof,
+    });
+    expect(res.status).toBe(201);
+    // One read, inside requireAuth. The add itself must not look the identity up
+    // again to learn the version it is about to be checked against.
+    expect(seen).toHaveLength(1);
+  });
+
+  it("rejects a write whose expected version went stale under it", async () => {
+    // The other half: the transaction check really does refuse a stale version,
+    // so passing the snapshot is what makes the gap closed rather than merely
+    // narrower. Seeded, then a password change bumps the version, then the add
+    // is attempted at the old one.
+    const { mem, signIn } = await setup();
+    const session = await signIn();
+    const before = await mem.store.getIdentity(session.identityId);
+    if (!before) throw new Error("identity missing");
+    expect(await mem.store.changePasswordRevokingOthers({
+      identityId: session.identityId,
+      expectedSecurityVersion: before.securityVersion,
+      hash: await hashPassword("another-password-9"),
+      keepSessionId: session.sessionId,
+      now: new Date("2026-12-29T20:11:00Z"),
+      event: { eventType: "auth.password_changed", outcome: "success" },
+    })).toBe("changed");
+    const outcome = await mem.store.addIdentifierGuarded({
+      identityId: session.identityId,
+      sessionId: session.sessionId,
+      expectedSecurityVersion: before.securityVersion,
+      type: "email",
+      valueNormalised: "late@example.com",
+      proof: { challengeId: "challenge-1", purpose: "REAUTHENTICATE", identifierHmac: "hmac" },
+      now: new Date("2026-12-29T20:11:05Z"),
+      event: { eventType: "auth.identifier_added", outcome: "success" },
+      duplicateEvent: { eventType: "auth.identifier_added", outcome: "failure" },
+    } as never);
+    expect(outcome).toEqual({ outcome: "session_dead" });
+    expect(await mem.store.findIdentifier("email", "late@example.com")).toBeNull();
+  });
+
   it("answers 413 for a body past the input limit, in the shape the contract declares", async () => {
     // Gate finding 3 on PR #403: the account router's bodyLimit answers 413
     // before parsing, and the route did not declare that status. The declaration

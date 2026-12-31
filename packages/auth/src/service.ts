@@ -353,7 +353,7 @@ export function createAuthService(deps: AuthDeps) {
 
   /** Session row checked on every request: revocation is immediate. */
   async function requireAuth(accessToken: string): Promise<
-    AuthResult<{ identityId: string; sessionId: string }>
+    AuthResult<{ identityId: string; sessionId: string; securityVersion: number }>
   > {
     // Books requireAuth: every failure is UNAUTHENTICATED 401 —
     // invalid token, inactive/revoked session, non-active user are
@@ -372,7 +372,16 @@ export function createAuthService(deps: AuthDeps) {
     if (!identity || identity.status !== "active") {
       return fail(AuthErrorCode.UNAUTHENTICATED);
     }
-    return ok({ identityId: session.identityId, sessionId: session.id });
+    // The version this request was authorised against travels with the answer:
+    // a caller that re-reads the identity later would adopt a version bumped in
+    // the gap (a password change keeps the current session alive by design), and
+    // its transaction check would then pass against the new version instead of
+    // rejecting the change that landed after authorisation.
+    return ok({
+      identityId: session.identityId,
+      sessionId: session.id,
+      securityVersion: identity.securityVersion,
+    });
   }
 
   /** D-AUTH-08: suspension revokes all sessions in the same step. */
