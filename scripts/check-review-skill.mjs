@@ -1033,6 +1033,24 @@ const REVERSALS = [
   // carries no subject noun + copula before it, so it cannot
   // false-red, and legitimate "is required" wording is green.
   /\b(?:step|gate|requirement|clause|disposition|rule|review|check|verification)s? (?:(?:is|are|was|were) (?:now )?(?:not (?:an? )?(?:requirements?|necessity|obligations?)|not (?:necessary|needed)|unnecessary|no longer (?:an? )?(?:requirements?|necessity|obligations?|necessary|needed))|(?:isn|aren|wasn|weren)['’]t (?:an? )?(?:requirements?|necessity|obligations?|necessary|needed))\b/i,
+  // Gate 8265622682 (head e67b6c74, router 035): the predicate-
+  // adjective form still passed green at a distance in contracted
+  // and future tenses ("The Codex/GPT review gate isn't required
+  // for low-risk PRs.", "wasn't required", "won't be required",
+  // "will not be necessary", all reproduced exit 0; "aren't
+  // mandatory", "would not be needed" and "has never been
+  // required" likewise). The whole subject-first negative-
+  // predicate class is a direct reversal anywhere: present/past
+  // copula + not/never/no longer, present/past contractions
+  // (straight or curly), future/conditional will/shall/would not
+  // (or won't/shan't/wouldn't) be, will/shall/would no longer
+  // be, and perfect has/have/had not/never been (or hasn't/
+  // haven't/hadn't been), each + required/mandatory/binding/
+  // necessary/needed. Checked against the live file: no such
+  // phrasing exists there, and legitimate "is required" /
+  // "need not approve" wording carries no negated copula before
+  // the predicate, so neither false-reds.
+  /\b(?:step|gate|requirement|clause|disposition|rule|review|check|verification)s? (?:(?:is|are|was|were) (?:now )?(?:not|never|no longer)|(?:isn|aren|wasn|weren)['’]t|(?:will|shall|would) (?:not|no longer) be|(?:won|shan|wouldn)['’]t be|(?:has|have|had) (?:not|never) been|(?:hasn|haven|hadn)['’]t been) (?:required|mandatory|binding|necessary|needed)\b/i,
   // Gate 8249250724 (head ac0f88f0, router 035): the passive
   // waiver form passed green at a distance ("The Codex/GPT
   // review gate is waived for all PRs." after filler) — the

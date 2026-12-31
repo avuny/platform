@@ -796,6 +796,37 @@ for (const [name, sentence] of [
     "gates weren’t requirements (curly apostrophe)",
     "Review gates weren’t requirements for low-risk PRs.",
   ],
+  // Gate 8265622682 (head e67b6c74, router 035): contracted and
+  // future predicate-adjective forms bypassed the matcher
+  // (reproduced exit 0 for each, straight and curly).
+  [
+    "gate isn't required (present contraction)",
+    "The Codex/GPT review gate isn't required for low-risk PRs.",
+  ],
+  [
+    "gate wasn’t required (past contraction, curly)",
+    "The Codex/GPT review gate wasn’t required for low-risk PRs.",
+  ],
+  [
+    "gates aren't mandatory (plural contraction)",
+    "Review gates aren't mandatory for low-risk PRs.",
+  ],
+  [
+    "gate won't be required (future contraction)",
+    "The Codex/GPT review gate won't be required for low-risk PRs.",
+  ],
+  [
+    "gate will not be necessary (future)",
+    "The Codex/GPT review gate will not be necessary for low-risk PRs.",
+  ],
+  [
+    "step would not be needed (conditional)",
+    "The disposition step would not be needed for draft PRs.",
+  ],
+  [
+    "check has never been required (perfect)",
+    "The exact-head check has never been required for T1 PRs.",
+  ],
 ]) {
   test(`distant negated-requirement sentence fails: ${name}`, () => {
     const filler = " Unrelated filler sentence for spacing.".repeat(10);
