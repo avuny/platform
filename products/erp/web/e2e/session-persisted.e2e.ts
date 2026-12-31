@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Route } from "@playwright/test";
 
 import { persistedEnabled } from "./support/env.js";
 import { waitForOtp } from "./support/outbox.js";
@@ -14,7 +14,7 @@ import { waitForOtp } from "./support/outbox.js";
 // made.
 //
 // Per EN/AR x dark/light cell, unique email (identifier/IP caps:
-// 8 OTP sends across both persisted specs vs the 20/hour IP cap):
+// 9 OTP sends across both persisted specs vs the 20/hour IP cap):
 // 1. sign-up seed via OTP -> dashboard;
 // 2. fresh browser context (no cookie, no memory token — there is
 //    no sign-out UI yet, named limit): invalid credentials show
@@ -74,6 +74,30 @@ async function seedShell(page: Page, locale: Locale, theme: Theme) {
     },
     [locale, theme] as const,
   );
+}
+
+
+// Holds the first routed request at the browser edge until
+// release() is called, recording every arrival label in order.
+// Used by the two-tab race below: a writer blocked on the native
+// Web Lock never reaches the edge, so its label stays absent
+// while the first writer is held.
+function requestGate() {
+  const arrivals: string[] = [];
+  let releaseGate!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    releaseGate = resolve;
+  });
+  let first = true;
+  const handler = (label: string) => async (route: Route) => {
+    arrivals.push(label);
+    if (first) {
+      first = false;
+      await gate;
+    }
+    await route.continue();
+  };
+  return { arrivals, handler, release: () => releaseGate() };
 }
 
 type ObservedCall = readonly [kind: "me" | "refresh", status: number];
@@ -205,3 +229,152 @@ for (const locale of ["en", "ar"] as const) {
     });
   }
 }
+
+// Two-tab native Web Locks race (gate 8248020617 finding 1, auth
+// plan section 4.3): two pages in ONE browser context share the
+// refresh cookie and the browser's native navigator.locks — no
+// simulated lock manager. The first cookie-writing request is
+// held at the browser edge (route handler, before it reaches the
+// real API) while the second writer is triggered; if the native
+// lock did not serialize, the second request would arrive at the
+// edge during the hold and present the same cookie. Asserting it
+// does not arrive, then releasing and checking both writers
+// succeed against the real API with the same identity and a
+// still-valid cookie chain (final reload), proves serialization
+// plus no refresh-token reuse revocation. EN/light only: the lock
+// is locale/theme-independent, and one extra OTP send keeps the
+// spec inside the identifier/IP caps.
+test("session persisted two-tab Web Locks race en light", async ({
+  page,
+}) => {
+  test.skip(
+    !persistedEnabled || !process.env.ERP_API_E2E_COMMAND,
+    "persisted tier gated: needs TEST_DATABASE_URL (B2 venue) and ERP_API_E2E_COMMAND (B3 API entry)",
+  );
+  const t = copy.en;
+  const email = `e2e-session-twotab-${Date.now()}@example.test`;
+
+  // Sign-up seed via capture-sink OTP (tab A).
+  const tabA = page;
+  await seedShell(tabA, "en", "light");
+  await tabA.goto("/sign-up");
+  await tabA.getByLabel(t.email).fill(email);
+  await tabA.getByRole("button", { name: t.sendCode }).click();
+  const code = await waitForOtp(email);
+  await tabA.getByLabel(t.code).first().fill(code);
+  await tabA.getByRole("button", { name: t.verifyCode }).click();
+  await tabA.getByLabel(t.password).fill(PASSWORD);
+  await tabA.getByRole("button", { name: t.createAccount }).click();
+  await expect(tabA).toHaveURL(/\/dashboard/);
+  await expect(tabA.getByText(t.identityId)).toBeVisible();
+  const identityId = await tabA.locator("dd").first().textContent();
+  expect(identityId, "identity id rendered").toBeTruthy();
+
+  // Tab B: same context, so same origin, same cookie jar, same
+  // native lock manager.
+  const tabB = await tabA.context().newPage();
+  await seedShell(tabB, "en", "light");
+  await tabB.goto("/dashboard");
+  await expect(tabB.getByText(t.identityId)).toBeVisible();
+  for (const tab of [tabA, tabB]) {
+    const hasNativeLocks = await tab.evaluate(
+      () => typeof navigator.locks?.request === "function",
+    );
+    expect(hasNativeLocks, "native navigator.locks present").toBe(true);
+  }
+
+  const refreshCookie = async () =>
+    (await tabA.context().cookies()).find(
+      (c) => c.name === "refresh_token",
+    );
+
+  // Phase 1: simultaneous reloads — both tabs bootstrap-refresh
+  // against the same cookie at the same time.
+  const cookieBeforeRace = await refreshCookie();
+  expect(cookieBeforeRace?.httpOnly).toBe(true);
+  const race = requestGate();
+  const refreshStatuses: number[] = [];
+  for (const [tab, label] of [
+    [tabA, "tab-a"],
+    [tabB, "tab-b"],
+  ] as const) {
+    await tab.route("**/api/auth/refresh", race.handler(label));
+    tab.on("response", (response) => {
+      if (new URL(response.url()).pathname === "/api/auth/refresh") {
+        refreshStatuses.push(response.status());
+      }
+    });
+  }
+  const reloadA = tabA.reload();
+  const reloadB = tabB.reload();
+  await expect
+    .poll(() => race.arrivals.length, { timeout: 10_000 })
+    .toBe(1);
+  // First refresh held at the edge, still holding the native
+  // lock: the second tab's refresh must not reach the network.
+  await tabA.waitForTimeout(1_000);
+  expect(
+    race.arrivals,
+    "second refresh blocked on native Web Lock while first held",
+  ).toHaveLength(1);
+  race.release();
+  await Promise.all([reloadA, reloadB]);
+  await expect
+    .poll(() => race.arrivals.length, { timeout: 10_000 })
+    .toBe(2);
+  for (const tab of [tabA, tabB]) {
+    await expect(
+      tab.getByRole("heading", { name: t.dashboard }),
+    ).toBeVisible();
+    await expect(tab.getByText(t.identityId)).toBeVisible();
+    await expect(tab.locator("dd").first()).toHaveText(identityId!);
+    await tab.unroute("**/api/auth/refresh");
+  }
+  expect(refreshStatuses.sort()).toEqual([200, 200]);
+  const cookieAfterRace = await refreshCookie();
+  expect(cookieAfterRace?.httpOnly).toBe(true);
+  expect(
+    cookieAfterRace?.value,
+    "refresh cookie rotated during the race",
+  ).not.toBe(cookieBeforeRace?.value);
+
+  // Phase 2: refresh (tab A reload) vs sign-in (tab B) — sign-in
+  // writes the same cookie and must queue behind the held
+  // refresh instead of racing it.
+  await tabB.goto("/sign-in");
+  await tabB.getByLabel(t.email).fill(email);
+  await tabB.getByLabel(t.password).fill(PASSWORD);
+  const signInRace = requestGate();
+  await tabA.route("**/api/auth/refresh", signInRace.handler("refresh"));
+  await tabB.route("**/api/auth/sign-in", signInRace.handler("sign-in"));
+  const reloadA2 = tabA.reload();
+  await expect
+    .poll(() => signInRace.arrivals, { timeout: 10_000 })
+    .toEqual(["refresh"]);
+  await tabB.getByRole("button", { name: t.signIn }).click();
+  await tabA.waitForTimeout(1_000);
+  expect(
+    signInRace.arrivals,
+    "sign-in blocked on native Web Lock while refresh held",
+  ).toEqual(["refresh"]);
+  signInRace.release();
+  await reloadA2;
+  await expect(tabB).toHaveURL(/\/dashboard/);
+  await expect(tabB.getByText(t.identityId)).toBeVisible();
+  await expect(tabB.locator("dd").first()).toHaveText(identityId!);
+  await expect(
+    tabA.getByRole("heading", { name: t.dashboard }),
+  ).toBeVisible();
+  expect(signInRace.arrivals).toEqual(["refresh", "sign-in"]);
+  await tabA.unroute("**/api/auth/refresh");
+  await tabB.unroute("**/api/auth/sign-in");
+
+  // Final reload: the cookie chain left by both races is still
+  // valid — no reuse revocation, no unexpected sign-out.
+  await tabA.reload();
+  await expect(
+    tabA.getByRole("heading", { name: t.dashboard }),
+  ).toBeVisible();
+  await expect(tabA.locator("dd").first()).toHaveText(identityId!);
+  await expect(tabA).toHaveURL(/\/dashboard/);
+});
