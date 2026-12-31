@@ -698,7 +698,8 @@ function loadOverrides(rootReal, moduleNames) {
     parsed === null ||
     typeof parsed !== "object" ||
     Array.isArray(parsed) ||
-    Object.keys(parsed).sort().join(",") !== "overrides" ||
+    Object.keys(parsed).length !== 1 ||
+    !Object.hasOwn(parsed, "overrides") ||
     !Array.isArray(parsed.overrides)
   ) {
     refuse(
@@ -713,7 +714,10 @@ function loadOverrides(rootReal, moduleNames) {
       entry === null ||
       typeof entry !== "object" ||
       Array.isArray(entry) ||
-      Object.keys(entry).sort().join(",") !== "kind,module,reason,target,value"
+      Object.keys(entry).length !== 5 ||
+      !["kind", "module", "target", "value", "reason"].every((key) =>
+        Object.hasOwn(entry, key),
+      )
     ) {
       refuse(
         `route override refused: ${at} must have exactly kind, module, ` +
@@ -735,6 +739,21 @@ function loadOverrides(rootReal, moduleNames) {
               : ""),
         );
       }
+    }
+    // A reason of only invisible/format characters (ZWSP, word
+    // joiner, tag characters, combining marks) is reasonless in
+    // effect and invisible in the plan: require a letter or digit,
+    // and refuse format/control/line-separator characters that
+    // could spoof or reorder the echoed plan entry.
+    if (
+      !/[\p{L}\p{N}]/u.test(reason) ||
+      /[\p{Cf}\p{Cc}\p{Zl}\p{Zp}]/u.test(reason)
+    ) {
+      refuse(
+        `route override refused: ${at} reason must contain a letter or ` +
+          "digit and no invisible format, control or line-separator " +
+          "characters; a reasonless override is never accepted",
+      );
     }
     if (kind !== "local-route" && kind !== "external-mount") {
       refuse(

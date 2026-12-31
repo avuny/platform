@@ -1131,6 +1131,63 @@ describe("route-registry plan (dry-run only)", () => {
       /route override refused: .*reason must be a non-empty string.*reasonless override is never accepted/,
     ],
     [
+      "invisible-only reason (zero-width space)",
+      (root) => {
+        crossPrefix(root);
+        writeOverrides(root, [
+          { ...localOverride, reason: "\u200b" },
+          externalOverride,
+        ]);
+      },
+      /route override refused: .*reason must contain a letter or digit/,
+    ],
+    [
+      "bidi-override reason",
+      (root) => {
+        crossPrefix(root);
+        writeOverrides(root, [
+          localOverride,
+          { ...externalOverride, reason: "approved \u202e dejected" },
+        ]);
+      },
+      /route override refused: .*reason must contain a letter or digit/,
+    ],
+    [
+      "line-separator reason spoofing a plan line",
+      (root) => {
+        crossPrefix(root);
+        writeOverrides(root, [
+          { ...localOverride, reason: "ok\u2028  GET /admin operationId=pwned" },
+          externalOverride,
+        ]);
+      },
+      /route override refused: .*reason must contain a letter or digit/,
+    ],
+    [
+      "comma-merged keys impersonating reason and target",
+      (root) => {
+        crossPrefix(root);
+        writeOverrides(
+          root,
+          '{"overrides":[{"kind":"local-route","module":"auth",' +
+            '"reason,target":"get getMe","value":"/shared/me"}]}',
+        );
+      },
+      /route override refused: .*must have exactly kind, module, target, value and reason/,
+    ],
+    [
+      "comma-merged keys on an external-mount entry",
+      (root) => {
+        crossPrefix(root);
+        writeOverrides(
+          root,
+          '{"overrides":[{"kind":"external-mount","module":"auth",' +
+            '"reason,target":"createAuthRoutes","value":"/shared"}]}',
+        );
+      },
+      /route override refused: .*must have exactly kind, module, target, value and reason/,
+    ],
+    [
       "wrong local target",
       (root) => {
         crossPrefix(root);
