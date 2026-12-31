@@ -1104,7 +1104,9 @@ describe("route-registry plan (dry-run only)", () => {
       "missing reason",
       (root) => {
         crossPrefix(root);
-        const { reason: _reason, ...rest } = localOverride;
+        const rest = Object.fromEntries(
+          Object.entries(localOverride).filter(([k]) => k !== "reason"),
+        );
         writeOverrides(root, [rest, externalOverride]);
       },
       /route override refused: .*must have exactly kind, module, target, value and reason/,
@@ -1176,7 +1178,9 @@ describe("route-registry plan (dry-run only)", () => {
       "missing target",
       (root) => {
         crossPrefix(root);
-        const { target: _target, ...rest } = localOverride;
+        const rest = Object.fromEntries(
+          Object.entries(localOverride).filter(([k]) => k !== "target"),
+        );
         writeOverrides(root, [rest, externalOverride]);
       },
       /route override refused: .*must have exactly kind, module, target, value and reason/,
@@ -1185,7 +1189,9 @@ describe("route-registry plan (dry-run only)", () => {
       "missing value",
       (root) => {
         crossPrefix(root);
-        const { value: _value, ...rest } = externalOverride;
+        const rest = Object.fromEntries(
+          Object.entries(externalOverride).filter(([k]) => k !== "value"),
+        );
         writeOverrides(root, [localOverride, rest]);
       },
       /route override refused: .*must have exactly kind, module, target, value and reason/,
@@ -1313,6 +1319,7 @@ describe("route-registry plan (dry-run only)", () => {
       ),
     ).toEqual(["get /auth/me getMe"]);
     expect(plan.modules[0]?.externalMounts.map((m) => m.factory)).toEqual([
+      "createAccountRoutes",
       "createAuthRoutes",
       "createOtpRoutes",
       "createSignUpRoutes",
