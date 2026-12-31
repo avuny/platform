@@ -49,7 +49,16 @@
 // destructured or bare handler methods, an imported route passed
 // to app.openapi, a second registration of one declaration —
 // refuses fail-closed, so no live endpoint can sit beside the
-// declared createRoute and escape the inventory (gate B1).
+// declared createRoute and escape the inventory (gate B1). The
+// declared identity itself must be unshadowed: any destructured
+// or nested binding of its name (object/array destructuring,
+// destructured parameters, nested blocks) refuses, so
+// app.openapi(<ident>, ...) can only mean the parsed declaration
+// (gate 8265007369 F-01). Likewise the mount name a module
+// re-exports must be the exact runtime symbol its hono-routes
+// index exports, with every app reference inside that export's
+// body; a missing, type-only, renamed or unrelated-helper export
+// refuses (gate 8265007369 F-02).
 // still refuses. Mount syntax the scanner cannot prove —
 // optional chaining, computed members, aliases, comment-separated
 // or Unicode-escaped identifiers — refuses fail-closed instead of
@@ -523,6 +532,27 @@ function balancedSlice(masked, open, label) {
     }
   }
   refuse(`unparseable source refused: ${label} has an unbalanced ${openCh}`);
+}
+
+/**
+ * End offset (exclusive) of the balanced (), {} or [] group
+ * opening at `open` in masked code, or -1 when unbalanced.
+ * Strings, comments and regexes are already blanked there, so
+ * only code brackets count.
+ */
+function balancedEnd(masked, open) {
+  const pairs = { "(": ")", "{": "}", "[": "]" };
+  if (!pairs[masked[open]]) return -1;
+  const stack = [pairs[masked[open]]];
+  for (let i = open + 1; i < masked.length; i += 1) {
+    const ch = masked[i];
+    if (pairs[ch]) stack.push(pairs[ch]);
+    else if (ch === ")" || ch === "}" || ch === "]") {
+      if (stack.pop() !== ch) return -1;
+      if (stack.length === 0) return i + 1;
+    }
+  }
+  return -1;
 }
 
 /**
@@ -1115,10 +1145,120 @@ function refuseUninventoriedRegistration(source, masked, label, declaredRoutes, 
               new RegExp(`^\\s*${ident}\\s*(?::|=|\\?|$)`).test(param),
             ),
       );
-    if (declarations.length !== 1 || imported || parameter) {
+    // Destructured and nested bindings shadow the same way an
+    // ordinary redeclaration does (gate 8265007369 F-01):
+    // `const { getMeRoute } = otherRoutes` in a nested block,
+    // `const [getMeRoute] = list`, a destructured parameter
+    // `({ getMeRoute }: deps)`, an assignment pattern
+    // `({ getMeRoute } = otherRoutes)` or a plain parameter of
+    // a method/arrow/catch would let app.openapi(<ident>, ...)
+    // register a different route object than the parsed
+    // declaration. Conservatively refuse every binding pattern
+    // that binds the identity, wherever it nests; a property
+    // key (`{ getMeRoute: other }`) binds nothing and a member
+    // reference (`.getMeRoute`) is not a binding.
+    const boundInPattern = (pattern) => {
+      for (const token of pattern.matchAll(
+        new RegExp(
+          `(?<![\\p{ID_Continue}$])${ident}(?![\\p{ID_Continue}$])`,
+          "gu",
+        ),
+      )) {
+        const before = pattern.slice(0, token.index).replace(/\s+$/, "");
+        const after = pattern
+          .slice(token.index + ident.length)
+          .replace(/^\s+/, "");
+        if (before.endsWith(".")) continue;
+        if (after.startsWith(":")) continue;
+        return true;
+      }
+      return false;
+    };
+    let destructured = false;
+    for (const decl of masked.matchAll(/\b(?:const|let|var)\s*([{[])/g)) {
+      const open = decl.index + decl[0].length - 1;
+      const end = balancedEnd(masked, open);
+      if (end > 0 && boundInPattern(masked.slice(open, end))) {
+        destructured = true;
+      }
+    }
+    for (let i = 0; i < masked.length && !destructured; i += 1) {
+      if (masked[i] !== "{" && masked[i] !== "[") continue;
+      const end = balancedEnd(masked, i);
+      if (
+        end > 0 &&
+        /^\s*=(?![=>])/.test(masked.slice(end)) &&
+        boundInPattern(masked.slice(i, end))
+      ) {
+        destructured = true;
+      }
+    }
+    let parameterBinding = false;
+    for (let i = 0; i < masked.length && !parameterBinding; i += 1) {
+      if (masked[i] !== "(") continue;
+      const end = balancedEnd(masked, i);
+      if (end < 0) continue;
+      // A parameter list is followed by a body or an arrow
+      // (optionally via a return-type annotation); a call's
+      // argument list is not. Control-flow parentheses bind
+      // nothing except catch, whose binding is a parameter.
+      if (
+        !/^\s*(?::(?:[^{};=]|\{[^{}]*\})*?)?(?:=>|\{)/.test(
+          masked.slice(end),
+        )
+      ) {
+        continue;
+      }
+      const beforeWord = masked
+        .slice(0, i)
+        .match(/([A-Za-z_$][A-Za-z0-9_$]*)\s*$/)?.[1];
+      if (["if", "while", "switch", "with", "for"].includes(beforeWord)) {
+        continue;
+      }
+      const params = masked.slice(i + 1, end - 1);
+      const parts = [];
+      let depth = 0;
+      let partStart = 0;
+      for (let j = 0; j < params.length; j += 1) {
+        if ("({[".includes(params[j])) depth += 1;
+        else if (")}]".includes(params[j])) depth -= 1;
+        else if (params[j] === "," && depth === 0) {
+          parts.push(params.slice(partStart, j));
+          partStart = j + 1;
+        }
+      }
+      parts.push(params.slice(partStart));
+      for (const part of parts) {
+        const param = part.trim();
+        if (param.startsWith("{") || param.startsWith("[")) {
+          const patternEnd = balancedEnd(param, 0);
+          if (
+            patternEnd > 0 &&
+            boundInPattern(param.slice(0, patternEnd))
+          ) {
+            parameterBinding = true;
+          }
+        } else if (
+          new RegExp(
+            `^(?:(?:public|private|protected|readonly|override)\\s+)*` +
+              `(?:\\.\\.\\.)?${ident}\\s*(?::|=|\\?|$)`,
+          ).test(param)
+        ) {
+          parameterBinding = true;
+        }
+      }
+    }
+    if (
+      declarations.length !== 1 ||
+      imported ||
+      parameter ||
+      destructured ||
+      parameterBinding
+    ) {
       fail(
-        `declared route ${ident} is shadowed, imported or redeclared, ` +
-          "so its registration identity cannot be proven",
+        `declared route ${ident} is shadowed, imported or redeclared ` +
+          "(including by a destructured or nested binding), so its " +
+          "registration identity cannot be proven",
       );
     }
   }
@@ -1479,9 +1619,136 @@ function parseMountExport(source, label) {
   return identityMounts[0];
 }
 
-function parseExternalMounts(source, label, moduleName, overrides) {
+/**
+ * Gate 8265007369 F-02: the mount name the module index
+ * re-exports must be the exact runtime symbol this route index
+ * exports, declared here with a block body the scan can bound.
+ * Accepted shapes are an (optionally exported) function
+ * declaration or a const/let/var bound to an arrow/function
+ * expression, exported either inline or by one identity local
+ * export list. A missing, renamed, type-only, aliased,
+ * re-exported-from-elsewhere or ambient declaration refuses:
+ * none of those proves the scanned app.route calls are the
+ * body the registry will call. Returns the [start, end) span
+ * of the declaration, signature included.
+ */
+function proveMountExport(masked, label, expectedMount) {
+  const fail = (detail) =>
+    refuse(
+      `mount export identity refused: ${label} ${detail}, so the ` +
+        "module re-export cannot be proven to mount the scanned " +
+        "registrations",
+    );
+  const declarations = [
+    ...masked.matchAll(
+      new RegExp(
+        `(?<![\\p{ID_Continue}$#.])(export\\s+)?(?:async\\s+)?function\\s+` +
+          `${expectedMount}\\s*\\(|` +
+          `(?<![\\p{ID_Continue}$#.])(export\\s+)?(?:const|let|var)\\s+` +
+          `${expectedMount}\\s*(?::[^=;]+)?=\\s*(?:async\\s*)?` +
+          `(?:function\\s*\\(|\\()`,
+        "gu",
+      ),
+    ),
+  ];
+  if (declarations.length === 0) {
+    fail(
+      `does not declare ${expectedMount} as a runtime function ` +
+        "(missing, renamed or type-only mount export)",
+    );
+  }
+  if (declarations.length > 1) {
+    fail(`declares ${expectedMount} ${declarations.length} times`);
+  }
+  const declaration = declarations[0];
+  let exports =
+    declaration[1] !== undefined || declaration[2] !== undefined ? 1 : 0;
+  for (const list of masked.matchAll(/\bexport\s*(type\s+)?\{/g)) {
+    const open = list.index + list[0].length - 1;
+    const end = balancedEnd(masked, open);
+    if (end < 0) fail("has an unclosed export list");
+    const specs = masked
+      .slice(open + 1, end - 1)
+      .split(",")
+      .map((spec) => spec.trim())
+      .filter(Boolean);
+    const mentions = specs.filter((spec) =>
+      new RegExp(
+        `(?<![\\p{ID_Continue}$])${expectedMount}(?![\\p{ID_Continue}$])`,
+        "u",
+      ).test(spec),
+    );
+    if (mentions.length === 0) continue;
+    const reExport = /^\s*from\b/.test(masked.slice(end));
+    if (
+      list[1] !== undefined ||
+      reExport ||
+      mentions.length !== 1 ||
+      mentions[0] !== expectedMount
+    ) {
+      fail(
+        `exports ${expectedMount} only as a type, alias or ` +
+          "re-export, not as the declared runtime symbol",
+      );
+    }
+    exports += 1;
+  }
+  if (exports === 0) {
+    fail(
+      `does not export ${expectedMount} as a runtime symbol ` +
+        "(missing, renamed or type-only mount export)",
+    );
+  }
+  if (exports > 1) {
+    fail(`exports ${expectedMount} more than once`);
+  }
+  const paramsOpen = declaration.index + declaration[0].length - 1;
+  const paramsEnd = balancedEnd(masked, paramsOpen);
+  const body = masked
+    .slice(paramsEnd)
+    .match(/^\s*(?::(?:[^{};]|\{[^{}]*\})*?)?(?:=>\s*)?\{/);
+  if (paramsEnd < 0 || !body) {
+    fail(`declares ${expectedMount} without a provable block body`);
+  }
+  const bodyOpen = paramsEnd + body[0].length - 1;
+  const bodyEnd = balancedEnd(masked, bodyOpen);
+  if (bodyEnd < 0) {
+    fail(`declares ${expectedMount} without a provable block body`);
+  }
+  return [declaration.index, bodyEnd];
+}
+
+function parseExternalMounts(
+  source,
+  label,
+  moduleName,
+  overrides,
+  expectedMount,
+) {
   const masked = maskNonCode(source);
-  refuseEscapedDeclaration(masked, label, ["app", "route"]);
+  refuseEscapedDeclaration(masked, label, ["app", "route", expectedMount]);
+  // F-02 containment: every app reference -- the mount
+  // parameter, each app.route receiver and each register*Route
+  // delegation argument -- must sit inside the exported mount
+  // declaration. An app.route in an unrelated helper beside an
+  // empty or renamed export is not what the registry calls.
+  const [mountStart, mountEnd] = proveMountExport(
+    masked,
+    label,
+    expectedMount,
+  );
+  for (const token of masked.matchAll(
+    /(?<![\\p{ID_Continue}$#.])app(?![\\p{ID_Continue}$])/gu,
+  )) {
+    if (token.index < mountStart || token.index >= mountEnd) {
+      refuse(
+        `mount export identity refused: ${label} references app ` +
+          `outside the exported ${expectedMount} body, so the ` +
+          "module re-export cannot be proven to mount the scanned " +
+          "registrations",
+      );
+    }
+  }
   if (
     /(?<![\p{ID_Continue}$#.])app\s*(?:\?\s*)?\.\s*(?:get|post|put|patch|delete|head|options|all|use|on|basePath|openapi)(?![\p{ID_Continue}$])/u.test(
       masked,
@@ -1990,6 +2257,7 @@ export function planRouteRegistry(apiRoot) {
           `src/modules/${name}/hono-routes/index.ts`,
           name,
           overrides,
+          mount,
         );
         for (const external of externalMounts) {
           if (externalFactories.has(external.factory.toLowerCase())) {

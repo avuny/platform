@@ -638,6 +638,28 @@ describe("route-registry plan (dry-run only)", () => {
         (src) => `${src}\ndeclare const importedRoute: any; declare const handler: any; export function registerGetMeRoute(app: any): void { const route = importedRoute; app.openapi(route, handler); }\n`),
       /shadowed, imported or redeclared/,
     ],
+    // Gate 8265007369 F-01: a destructured or nested binding of
+    // the declared identity shadows it just as an ordinary
+    // redeclaration does; app.openapi(<ident>, ...) would then
+    // register a different route object than the parsed one.
+    [
+      "object-destructured declared route identity in route file (gate 8265007369 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/get-me.route.ts",
+        (src) => `${src.replace("export const route =", "const getMeRoute =")}\ndeclare const otherRoutes: any; declare const handler: any; export function registerGetMeRoute(app: any): void { const { getMeRoute } = otherRoutes; app.openapi(getMeRoute, handler); }\n`),
+      /shadowed, imported or redeclared \(including by a destructured or nested binding\)/,
+    ],
+    [
+      "destructured parameter shadows declared route identity (gate 8265007369 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/get-me.route.ts",
+        (src) => `${src.replace("export const route =", "const getMeRoute =")}\ndeclare const handler: any; export function registerGetMeRoute(app: any, { getMeRoute }: any): void { app.openapi(getMeRoute, handler); }\n`),
+      /shadowed, imported or redeclared \(including by a destructured or nested binding\)/,
+    ],
+    [
+      "nested-block array destructuring shadows declared route identity (gate 8265007369 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/get-me.route.ts",
+        (src) => `${src.replace("export const route =", "const getMeRoute =")}\ndeclare const otherRouteList: any; declare const handler: any; export function registerGetMeRoute(app: any): void { { const [getMeRoute] = otherRouteList; app.openapi(getMeRoute, handler); } }\n`),
+      /shadowed, imported or redeclared \(including by a destructured or nested binding\)/,
+    ],
     [
       "direct app.get registration in route index",
       (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
@@ -714,6 +736,35 @@ describe("route-registry plan (dry-run only)", () => {
         (src) => src.replace('app.route("/", createAuthRoutes(deps))',
           'return app.route("/", createAuthRoutes(deps))')),
       /not a plain statement/,
+    ],
+    // Gate 8265007369 F-02: the symbol the module index
+    // re-exports must be the exact runtime export of the route
+    // index, with the scanned app.route calls inside its body.
+    [
+      "missing mount export in route index (gate 8265007369 F-02)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace("export function mountAuthModuleRoutes", "function mountAuthModuleRoutes")),
+      /mount export identity refused: .* does not export mountAuthModuleRoutes as a runtime symbol/,
+    ],
+    [
+      "renamed mount export in route index (gate 8265007369 F-02)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace("mountAuthModuleRoutes", "mountOtherRoutes")),
+      /mount export identity refused: .* does not declare mountAuthModuleRoutes as a runtime function/,
+    ],
+    [
+      "type-only mount export in route index (gate 8265007369 F-02)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => `${src.replace("export function mountAuthModuleRoutes", "function mountAuthModuleRoutes")}export type { mountAuthModuleRoutes };\n`),
+      /mount export identity refused: .* exports mountAuthModuleRoutes only as a type, alias or re-export/,
+    ],
+    [
+      "unrelated helper holds app.route beside empty mount export (gate 8265007369 F-02)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace(
+          "export function mountAuthModuleRoutes(app: FixtureApp, deps: unknown): void {\n  app.route(\"/\", createAuthRoutes(deps));\n}",
+          "export function mountAuthModuleRoutes(): void {}\nfunction helper(app: FixtureApp, deps: unknown): void { app.route(\"/\", createAuthRoutes(deps)); }")),
+      /mount export identity refused: .* references app outside the exported mountAuthModuleRoutes body/,
     ],
     [
       "locally defined register helper delegation",
@@ -1054,6 +1105,30 @@ describe("route-registry plan (dry-run only)", () => {
       const plan = planOf(r.stdout);
       expect(plan.inSync).toBe(true);
       expect(plan.modules[0]?.mount).toBe("mountAuthModuleRoutes");
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("const-arrow mount exported by identity local list still plans (gate 8265007369 F-02)", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "route-registry-plan-"));
+    try {
+      const root = join(tmp, "api");
+      cpSync(fixture("valid-two-modules"), root, { recursive: true });
+      mutate(root, "src/modules/auth/hono-routes/index.ts", (src) =>
+        `${src.replace(
+          "export function mountAuthModuleRoutes(app: FixtureApp, deps: unknown): void {",
+          "const mountAuthModuleRoutes = (app: FixtureApp, deps: unknown): void => {",
+        )}export { mountAuthModuleRoutes };\n`,
+      );
+      const r = run(root, ["--json", "--check"]);
+      expect(r.status, r.stderr).toBe(0);
+      const plan = planOf(r.stdout);
+      expect(plan.inSync).toBe(true);
+      expect(plan.modules[0]?.mount).toBe("mountAuthModuleRoutes");
+      expect(plan.modules[0]?.externalMounts).toEqual([
+        { mountPath: "/", factory: "createAuthRoutes", ownership: "delegated-root" },
+      ]);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
