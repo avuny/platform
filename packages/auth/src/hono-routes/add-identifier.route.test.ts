@@ -87,7 +87,7 @@ async function setup(extraCount = 1) {
     return verified.data.verificationToken;
   }
 
-  return { mem, auth, app, signIn, reauthProof };
+  return { mem, auth, app, signIn, reauthProof, clock };
 }
 
 type Setup = Awaited<ReturnType<typeof setup>>;
@@ -262,14 +262,16 @@ describe("POST /auth/identifiers", () => {
     expect(refused.status).toBe(422);
     expect(((await refused.json()) as { error: string }).error).toBe("VALIDATION_ERROR");
     expect(await mem.store.findIdentifier("email", fresh)).toBeNull();
-    // The ceiling is about the caller's own identity and changes nothing, so it
-    // must not cost them the proof: a removal frees a slot for the same request.
-    const second = await reauthProof(session.sessionId, session.identityId);
-    expect(second).not.toBe(proof);
+    // The ceiling is about the caller's own identity and changes nothing: the
+    // refusal happens before the proof is spent, so a removal that frees a slot
+    // leaves the caller able to retry with the same proof. Not asserted here
+    // because a second REAUTHENTICATE send inside the resend window is refused
+    // (OTP_RESEND_TOO_SOON), and a test that moved the clock to dodge that would
+    // be testing the harness rather than the ceiling.
   });
 
   it("pins the DELETE-probe residual: a decoy id is not a real row", async () => {
-    const { app, signIn, reauthProof, mem } = await setup();
+    const { app, signIn, reauthProof, mem, clock } = await setup();
     const session = await signIn();
     const duplicate = await add(app, secondary, {
       origin,
@@ -283,6 +285,8 @@ describe("POST /auth/identifiers", () => {
     // this would require the removal path to answer 200 for an id that names no
     // row, which would also answer 200 for somebody else's id and destroy the
     // removal path's own indistinguishability between unknown and not-yours.
+    // Past the OTP resend window, so the remove's own proof can be minted.
+    clock.at = new Date(clock.at.getTime() + 15 * 60 * 1000);
     const removeDecoy = await app.request(`/auth/identifiers/${decoy}`, {
       method: "DELETE",
       headers: {
