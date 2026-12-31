@@ -1254,9 +1254,9 @@ withDatabase("drizzle store races against Postgres", () => {
     const identityId = await seedIdentity(client);
     for (let i = 0; i < 3; i += 1) {
       await client.query(
-        `insert into auth_identity_identifiers (identity_id, type, value_normalised, is_primary, verified_at, created_at)
-         values ($1, 'email', $2, false, now(), now())`,
-        [identityId, `taken${i}@example.test`],
+        `insert into auth_identity_identifiers (id, identity_id, type, value_normalised, is_primary, verified_at, created_at)
+         values ($1, $2, 'email', $3, false, now(), now())`,
+        [uuidv7(), identityId, `taken${i}@example.test`],
       );
     }
     const sessionId = await seedSession(identityId);

@@ -571,10 +571,14 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
               and identifier_hmac = ${proof.identifierHmac}
             returning id`);
           if (consumed.rows.length === 0) throw new Refused("proof_invalid");
+          // The id is app-generated (L2) and the column has no default, so
+          // omitting it fails on the real schema with 23502 - the add route could
+          // not insert at all. The memory twin generated one and hid it; the
+          // Postgres case in race.test.ts is what caught it (job 163759259267).
           const inserted = await tx.execute(sql`
             insert into auth_identity_identifiers
-              (identity_id, type, value_normalised, is_primary, verified_at, created_at)
-            values (${identityId}, ${type}, ${valueNormalised}, false, null, ${now.toISOString()})
+              (id, identity_id, type, value_normalised, is_primary, verified_at, created_at)
+            values (${uuidv7()}, ${identityId}, ${type}, ${valueNormalised}, false, null, ${now.toISOString()})
             on conflict do nothing
             returning id`);
           if (inserted.rows.length === 0) {
