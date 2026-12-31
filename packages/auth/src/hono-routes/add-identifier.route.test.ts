@@ -173,17 +173,21 @@ describe("POST /auth/identifiers", () => {
     // ZodError under error) and not this route's errorBody, which would carry
     // `error` as a string code. A route that started answering 422 itself would
     // pass a status-only assertion and change the contract silently.
-    const body = (await res.json()) as {
-      success?: boolean;
-      error?: unknown;
-    };
-    expect(body.success).toBe(false);
-    // The envelope is the framework's, not this route's: `error` is an object
-    // here and a string code everywhere the route answers. The framework's
-    // serialisation is not asserted field by field (its shape is its own), only
-    // that this is not the route's body.
-    expect(typeof body.error).toBe("object");
-    expect(body.error).not.toBeNull();
+    // The envelope is the framework's, not this route's. Its shape is the one
+    // otp-routes.test.ts already pins for a validation failure in this package
+    // (success false, type validation, code VALIDATION_ERROR), and it carries
+    // none of this route's three fields - which is what makes it a different
+    // answer from a handler refusal and not a relabelled one. Job 163760253944
+    // at b36e870d is the run that showed `error` is not in this body at all; the
+    // first version of this assertion invented one.
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body).toMatchObject({
+      success: false,
+      type: "validation",
+      code: "VALIDATION_ERROR",
+    });
+    expect(body).not.toHaveProperty("messageKey");
+    expect(body).not.toHaveProperty("msg");
     // Nothing was written: a rejected request must not leave a row behind.
     expect(await mem.store.findIdentifier("email", fresh)).toBeNull();
   });
