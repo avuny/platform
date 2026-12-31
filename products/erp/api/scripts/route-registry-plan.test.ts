@@ -762,9 +762,108 @@ describe("route-registry plan (dry-run only)", () => {
       "unrelated helper holds app.route beside empty mount export (gate 8265007369 F-02)",
       (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
         (src) => src.replace(
-          "export function mountAuthModuleRoutes(app: FixtureApp, deps: unknown): void {\n  app.route(\"/\", createAuthRoutes(deps));\n}",
-          "export function mountAuthModuleRoutes(): void {}\nfunction helper(app: FixtureApp, deps: unknown): void { app.route(\"/\", createAuthRoutes(deps)); }")),
+          "export function mountAuthModuleRoutes(app: FixtureApp, deps: unknown): void {\n  app.route(\"/\", createAuthRoutes(deps));\n  registerGetMeRoute(app);\n}",
+          "export function mountAuthModuleRoutes(): void {}\nfunction helper(app: FixtureApp, deps: unknown): void { app.route(\"/\", createAuthRoutes(deps)); registerGetMeRoute(app); }")),
       /mount export identity refused: .* references app outside the exported mountAuthModuleRoutes body/,
+    ],
+    // Gate 8266430219 F-01: export alone is not registration.
+    // Each local declaration must be reachable from the exact
+    // exported mount through an identity import + exactly one
+    // plain top-level register<Name>Route(app, ...) call whose
+    // body registers it via one plain top-level app.openapi.
+    [
+      "register import and call removed from mount (gate 8266430219 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src
+          .replace('import { registerGetMeRoute } from "./get-me.route.js";\n', "")
+          .replace("  registerGetMeRoute(app);\n", "")),
+      /unregistered route declaration refused: src\/modules\/auth\/hono-routes\/get-me\.route\.ts declares route .* via registerGetMeRoute, but mountAuthModuleRoutes .* does not identity-import and call registerGetMeRoute\(app, \.\.\.\)/,
+    ],
+    [
+      "register call removed, import kept (gate 8266430219 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace("  registerGetMeRoute(app);\n", "")),
+      /imports registerGetMeRoute from \.\/get-me\.route\.js but never calls it/,
+    ],
+    [
+      "register import removed, call kept (gate 8266430219 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace('import { registerGetMeRoute } from "./get-me.route.js";\n', "")),
+      /references registerGetMeRoute without an identity import|references app outside its parameter declaration/,
+    ],
+    [
+      "orphan exported route declaration file (gate 8266430219 F-01)",
+      (root) => writeFileSync(
+        join(root, "src/modules/auth/hono-routes/orphan.route.ts"),
+        'declare const createRoute: (config: { method: string; path: string; operationId: string }) => unknown;\n' +
+          'export const orphanRoute = createRoute({ method: "get", path: "/auth/orphan", operationId: "getOrphan" });\n',
+      ),
+      /unregistered route declaration refused: .*orphan\.route\.ts declared route orphanRoute is not registered via app\.openapi/,
+    ],
+    [
+      "conditional register delegation (gate 8266430219 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace("registerGetMeRoute(app);", "if (deps) registerGetMeRoute(app);")),
+      /calls registerGetMeRoute other than as a plain top-level statement|mount or delegation is not a plain statement/,
+    ],
+    [
+      "nested-block register delegation (gate 8266430219 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace("registerGetMeRoute(app);", "{ registerGetMeRoute(app); }")),
+      /calls registerGetMeRoute only in a nested or conditional statement/,
+    ],
+    [
+      "register delegation called twice (gate 8266430219 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace("registerGetMeRoute(app);", "registerGetMeRoute(app);\n  registerGetMeRoute(app);")),
+      /calls registerGetMeRoute\(app, \.\.\.\) 2 times .* exactly one delegation/,
+    ],
+    [
+      "early return before register delegation (gate 8266430219 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace("registerGetMeRoute(app);", "return;\n  registerGetMeRoute(app);")),
+      /has return before registerGetMeRoute\(app, \.\.\.\) delegation/,
+    ],
+    [
+      "aliased register import (gate 8266430219 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src
+          .replace("import { registerGetMeRoute }", "import { registerGetMeRoute as registerMe }")
+          .replace("registerGetMeRoute(app);", "registerMe(app);")),
+      /aliased or string-named; only the identity register specifier/,
+    ],
+    [
+      "type-only register import (gate 8266430219 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/index.ts",
+        (src) => src.replace("import { registerGetMeRoute }", "import type { registerGetMeRoute }")),
+      /imports a register function type-only .* a type import registers nothing/,
+    ],
+    [
+      "register imported from the wrong route file (gate 8266430219 F-01)",
+      (root) => mutate(root, "src/modules/billing/hono-routes/index.ts",
+        (src) => src.replace('"./list-invoices.route.js"', '"./get-invoice.route.js"')),
+      /unregistered route declaration refused: .*does not identity-import and call registerListInvoicesRoute|imports and calls registerListInvoicesRoute from \.\/get-invoice\.route\.js, but that route file does not export registerListInvoicesRoute/,
+    ],
+    [
+      "register function not exported from route file (gate 8266430219 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/get-me.route.ts",
+        (src) => src.replace("export function registerGetMeRoute", "function registerGetMeRoute")),
+      /unregistered route declaration refused: .*does not export registerGetMeRoute as a runtime symbol/,
+    ],
+    [
+      "app.openapi nested inside register function (gate 8266430219 F-01)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/get-me.route.ts",
+        (src) => src.replace("app.openapi(route, () => undefined);", "{ app.openapi(route, () => undefined); }")),
+      /registers it via app\.openapi only in a nested or conditional statement inside registerGetMeRoute/,
+    ],
+    [
+      "two createRoute declarations in one route file, both registered (gate 8266430219 F-02)",
+      (root) => mutate(root, "src/modules/auth/hono-routes/get-me.route.ts",
+        (src) => `${src.replace(
+          "app.openapi(route, () => undefined);",
+          "app.openapi(route, () => undefined);\n  app.openapi(otherRoute, () => undefined);",
+        )}export const otherRoute = createRoute({ method: "post", path: "/auth/other", operationId: "postOther" });\n`),
+      /route shape refused: .* declares 2 createRoute declarations; exactly one createRoute declaration per \*\.route\.ts/,
     ],
     [
       "locally defined register helper delegation",
@@ -1129,6 +1228,47 @@ describe("route-registry plan (dry-run only)", () => {
       expect(plan.modules[0]?.externalMounts).toEqual([
         { mountPath: "/", factory: "createAuthRoutes", ownership: "delegated-root" },
       ]);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("non-exported route identity registered via register function still plans (gate 8266430219 F-01)", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "route-registry-plan-"));
+    try {
+      const root = join(tmp, "api");
+      cpSync(fixture("valid-two-modules"), root, { recursive: true });
+      mutate(root, "src/modules/auth/hono-routes/get-me.route.ts", (src) =>
+        src.replace("export const route =", "const route ="),
+      );
+      const r = run(root, ["--json", "--check"]);
+      expect(r.status, r.stderr).toBe(0);
+      const plan = planOf(r.stdout);
+      expect(plan.inSync).toBe(true);
+      expect(plan.modules[0]?.routes.map((x) => x.operationId)).toEqual(["getMe"]);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("const-arrow register exported by identity list with returning middleware still plans (gate 8266430219 F-01)", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "route-registry-plan-"));
+    try {
+      const root = join(tmp, "api");
+      cpSync(fixture("valid-two-modules"), root, { recursive: true });
+      mutate(root, "src/modules/auth/hono-routes/get-me.route.ts", (src) =>
+        src.replace(
+          "export function registerGetMeRoute(app: FixtureApp): void {\n  app.openapi(route, () => undefined);\n}",
+          "const registerGetMeRoute = (app: FixtureApp): void => {\n" +
+            '  app.use("/auth/me", () => { return undefined; });\n' +
+            "  app.openapi(route, () => undefined);\n" +
+            "};\n" +
+            "export { registerGetMeRoute };",
+        ),
+      );
+      const r = run(root, ["--json", "--check"]);
+      expect(r.status, r.stderr).toBe(0);
+      expect(planOf(r.stdout).inSync).toBe(true);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }

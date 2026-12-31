@@ -58,7 +58,18 @@
 // re-exports must be the exact runtime symbol its hono-routes
 // index exports, with every app reference inside that export's
 // body; a missing, type-only, renamed or unrelated-helper export
-// refuses (gate 8265007369 F-02).
+// refuses (gate 8265007369 F-02). Export alone is not
+// registration (gate 8266430219 F-01): each *.route.ts declares
+// exactly one createRoute (F-02 there), its single exported
+// register<Name>Route(app, ...) registers that declaration via
+// one plain top-level app.openapi statement, and the exact
+// exported module mount identity-imports that register function
+// from the route file and calls it exactly once as a plain
+// top-level statement. An orphan declaration, a removed
+// import/call, conditional/nested/aliased/type-only wiring, or
+// a return/throw/await/yield in the mount/register control flow
+// before the delegation/registration refuses fail-closed, so
+// the plan inventories current registrations, not declarations.
 // still refuses. Mount syntax the scanner cannot prove —
 // optional chaining, computed members, aliases, comment-separated
 // or Unicode-escaped identifiers — refuses fail-closed instead of
@@ -540,6 +551,79 @@ function balancedSlice(masked, open, label) {
  * Strings, comments and regexes are already blanked there, so
  * only code brackets count.
  */
+/**
+ * Brace depth at `to` relative to the block opening at `from`
+ * (1 = directly inside that block). Masked code only, so braces
+ * in strings/comments/regexes never count.
+ */
+function braceDepthAt(masked, from, to) {
+  let depth = 0;
+  for (let i = from; i < to; i += 1) {
+    if (masked[i] === "{") depth += 1;
+    else if (masked[i] === "}") depth -= 1;
+  }
+  return depth;
+}
+
+/**
+ * Refuse a return/throw/await/yield in the control flow of the
+ * block opening at `from`, before offset `to`: the statement at
+ * `to` (a register delegation or app.openapi registration) is
+ * then conditional or unreachable, so registration cannot be
+ * proven unconditional (gate 8266430219 F-01). Exits inside a
+ * nested function/arrow/method body do not leave the block and
+ * stay legal (a middleware arrow returning early); a brace is a
+ * function body when it follows `=>` or a parameter list whose
+ * name is not a control-flow keyword. Preceding calls are still
+ * assumed to return normally: no static scan proves that, and
+ * the plan does not claim it.
+ */
+function refuseExitBefore(masked, label, from, to, what) {
+  const stack = [];
+  for (let i = from; i < to; i += 1) {
+    const ch = masked[i];
+    if (ch === "{") {
+      const before = masked.slice(from, i).replace(/\s+$/, "");
+      let fn = before.endsWith("=>");
+      if (!fn && before.endsWith(")")) {
+        let depth = 0;
+        let open = -1;
+        for (let j = before.length - 1; j >= 0; j -= 1) {
+          if (before[j] === ")") depth += 1;
+          else if (before[j] === "(") {
+            depth -= 1;
+            if (depth === 0) { open = j; break; }
+          }
+        }
+        const name = open < 0
+          ? null
+          : before.slice(0, open).match(/([A-Za-z_$][A-Za-z0-9_$]*)\s*$/)?.[1];
+        fn = name !== null && name !== undefined &&
+          !["if", "for", "while", "switch", "catch", "with"].includes(name);
+      }
+      stack.push(fn);
+      continue;
+    }
+    if (ch === "}") {
+      stack.pop();
+      continue;
+    }
+    if (stack.some(Boolean)) continue;
+    const exit = masked
+      .slice(i, to)
+      .match(/^(return|throw|await|yield)(?![\p{ID_Continue}$])/u);
+    if (
+      exit &&
+      !/[\p{ID_Continue}$#.]$/u.test(masked.slice(Math.max(from, i - 1), i))
+    ) {
+      refuse(
+        `unregistered route declaration refused: ${label} has ${exit[1]} ` +
+          `before ${what}, so registration cannot be proven unconditional`,
+      );
+    }
+  }
+}
+
 function balancedEnd(masked, open) {
   const pairs = { "(": ")", "{": "}", "[": "]" };
   if (!pairs[masked[open]]) return -1;
@@ -958,6 +1042,13 @@ function parseRoutes(source, label, moduleName, overrides) {
   if (starts.length === 0) {
     refuse(`unparseable route identity refused: ${label} declares no createRoute`);
   }
+  if (starts.length > 1) {
+    refuse(
+      `route shape refused: ${label} declares ${starts.length} createRoute ` +
+        "declarations; exactly one createRoute declaration per *.route.ts " +
+        "is the documented one-endpoint-per-file shape (gate 8266430219 F-02)",
+    );
+  }
   // Each declaration must bind a const identity, so a registration
   // can be tied to exactly the parsed createRoute (gate B1): a
   // bare, returned, default-exported or expression createRoute
@@ -1085,7 +1176,8 @@ function parseRoutes(source, label, moduleName, overrides) {
     return route;
   });
   refuseUninventoriedRegistration(source, masked, label, declaredRoutes, routes);
-  return routes;
+  const register = proveRegisterExport(masked, label, declaredRoutes[0], routes[0]);
+  return { routes, register };
 }
 
 /**
@@ -1453,13 +1545,177 @@ function refuseUninventoriedRegistration(source, masked, label, declaredRoutes, 
     if (declared.registrations > 1) {
       fail(`registers declared route ${declared.ident} more than once`);
     }
-    if (declared.registrations === 0 && !declared.exported) {
-      fail(
-        `declared route ${declared.ident} is neither exported nor ` +
-          "registered via app.openapi in this file",
+    if (declared.registrations === 0) {
+      refuse(
+        `unregistered route declaration refused: ${label} declared ` +
+          `route ${declared.ident} is not registered via app.openapi ` +
+          "in this file; export alone is not registration " +
+          "(gate 8266430219 F-01)",
       );
     }
   }
+}
+
+/**
+ * Gate 8266430219 F-01 (route-file half): the single declared
+ * route must be registered by the file's single exported
+ * register<Name>Route(app, ...) function, as one plain
+ * top-level app.openapi(<declared ident>, handler) statement in
+ * its body. Accepted declarations mirror the mount proof: an
+ * (optionally exported) function declaration or const/let/var
+ * arrow/function expression, exported inline or by one identity
+ * local export list. Async/generator, ambient, type-only,
+ * aliased, re-exported, duplicated or unexported register
+ * functions refuse, as does any other register<Name>Route token
+ * in the file (a second register function, a recursive or
+ * top-level call, an import of the name): none of those proves
+ * the mount's delegation registers exactly this declaration
+ * exactly once. Returns the register identity for the mount
+ * cross-check.
+ */
+function proveRegisterExport(masked, label, declared, route) {
+  const fail = (detail) =>
+    refuse(
+      `unregistered route declaration refused: ${label} declares ` +
+        `${declared.ident} (${route.method} ${route.path} ` +
+        `operationId=${route.operationId}) but ${detail}, so its ` +
+        "registration cannot be proven reachable from the module " +
+        "mount (gate 8266430219 F-01)",
+    );
+  const declarations = [
+    ...masked.matchAll(
+      /(?<![\p{ID_Continue}$#.])(export\s+)?(?:(async)\s+)?function\s*(\*)?\s*(register[A-Z][A-Za-z0-9]*Route)\s*\(|(?<![\p{ID_Continue}$#.])(export\s+)?(?:const|let|var)\s+(register[A-Z][A-Za-z0-9]*Route)\s*(?::[^=;]+)?=\s*(async\s*)?(?:function\s*(\*)?\s*\(|\()/gu,
+    ),
+  ];
+  if (declarations.length === 0) {
+    fail(
+      "exports no register<Name>Route(app, ...) function registering " +
+        "it via app.openapi (export alone is not registration)",
+    );
+  }
+  if (declarations.length > 1) {
+    fail(
+      `declares ${declarations.length} register<Name>Route functions; ` +
+        "exactly one register function per route file is provable",
+    );
+  }
+  const declaration = declarations[0];
+  const name = declaration[4] ?? declaration[6];
+  if (declaration[2] || declaration[3] || declaration[7] || declaration[8]) {
+    fail(
+      `declares ${name} async or as a generator, so calling it does ` +
+        "not prove the registration runs",
+    );
+  }
+  let exports =
+    declaration[1] !== undefined || declaration[5] !== undefined ? 1 : 0;
+  for (const list of masked.matchAll(/\bexport\s*(type\s+)?\{/g)) {
+    const open = list.index + list[0].length - 1;
+    const end = balancedEnd(masked, open);
+    if (end < 0) fail("has an unclosed export list");
+    const specs = masked
+      .slice(open + 1, end - 1)
+      .split(",")
+      .map((spec) => spec.trim())
+      .filter(Boolean);
+    const mentions = specs.filter((spec) =>
+      new RegExp(
+        `(?<![\\p{ID_Continue}$])${name}(?![\\p{ID_Continue}$])`,
+        "u",
+      ).test(spec),
+    );
+    if (mentions.length === 0) continue;
+    const reExport = /^\s*from\b/.test(masked.slice(end));
+    if (
+      list[1] !== undefined ||
+      reExport ||
+      mentions.length !== 1 ||
+      mentions[0] !== name
+    ) {
+      fail(
+        `exports ${name} only as a type, alias or re-export, not as ` +
+          "the declared runtime symbol",
+      );
+    }
+    exports += 1;
+  }
+  if (exports === 0) {
+    fail(`does not export ${name} as a runtime symbol`);
+  }
+  if (exports > 1) {
+    fail(`exports ${name} more than once`);
+  }
+  // Token invariant: the declaration name and the identity
+  // export specifier are the only register<Name>Route tokens in
+  // the file, so no second register function, shadow, import or
+  // extra call can register (or fail to register) invisibly.
+  const tokens = [
+    ...masked.matchAll(
+      /(?<![\p{ID_Continue}$#])register[A-Z][A-Za-z0-9]*Route(?![\p{ID_Continue}$])/gu,
+    ),
+  ];
+  // Inline export: the declaration token only. Identity export
+  // list: the declaration token plus the specifier token.
+  const inlineExport =
+    declaration[1] !== undefined || declaration[5] !== undefined;
+  if (
+    tokens.length !== (inlineExport ? 1 : 2) ||
+    tokens.some((t) => t[0] !== name)
+  ) {
+    fail(
+      "references a register<Name>Route identity outside the single " +
+        `${name} declaration and its identity export, so an extra ` +
+        "registration cannot be proven absent",
+    );
+  }
+  const paramsOpen = declaration.index + declaration[0].length - 1;
+  const paramsEnd = balancedEnd(masked, paramsOpen);
+  if (paramsEnd < 0) fail(`declares ${name} without a provable body`);
+  const params = masked.slice(paramsOpen + 1, paramsEnd - 1).trim();
+  if (!/^app\s*:/.test(params)) {
+    fail(`declares ${name} whose first parameter is not app`);
+  }
+  const body = masked
+    .slice(paramsEnd)
+    .match(/^\s*(?::(?:[^{};]|\{[^{}]*\})*?)?(?:=>\s*)?\{/);
+  if (!body) {
+    fail(`declares ${name} without a provable block body`);
+  }
+  const bodyOpen = paramsEnd + body[0].length - 1;
+  const bodyEnd = balancedEnd(masked, bodyOpen);
+  if (bodyEnd < 0) fail(`declares ${name} without a provable block body`);
+  for (const token of masked.matchAll(
+    /(?<![\p{ID_Continue}$#.])app(?![\p{ID_Continue}$])/gu,
+  )) {
+    if (token.index < declaration.index || token.index >= bodyEnd) {
+      fail(`references app outside the exported ${name} body`);
+    }
+  }
+  const openapi = masked.match(
+    /(?<![\p{ID_Continue}$#.])app\s*\.\s*openapi\s*\(/u,
+  );
+  if (!openapi) {
+    fail(`never registers it via app.openapi inside ${name}`);
+  }
+  if (openapi.index <= bodyOpen || openapi.index >= bodyEnd) {
+    fail(
+      `registers it via app.openapi outside the exported ${name} body`,
+    );
+  }
+  if (braceDepthAt(masked, bodyOpen, openapi.index) !== 1) {
+    fail(
+      `registers it via app.openapi only in a nested or conditional ` +
+        `statement inside ${name}, not as a plain top-level statement`,
+    );
+  }
+  refuseExitBefore(
+    masked,
+    label,
+    bodyOpen,
+    openapi.index,
+    `app.openapi(${declared.ident}, ...) in ${name}`,
+  );
+  return { name, ident: declared.ident };
 }
 
 function parseMountExport(source, label) {
@@ -1715,7 +1971,172 @@ function proveMountExport(masked, label, expectedMount) {
   if (bodyEnd < 0) {
     fail(`declares ${expectedMount} without a provable block body`);
   }
-  return [declaration.index, bodyEnd];
+  return [declaration.index, bodyEnd, bodyOpen];
+}
+
+/**
+ * Read the module string at/after offset `at` in the original
+ * source (masked code blanks it), skipping whitespace/comments.
+ * Returns { path, end } or null when no static string is there.
+ */
+function readModuleString(source, at) {
+  let quoteAt = at;
+  for (;;) {
+    while (quoteAt < source.length && /\s/.test(source[quoteAt])) quoteAt += 1;
+    if (source.startsWith("//", quoteAt)) {
+      const nl = source.indexOf("\n", quoteAt);
+      quoteAt = nl < 0 ? source.length : nl + 1;
+      continue;
+    }
+    if (source.startsWith("/*", quoteAt)) {
+      const end = source.indexOf("*/", quoteAt + 2);
+      quoteAt = end < 0 ? source.length : end + 2;
+      continue;
+    }
+    break;
+  }
+  const quote = source[quoteAt];
+  if (quote !== '"' && quote !== "'") return null;
+  const endQuote = source.indexOf(quote, quoteAt + 1);
+  if (endQuote < 0) return null;
+  return { path: source.slice(quoteAt + 1, endQuote), end: endQuote + 1 };
+}
+
+/**
+ * Gate 8266430219 F-01 (mount-import half): a register function
+ * may enter the mount index only as an identity named import
+ * from a local route file in the same hono-routes directory,
+ * `import { register<Name>Route } from "./<route>.route.js"`.
+ * Aliased, type-only, default, namespace, combined, side-effect
+ * or non-local register imports refuse, as does importing any
+ * other identity from a route file: none of those proves the
+ * delegation call registers the scanned declaration. Imports
+ * that touch neither a register identity nor a route file
+ * (external factories, types, deps) are not this scan's concern.
+ * Returns the register-name -> route-file-stem map plus the
+ * masked offsets of the import specifiers, for the call proof.
+ */
+function parseRegisterImports(source, masked, label) {
+  const fail = (detail) =>
+    refuse(
+      `unregistered route declaration refused: ${label} ${detail}, so ` +
+        "a local route registration cannot be proven reachable from " +
+        "the module mount (gate 8266430219 F-01)",
+    );
+  const imports = new Map();
+  const specifierIndices = new Set();
+  const routeIsh = (path) =>
+    /(?:^|\/)[A-Za-z0-9-]+\.route(?:\.[a-z]+)?$/.test(path);
+  for (const match of masked.matchAll(
+    /(?<![\p{ID_Continue}$#.])import(?![\p{ID_Continue}$])/gu,
+  )) {
+    let i = match.index + "import".length;
+    while (i < masked.length && /\s/.test(masked[i])) i += 1;
+    if (masked[i] === "." || masked[i] === "(") continue; // import.meta / dynamic (refused elsewhere)
+    if (source[i] === '"' || source[i] === "'") {
+      const mod = readModuleString(source, i);
+      if (mod && routeIsh(mod.path)) {
+        fail(
+          `side-effect-imports route file ${JSON.stringify(mod.path)}; ` +
+            "only an identity register import plus call is provable",
+        );
+      }
+      continue;
+    }
+    let depth = 0;
+    let fromAt = -1;
+    let stmtEnd = masked.length;
+    for (let j = i; j < masked.length; j += 1) {
+      const ch = masked[j];
+      if (ch === "{") depth += 1;
+      else if (ch === "}") depth -= 1;
+      else if (ch === ";" && depth === 0) { stmtEnd = j; break; }
+      else if (
+        depth === 0 &&
+        masked.startsWith("from", j) &&
+        !/[\p{ID_Continue}$]$/u.test(masked.slice(Math.max(i, j - 1), j)) &&
+        !/^[\p{ID_Continue}$]/u.test(masked.slice(j + 4, j + 5))
+      ) { fromAt = j; break; }
+    }
+    const clause = masked.slice(i, fromAt >= 0 ? fromAt : stmtEnd);
+    const registerInClause =
+      /register[A-Z][A-Za-z0-9]*Route/.test(clause);
+    if (fromAt < 0) {
+      if (registerInClause) {
+        fail(
+          "binds a register<Name>Route identity without an identity " +
+            "import from a local *.route.ts file",
+        );
+      }
+      continue;
+    }
+    const mod = readModuleString(source, fromAt + "from".length);
+    if (!mod) {
+      if (registerInClause) {
+        fail("imports a register<Name>Route identity from a source that cannot be read statically");
+      }
+      continue;
+    }
+    if (!routeIsh(mod.path) && !registerInClause) continue;
+    const trimmed = clause.trim();
+    if (/^type\s*(?:\{|\*)/.test(trimmed)) {
+      fail(
+        `imports a register function type-only from ${JSON.stringify(mod.path)}; ` +
+          "a type import registers nothing",
+      );
+    }
+    if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) {
+      fail(
+        `imports from ${JSON.stringify(mod.path)} in a default, namespace ` +
+          "or combined form; only identity named register imports from " +
+          "a local *.route.ts file are provable",
+      );
+    }
+    const local = mod.path.match(
+      /^\.\/([a-z0-9]+(?:-[a-z0-9]+)*)\.route(?:\.js)?$/,
+    );
+    const innerAt = clause.indexOf("{") + 1;
+    const inner = clause.slice(innerAt, clause.lastIndexOf("}"));
+    let offset = 0;
+    for (const part of inner.split(",")) {
+      const spec = part.trim();
+      const partAt = offset;
+      offset += part.length + 1;
+      if (spec === "") continue;
+      if (/^type\s+(?!as\b)/.test(spec)) {
+        fail(
+          `imports ${spec} type-only from ${JSON.stringify(mod.path)}; ` +
+            "a type import registers nothing",
+        );
+      }
+      if (/\bas\b/.test(spec) || !/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(spec)) {
+        fail(
+          `imports ${JSON.stringify(spec)} from ${JSON.stringify(mod.path)} ` +
+            "aliased or string-named; only the identity register " +
+            "specifier is provable",
+        );
+      }
+      if (!/^register[A-Z][A-Za-z0-9]*Route$/.test(spec)) {
+        fail(
+          `imports ${spec} from route file ${JSON.stringify(mod.path)}; ` +
+            "only the register<Name>Route identity may be imported " +
+            "from a local route file",
+        );
+      }
+      if (!local) {
+        fail(
+          `imports ${spec} from ${JSON.stringify(mod.path)}, not a local ` +
+            "./<route>.route.js file in the same hono-routes directory",
+        );
+      }
+      if (imports.has(spec)) {
+        fail(`imports ${spec} more than once`);
+      }
+      imports.set(spec, local[1]);
+      specifierIndices.add(i + innerAt + partAt + part.indexOf(spec));
+    }
+  }
+  return { imports, specifierIndices };
 }
 
 function parseExternalMounts(
@@ -1732,7 +2153,7 @@ function parseExternalMounts(
   // delegation argument -- must sit inside the exported mount
   // declaration. An app.route in an unrelated helper beside an
   // empty or renamed export is not what the registry calls.
-  const [mountStart, mountEnd] = proveMountExport(
+  const [mountStart, mountEnd, mountBodyOpen] = proveMountExport(
     masked,
     label,
     expectedMount,
@@ -1935,20 +2356,11 @@ function parseExternalMounts(
     );
   }
   // Delegation targets must be identity named imports from a
-  // scanned route file; a locally defined register*Route helper
-  // body is not inventoried.
-  const importedRegisters = new Set();
-  for (const imp of source.matchAll(
-    /\bimport\s*\{([^}]*)\}\s*from\s*(["'])([^"']*)\2/g,
-  )) {
-    if (!/^\.\/[a-z0-9]+(-[a-z0-9]+)*\.route(\.js)?$/.test(imp[3])) continue;
-    for (const part of imp[1].split(",")) {
-      const name = part.trim();
-      if (/^register[A-Z][A-Za-z0-9]*Route$/.test(name)) {
-        importedRegisters.add(name);
-      }
-    }
-  }
+  // scanned route file (masked-source proof, so a comment or
+  // string cannot fake the import); a locally defined
+  // register*Route helper body is not inventoried.
+  const registerImports = parseRegisterImports(source, masked, label);
+  const importedRegisters = registerImports.imports;
   {
     let appParams = 0;
     for (const token of masked.matchAll(
@@ -2086,7 +2498,85 @@ function parseExternalMounts(
     }
     mounts.push(mount);
   }
-  return mounts;
+  // Gate 8266430219 F-01 (mount-call half): every imported
+  // register function is called exactly once, as a plain
+  // top-level statement `register<Name>Route(app, ...)` inside
+  // the exact exported mount body, with no return/throw/await/
+  // yield in the mount control flow before it; and no other
+  // register<Name>Route token appears in the index (a call
+  // without the import, a shadow declaration, a member call or
+  // a re-export registers nothing the plan can prove). Removing
+  // the import or the call therefore refuses instead of leaving
+  // an orphan declaration inventoried as registered.
+  const failWiring = (detail) =>
+    refuse(
+      `unregistered route declaration refused: ${label} ${detail}, so ` +
+        "a local route registration cannot be proven reachable from " +
+        `the exported ${expectedMount} mount (gate 8266430219 F-01)`,
+    );
+  const delegationCalls = new Map();
+  for (const token of masked.matchAll(
+    /(?<![\p{ID_Continue}$#])register[A-Z][A-Za-z0-9]*Route(?![\p{ID_Continue}$])/gu,
+  )) {
+    if (registerImports.specifierIndices.has(token.index)) continue;
+    const name = token[0];
+    if (!importedRegisters.has(name)) {
+      failWiring(
+        `references ${name} without an identity import from a local ` +
+          "*.route.ts file",
+      );
+    }
+    const before = masked.slice(0, token.index);
+    if (
+      /[.\p{ID_Continue}$]\s*$/u.test(before) ||
+      !/(?:^|[;{}])\s*$/.test(before)
+    ) {
+      failWiring(
+        `calls ${name} other than as a plain top-level statement ` +
+          `inside ${expectedMount}`,
+      );
+    }
+    if (!/^\s*\(\s*app\s*[,)]/.test(masked.slice(token.index + name.length))) {
+      failWiring(`does not call ${name}(app, ...) with app first`);
+    }
+    if (
+      token.index <= mountBodyOpen ||
+      token.index >= mountEnd ||
+      braceDepthAt(masked, mountBodyOpen, token.index) !== 1
+    ) {
+      failWiring(
+        `calls ${name} only in a nested or conditional statement ` +
+          `inside ${expectedMount}, not as a plain top-level statement`,
+      );
+    }
+    refuseExitBefore(
+      masked,
+      label,
+      mountBodyOpen,
+      token.index,
+      `${name}(app, ...) delegation in ${expectedMount}`,
+    );
+    delegationCalls.set(name, (delegationCalls.get(name) ?? 0) + 1);
+  }
+  for (const [name, stem] of importedRegisters) {
+    const count = delegationCalls.get(name) ?? 0;
+    if (count === 0) {
+      failWiring(
+        `imports ${name} from ./${stem}.route.js but never calls it ` +
+          `in ${expectedMount}; the declared route is unregistered`,
+      );
+    }
+    if (count > 1) {
+      failWiring(
+        `calls ${name}(app, ...) ${count} times in ${expectedMount}; ` +
+          "exactly one delegation call per route file is provable",
+      );
+    }
+  }
+  const delegations = [...importedRegisters]
+    .map(([register, file]) => ({ register, file }))
+    .sort((a, b) => a.file.localeCompare(b.file));
+  return { mounts, delegations };
 }
 
 function parseRegistry(source, label) {
@@ -2239,6 +2729,7 @@ export function planRouteRegistry(apiRoot) {
     const routesDir = join(moduleDir, "hono-routes");
     const routes = [];
     let externalMounts = [];
+    let delegations = [];
     if (!present(routesDir)) {
       refuse(
         `missing route tree refused: src/modules/${name}/hono-routes ` +
@@ -2252,13 +2743,15 @@ export function planRouteRegistry(apiRoot) {
         refuse(`missing route tree refused: src/modules/${name}/hono-routes/index.ts`);
       }
       {
-        externalMounts = parseExternalMounts(
+        const parsedMounts = parseExternalMounts(
           readContained(rootReal, routeIndex, `src/modules/${name}/hono-routes/index.ts`),
           `src/modules/${name}/hono-routes/index.ts`,
           name,
           overrides,
           mount,
         );
+        externalMounts = parsedMounts.mounts;
+        delegations = parsedMounts.delegations;
         for (const external of externalMounts) {
           if (externalFactories.has(external.factory.toLowerCase())) {
             refuse(
@@ -2293,6 +2786,7 @@ export function planRouteRegistry(apiRoot) {
           );
         }
       }
+      const wiredRoutes = [];
       const routeFiles = routeEntries
         .filter((entry) => entry.name.endsWith(".route.ts"))
         .map((entry) => entry.name)
@@ -2314,7 +2808,15 @@ export function planRouteRegistry(apiRoot) {
               "<verb-resource>.route.ts filename",
           );
         }
-        for (const route of parseRoutes(readContained(rootReal, join(routesDir, file), label), label, name, overrides)) {
+        const parsed = parseRoutes(readContained(rootReal, join(routesDir, file), label), label, name, overrides);
+        wiredRoutes.push({
+          stem: file.slice(0, -".route.ts".length),
+          label,
+          register: parsed.register.name,
+          ident: parsed.register.ident,
+          route: parsed.routes[0],
+        });
+        for (const route of parsed.routes) {
           if (operationIds.has(route.operationId.toLowerCase())) {
             refuse(
               `duplicate operationId refused: ${route.operationId} in ` +
@@ -2332,6 +2834,41 @@ export function planRouteRegistry(apiRoot) {
           }
           methodPaths.set(methodPath, label);
           routes.push({ ...route, file: label });
+        }
+      }
+      // Gate 8266430219 F-01 cross-check: each local route file's
+      // exported register function is exactly the identity the
+      // exported mount imports from that file and calls once
+      // (both halves proved above), and each delegation names a
+      // route file in this module exporting that register
+      // identity. Anything else is an unregistered declaration
+      // or a delegation to a registration the scan never saw.
+      for (const wired of wiredRoutes) {
+        const delegation = delegations.find((d) => d.file === wired.stem);
+        if (!delegation || delegation.register !== wired.register) {
+          refuse(
+            `unregistered route declaration refused: ${wired.label} ` +
+              `declares ${wired.ident} (${wired.route.method} ` +
+              `${wired.route.path} operationId=${wired.route.operationId}) ` +
+              `via ${wired.register}, but ${mount} in ` +
+              `src/modules/${name}/hono-routes/index.ts does not ` +
+              `identity-import and call ${wired.register}(app, ...) ` +
+              `from ./${wired.stem}.route.js; export alone is not ` +
+              "registration (gate 8266430219 F-01)",
+          );
+        }
+      }
+      for (const delegation of delegations) {
+        const wired = wiredRoutes.find((w) => w.stem === delegation.file);
+        if (!wired || wired.register !== delegation.register) {
+          refuse(
+            `unregistered route declaration refused: ` +
+              `src/modules/${name}/hono-routes/index.ts imports and ` +
+              `calls ${delegation.register} from ` +
+              `./${delegation.file}.route.js, but that route file does ` +
+              `not export ${delegation.register} registering its ` +
+              "declared route (gate 8266430219 F-01)",
+          );
         }
       }
     }

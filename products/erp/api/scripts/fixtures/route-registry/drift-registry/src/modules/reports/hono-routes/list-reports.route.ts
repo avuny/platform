@@ -6,3 +6,7 @@ declare const createRoute: (config: {
   operationId: string;
 }) => unknown;
 export const route = createRoute({ method: "get", path: "/reports", operationId: "listReports" });
+interface FixtureApp { openapi: (definition: unknown, handler: unknown) => void; use: (path: string, middleware: unknown) => void }
+export function registerListReportsRoute(app: FixtureApp): void {
+  app.openapi(route, () => undefined);
+}
