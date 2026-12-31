@@ -59,13 +59,21 @@
 // (kin: `ionice`, `prlimit`, assignment-only segments) succeed
 // without running anything, so they are no-op segments — while
 // `exec vitest run` / `nice vitest run` stay real via PREFIX.
+// Sixth gate round on #380 (8257886464) closed the empty-run
+// false-greens: a runner invocation that succeeds having run zero
+// tests is a no-op segment — bare `node --test` (no target, or only
+// targets that prove nothing: missing file, empty directory, glob
+// matching nothing), Vitest/Jest `--passWithNoTests` (either
+// spelling), list/collect-only runner forms, and a package manager
+// `run` with no script name (`npm run` only lists scripts), kin
+// included. `node --test <existing test file>` stays real.
 // Remaining limit, stated plainly: an unrecognised command name is
 // treated as real work (a custom runner binary is indistinguishable
 // from a trivial one by name alone), and a file-based script's
 // contents are trusted as reviewable code. This guard enforces the
 // enumerated false-green shapes; it is not a shell analyser.
-import { readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { existsSync, globSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
 const root = process.cwd();
 const ALLOW = {
   "@avuny/lint-config": "config-only package; real test script runs boundaries.test.mjs",
@@ -144,13 +152,21 @@ const INLINE = String.raw`(?:(?:node|bun|deno|tsx|ts-node)\s+(?:-e|--eval|-p|--p
 // keeps the segment real. `git status` (any flags) is the same
 // shape: it reports the tree and succeeds either way.
 const INFO_ONLY = String.raw`(?:\S+(?:\s+(?:--version|-v|--help|-h|version|help))+|${CMD}git\s+status(?:\s.*)?)`;
+// Empty-run invocations: the runner succeeds having run zero tests.
+// `--passWithNoTests` (Vitest/Jest, both spellings, not `=false`)
+// makes an empty run green by design; list/collect-only forms print
+// test names without running them; a package-manager `run` with no
+// script name only lists scripts (`npm run`, kin `pnpm`/`yarn`/
+// `bun`, `run-script`), and a bare package manager prints help or
+// installs — neither checks anything.
+const EMPTY_RUN = String.raw`(?:${CMD}(?:vitest|jest)(?:\s.*)?\s--pass(?:WithNoTests|-with-no-tests)(?:=(?:true|1))?(?:\s.*)?|${CMD}(?:vitest\s+list|jest(?:\s.*)?\s--listTests|pytest(?:\s.*)?\s--collect-only|mocha(?:\s.*)?\s--dry-run)(?:\s.*)?|${CMD}(?:npm|pnpm|yarn|bun)(?:\s+(?:run|run-script))?(?:\s+-\S+(?:=\S+)?)*${REDIRECT})`;
 // Zero-argument wrappers (`exec`, `nice`, `ionice`, `prlimit` with
 // only flags/redirections) run nothing; in front of a command they
 // are PREFIX and the command decides. They cannot sit in TRIVIAL:
 // regex backtracking would read `exec vitest run` as trivial `exec`
 // with arguments.
 const NOOP_SEGMENT = new RegExp(
-  String.raw`^${PREFIX}(?:${CMD}(?:${TRIVIAL})(?:\s.*|>>?.*)?|:(?:\s.*)?|${INLINE}|${INFO_ONLY}|(?:exit(?:\s+0)?|return\s+0)${REDIRECT}|(?:\d*>>?\s*\S+\s*)+|(?:[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|\S*)\s*)+|(?:exec|nice|ionice|prlimit)(?:\s+-\S+(?:\s+\S+)?)*${REDIRECT})$`,
+  String.raw`^${PREFIX}(?:${CMD}(?:${TRIVIAL})(?:\s.*|>>?.*)?|:(?:\s.*)?|${INLINE}|${INFO_ONLY}|${EMPTY_RUN}|(?:exit(?:\s+0)?|return\s+0)${REDIRECT}|(?:\d*>>?\s*\S+\s*)+|(?:[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|\S*)\s*)+|(?:exec|nice|ionice|prlimit)(?:\s+-\S+(?:\s+\S+)?)*${REDIRECT})$`,
 );
 // A non-final `exec` replaces the shell process: everything after it
 // never runs (`exec true; vitest run`).
@@ -200,8 +216,55 @@ const splitSegments = (v) => {
   push();
   return parts;
 };
-const isNoop = (parts) =>
-  parts.length > 0 && parts.every((p) => NOOP_SEGMENT.test(p.text));
+// Bare `node --test` discovers nothing in an empty package and
+// exits 0 with 0 tests, so it proves nothing unless a target is
+// named and present: an existing test file, a non-empty directory,
+// or a glob matching something, resolved from the package directory.
+// Flags (with values) are not targets.
+const NODE_TEST = new RegExp(
+  String.raw`^${PREFIX}${CMD}node\s+(?:-\S+(?:=\S+)?\s+)*--test(?:\s+(.*))?$`,
+);
+const VALUE_FLAGS = new Set([
+  "--test-reporter", "--test-reporter-destination", "--test-name-pattern",
+  "--test-skip-pattern", "--test-concurrency", "--test-timeout",
+  "--test-shard", "--experimental-test-coverage", "--conditions",
+  "--import", "--require", "--loader", "--max-old-space-size",
+]);
+const dirHasFile = (d) => {
+  try {
+    return readdirSync(d, { withFileTypes: true }).some((e) =>
+      !skip.has(e.name) &&
+      (e.isFile() || (e.isDirectory() && dirHasFile(join(d, e.name)))));
+  } catch { return false; }
+};
+const nodeTestProvesNothing = (text, pkgDir) => {
+  const m = NODE_TEST.exec(text.replace(/(?:\s+\d*>>?\s*\S+)+$/, ""));
+  if (!m) return false;
+  const tokens = (m[1] ?? "").split(/\s+/).filter(Boolean)
+    .map((t) => t.replace(/^["']|["']$/g, ""));
+  const targets = [];
+  for (let i = 0; i < tokens.length; i += 1) {
+    const t = tokens[i];
+    if (t === "--") { targets.push(...tokens.slice(i + 1)); break; }
+    if (t.startsWith("-")) {
+      if (!t.includes("=") && VALUE_FLAGS.has(t)) i += 1;
+    } else targets.push(t);
+  }
+  if (targets.length === 0) return true;
+  return targets.every((t) => {
+    if (/[*?[\]]/.test(t)) {
+      try { return globSync(t, { cwd: pkgDir }).length === 0; }
+      catch { return true; }
+    }
+    const p = join(pkgDir, t);
+    if (!existsSync(p)) return true;
+    return statSync(p).isDirectory() && !dirHasFile(p);
+  });
+};
+const isNoopSegment = (text, pkgDir) =>
+  NOOP_SEGMENT.test(text) || nodeTestProvesNothing(text, pkgDir);
+const isNoop = (parts, pkgDir) =>
+  parts.length > 0 && parts.every((p) => isNoopSegment(p.text, pkgDir));
 // Subshell / command or parameter substitution is outside the
 // supported grammar and fails closed: `(true)`, `$(true)`, backticks
 // and `${x:-true}` can hide a no-op from segment classification, and
@@ -234,7 +297,7 @@ const hasUnquotedSubshell = (v) => {
 // skips everything after it, and an all-no-op suffix after
 // `;`/newline replaces the runner's exit status. A no-op after `&&`
 // is safe: it only runs when the runner already succeeded.
-const maskingShape = (v, parts) => {
+const maskingShape = (v, parts, pkgDir) => {
   if (hasUnquotedSubshell(v))
     return "subshell/command or parameter substitution is outside the supported grammar";
   // A bare expansion in command position (`$UNSET`, `"$@"`) expands
@@ -260,10 +323,10 @@ const maskingShape = (v, parts) => {
     /^(?:!|if|then|elif|else|fi|for|while|until|do|done|case|esac|select|function|coproc|eval|trap|\{|\}|\[\[)(?:\s|$)/;
   if (parts.some((p) => CONTROL.test(p.text)))
     return "shell negation/control flow/eval/trap is outside the supported grammar and can skip or invert the real command";
-  if (!isNoop(parts))
+  if (!isNoop(parts, pkgDir))
     for (let i = 1; i < parts.length; i += 1)
       if (parts[i].operator === ";" &&
-          parts.slice(i).every((p) => NOOP_SEGMENT.test(p.text)))
+          parts.slice(i).every((p) => isNoopSegment(p.text, pkgDir)))
         return "a trailing no-op chain after ; replaces the real command's exit status";
   return null;
 };
@@ -288,12 +351,12 @@ for (const f of pkgs) {
       errors.push(`${rel} (${pkg.name}): comment-only ${k} script runs nothing and reads as proof: ${v}`);
       continue;
     }
-    const masking = maskingShape(v, parts);
+    const masking = maskingShape(v, parts, dirname(f));
     if (masking) {
       errors.push(`${rel} (${pkg.name}): ${k} script can present as proof without running it (${masking}): ${v}`);
       continue;
     }
-    if (!isNoop(parts)) continue;
+    if (!isNoop(parts, dirname(f))) continue;
     if (!/placeholder/.test(v))
       errors.push(`${rel} (${pkg.name}): unlabelled no-op ${k} script reads as proof and proves nothing: ${v}`);
     else if (ALLOW[pkg.name]) seen.add(pkg.name);

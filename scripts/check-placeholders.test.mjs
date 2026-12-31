@@ -247,7 +247,6 @@ test("third gate round false-greens fail closed (8254948013)", () => {
   // Real code in a file stays real; prep segments before a runner
   // do not turn the script into a placeholder.
   for (const script of [
-    "node --test unit.test.mjs",
     "cd packages/x && vitest run",
     "export CI=1 && vitest run",
     "timeout 60 vitest run",
@@ -348,4 +347,63 @@ test("fifth gate round false-greens fail closed (8257168751)", () => {
     );
     assert.equal(result.status, 0, `${script}: ${result.stderr}`);
   }
+});
+
+test("sixth gate round empty runs fail closed (8257886464)", () => {
+  for (const script of [
+    // The gate's three reproduced scripts.
+    "node --test",
+    "vitest run --passWithNoTests",
+    "npm run",
+    // Kin: no-target / empty-run / list-only forms, standalone or
+    // as a masking suffix.
+    "node --test --test-reporter=spec",
+    "node --test missing.test.mjs",
+    "node --test 'src/**/*.test.mjs'",
+    "vitest run --pass-with-no-tests",
+    "vitest --passWithNoTests=true",
+    "jest --passWithNoTests",
+    "npx vitest run --passWithNoTests",
+    "vitest list",
+    "jest --listTests",
+    "npm run-script",
+    "pnpm run",
+    "yarn run",
+    "bun run",
+    "npm",
+    "pnpm",
+    "vitest run; node --test",
+    "vitest run; npm run",
+  ]) {
+    const result = run((root) =>
+      writePkg(root, "packages/new", "@avuny/new", { test: script }),
+    );
+    assert.equal(result.status, 1, script);
+  }
+  // An empty directory target proves nothing either.
+  const emptyDir = run((root) => {
+    writePkg(root, "packages/new", "@avuny/new", { test: "node --test tests/" });
+    mkdirSync(join(root, "packages/new/tests"), { recursive: true });
+  });
+  assert.equal(emptyDir.status, 1, "node --test tests/ (empty)");
+  // Named, present targets and real runner forms stay real.
+  for (const script of [
+    "vitest run --passWithNoTests=false",
+    "npm run test:unit",
+    "pnpm run test",
+    "vitest run && node --test unit.test.mjs",
+  ]) {
+    const result = run((root) => {
+      writePkg(root, "packages/real", "@avuny/real", { test: script });
+      writeFileSync(join(root, "packages/real/unit.test.mjs"), "");
+    });
+    assert.equal(result.status, 0, `${script}: ${result.stderr}`);
+  }
+  const present = run((root) => {
+    writePkg(root, "packages/real", "@avuny/real", {
+      test: "node --test unit.test.mjs",
+    });
+    writeFileSync(join(root, "packages/real/unit.test.mjs"), "");
+  });
+  assert.equal(present.status, 0, present.stderr);
 });
