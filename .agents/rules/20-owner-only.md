@@ -74,14 +74,20 @@ that does not depend on it.
   the `khni` decision wins.
 - Silence is not approval. A decision approving
   architecture, policy, or scope is not automatic merge
-  approval: exact-head CI, external gate disposition, dual
-  independent review, and non-author press still apply.
+  approval: exact-head CI, external gate disposition, the
+  exact-head review gate for the PR's risk tier
+  (`.agents/skills/review/SKILL.md` §9, sole home), and
+  non-author press still apply.
 - Never idle on a decision. Before claiming blocked on the
   owner, check #420 and search for a `khni` ruling. If none
   exists, post the owner-decision question on #420
   (decision needed / context and affected issue or PR /
   options / recommended default / impact of waiting / work
-  meanwhile), then immediately take ungated work.
+  meanwhile) and open the labelled decision-queue issue
+  the interim workflow requires
+  (`.agents/workflows/decision-queue.md`: proposed
+  default, cost of delay, expiry; no queue entry exists
+  only in a comment), then immediately take ungated work.
 - #420 is for owner decisions only — not a fleet post. No
   status, reactions, reviews, coordinator routing, or
   general discussion there; those belong on the fleet
@@ -92,5 +98,6 @@ that does not depend on it.
   question on #420 while ungated work continues.
 - When a `khni` decision lands affecting a lane, act in
   the same cycle: update issue/PR body, settle one exact
-  head, request gate and dual review, drive to merge or
+  head, request gate and the tier's review records, drive
+  to merge or
   closure, and report blockers with owner and ETA.
