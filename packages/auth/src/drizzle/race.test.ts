@@ -1115,7 +1115,9 @@ withDatabase("drizzle store races against Postgres", () => {
   // condition is the whole guarantee - verified, unconsumed, right purpose, right
   // owner - so each clause is exercised against the database rather than a double.
   it("spends a proof once and refuses it for the wrong purpose, owner or state", async () => {
-    const store = createDrizzleAuthStore(db as never);
+    // consumeProof lives on the OTP store, not the auth store: it is the challenge
+    // table's conditional spend, which is why the guard's debt list names it.
+    const store = createDrizzleOtpStore(db as never);
     const identityId = await seedIdentity(client);
     const otherIdentity = await seedIdentity(client);
     const now = new Date("2026-12-31T09:00:00Z");
