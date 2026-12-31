@@ -275,7 +275,7 @@ describe("POST /auth/identifiers", () => {
     // Gate finding 1 on PR #403: a v4 decoy beside v7 rows lets a caller read
     // the version nibble and tell "already taken" from "free" - the oracle the
     // decoy exists to close. Same status and property names were not enough.
-    const { app, signIn, reauthProof, mem } = await setup();
+    const { app, signIn, reauthProof, mem, clock } = await setup();
     const session = await signIn();
     const v7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -286,6 +286,9 @@ describe("POST /auth/identifiers", () => {
     expect(real.status).toBe(201);
     const realBody = (await real.json()) as { id: string };
 
+    // A second proof needs its own challenge, and the send cooldown is real:
+    // step the clock past it rather than weakening the cooldown for a test.
+    clock.at = new Date(clock.at.getTime() + 61_000);
     const duplicate = await add(app, secondary, {
       origin, authorization: `Bearer ${session.accessToken}`,
       "x-reauth-proof": await reauthProof(session.sessionId, session.identityId),
