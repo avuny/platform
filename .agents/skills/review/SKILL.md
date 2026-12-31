@@ -11,6 +11,8 @@ root `AGENTS.md` carry one pointer line each and no copied
 review text. A review you cannot show evidence for did not
 happen, however fast it was.
 
+Review prose follows `docs/standards/technical-writing.md` (application notes: `docs/standards/technical-writing-application-notes.md`).
+
 ## 0. Before opening the diff
 
 1. Interim until structured state exists (`55-state.md`):
