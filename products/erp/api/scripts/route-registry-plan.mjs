@@ -40,6 +40,16 @@
 // malformed, duplicate, unneeded or unmatched (wrong target or
 // value) override refuses fail-closed, never silently ignored,
 // and an out-of-prefix route/mount with no matching override
+// still refuses. A route file may register only the route it declares:
+// `app.openapi(<declared createRoute const>, handler)` and
+// `app.use("<that route's exact path>", middleware)` as plain
+// statements in a register<Name>Route(app, ...) function. Every
+// other registration form in a route file — direct or aliased
+// app/router .get/.post/.openapi/..., computed members,
+// destructured or bare handler methods, an imported route passed
+// to app.openapi, a second registration of one declaration —
+// refuses fail-closed, so no live endpoint can sit beside the
+// declared createRoute and escape the inventory (gate B1).
 // still refuses. Mount syntax the scanner cannot prove —
 // optional chaining, computed members, aliases, comment-separated
 // or Unicode-escaped identifiers — refuses fail-closed instead of
@@ -918,7 +928,30 @@ function parseRoutes(source, label, moduleName, overrides) {
   if (starts.length === 0) {
     refuse(`unparseable route identity refused: ${label} declares no createRoute`);
   }
-  return starts.map((start, i) => {
+  // Each declaration must bind a const identity, so a registration
+  // can be tied to exactly the parsed createRoute (gate B1): a
+  // bare, returned, default-exported or expression createRoute
+  // could be registered under an identity the plan never sees.
+  const declaredRoutes = starts.map((start) => {
+    const before = masked.slice(Math.max(0, start - 200), start);
+    const match = before.match(
+      /(?:^|[;{}])\s*(export\s+)?const\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*$/,
+    );
+    if (!match) {
+      refuse(
+        `unparseable route identity refused: ${label} createRoute is not ` +
+          "bound to a const identity, so its registration cannot be proven",
+      );
+    }
+    return { ident: match[2], exported: match[1] !== undefined, registrations: 0 };
+  });
+  if (new Set(declaredRoutes.map((d) => d.ident)).size !== declaredRoutes.length) {
+    refuse(
+      `unparseable route identity refused: ${label} declares one route ` +
+        "identity more than once",
+    );
+  }
+  const routes = starts.map((start, i) => {
     const open = masked.indexOf("{", start);
     if (open === -1) {
       refuse(`unparseable route identity refused: ${label} createRoute #${i + 1}`);
@@ -1021,6 +1054,272 @@ function parseRoutes(source, label, moduleName, overrides) {
     }
     return route;
   });
+  refuseUninventoriedRegistration(source, masked, label, declaredRoutes, routes);
+  return routes;
+}
+
+/**
+ * Gate B1: a route file registers only its declared createRoute.
+ * The accepted shapes, as plain statements inside a
+ * register<Name>Route(app, ...) function, are exactly
+ * `app.openapi(<declared const>, handler)` and
+ * `app.use("<declared route path>", middleware)`. Every other
+ * registration form refuses fail-closed: direct/aliased/renamed
+ * receiver method calls (get/post/put/patch/delete/head/options/
+ * all/on/basePath/openapi/use/route), optional chaining, computed
+ * members, destructured or bare handler methods, passing `app`
+ * anywhere else, an imported route identity, or registering one
+ * declaration twice. Narrow non-registration member calls stay
+ * legal in handler code: context/Map-style `.get`/`.delete` with
+ * one non-path argument, `.head`/`.options` with at most one
+ * non-path argument, Promise.all, and two-argument `.on` event
+ * subscription whose first argument is not an HTTP method or path.
+ */
+function refuseUninventoriedRegistration(source, masked, label, declaredRoutes, routes) {
+  const fail = (what) =>
+    refuse(
+      `unparseable route registration refused: ${label} ${what}, so a ` +
+        "route registration cannot be proven inventoried",
+    );
+  const byIdent = new Map(
+    declaredRoutes.map((d, i) => [d.ident, { ...d, path: routes[i].path, index: i }]),
+  );
+  const declaredPaths = new Set(routes.map((r) => r.path));
+  // A declared identity must be declared exactly once: shadowing
+  // it (`const route = importedRoute` inside the register
+  // function, a parameter or import of the same name) would let
+  // app.openapi(<ident>, ...) register a different route than
+  // the parsed declaration while looking tied to it.
+  for (const declared of declaredRoutes) {
+    const ident = declared.ident;
+    const declarations = [
+      ...masked.matchAll(
+        new RegExp(
+          `(?<![\\p{ID_Continue}$#.])(?:const|let|var|function|class)\\s+${ident}(?![\\p{ID_Continue}$])`,
+          "gu",
+        ),
+      ),
+    ];
+    const imported = new RegExp(
+      `\\bimport\\b[^;{}]*\\{[^}]*\\b${ident}\\b[^}]*\\}`,
+    ).test(masked);
+    const parameter =
+      new RegExp(`[(,]\\s*${ident}\\s*:`).test(masked) ||
+      new RegExp(`(?<![\\p{ID_Continue}$#.])${ident}\\s*=>`, "u").test(masked) ||
+      new RegExp(`\\bcatch\\s*\\(\\s*${ident}\\s*\\)`).test(masked) ||
+      [...masked.matchAll(/\bfunction\s*[A-Za-z_$][A-Za-z0-9_$]*\s*\(([^)]*)\)/g)].some(
+        (fn) =>
+          fn[1]
+            .split(",")
+            .some((param) =>
+              new RegExp(`^\\s*${ident}\\s*(?::|=|\\?|$)`).test(param),
+            ),
+      );
+    if (declarations.length !== 1 || imported || parameter) {
+      fail(
+        `declared route ${ident} is shadowed, imported or redeclared, ` +
+          "so its registration identity cannot be proven",
+      );
+    }
+  }
+  // A register function that takes a parameter names it app; a
+  // renamed first parameter could register through the alias.
+  for (const decl of masked.matchAll(
+    /(?:function\s+|(?:const|let|var)\s+)(register[A-Z][A-Za-z0-9]*Route)\s*(?:=\s*(?:async\s*)?)?\(\s*([^)]*)/g,
+  )) {
+    const params = decl[2].trim();
+    if (params !== "" && !/^app\s*:/.test(params)) {
+      fail(
+        `register function ${decl[1]} first parameter is not named app`,
+      );
+    }
+  }
+  if (/\bnew\s+(?:Hono|OpenAPIHono|[A-Za-z_$][A-Za-z0-9_$]*Hono)\b/.test(masked)) {
+    fail("constructs a Hono app inside a route file");
+  }
+  // Destructured handler method (`const { get } = router`) and
+  // computed-member calls (`router[k](...)`, `router["get"](...)`)
+  // leave no plain member reference to inventory.
+  if (
+    /\{[^}]*\b(?:route|get|post|put|patch|delete|head|options|all|use|on|basePath|openapi)\b[^}]*\}\s*=/u.test(
+      masked,
+    )
+  ) {
+    fail("destructures a handler method");
+  }
+  if (/\]\s*(?:\?\s*\.\s*)?\(/.test(masked)) {
+    fail("calls through a computed member");
+  }
+  if (
+    /\[\s*(["'`])(?:route|get|post|put|patch|delete|head|options|all|use|on|basePath|openapi)\1\s*\]/.test(
+      source,
+    ) ||
+    /\[\s*["'][^"']*["']\s*\+/.test(source)
+  ) {
+    fail("uses a computed handler-method member");
+  }
+  // Bare handler-method calls (`get("/admin", handler)` after a
+  // destructure or import) register invisibly.
+  for (const call of masked.matchAll(
+    /(?<![\p{ID_Continue}$#.\]])(route|get|post|put|patch|delete|head|options|all|use|on|basePath|openapi)\s*\(/gu,
+  )) {
+    const before = masked.slice(Math.max(0, call.index - 40), call.index);
+    if (!/\bfunction\s+$/.test(before)) {
+      fail(`calls bare ${call[1]}(...) outside a declared registration`);
+    }
+  }
+  // Member-method aliasing without a call (`const g = router.get`)
+  // and .call/.apply/.bind on a handler method.
+  if (
+    /\.\s*(?:route|get|post|put|patch|delete|head|options|all|use|on|basePath|openapi)\s*\.\s*(?:call|apply|bind)\s*\(/u.test(
+      masked,
+    ) ||
+    /(?:const|let|var)\s+[A-Za-z_$][A-Za-z0-9_$]*\s*=\s*[A-Za-z_$][A-Za-z0-9_$]*\s*\.\s*(?:route|post|put|patch|all|use|on|basePath|openapi)(?![\p{ID_Continue}$])(?!\s*\()/u.test(
+      masked,
+    )
+  ) {
+    fail("aliases a handler method");
+  }
+  const argShape = (openParen) => {
+    // Top-level argument count and first-argument source text.
+    let depth = 0;
+    let commas = 0;
+    let firstEnd = -1;
+    for (let i = openParen; i < masked.length; i += 1) {
+      const ch = masked[i];
+      if ("({[".includes(ch)) depth += 1;
+      else if (")}]".includes(ch)) {
+        depth -= 1;
+        if (depth === 0) {
+          if (firstEnd === -1) firstEnd = i;
+          // Source, not masked: a lone string argument masks to spaces.
+          const inner = source.slice(openParen + 1, i).trim();
+          return {
+            count: inner === "" ? 0 : commas + 1,
+            first: source.slice(openParen + 1, firstEnd).trim(),
+          };
+        }
+      } else if (ch === "," && depth === 1) {
+        if (firstEnd === -1) firstEnd = i;
+        commas += 1;
+      }
+    }
+    fail("has an unbalanced registration call");
+    return { count: 0, first: "" };
+  };
+  const staticString = (text) => {
+    const match = text.match(/^"([^"]*)"$/) ?? text.match(/^'([^']*)'$/);
+    return match ? match[1] : null;
+  };
+  const pathLike = (text) => {
+    const value = staticString(text);
+    return value !== null && value.startsWith("/");
+  };
+  const routerNamed = (receiver) =>
+    receiver !== null && /^(?:app|router|server|hono)$/i.test(receiver);
+  for (const call of masked.matchAll(
+    /(\?\s*)?\.\s*(route|get|post|put|patch|delete|head|options|all|use|on|basePath|openapi)(?![\p{ID_Continue}$])\s*(\?\s*\.\s*)?\(/gu,
+  )) {
+    const method = call[2];
+    const optional = call[1] !== undefined || call[3] !== undefined;
+    const beforeDot = masked.slice(0, call.index);
+    const receiver =
+      beforeDot.match(/([A-Za-z_$][A-Za-z0-9_$]*)\s*$/)?.[1] ?? null;
+    const openParen = call.index + call[0].length - 1;
+    const { count, first } = argShape(openParen);
+    if (receiver === "app" && (method === "openapi" || method === "use")) {
+      if (optional) fail(`registers via optional-chained app.${method}`);
+      // Plain statement only: a returned/assigned/chained
+      // registration hands the app onward uninventoried.
+      const appStart = beforeDot.length - receiver.length;
+      const stmtBefore = masked.slice(0, appStart);
+      if (!/(?:^|[;{}])\s*$/.test(stmtBefore)) {
+        fail(`app.${method} registration is not a plain statement`);
+      }
+      if (method === "openapi") {
+        const declared = byIdent.get(first);
+        if (!declared || count < 2) {
+          fail(
+            `app.openapi(${first || "?"}, ...) does not register a ` +
+              "createRoute declared in this file",
+          );
+        }
+        declaredRoutes[declared.index].registrations += 1;
+      } else {
+        const value = staticString(first);
+        if (value === null || !declaredPaths.has(value) || count < 2) {
+          fail(
+            `app.use(${first || "?"}, ...) is not middleware on a ` +
+              "route path declared in this file",
+          );
+        }
+      }
+      continue;
+    }
+    if (method === "get" || method === "delete") {
+      if (
+        !routerNamed(receiver) &&
+        (receiver === "c" || receiver === "context" || receiver === "ctx" ||
+          (count === 1 && !pathLike(first)))
+      ) {
+        continue;
+      }
+      fail(`registers via ${receiver ?? "computed receiver"}.${method}(...)`);
+    }
+    if (method === "head" || method === "options") {
+      if (!routerNamed(receiver) && count <= 1 && !pathLike(first)) continue;
+      fail(`registers via ${receiver ?? "computed receiver"}.${method}(...)`);
+    }
+    if (method === "all") {
+      if (receiver === "Promise" && count === 1) continue;
+      fail(`registers via ${receiver ?? "computed receiver"}.all(...)`);
+    }
+    if (method === "on") {
+      const value = staticString(first);
+      if (
+        !routerNamed(receiver) &&
+        count === 2 &&
+        value !== null &&
+        !/^(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/.test(value) &&
+        !value.startsWith("/")
+      ) {
+        continue;
+      }
+      fail(`registers via ${receiver ?? "computed receiver"}.on(...)`);
+    }
+    fail(`registers via ${receiver ?? "computed receiver"}.${method}(...)`);
+  }
+  // Every app token is the register parameter or the receiver of
+  // a validated app.openapi/app.use statement above. Aliasing,
+  // passing, returning or wrapping app registers invisibly.
+  for (const token of masked.matchAll(
+    /(?<![\p{ID_Continue}$#.])app(?![\p{ID_Continue}$])/gu,
+  )) {
+    const before = masked.slice(Math.max(0, token.index - 200), token.index);
+    const after = masked.slice(token.index + "app".length);
+    const isParam =
+      /register[A-Z][A-Za-z0-9]*Route\s*(?:=\s*(?:async\s*)?)?\(\s*$/.test(
+        before,
+      ) && /^\s*:/.test(after);
+    const isReceiver = /^\s*\.\s*(?:openapi|use)\s*\(/.test(after);
+    if (!isParam && !isReceiver) {
+      fail(
+        "references app outside its register parameter and declared " +
+          "app.openapi/app.use registrations",
+      );
+    }
+  }
+  for (const declared of declaredRoutes) {
+    if (declared.registrations > 1) {
+      fail(`registers declared route ${declared.ident} more than once`);
+    }
+    if (declared.registrations === 0 && !declared.exported) {
+      fail(
+        `declared route ${declared.ident} is neither exported nor ` +
+          "registered via app.openapi in this file",
+      );
+    }
+  }
 }
 
 function parseMountExport(source, label) {
