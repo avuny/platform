@@ -255,7 +255,7 @@
                 }
               }
             },
-            "description": "Refused: the identifier is not usable, or somebody already holds it"
+            "description": "Refused: the identifier is not usable, or the identity already holds four"
           },
           "500": {
             "content": {
