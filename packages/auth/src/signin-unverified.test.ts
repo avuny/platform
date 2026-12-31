@@ -53,6 +53,26 @@ describe("sign-in through an identifier that was never verified", () => {
     if (!attempt.ok) expect(attempt.error).toBe("INVALID_CREDENTIALS");
   });
 
+  it("keeps the password check ahead of the verified_at check", async () => {
+    const { auth, mem } = await setup();
+    // A wrong password through the unverified identifier must be refused as a
+    // wrong password, not as an unverified identifier. If someone hoists the
+    // verified_at check above the password check, this reason flips - and
+    // sign-in then answers faster, and differently, for unverified rows than
+    // for wrong passwords, which is a timing and audit signal telling an
+    // attacker which identifiers exist unverified. Every other test here stays
+    // green under that hoist; this one does not.
+    const attempt = await auth.signIn({
+      identifier: unverified, password: "wrong-password-9", platform: "web", ip: null, userAgent: null,
+    });
+    expect(attempt.ok).toBe(false);
+    if (!attempt.ok) expect(attempt.error).toBe("INVALID_CREDENTIALS");
+    const failure = mem.audit.find(
+      (row) => row.eventType === "auth.sign_in" && row.outcome === "failure",
+    );
+    expect(failure?.metadata?.reason).toBe("wrong_password");
+  });
+
   it("still signs in through the verified identifier", async () => {
     const { auth } = await setup();
     const attempt = await auth.signIn({
