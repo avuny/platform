@@ -66,7 +66,14 @@ vi.mock("@avuny/logger", async (importOriginal) => {
   };
 });
 
-const worker = (await import("./index.js")).default;
+const workerModule = await import("./index.js");
+const worker = workerModule.default;
+const { createTrackedExecutionContext } = workerModule;
+
+// Per-run fixture namespace: persisted OTP challenges survive between
+// suite runs against the same database, and fixed identifiers hit the
+// resend cooldown (429) on a re-run.
+const runSuffix = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
 const baseEnv = {
   APP_ENV: "test",
@@ -91,16 +98,68 @@ const sendOtpRequest = (identifier: string) =>
     body: JSON.stringify({ identifier }),
   });
 
+describe("createTrackedExecutionContext", () => {
+  it("logs a raw waitUntil rejection once and forwards the caught promise", async () => {
+    const forwarded: Promise<unknown>[] = [];
+    const errors: unknown[] = [];
+    const logger = {
+      error: (fields: unknown, message: string) => {
+        errors.push([fields, message]);
+      },
+    };
+    const { ctx, pending } = createTrackedExecutionContext(
+      {
+        waitUntil(promise) {
+          forwarded.push(promise);
+        },
+      },
+      logger as never,
+    );
+    ctx.waitUntil(Promise.reject(new Error("audit write failed")));
+    expect(forwarded).toHaveLength(1);
+    expect(forwarded[0]).toBe(pending[0]);
+    await expect(pending[0]).resolves.toBeUndefined();
+    expect(errors).toEqual([
+      [{ err: "audit write failed" }, "Worker background task failed"],
+    ]);
+  });
+
+  it("does not log a task that settles", async () => {
+    const errors: unknown[] = [];
+    const { ctx, pending } = createTrackedExecutionContext(
+      { waitUntil: () => {} },
+      {
+        error: (fields: unknown, message: string) => {
+          errors.push([fields, message]);
+        },
+      } as never,
+    );
+    ctx.waitUntil(Promise.resolve());
+    await pending[0];
+    expect(errors).toEqual([]);
+  });
+});
+
 withDatabase("Worker entry lifecycle against the migrated schema", () => {
   let endSpy: ReturnType<typeof vi.spyOn>;
+  const endedPools: Pool[] = [];
 
-  beforeAll(() => {
+  // The spy calls through to the real `Pool.end`: assertions are on the
+  // pool the request actually built (`ended`, `totalCount`), so a no-op
+  // `close()` turns this suite red instead of passing on a marker.
+  const installEndSpy = () => {
+    const realEnd = Pool.prototype.end;
     endSpy = vi.spyOn(Pool.prototype, "end").mockImplementation(async function (
       this: Pool,
     ) {
       events.push("pool:end");
-      return undefined as never;
+      endedPools.push(this);
+      await realEnd.call(this);
     });
+  };
+
+  beforeAll(() => {
+    installEndSpy();
   });
 
   afterAll(() => {
@@ -108,6 +167,7 @@ withDatabase("Worker entry lifecycle against the migrated schema", () => {
   });
 
   beforeEach(() => {
+    endedPools.length = 0;
     events.length = 0;
     sends.length = 0;
     emitted.length = 0;
@@ -124,12 +184,7 @@ withDatabase("Worker entry lifecycle against the migrated schema", () => {
   afterEach(() => {
     stdoutSpy?.mockRestore();
     vi.restoreAllMocks();
-    endSpy = vi.spyOn(Pool.prototype, "end").mockImplementation(async function (
-      this: Pool,
-    ) {
-      events.push("pool:end");
-      return undefined as never;
-    });
+    installEndSpy();
   });
 
   const runRequest = async (identifier: string) => {
@@ -153,7 +208,8 @@ withDatabase("Worker entry lifecycle against the migrated schema", () => {
       release: () => release(),
     };
 
-    const { response, scheduled } = await runRequest("lifecycle-complete@example.com");
+    const identifier = `lifecycle-complete-${runSuffix}@example.com`;
+    const { response, scheduled } = await runRequest(identifier);
     expect(response.status).toBe(202);
     // The entry schedules the delivery task and the disposal task.
     expect(scheduled.length).toBeGreaterThanOrEqual(2);
@@ -175,16 +231,22 @@ withDatabase("Worker entry lifecycle against the migrated schema", () => {
 
     expect(disposalSettled).toBe(true);
     expect(sends).toHaveLength(1);
-    expect(sends[0]?.to).toBe("lifecycle-complete@example.com");
+    expect(sends[0]?.to).toBe(identifier);
     expect(sends[0]?.code).toMatch(/^\d{6}$/);
     // Disposed exactly once, and only after the send finished.
     expect(events.filter((event) => event === "pool:end")).toHaveLength(1);
     expect(events.lastIndexOf("send:end")).toBeLessThan(events.indexOf("pool:end"));
+    // The real pool the request built actually ended and released its
+    // connections, not merely a stubbed marker.
+    expect(endedPools).toHaveLength(1);
+    expect((endedPools[0] as unknown as { ended: boolean }).ended).toBe(true);
+    expect(endedPools[0]?.totalCount).toBe(0);
   });
 
   it("keeps the response successful when the send fails, logs it once, and leaks neither the code nor the recipient", async () => {
     failNextSend = true;
-    const { response, scheduled } = await runRequest("lifecycle-failure@example.com");
+    const identifier = `lifecycle-failure-${runSuffix}@example.com`;
+    const { response, scheduled } = await runRequest(identifier);
 
     expect(response.status).toBe(202);
     await Promise.allSettled(scheduled);
@@ -196,7 +258,7 @@ withDatabase("Worker entry lifecycle against the migrated schema", () => {
     const failureLines = lines
       .split("\n")
       .filter((line) => line.includes("OTP delivery failed") || line.includes("OTP post-response task failed"));
-    expect(failureLines.length).toBeGreaterThanOrEqual(1);
+    expect(failureLines).toHaveLength(1);
 
     // What the logger EMITS, not what it was handed: the raw error carries
     // the recipient, the code and a bearer token, and none of them may reach
@@ -205,7 +267,7 @@ withDatabase("Worker entry lifecycle against the migrated schema", () => {
     // absences below are the logger redacting rather than the payload never
     // having carried anything.
     expect(failureLines.join("\n")).toContain("[redacted]");
-    expect(lines).not.toContain("lifecycle-failure@example.com");
+    expect(lines).not.toContain(identifier);
     expect(lines).not.toContain(code);
     expect(lines).not.toContain("sk_live_do_not_log");
 
