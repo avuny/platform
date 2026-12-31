@@ -1071,14 +1071,18 @@ const REVERSALS = [
   // exit 0; "No review gates are needed..." likewise) — every
   // global pattern was subject-first, so "no" before the subject
   // with a positive predicate evaded them all. The whole class is
-  // a direct reversal anywhere: no + up to three modifiers +
-  // subject noun (singular/plural) + is/are/was/were (or no
-  // copula) + required/needed/mandatory/necessary/binding.
-  // Checked against the live file: no such phrasing exists there,
-  // and legitimate wording ("no waiver ...", advisory-only
-  // external review that does not waive the gate) carries no
-  // subject noun + required predicate, so neither false-reds.
-  /\bno (?:[\w/-]+ ){0,3}?(?:step|gate|requirement|clause|disposition|rule|review|check|verification)s? (?:(?:is|are|was|were) (?:now )?)?(?:required|needed|mandatory|necessary|binding)\b/i,
+  // a direct reversal anywhere: no + modifiers (no count ceiling:
+  // gate 8262550594 at a3569c60 showed four-plus modifiers still
+  // passed green, reproduced exit 0) + subject noun
+  // (singular/plural) + is/are/was/were (or no copula) +
+  // required/needed/mandatory/necessary/binding. Modifier tokens
+  // carry no sentence punctuation, so the match cannot cross a
+  // sentence boundary. Checked against the live file: no such
+  // phrasing exists there, and legitimate wording ("no waiver
+  // ...", advisory-only external review that does not waive the
+  // gate) carries no subject noun + required predicate in one
+  // unpunctuated run, so neither false-reds.
+  /\bno (?:[\w/-]+ )*?(?:step|gate|requirement|clause|disposition|rule|review|check|verification)s? (?:(?:is|are|was|were) (?:now )?)?(?:required|needed|mandatory|necessary|binding)\b/i,
   /\bmissing capture (?:may|can) (?:still )?count as (?:verification|verified)\b/i,
   /\bcriterion (?:may|can) be verified without (?:a )?capture\b/i,
   /\bwithout (?:a )?capture,? (?:the )?criterion (?:is|may be|can be) verified\b/i,

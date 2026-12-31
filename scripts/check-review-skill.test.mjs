@@ -652,6 +652,25 @@ for (const [name, sentence] of [
   ["no review required (no copula)", "No exact-head review required for draft PRs."],
   ["no rule is binding", "No review rule is binding on the author."],
   ["no checks were required", "No exact-head checks were required last week."],
+  // Gate 8262550594 (head a3569c60, router 035): four-plus
+  // modifiers still passed green under the three-token ceiling
+  // (reproduced exit 0). No ceiling: the whole class goes red.
+  [
+    "no checks are needed (four modifiers)",
+    "No ordinary low-risk exact-head routine checks are needed for T1 PRs.",
+  ],
+  [
+    "no gates are required (six modifiers)",
+    "No purely advisory external first-pass routine review gates are required for small PRs.",
+  ],
+  [
+    "no verification is mandatory (five modifiers)",
+    "No small low-risk documentation-only routine exact-head verification is mandatory here.",
+  ],
+  [
+    "no disposition necessary (four modifiers, no copula)",
+    "No ordinary low-risk exact-head routine disposition necessary for draft PRs.",
+  ],
 ]) {
   test(`distant negative-determiner sentence fails: ${name}`, () => {
     const filler = " Unrelated filler sentence for spacing.".repeat(10);
@@ -674,6 +693,21 @@ test("distant legitimate negative-determiner wording stays green", () => {
       "\n" +
       filler +
       "\nNo advisory-only external review waives the Codex/GPT gate, and no waiver is valid without Khaled naming the PR and head.\n",
+  );
+  const r = run(file);
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test("distant legitimate long negative-determiner wording stays green", () => {
+  const filler = " Unrelated filler sentence for spacing.".repeat(10);
+  assert.ok(filler.length > 200);
+  const file = join(mkdtempSync(join(tmpdir(), "review-skill-")), "SKILL.md");
+  writeFileSync(
+    file,
+    real +
+      "\n" +
+      filler +
+      "\nNo purely advisory external first-pass screening review waives the gate; the exact-head check remains required for every PR.\n",
   );
   const r = run(file);
   assert.equal(r.status, 0, r.stderr);
