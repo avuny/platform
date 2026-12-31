@@ -241,35 +241,37 @@ curl http://localhost:8787/health
 # {"ok":true}
 ```
 
-**Known blocker at this commit — read before you debug your own setup.** The
-Worker does not start under Wrangler today. The entry module re-exports
-values that are not handlers, and the Workers runtime rejects the first of
-them:
+**Verified at this commit: the Worker starts.** Run in a clean checkout at
+`1088af50b20eacc05921b55b0c32ecd6e5715d86`: `pnpm install --frozen-lockfile`, then
+`pnpm --filter "@avuny/erp-api..." build`, a `.dev.vars` with the values in
+step 4, then `npx wrangler dev --port 8787` on Wrangler 4.177.0. The first
+request answered:
 
 ```text
-service core:user:avuny-erp-api: Uncaught TypeError: Incorrect type for map
-entry 'DISPATCHER_CRON': the provided value is not of type 'function or
-ExportedHandler'
+HTTP/1.1 200 OK
+Content-Length: 11
+Content-Type: application/json
+
+{"ok":true}
 ```
 
-That was reproduced at this commit with Wrangler 4.177.0 and 3.114.17, after
-`pnpm --filter "@avuny/erp-api..." build`, with a valid `.dev.vars`; Wrangler
-reports "Ready on http://localhost:8787" and then the runtime fails, so
-`/health` never answers. The cause is `products/erp/api/src/index.ts`, which
-re-exports `DISPATCHER_CRON`, `DISPATCHER_INVOKE_PATH`,
-`DISPATCHER_INVOKE_SECRET_HEADER` and other values from the entry module;
-every named export of a Worker entry is treated as an entrypoint and must be
-a handler. This is an API code defect, not a setup mistake, and it is not
-fixed by a docs change: the API owner (013) needs to stop re-exporting
-non-handler values from `src/index.ts`.
+Earlier commits failed here. Until the entry was fixed,
+`products/erp/api/src/index.ts` re-exported values that are not handlers and
+the Workers runtime rejected the first of them (`Incorrect type for map
+entry 'DISPATCHER_CRON'`), so `/health` never answered. The entry now
+exports `createErpApiApp`, `createErpDispatcher`, `parseEnv` and their
+types, plus `export default`; `DISPATCHER_INVOKE_PATH` is imported rather
+than re-exported.
 
-Everything below assumes that defect is fixed; the commands are otherwise
-the ones this repository expects.
-
-`/health` is mounted directly on the app (`products/erp/api/src/app.ts`)
-and does not touch the database, so a 200 proves the Worker is serving and
-`parseEnv` accepted your `.dev.vars`. It does not prove the database is
-reachable — step 3 and a real sign-up do that.
+**What that proof does not cover, and where this page stops.** `/health`
+touches no database, so a 200 says the Worker is serving and `parseEnv`
+accepted your `.dev.vars`, and nothing more. The rest of this runbook was
+checked against the code but not executed end to end by the environment that
+wrote it, because two things it needs are not available there: a Neon
+development branch (step 2), and `MESSAGE_SENDER_MODE=live` with a
+`RESEND_API_KEY` and a sender verified in Resend (step 5). Neither belongs
+to the author of this page. With both, the path below is the one to follow;
+if a step is wrong, that is where it will show.
 
 The API also serves `/auth/*` at its root and, when `DOCS_ENABLED=true`,
 `/openapi.json` and `/docs`.
@@ -324,10 +326,10 @@ State these plainly rather than discovering them:
   screens are not built.
 - **Not built yet:** ERP domain screens, the organisation shell, the books
   web port, native mobile, a Docker Compose file, and a seed command.
-- **The API is not a deployed service, and it does not start locally today.**
-  It is meant to run under Wrangler, and it currently fails to (see the
-  known blocker in step 6); deployment, Hyperdrive/Neon client decisions and
-  the jobs dispatcher's production prerequisites are separate work again.
+- **The API runs locally but is not a deployed service.** It starts under
+  `wrangler dev` and answers `/health` (verified at `1088af50b20eacc05921b55b0c32ecd6e5715d86`, step 6);
+  deployment, Hyperdrive/Neon client decisions and the jobs dispatcher's
+  production prerequisites are separate work again.
 - **Proof status.** Nothing here claims that issue #83 is complete or that
   version 0.1.0 is proven. #83's visual proof has open criteria, and the
   version bump follows proof, not this runbook.
@@ -342,7 +344,7 @@ State these plainly rather than discovering them:
 | Startup refuses with a named variable | `parseEnv` failed closed. Read the variable name in the message; the four purpose secrets must each be at least 32 characters and all distinct. |
 | Sign-up returns a CORS or origin error | `ALLOWED_ORIGINS` does not include the exact origin you opened, usually `http://localhost:5173`. Exact origins only — no paths, no wildcards. |
 | No OTP email arrives | Either `MESSAGE_SENDER_MODE` is not `live` (console/capture never send), or `RESEND_API_KEY`/`EMAIL_FROM` is missing, or the sender is not verified in Resend. |
-| `wrangler dev` says "Ready on http://localhost:8787" and then the runtime fails with `Incorrect type for map entry 'DISPATCHER_CRON'` | The known blocker above: the API entry re-exports a non-handler value. Not your configuration; it needs the API owner's fix in `src/index.ts`. |
+| `wrangler dev` fails with `Incorrect type for map entry 'DISPATCHER_CRON'` | You are on a commit from before the entry fix. The entry re-exported a non-handler value; update to a commit that contains the fix and rebuild. |
 | `npx wrangler dev` fails resolving `@avuny/logger`, `@avuny/messaging` or `@avuny/jobs` | Those packages export `dist` only and nothing built them. Run `pnpm --filter "@avuny/erp-api..." build` from the repository root, then start Wrangler again. |
 | `curl http://localhost:8787/health` fails | Wrangler is not running, is on another port, or `parseEnv` refused startup — read the Wrangler output for the variable it named. |
 | Web loads but every `/api` call 404s or hits the wrong host | The proxy target is not where the API is. Set `ERP_API_ORIGIN` to the API origin and restart `pnpm --filter @avuny/erp-web dev`. |

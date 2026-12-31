@@ -18,10 +18,11 @@ divergence (`.agents/rules/30-boundaries.md`).
 
 Most product surfaces are still scaffold. The ERP api and web are the
 exception and are built to run locally (runbook: `products/erp/README.md`),
-with one blocker named in step 6: Wrangler cannot currently start the API
-Worker because the entry re-exports non-handler constants. Workout and the
-admin surfaces are scaffold. The foundation packages below are landing
-first, migrated from books used-only with characterisation tests.
+including the API Worker under Wrangler: the entry no longer re-exports
+non-handler values, and `/health` answers `{"ok":true}` at `1088af50b20eacc05921b55b0c32ecd6e5715d86`.
+Workout and the admin surfaces are scaffold. The foundation packages below
+are landing first, migrated from books used-only with characterisation
+tests.
 
 ## Layout
 
@@ -75,11 +76,11 @@ pnpm guidance-check
 The ERP API and web app are built to run locally: **`products/erp/README.md`
 is the runbook** — Node 22 and Corepack, local Postgres or a Neon
 development branch, migrations, `.dev.vars`, `npx wrangler dev --port 8787`,
-then `pnpm --filter @avuny/erp-web dev` and a real email sign-up. **One step
-is blocked today:** the API entry re-exports a constant that the Workers
-runtime rejects, so `wrangler dev` fails to start the Worker (step 6 of the
-runbook records the exact error and the owner). Other product surfaces are
-still scaffold while the foundation packages land. CI (`.github/workflows/ci.yml`) runs a
+then `pnpm --filter @avuny/erp-web dev` and a real email sign-up. The Worker
+starts and `/health` answers `{"ok":true}` at `1088af50b20eacc05921b55b0c32ecd6e5715d86`; the sign-up step
+needs a database and a live sender, and the runbook says so where a reader
+reaches it. Other product surfaces are still scaffold while the foundation
+packages land. CI (`.github/workflows/ci.yml`) runs a
 frozen install, the merge-blocking guidance check, and affected
 lint/typecheck/test on every PR.
 
