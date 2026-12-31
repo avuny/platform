@@ -103,6 +103,20 @@ export function createAuthService(deps: AuthDeps) {
     const found = classified
       ? await store.findIdentifier(classified.type, classified.valueNormalised)
       : null;
+    // Conservative default awaiting Khaled's ruling (issue #12 decision 2): an
+    // identifier that was added but never verified is not a sign-in method yet.
+    // The answer is the same one a wrong password gets, so it cannot be used to
+    // test which addresses an identity holds - and it comes after the password
+    // check, so an unverified row does not answer faster than a wrong password.
+    if (found && found.identifier.verifiedAt === null) {
+      await store.writeAudit({
+        eventType: AuthAuditEvent.SIGN_IN, outcome: "failure",
+        subjectIdentityId: found.identity.id, identifierHmac: identifierKey,
+        ipAddress: input.ip, userAgent: input.userAgent,
+        requestId: input.requestId ?? null, metadata: { reason: "unverified_identifier" },
+      });
+      return fail(AuthErrorCode.INVALID_CREDENTIALS);
+    }
     const storedHash = found ? await store.getPasswordHash(found.identity.id) : null;
     // Dummy-hash verify for unknown / password-less identities so the
     // timing and the answer match a wrong password (plan 4.2).
@@ -116,20 +130,6 @@ export function createAuthService(deps: AuthDeps) {
         identifierHmac: identifierKey, ipAddress: input.ip,
         userAgent: input.userAgent, requestId: input.requestId ?? null,
         metadata: { reason: found ? "wrong_password" : "not_found" },
-      });
-      return fail(AuthErrorCode.INVALID_CREDENTIALS);
-    }
-    // Conservative default awaiting Khaled's ruling (issue #12 decision 2): an
-    // identifier that was added but never verified is not a sign-in method yet.
-    // The answer is the same one a wrong password gets, so it cannot be used to
-    // test which addresses an identity holds - and it comes after the password
-    // check, so an unverified row does not answer faster than a wrong password.
-    if (found.identifier.verifiedAt === null) {
-      await store.writeAudit({
-        eventType: AuthAuditEvent.SIGN_IN, outcome: "failure",
-        subjectIdentityId: found.identity.id, identifierHmac: identifierKey,
-        ipAddress: input.ip, userAgent: input.userAgent,
-        requestId: input.requestId ?? null, metadata: { reason: "unverified_identifier" },
       });
       return fail(AuthErrorCode.INVALID_CREDENTIALS);
     }
