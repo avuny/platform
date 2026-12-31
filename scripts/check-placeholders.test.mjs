@@ -258,3 +258,42 @@ test("third gate round false-greens fail closed (8254948013)", () => {
     assert.equal(result.status, 0, `${script}: ${result.stderr}`);
   }
 });
+
+test("fourth gate round info commands fail closed (8255670002)", () => {
+  for (const script of [
+    // The gate's four reproduced scripts.
+    "pnpm --version",
+    "git status",
+    "vitest run; pnpm --version",
+    "vitest run; git status",
+    // Kin: version/help-only forms of any tool, standalone or suffix.
+    "npm --version",
+    "yarn -v",
+    "node --version",
+    "git --version",
+    "git version",
+    "git status --porcelain",
+    "vitest --help",
+    "pnpm help",
+    "vitest run; npm -v",
+    "vitest run; git status --short",
+    "vitest run && echo done; pnpm --version",
+  ]) {
+    const result = run((root) =>
+      writePkg(root, "packages/new", "@avuny/new", { test: script }),
+    );
+    assert.equal(result.status, 1, script);
+  }
+  // A real subcommand keeps the segment real, and an info command
+  // after && only runs when the runner already succeeded.
+  for (const script of [
+    "vitest run --help",
+    "git diff --exit-code",
+    "vitest run && pnpm --version",
+  ]) {
+    const result = run((root) =>
+      writePkg(root, "packages/real", "@avuny/real", { test: script }),
+    );
+    assert.equal(result.status, 0, `${script}: ${result.stderr}`);
+  }
+});

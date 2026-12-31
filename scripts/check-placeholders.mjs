@@ -44,6 +44,11 @@
 // reviewer can read (`node --test x.test.mjs`), not an inline string.
 // Command names are anchored to a whole token, so a runner named
 // `true-tests` is not the `true` builtin.
+// Fourth gate round on #380 (8255670002) closed the info-command
+// false-green: a version/help-only invocation of any tool
+// (`pnpm --version`, `vitest --help`) and `git status` succeed
+// without checking anything, standalone or as a `;` suffix masking
+// a failing runner, so both are no-op segments.
 // Remaining limit, stated plainly: an unrecognised command name is
 // treated as real work (a custom runner binary is indistinguishable
 // from a trivial one by name alone), and a file-based script's
@@ -118,8 +123,15 @@ const TRIVIAL = [
 // including the labelled-placeholder `node -e "console.log(...)"`,
 // which then needs the allowlist like every placeholder.
 const INLINE = String.raw`(?:(?:node|bun|deno|tsx|ts-node)\s+(?:-e|--eval|-p|--print|eval)\b.*|(?:sh|bash|dash|zsh|ksh|ash)\s+-c\b.*|(?:python3?|perl|ruby|php|lua|Rscript|osascript)\s+-(?:c|e|E|r)\b.*|(?:pwsh|powershell)\s+-(?:c|Command)\b.*|cmd\s+/c\b.*)`;
+// Info-only invocations: every argument is a version/help flag or
+// word, so the tool prints and exits 0 without checking anything
+// (`pnpm --version`, `npm -v`, `git --version`, `vitest --help`).
+// A real subcommand among the arguments (`vitest run --help`)
+// keeps the segment real. `git status` (any flags) is the same
+// shape: it reports the tree and succeeds either way.
+const INFO_ONLY = String.raw`(?:\S+(?:\s+(?:--version|-v|--help|-h|version|help))+|${CMD}git\s+status(?:\s.*)?)`;
 const NOOP_SEGMENT = new RegExp(
-  String.raw`^${PREFIX}(?:${CMD}(?:${TRIVIAL})(?:\s.*|>>?.*)?|:(?:\s.*)?|${INLINE}|(?:exit(?:\s+0)?|return\s+0)${REDIRECT}|(?:\d*>>?\s*\S+\s*)+)$`,
+  String.raw`^${PREFIX}(?:${CMD}(?:${TRIVIAL})(?:\s.*|>>?.*)?|:(?:\s.*)?|${INLINE}|${INFO_ONLY}|(?:exit(?:\s+0)?|return\s+0)${REDIRECT}|(?:\d*>>?\s*\S+\s*)+)$`,
 );
 // A non-final `exec` replaces the shell process: everything after it
 // never runs (`exec true; vitest run`).
