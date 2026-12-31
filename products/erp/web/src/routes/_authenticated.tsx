@@ -1,4 +1,5 @@
-import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
+import { AuthenticatedLayout } from "../adapters/authenticated-layout.js";
 import { resolveGuard } from "../lib/guard.js";
 import { ensureSessionHydrated } from "../lib/session-bootstrap.js";
 import { hasSession } from "../lib/session.js";
@@ -23,5 +24,5 @@ export const Route = createFileRoute("/_authenticated")({
       });
     }
   },
-  component: () => <Outlet />,
+  component: AuthenticatedLayout,
 });

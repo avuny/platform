@@ -25,6 +25,11 @@ export const en = {
     errorBody: "The shell hit an unexpected error.",
     retry: "Retry",
     backHome: "Back to home",
+    mainNavigation: "Main navigation",
+    toggleSidebar: "Toggle sidebar",
+    sidebarTitle: "Sidebar",
+    sidebarDescription: "Displays the mobile sidebar.",
+    close: "Close",
   },
   auth: {
     signInTitle: "Sign in",
@@ -109,6 +114,11 @@ export const ar: { [K in keyof Resources]: Record<keyof Resources[K], string> } 
     errorBody: "واجه الهيكل خطأ غير متوقع.",
     retry: "إعادة المحاولة",
     backHome: "العودة إلى الرئيسية",
+    mainNavigation: "التنقل الرئيسي",
+    toggleSidebar: "إظهار الشريط الجانبي أو إخفاؤه",
+    sidebarTitle: "الشريط الجانبي",
+    sidebarDescription: "يعرض الشريط الجانبي على الجوال.",
+    close: "إغلاق",
   },
   auth: {
     signInTitle: "تسجيل الدخول",

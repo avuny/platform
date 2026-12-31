@@ -3,7 +3,7 @@ import { Languages, Moon, Sun, SunMoon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Toaster } from "sonner";
 import { nextThemeMode } from "../lib/theme.js";
-import { useLanguage, useTheme } from "../lib/providers.js";
+import { useLanguage, useTheme } from "../providers/index.js";
 
 // Shell chrome: hairline header, logical properties only so RTL
 // mirrors without physical overrides. Root error boundary +

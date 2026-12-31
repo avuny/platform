@@ -255,7 +255,32 @@ export function createOtpService(deps: {
     });
   }
 
-  return { issue, verify, consumeProof, confirmSent, failSend };
+  /**
+   * The decoy: a challenge exists for a destination this policy will not
+   * deliver to (unknown or unverified), so the answer stays identical to a real
+   * send and the challenge stays live - it must, or the verify response would
+   * give the distinction away. What must NOT stay invisible is the spray: a run
+   * of decoys against addresses that do not exist is an attack, and an operator
+   * has to be able to see it. The audit row carries the reason that names it,
+   * and nothing in the HTTP response does.
+   */
+  async function recordDecoy(input: {
+    purpose: OtpPurpose;
+    identifier: string;
+    ip: string | null;
+    userAgent: string | null;
+    requestId?: string | null;
+  }): Promise<void> {
+    await store.writeAudit({
+      eventType: AuthAuditEvent.OTP_SENT, outcome: "failure",
+      identifierHmac: identifierKey(input.identifier, input.purpose),
+      keyVersion: keys.keyVersion, ipAddress: input.ip,
+      userAgent: input.userAgent, requestId: input.requestId ?? null,
+      metadata: { purpose: input.purpose, reason: "decoy_not_delivered" },
+    });
+  }
+
+  return { issue, verify, consumeProof, confirmSent, failSend, recordDecoy };
 }
 
 export type OtpService = ReturnType<typeof createOtpService>;

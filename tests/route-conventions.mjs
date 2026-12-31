@@ -116,9 +116,23 @@ function entriesAt(source, open) {
 /** The text between the parentheses of the call whose `(` is at `open`. */
 function callArguments(source, open) {
   let depth = 0
+  let quote = null
   for (let i = open; i < source.length; i += 1) {
-    if (source[i] === "(") depth += 1
-    else if (source[i] === ")") {
+    const ch = source[i]
+    // Strings are skipped, not counted: a `)` inside a description
+    // (`"Identifier removed :)"`) would otherwise end the call early and the
+    // entry would parse as something it is not.
+    if (quote) {
+      if (ch === "\\") i += 1
+      else if (ch === quote) quote = null
+      continue
+    }
+    if (ch === '"' || ch === "'" || ch === "`") {
+      quote = ch
+      continue
+    }
+    if (ch === "(") depth += 1
+    else if (ch === ")") {
       depth -= 1
       if (depth === 0) return source.slice(open + 1, i)
     }
@@ -150,6 +164,47 @@ function topLevelProperties(objectText) {
 }
 
 /**
+ * Which characters are inside a string or template literal, as a boolean per
+ * index. Used to reject matches that only look like code because they sit
+ * inside a description: a string containing `createRoute({})` must not add a
+ * map, and a `responses:` inside a string must not be read as a property.
+ */
+function stringMask(source) {
+  const mask = new Array(source.length).fill(false)
+  let quote = null
+  for (let i = 0; i < source.length; i += 1) {
+    const ch = source[i]
+    if (quote) {
+      mask[i] = true
+      if (ch === "\\") {
+        if (i + 1 < source.length) mask[i + 1] = true
+        i += 1
+        continue
+      }
+      if (ch === quote) quote = null
+      continue
+    }
+    if (ch === '"' || ch === "'" || ch === "`") {
+      quote = ch
+      mask[i] = true
+    }
+  }
+  return mask
+}
+
+/** The `(` of every `name(...)` call that is real code, in source order. */
+function callOpenParens(source, name) {
+  const mask = stringMask(source)
+  const opens = []
+  for (const match of source.matchAll(new RegExp(`\\b${name}\\s*\\(`, "g"))) {
+    if (mask[match.index]) continue
+    const open = source.indexOf("(", match.index)
+    if (open !== -1) opens.push(open)
+  }
+  return opens
+}
+
+/**
  * The `responses` map of each `createRoute({...})` call, in file order.
  *
  * The map has to be a **direct property of the options object**, not the first
@@ -160,9 +215,8 @@ function topLevelProperties(objectText) {
  */
 export function createRouteResponses(source) {
   const maps = []
-  for (const match of source.matchAll(/\bcreateRoute\s*\(/g)) {
-    const open = source.indexOf("(", match.index)
-    const args = open === -1 ? null : callArguments(source, open)
+  for (const open of callOpenParens(source, "createRoute")) {
+    const args = callArguments(source, open)
     if (args === null) continue
     const objectText = optionsObject(args)
     if (objectText === null) {
@@ -181,9 +235,12 @@ export function createRouteResponses(source) {
 
 /** The first `responses: { ... }` map anywhere in the file, for files without createRoute. */
 function firstResponsesEntries(source) {
-  const key = /\bresponses\s*:\s*\{/.exec(source)
-  if (!key) return null
-  return entriesAt(source, source.indexOf("{", key.index))
+  const mask = stringMask(source)
+  for (const match of source.matchAll(/\bresponses\s*:\s*\{/g)) {
+    if (mask[match.index]) continue
+    return entriesAt(source, source.indexOf("{", match.index))
+  }
+  return null
 }
 
 /**
@@ -210,6 +267,11 @@ const HELPER = /^(jsonOk|jsonError)\s*\(/
  * somewhere in the file.
  */
 function checkResponses(source) {
+  // The source here has comments stripped and string literals intact: the
+  // envelope rule has to see a code spelled `"VALIDATION_ERROR"`, and the
+  // structural walkers below are quote-aware, so a string cannot add a map or
+  // end a call early. Reading one source removes the offset assumption the
+  // first version of this rule made.
   const maps = createRouteResponses(source)
   if (maps.length > 0) {
     // A createRoute with no direct responses map is a violation of its own: the
@@ -225,18 +287,98 @@ function checkResponses(source) {
           },
         ]
       }
-      return checkEntries(entries, where)
+      return checkEntries(entries, where, source)
     })
   }
   const entries = firstResponsesEntries(source)
   if (!entries) {
     return [{ rule: "response-map", detail: "no responses: { ... } map found; the convention is declared per status" }]
   }
-  return checkEntries(entries, "")
+  return checkEntries(entries, "", source)
+}
+
+/** The argument list of a declared `jsonError(...)` call, read with strings intact. */
+function errorCallArguments(value) {
+  if (!/^\s*jsonError\s*\(/.test(value)) return null
+  const open = value.indexOf("(")
+  const args = open === -1 ? null : callArguments(value, open)
+  if (args === null) return null
+  return entriesAt("(" + args + ")", 0)
+}
+
+/**
+ * A 422 has to carry the validation envelope.
+ *
+ * The router installs a default validation hook that answers 422 with a
+ * `VALIDATION_ERROR` body whenever request validation fails, whatever domain
+ * codes the route's own `jsonError` declares. So every 422 can carry two
+ * different bodies, and the route checklist requires the union: the domain
+ * codes plus `apiValidationErrorSchema` as `jsonError`'s third argument. A 422
+ * without it declares a status whose validation body has nowhere to go.
+ *
+ * The argument has to be the canonical schema, not a name that looks like it:
+ * the file must import `apiValidationErrorSchema` and must not declare its own
+ * binding with that name, because `jsonError` accepts any Zod schema in that
+ * position and a local look-alike would pass a spelling check while shipping a
+ * different shape.
+ */
+function validationEnvelopeViolation(rawEntry, suffix, source) {
+  const match = /^\s*(["']?)([\w-]+)\1\s*:([\s\S]*)$/.exec(rawEntry)
+  if (!match) return null
+  const value = match[3].trim()
+  // A 422 declared with anything but jsonError is the same defect wearing a
+  // different helper: `422: jsonOk(...)` documents a success shape for a status
+  // the validation hook answers with an error body.
+  if (!/^jsonError\s*\(/.test(value)) {
+    return {
+      rule: "validation-envelope",
+      detail: `status ${match[2]} is not declared with jsonError; a 422 carries the validation hook's body and must declare the union${suffix}`,
+    }
+  }
+  const open = value.indexOf("(")
+  const argsText = open === -1 ? null : callArguments(value, open)
+  if (argsText === null) return null
+  const args = entriesAt("(" + argsText + ")", 0)
+  if (!args) return null
+  const third = args.length >= 3 ? args[2].trim() : ""
+  // The import has to be real code, name the canonical export, and come from
+  // the contracts module: any module can export a schema under this name, and
+  // jsonError accepts any Zod schema in the third position. Three shapes are
+  // closed here - an import-like string literal, a specifier that only ends in
+  // "contracts" (./fake/contracts.js), and a parameter or destructured
+  // parameter that shadows the import inside the route factory. It is still a
+  // textual check, not a resolver; an alias or a re-export fails closed.
+  const mask = stringMask(source)
+  let imported = false
+  for (const match of source.matchAll(/import\s*\{([^}]*)\}\s*from\s*["']([^"']+)["']/g)) {
+    if (mask[match.index]) continue
+    const names = match[1].split(",").map((name) => name.trim())
+    const fromContracts = /^\.\.\/contracts(?:\.js)?$/.test(match[2])
+    if (fromContracts && names.includes("apiValidationErrorSchema")) {
+      imported = true
+      break
+    }
+  }
+  const shadowed =
+    /\b(?:const|let|var|function|class)\s+apiValidationErrorSchema\b/.test(source) ||
+    // A parameter list or destructured parameter that binds the name.
+    /\(\s*[^)]*\bapiValidationErrorSchema\b[^)]*\)\s*(?:=>|\{)/.test(source) ||
+    /\{[^}]*\bapiValidationErrorSchema\b[^}]*\}\s*:\s*[\w$]+/.test(source)
+  if (third === "apiValidationErrorSchema" && imported && !shadowed) return null
+  const why =
+    third !== "apiValidationErrorSchema"
+      ? "declares a 422 without apiValidationErrorSchema as jsonError's third argument"
+      : shadowed
+        ? "passes a local binding named apiValidationErrorSchema instead of the imported schema"
+        : "passes apiValidationErrorSchema without importing it from the contracts module, so the name proves nothing"
+  return {
+    rule: "validation-envelope",
+    detail: `status ${match[2]} ${why}; every 422 can receive the validation hook's body and must declare the union${suffix}`,
+  }
 }
 
 /** Every status entry of one responses map, and the global spread last. */
-function checkEntries(entries, where) {
+function checkEntries(entries, where, source = "") {
   const suffix = where ?? ""
   const violations = []
   const trimmed = entries.map((e) => e.trim()).filter((e) => e.length > 0)
@@ -263,6 +405,10 @@ function checkEntries(entries, where) {
       return
     }
     const status = match[2]
+    if (status === "422") {
+      const envelope = validationEnvelopeViolation(entry, suffix, source)
+      if (envelope) violations.push(envelope)
+    }
     if (!HELPER.test(match[3].trim())) {
       violations.push({
         rule: "response-entry",
@@ -603,7 +749,7 @@ export function checkRouteConventions({
         violations.push({ rule: rule.id, file, detail: rule.why })
       }
     }
-    for (const violation of checkResponses(code)) {
+    for (const violation of checkResponses(withStrings)) {
       violations.push({ ...violation, file })
     }
   }

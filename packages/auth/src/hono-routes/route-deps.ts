@@ -14,6 +14,9 @@ import {
   setRefreshTokenCookie,
   type RefreshCookieOptions,
 } from "../cookies.js";
+import type { IdentifierService } from "../identifiers/service.js";
+import type { IssuanceService } from "../issuance/service.js";
+import type { ResetService } from "../reset/service.js";
 import type { AuthService } from "../service.js";
 import type { SessionPlatform } from "../types.js";
 
@@ -131,10 +134,24 @@ export interface AuthRouteDeps {
   platformFor: (c: Context) => SessionPlatform;
 }
 
-export function createAuthRouteDeps(
-  service: AuthService,
+/** The parts of the deps that depend only on the route options. */
+export interface AuthRoutePlumbing {
+  errorBody: AuthRouteDeps["errorBody"];
+  respondError: AuthRouteDeps["respondError"];
+  clientIp: AuthRouteDeps["clientIp"];
+  originRefused: AuthRouteDeps["originRefused"];
+}
+
+/**
+ * The error plumbing every auth route family shares: one error body builder,
+ * one status mapping, one client address, one Origin check. Extracted so the
+ * S3 account routes answer a refusal in exactly the shape the rest of the auth
+ * surface does - a second copy of this would drift the moment one of them
+ * changed.
+ */
+export function createRoutePlumbing(
   options: AuthRoutesOptions,
-): AuthRouteDeps {
+): AuthRoutePlumbing {
   const errorBody = (
     error: AuthErrorCode,
     acceptLanguage: string | null,
@@ -156,12 +173,20 @@ export function createAuthRouteDeps(
       authErrorHttpStatus[result.error] as 401,
     ) as never;
   }
-  // The cookie itself lives in ../cookies.ts so sign-up sets the same one.
-  const setRefreshCookie = (c: Context, refreshToken: string) =>
-    setRefreshTokenCookie(c, refreshToken, options);
   const clientIp = (c: Context) =>
     getClientIp((n) => c.req.header(n), options.nodeEnv) ?? null;
   const originRefused = (c: Context) => requestOriginRefused(c, options);
+  return { errorBody, respondError, clientIp, originRefused };
+}
+
+export function createAuthRouteDeps(
+  service: AuthService,
+  options: AuthRoutesOptions,
+): AuthRouteDeps {
+  const plumbing = createRoutePlumbing(options);
+  // The cookie itself lives in ../cookies.ts so sign-up sets the same one.
+  const setRefreshCookie = (c: Context, refreshToken: string) =>
+    setRefreshTokenCookie(c, refreshToken, options);
   const platformFor = (c: Context) =>
     resolveClientPlatform({
       claimed: getClientPlatform((n) => c.req.header(n)),
@@ -171,12 +196,78 @@ export function createAuthRouteDeps(
   return {
     service,
     options,
-    errorBody,
-    respondError,
+    ...plumbing,
     setRefreshCookie,
-    clientIp,
-    originRefused,
     platformFor,
+  };
+}
+
+/**
+ * Deps for the S3 account routes. They answer the same refusals as the rest of
+ * the auth surface, so they take the same plumbing, and they need no
+ * AuthService of their own: the identifier service holds the one it was built
+ * with, which is what makes a proof bound to a session checkable at all.
+ */
+export interface AccountRouteDeps extends AuthRoutePlumbing {
+  reset: ResetService;
+  identifiers: IdentifierService;
+  /** #383: proof issuance, so the account endpoints are reachable at all. */
+  issuance: IssuanceService;
+  options: AuthRoutesOptions;
+}
+
+// `auth` used to sit here and nothing read it: the identifier service holds the
+// AuthService it was built with, and re-auth issuance proves the caller inside
+// the issuance service. Dead wiring is a lie about the dependencies, so it is
+// gone rather than kept for symmetry (dual 6559745801).
+export function createAccountRouteDeps(
+  reset: ResetService,
+  identifiers: IdentifierService,
+  issuance: IssuanceService,
+  options: AuthRoutesOptions,
+): AccountRouteDeps {
+  return {
+    reset,
+    identifiers,
+    issuance,
+    options,
+    ...createRoutePlumbing(options),
+  };
+}
+
+/**
+ * The bearer token a request presents, or "" when it presents none. One parser
+ * for every authenticated route: removal and re-auth read this header
+ * differently, and the looser copy accepted any seven characters in front of a
+ * token (dual 6559745801, non-blocking).
+ */
+export function bearerToken(header: string | undefined): string {
+  if (!header) return "";
+  const match = /^Bearer\s+(\S.*)$/i.exec(header.trim());
+  return match?.[1]?.trim() ?? "";
+}
+
+/**
+ * How a route pushes work that must outlive the response. A Worker exposes
+ * `c.executionCtx.waitUntil`; a Node host or a test does not, and reading that
+ * getter throws. So the request context is preferred when it exists and the
+ * caller's default is used when it does not - the failure this replaces was a
+ * fixed detached `void task()`, which a Worker isolate can kill after the
+ * response has already been sent (gate 8219804926, finding 1).
+ */
+export function executionContextScheduler(
+  c: Context,
+): ((task: () => Promise<void>) => void) | undefined {
+  let ctx: { waitUntil(promise: Promise<unknown>): void } | undefined;
+  try {
+    ctx = c.executionCtx;
+  } catch {
+    ctx = undefined;
+  }
+  if (!ctx) return undefined;
+  const bound = ctx;
+  return (task) => {
+    bound.waitUntil(task());
   };
 }
 
