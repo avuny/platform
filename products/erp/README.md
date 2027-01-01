@@ -53,11 +53,11 @@ check below is what tells you whether it holds.
 1. In the Neon Console, open the project and choose **Branches → New
    branch**.
 2. Set the **parent branch** to `production`.
-3. Select **Schema only**. Neon's guide for creating a schema-only branch
-   through its API marks that API **Beta** and subject to change
-   ([branching with the Neon API](https://neon.com/docs/guides/branching-neon-api));
-   the Console flow is documented without a Beta label. Follow the Console
-   label you see, not the API notice.
+3. Select **Schema only**. Neon marks schema-only branching itself **Beta**
+   ([Schema-only branches](https://neon.com/docs/guides/branching-schema-only),
+   last updated 8 Dec 2026), and the API section of that page separately says
+   the API is in beta and subject to change. Expect the label and the wording
+   to move: follow the Console label in front of you.
 4. Set **automatically delete branch** to **never**, so the branch does
    not disappear between sessions.
 5. Copy the branch's connection string and append `sslmode=require` if it
