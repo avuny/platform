@@ -355,9 +355,11 @@ State these plainly rather than discovering them:
 - **The dashboard is a shell.** Authentication is real — OTP, sign-up,
   session and `/auth/me` are implemented and tested — but the ERP domain
   screens are not built.
-- **The authenticated shell exists and is thin.** `_authenticated` renders
-  `AuthenticatedLayout` (#324): theme and language providers, a selected-org
-  context that holds an id, and the org sidebar block, with `/dashboard` as
+- **The authenticated shell exists and is thin.** `AppProviders`
+  (`src/providers/index.tsx`, mounted by `src/main.tsx`) wraps the router with
+  the language and theme providers, the UI labels bridge and the selected-org
+  context, which holds an id only. `_authenticated` renders
+  `AuthenticatedLayout`, the org sidebar block (#324), with `/dashboard` as
   the only authenticated route. There is no org switcher until membership
   data exists, and no admin area.
 - **Not built yet:** ERP domain screens, org membership and the org
