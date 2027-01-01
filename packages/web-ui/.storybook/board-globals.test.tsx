@@ -67,4 +67,22 @@ describe("BoardGlobals wiring", () => {
     expect(document.documentElement.lang).toBe("en")
     expect(document.documentElement.dir).toBe("ltr")
   })
+
+  it("restores the prior root state when the last board unmounts", () => {
+    document.documentElement.lang = "en"
+    document.documentElement.dir = "ltr"
+    const { unmount } = render(
+      <BoardGlobals dark locale="ar">
+        <div>story</div>
+      </BoardGlobals>,
+    )
+    expect(document.documentElement.classList.contains("dark")).toBe(true)
+    expect(document.documentElement.lang).toBe("ar")
+
+    unmount()
+
+    expect(document.documentElement.classList.contains("dark")).toBe(false)
+    expect(document.documentElement.lang).toBe("en")
+    expect(document.documentElement.dir).toBe("ltr")
+  })
 })

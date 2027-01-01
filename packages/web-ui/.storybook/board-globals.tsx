@@ -27,6 +27,15 @@ export function applyBoardGlobals(
  * wiring itself — effect applied on mount and on theme/locale change
  * — is pinned by board-globals.test.tsx, not only the helper.
  */
+// Root state from before the first mounted board, restored when the
+// last board unmounts so a dark/ar story cannot leak html.dark,
+// lang="ar" or dir="rtl" into whatever renders next in the preview
+// document. Ref-counted: unmounting one of several mounted boards
+// must not clobber the root the others still own.
+let mountedBoards = 0
+let rootBeforeBoards: { dark: boolean; lang: string; dir: string } | null =
+  null
+
 export function BoardGlobals({
   dark,
   locale,
@@ -36,6 +45,28 @@ export function BoardGlobals({
   locale: BoardLocale
   children: ReactNode
 }) {
+  useLayoutEffect(() => {
+    if (mountedBoards === 0) {
+      rootBeforeBoards = {
+        dark: document.documentElement.classList.contains("dark"),
+        lang: document.documentElement.lang,
+        dir: document.documentElement.dir,
+      }
+    }
+    mountedBoards += 1
+    return () => {
+      mountedBoards -= 1
+      if (mountedBoards === 0 && rootBeforeBoards) {
+        document.documentElement.classList.toggle(
+          "dark",
+          rootBeforeBoards.dark,
+        )
+        document.documentElement.lang = rootBeforeBoards.lang
+        document.documentElement.dir = rootBeforeBoards.dir
+        rootBeforeBoards = null
+      }
+    }
+  }, [])
   useLayoutEffect(() => {
     applyBoardGlobals(document, { dark, locale })
   }, [dark, locale])
