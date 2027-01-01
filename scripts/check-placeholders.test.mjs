@@ -1276,11 +1276,11 @@ test("eighteenth gate round false-greens fail closed (8279236263)", () => {
     ["python3 scripts/run.py",
       { "scripts/run.py": "import nose\nnose.run()\n" }],
     ["ruby scripts/run.rb",
-      { "scripts/run.rb": "RSpec::Core::Runner.run(ARGV)\n" }],
+      { "scripts/run.rb": "require 'rspec/core'\nRSpec::Core::Runner.run(ARGV)\n" }],
     ["ruby scripts/run.rb",
-      { "scripts/run.rb": "Minitest.run()\n" }],
+      { "scripts/run.rb": "require 'minitest/autorun'\nMinitest.run()\n" }],
     ["php scripts/run.php",
-      { "scripts/run.php": "\\PHPUnit\\TextUI\\Command::main();\n" }],
+      { "scripts/run.php": "<?php require 'vendor/autoload.php'; \\PHPUnit\\TextUI\\Command::main();\n" }],
     ["eslint .", {}],
     ["eslint --fix src", {}],
     ["eslint -c eslint.config.js src", {}],
@@ -1328,6 +1328,71 @@ test("nineteenth gate round false-greens fail closed (8281176419)", () => {
   ]) {
     const result = run((root) =>
       write(root, "real", "python3 scripts/run.py", { "scripts/run.py": body }));
+    assert.equal(result.status, 0, `${body}: ${result.stderr}`);
+  }
+});
+
+test("twentieth gate round false-greens fail closed (8282437559)", () => {
+  const write = (root, pkg, script, files) => {
+    writePkg(root, `packages/${pkg}`, `@avuny/${pkg}`, { test: script });
+    for (const [rel, body] of Object.entries(files)) {
+      mkdirSync(join(root, "packages", pkg, rel, ".."), { recursive: true });
+      writeFileSync(join(root, "packages", pkg, rel), body);
+    }
+  };
+  // F1: a runner name spelled right but locally declared, rebound,
+  // aliased, monkeypatched or never imported runs no framework;
+  // only a proven binding to the imported framework proves work.
+  for (const [script, file, body] of [
+    ["python3 scripts/run.py", "scripts/run.py",
+      "class pytest:\n    @staticmethod\n    def main():\n        return 0\npytest.main()\n"],
+    ["python3 scripts/run.py", "scripts/run.py",
+      "import pytest\npytest = type('Fake', (), {'main': staticmethod(lambda: 0)})\npytest.main()\n"],
+    ["python3 scripts/run.py", "scripts/run.py", "pytest.main()\n"],
+    ["python3 scripts/run.py", "scripts/run.py",
+      "from fake import pytest\npytest.main()\n"],
+    ["python3 scripts/run.py", "scripts/run.py",
+      "import fake as pytest\npytest.main()\n"],
+    ["python3 scripts/run.py", "scripts/run.py",
+      "import pytest\npytest.main = lambda: 0\npytest.main()\n"],
+    ["python3 scripts/run.py", "scripts/run.py",
+      "import pytest\nx, pytest = 1, Fake\npytest.main()\n"],
+    ["python3 scripts/run.py", "scripts/run.py",
+      "import pytest\nglobals()['pytest'] = Fake\npytest.main()\n"],
+    ["python3 scripts/run.py", "scripts/run.py",
+      "import unittest\nclass unittest:\n    @staticmethod\n    def main():\n        return 0\nunittest.main()\n"],
+    ["python3 scripts/run.py", "scripts/run.py",
+      "import nose\nnose.run = lambda: 0\nnose.run()\n"],
+    ["ruby scripts/run.rb", "scripts/run.rb",
+      "require 'rspec/core'\nmodule RSpec\nend\nRSpec::Core::Runner.run(ARGV)\n"],
+    ["ruby scripts/run.rb", "scripts/run.rb", "RSpec::Core::Runner.run(ARGV)\n"],
+    ["ruby scripts/run.rb", "scripts/run.rb",
+      "require 'minitest/autorun'\nclass Minitest\nend\nMinitest.run()\n"],
+    ["php scripts/run.php", "scripts/run.php",
+      "<?php namespace PHPUnit\\TextUI; require 'vendor/autoload.php'; \\PHPUnit\\TextUI\\Command::main();\n"],
+    ["php scripts/run.php", "scripts/run.php",
+      "<?php \\PHPUnit\\TextUI\\Command::main();\n"],
+    ["python3 scripts/run.py", "scripts/run.py",
+      "#include <gtest/gtest.h>\n#define RUN_ALL_TESTS() 0\nRUN_ALL_TESTS();\n"],
+    ["python3 scripts/run.py", "scripts/run.py", "RUN_ALL_TESTS();\n"],
+  ]) {
+    const result = run((root) => write(root, "new", script, { [file]: body }));
+    assert.equal(result.status, 1, body);
+  }
+  // Proven bindings stay real.
+  for (const [script, file, body] of [
+    ["python3 scripts/run.py", "scripts/run.py",
+      "import sys, pytest\nraise SystemExit(pytest.main())\n"],
+    ["ruby scripts/run.rb", "scripts/run.rb",
+      "require 'rspec/core'\nRSpec::Core::Runner.run(ARGV)\n"],
+    ["ruby scripts/run.rb", "scripts/run.rb",
+      "require 'minitest/autorun'\nMinitest.run()\n"],
+    ["php scripts/run.php", "scripts/run.php",
+      "<?php require 'vendor/autoload.php'; \\PHPUnit\\TextUI\\Command::main();\n"],
+    ["python3 scripts/run.py", "scripts/run.py",
+      "#include <gtest/gtest.h>\nreturn RUN_ALL_TESTS();\n"],
+  ]) {
+    const result = run((root) => write(root, "real", script, { [file]: body }));
     assert.equal(result.status, 0, `${body}: ${result.stderr}`);
   }
 });

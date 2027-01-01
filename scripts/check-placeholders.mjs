@@ -1305,14 +1305,72 @@ const shellEntryProvesNothing = (p) => {
 // adding an entry point is a reviewed decision, and a framework
 // whose runner call is not listed fails closed rather than any
 // method on its name proving work.
-const FRAMEWORK_CALL = new RegExp(
-  "(?<![\\w.])(?:pytest|unittest)\\s*\\.\\s*main\\s*\\(" +
-  "|(?<![\\w.])nose\\s*\\.\\s*run\\s*\\(" +
-  "|(?<![\\w:])RSpec::Core::Runner\\.run\\s*\\(" +
-  "|(?<![\\w.])Minitest\\s*\\.\\s*run\\s*\\(" +
-  "|PHPUnit\\\\TextUI\\\\Command::main\\s*\\(" +
-  "|(?<![\\w:])RUN_ALL_TESTS\\s*\\(",
+// A runner call proves work only with a proven binding to the
+// imported framework (gate 8282437559 F1): spelling alone accepted
+// a locally defined fake `class pytest` whose no-op main() exits 0
+// running no tests. Each recognised runner therefore names the
+// one binding form that proves it (a Python `import <name>`, a
+// Ruby `require` of the framework, a PHP autoloader require, a
+// gtest include) and any local declaration, rebinding, aliasing
+// or monkeypatch of the runner name anywhere in the file poisons
+// it. Anything else — no binding, a shadow, an unresolved name —
+// fails closed. The list is closed as before.
+const pythonShadow = (name) => new RegExp(
+  `\\b(?:class|def)\\s+${name}\\b` +
+  `|(?<![\\w.])${name}\\s*(?::[^=\\n;]+)?=(?![=])` +
+  `|(?<![\\w.])${name}\\s*(?:\\+=|-=|\\*=|/=|//=|%=|\\*\\*=|&=|\\|=|\\^=|<<=|>>=|:=)` +
+  `|^[^\\n;]*\\b${name}\\b[^\\n;=]*=(?![=])` +
+  `|\\bfor\\s+${name}\\b|\\bas\\s+${name}\\b|\\bdel\\s+${name}\\b` +
+  `|\\bfrom\\s+[\\w.]+\\s+import\\b[^\\n;]*\\b${name}\\b` +
+  `|(?<![\\w.])${name}\\s*\\.\\s*\\w+\\s*(?:=(?![=])|\\+=|-=|\\*=)` +
+  `|\\bsetattr\\s*\\(\\s*${name}\\b` +
+  `|\\b(?:exec|eval|globals|locals|vars)\\s*\\(|\\bsys\\s*\\.\\s*modules\\b`,
+  "m",
 );
+const rubyShadow = (name) => new RegExp(
+  `\\b(?:module|class)\\s+${name}\\b` +
+  `|(?<![\\w:])${name}\\s*(?:::|\\.)?[\\w:.]*\\s*=(?![=~>])` +
+  `|\\b(?:const_set|remove_const)\\b`,
+);
+const FRAMEWORK_RUNNERS = [
+  ...["pytest", "unittest"].map((name) => ({
+    name, shadow: pythonShadow(name),
+    call: new RegExp(`(?<![\\w.])${name}\\s*\\.\\s*main\\s*\\(`),
+    boundBy: (segment) => new RegExp(
+      `^import\\s+(?:[\\w.]+(?:\\s+as\\s+\\w+)?\\s*,\\s*)*${name}(?:\\.[\\w.]+)?(?:\\s+as\\s+${name})?(?:\\s*,|\\s*$)`).test(segment),
+  })),
+  {
+    name: "nose", shadow: pythonShadow("nose"),
+    call: /(?<![\w.])nose\s*\.\s*run\s*\(/,
+    boundBy: (segment) =>
+      /^import\s+(?:[\w.]+(?:\s+as\s+\w+)?\s*,\s*)*nose(?:\.[\w.]+)?(?:\s+as\s+nose)?(?:\s*,|\s*$)/.test(segment),
+  },
+  {
+    name: "RSpec", shadow: rubyShadow("RSpec"),
+    call: /(?<![\w:])RSpec::Core::Runner\.run\s*\(/,
+    boundByRaw: (raw) => /\brequire(?:_relative)?\s*\(?\s*['"]rspec(?:\/core)?['"]/.test(raw),
+  },
+  {
+    name: "Minitest", shadow: rubyShadow("Minitest"),
+    call: /(?<![\w.])Minitest\s*\.\s*run\s*\(/,
+    boundByRaw: (raw) => /\brequire(?:_relative)?\s*\(?\s*['"]minitest(?:\/autorun)?['"]/.test(raw),
+  },
+  {
+    name: "PHPUnit",
+    shadow: /\bnamespace\s+PHPUnit\b|\bclass_alias\s*\(/,
+    call: /PHPUnit\\TextUI\\Command::main\s*\(/,
+    boundByRaw: (raw) => /\b(?:require|include)(?:_once)?\b[^;\n]*autoload\.php/.test(raw),
+  },
+  {
+    name: "RUN_ALL_TESTS",
+    shadow: /(?<![\w.])RUN_ALL_TESTS\s*(?:=(?![=])|\([^)]*\)\s*\{)/,
+    // Preprocessor lines read as comments to the stripper, so the
+    // macro definition is checked against the raw text.
+    shadowRaw: /#\s*define\s+RUN_ALL_TESTS\b/,
+    call: /(?<![\w:])RUN_ALL_TESTS\s*\(/,
+    boundByRaw: (raw) => /#\s*include\s*[<"]gtest\/gtest\.h[>"]/.test(raw),
+  },
+];
 // Strip strings (incl. triple-quoted) and comments wherever they
 // sit — trailing inline comments included (gate 8277978668 F1:
 // `print("ok") # pytest.main()` runs no framework).
@@ -1359,13 +1417,15 @@ const stripStringsAndComments = (raw) => {
 // unconditional top-level exit poisons later calls.
 const frameworkInvoked = (raw) => {
   const lines = stripStringsAndComments(raw).split("\n");
+  const rawLines = raw.split("\n");
   const statements = [];
   let current = null;
   let depth = 0;
-  for (const line of lines) {
+  for (let lineNo = 0; lineNo < lines.length; lineNo += 1) {
+    const line = lines[lineNo];
     if (!current) {
       if (!line.trim()) continue;
-      current = { indented: /^[ \t]/.test(line), text: line.trim() };
+      current = { indented: /^[ \t]/.test(line), text: line.trim(), lineNo };
     } else current.text += ` ${line.trim()}`;
     for (const ch of line) {
       if ("([{".includes(ch)) depth += 1;
@@ -1377,19 +1437,33 @@ const frameworkInvoked = (raw) => {
     }
   }
   if (current) statements.push(current);
+  const stripped = lines.join("\n");
+  const poisoned = new Set(FRAMEWORK_RUNNERS
+    .filter((runner) => runner.shadow.test(stripped) ||
+      runner.shadowRaw?.test(raw))
+    .map((runner) => runner.name));
+  const bound = new Set();
   let exited = false;
-  for (const { indented, text } of statements) {
+  for (const { indented, text, lineNo } of statements) {
     if (indented) continue;
     for (const stmt of text.split(";")) {
       const segment = stmt.trim().replace(/\\\s+/g, " ");
+      for (const runner of FRAMEWORK_RUNNERS) {
+        if (runner.boundBy?.(segment) ||
+            runner.boundByRaw?.(rawLines.slice(0, lineNo + 1).join("\n")))
+          bound.add(runner.name);
+      }
       if (/^(?:if|elif|else|while|for|def|class|sub|function|with|try|except|finally)\b/.test(segment))
         continue;
-      const call = FRAMEWORK_CALL.exec(segment);
-      if (call && !exited && !/\blambda\b/.test(segment) &&
-          !/\b(?:if|else|for)\b/.test(segment.slice(call.index))) {
-        const before = segment.slice(0, call.index);
-        if (/^\\?(?:raise\s+|return\s+)?(?:[\w.]+\s*=\s*)*(?:(?:[\w.]+\s*)?[([\{]\s*|not\s+|[-+~]\s*)*$/.test(before))
-          return true;
+      for (const runner of FRAMEWORK_RUNNERS) {
+        if (poisoned.has(runner.name) || !bound.has(runner.name)) continue;
+        const call = runner.call.exec(segment);
+        if (call && !exited && !/\blambda\b/.test(segment) &&
+            !/\b(?:if|else|for)\b/.test(segment.slice(call.index))) {
+          const before = segment.slice(0, call.index);
+          if (/^\\?(?:raise\s+|return\s+)?(?:[\w.]+\s*=\s*)*(?:(?:[\w.]+\s*)?[([\{]\s*|not\s+|[-+~]\s*)*$/.test(before))
+            return true;
+        }
       }
       if (/^(?:raise\s+(?:SystemExit|KeyboardInterrupt)\b|(?:sys\.|os\.)?(?:exit|_exit|quit)\s*\(|return\b)/.test(segment))
         exited = true;
