@@ -174,7 +174,11 @@ withDatabase("unverified identifier sign-in against Postgres", () => {
     expect(attempt.ok).toBe(true);
     expect(await sessionCount()).toBe(1);
     const audit = await refusalAudit();
-    expect(audit.every((row) => row.outcome === "success")).toBe(true);
+    // `every` is true on an empty array, so the old assertion would pass if the
+    // success path stopped writing an audit row entirely - the guard would read
+    // as coverage of a write that never happened. Assert the row exists first.
+    expect(audit.length).toBeGreaterThan(0);
+    expect(audit.at(-1)?.outcome).toBe("success");
   });
 
   it("does not refuse a wrong password as unverified, so the two answers stay distinguishable", async () => {

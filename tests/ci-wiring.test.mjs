@@ -226,3 +226,35 @@ describe("no glob can drop the guard from the run", () => {
     assert.equal(guardSelected(GUARD_RELATIVE, none, unreadable), false, "unreadable exclude must fail")
   })
 })
+
+// The sign-in Postgres suite is `describe.skipIf(!DATABASE_URL)`: deleting the
+// env block, or renaming the step, turns every case into a skip while the job
+// stays green, and the suite cannot report that about itself. This asserts the
+// wiring the suite depends on, from outside it.
+const postgresWorkflowText = readFileSync(join(root, ".github", "workflows", "postgres.yml"), "utf8")
+const signinSuite = readFileSync(join(root, "packages", "auth", "src", "drizzle", "signin-unverified.pg.test.ts"), "utf8")
+
+describe("the sign-in Postgres suite cannot be silently skipped", () => {
+  it("the suite skips only on a missing DATABASE_URL", () => {
+    assert.ok(
+      /const url = process\.env\.DATABASE_URL;\s*\nconst withDatabase = url \? describe : describe\.skip;/.test(signinSuite),
+      "the suite must be guarded on DATABASE_URL and nothing else",
+    )
+  })
+
+  it("the workflow sets DATABASE_URL for the job that runs the auth tests", () => {
+    // Anchored to the key, so `TEST_DATABASE_URL:` further down the file cannot
+    // stand in for the job env this suite needs.
+    const envAt = postgresWorkflowText.search(/(^|\n)\s*DATABASE_URL:/)
+    const runAt = postgresWorkflowText.indexOf("run: pnpm --filter @avuny/auth test")
+    assert.ok(envAt !== -1, "the postgres workflow must set DATABASE_URL")
+    assert.ok(runAt !== -1, "the postgres workflow must run the auth tests")
+    assert.ok(envAt < runAt, "DATABASE_URL must be set before the auth step runs")
+  })
+
+  it("the assertion rejects a workflow with the env block removed", () => {
+    const withoutEnv = postgresWorkflowText.replace(/\n\s*DATABASE_URL:[^\n]*/, "\n")
+    const envAt = withoutEnv.search(/(^|\n)\s*DATABASE_URL:/)
+    assert.equal(envAt, -1)
+  })
+})
