@@ -58,8 +58,12 @@ const stepBlock = (runCommand, text = workflow) => {
   return lines.slice(start, end).join("\n")
 }
 
+// Statically-false spellings, inline YAML comment included
+// (`if: false # disabled` still evaluates false — gate 8270354573
+// finding 4). Conservative: a condition this cannot prove false
+// is left to review, never assumed active-proof on its own.
 const ALWAYS_FALSE_IF =
-  /^\s*if:\s*(?:false|0|\$\{\{\s*(?:false|!\s*true)\s*\}\})\s*$/m
+  /^\s*if:\s*(?:false|0|'false'|"false"|\$\{\{\s*(?:false|!\s*true|!!\s*false|0|1\s*==\s*2|false\s*&&[^}]*|[^}]*&&\s*false)\s*\}\})\s*(?:#.*)?$/m
 
 const stepDisabled = (runCommand, text = workflow) =>
   ALWAYS_FALSE_IF.test(stepBlock(runCommand, text))
@@ -141,5 +145,22 @@ describe("the placeholder guard is wired into CI", () => {
       activeRuns(mutated).includes("pnpm check-placeholders"),
       "mutation keeps the run line, proving activeRuns alone is blind to it",
     )
+    // Equivalent constant-false spellings disable the step too:
+    // inline-commented, expression-wrapped, quoted.
+    for (const condition of [
+      "if: false # disabled for now",
+      "if: ${{ false }}",
+      "if: ${{ !true }}",
+      "if: 'false'",
+    ]) {
+      const variant = workflow.replace(
+        "run: pnpm check-placeholders",
+        `${condition}\n        run: pnpm check-placeholders`,
+      )
+      assert.ok(
+        stepDisabled("pnpm check-placeholders", variant),
+        `${condition} must read as disabled`,
+      )
+    }
   })
 })

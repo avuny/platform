@@ -714,3 +714,106 @@ test("eleventh gate round false-greens fail closed (8268836634)", () => {
     assert.equal(result.status, 0, `${body}: ${result.stderr}`);
   }
 });
+
+test("twelfth gate round false-greens fail closed (8270354573)", () => {
+  // F1: an early exit is exempt only behind a guard proven not to
+  // execute. Always-true and unknown branches, loops, ternaries and
+  // short-circuits — bare or in a block — poison a later
+  // registration.
+  for (const body of [
+    'import { test } from "node:test";\nif (true) process.exit(0);\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nif (true) { process.exit(0); }\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nif (process.env.CI) process.exit(0);\ntest("x", () => {});\n',
+    'import { test } from "node:test";\n{ process.exit(0); }\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nwhile (true) process.exit(0);\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nfor (;;) { process.exit(0); }\ntest("x", () => {});\n',
+    'import { test } from "node:test";\ndo process.exit(0); while (false);\ntest("x", () => {});\n',
+    'import { test } from "node:test";\ntrue && process.exit(0);\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nfalse || process.exit(0);\ntest("x", () => {});\n',
+    'import { test } from "node:test";\ntrue ? process.exit(0) : 0;\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nfalse ? 0 : process.exit(0);\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nif (false) {} else process.exit(0);\ntest("x", () => {});\n',
+    'import { test } from "node:test";\ntry { process.exit(0); } catch {}\ntest("x", () => {});\n',
+    'import { test } from "node:test";\ntry { throw new Error("x"); } catch { process.exit(0); }\ntest("x", () => {});\n',
+    // F2: template interpolations are executable code; template
+    // text alone is not a registration.
+    'import { test } from "node:test";\nconst s = `x${process.exit(0)}`;\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nconst s = `x${`y${process.exit(0)}`}`;\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nconst s = String.raw`x${process.exit(0)}`;\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nconst s = `test("fake", () => {})`;\n',
+  ]) {
+    const result = run((root) => {
+      writePkg(root, "packages/new", "@avuny/new", {
+        test: "node --test unit.test.mjs",
+      });
+      writeFileSync(join(root, "packages/new/unit.test.mjs"), body);
+    });
+    assert.equal(result.status, 1, body);
+  }
+  // Proven-skipped exits, exits in uninvoked bodies, and harmless
+  // template interpolations stay real.
+  for (const body of [
+    'import { test } from "node:test";\nif (false) process.exit(0);\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nif (false) { process.exit(0); }\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nwhile (false) process.exit(0);\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nfalse && process.exit(0);\ntest("x", () => {});\n',
+    'import { test } from "node:test";\ntrue || process.exit(0);\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nfalse ? process.exit(0) : 0;\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nif (true) {} else process.exit(0);\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nfunction helper() { process.exit(0); }\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nconst o = { m() { process.exit(0); } };\ntest("x", () => {});\n',
+    'import { test } from "node:test";\ntry { JSON.parse("{}"); } catch { process.exit(1); }\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nconst s = `x${1 + 1} process.exit(0)`;\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nconst s = `x${"process.exit(0)"}`;\ntest("x", () => {});\n',
+  ]) {
+    const result = run((root) => {
+      writePkg(root, "packages/real", "@avuny/real", {
+        test: "node --test unit.test.mjs",
+      });
+      writeFileSync(join(root, "packages/real/unit.test.mjs"), body);
+    });
+    assert.equal(result.status, 0, `${body}: ${result.stderr}`);
+  }
+  // F3: value-taking Node options before --test are flag values,
+  // not a different command — a zero-registration target behind
+  // them still proves nothing, for each supported spelling.
+  for (const script of [
+    "node --require ./setup.cjs --test no-tests.test.mjs",
+    "node --import ./setup.mjs --test no-tests.test.mjs",
+    "node -r ./setup.cjs --test no-tests.test.mjs",
+    "node --require=./setup.cjs --test no-tests.test.mjs",
+    "node --conditions dev --test no-tests.test.mjs",
+    "node --max-old-space-size 512 --test no-tests.test.mjs",
+    "node --env-file .env --test no-tests.test.mjs",
+    "node --require ./setup.cjs --test",
+  ]) {
+    const result = run((root) => {
+      writePkg(root, "packages/new", "@avuny/new", { test: script });
+      writeFileSync(join(root, "packages/new/setup.cjs"), "module.exports = {};\n");
+      writeFileSync(join(root, "packages/new/setup.mjs"), "export {};\n");
+      writeFileSync(join(root, "packages/new/.env"), "");
+      writeFileSync(
+        join(root, "packages/new/no-tests.test.mjs"),
+        'import "./setup.mjs";\n',
+      );
+    });
+    assert.equal(result.status, 1, script);
+  }
+  // The same flags in front of a real registration stay real.
+  for (const script of [
+    "node --require ./setup.cjs --test unit.test.mjs",
+    "node --import=./setup.mjs --test unit.test.mjs",
+    "node --no-warnings --require ./setup.cjs --test unit.test.mjs",
+  ]) {
+    const result = run((root) => {
+      writePkg(root, "packages/real", "@avuny/real", { test: script });
+      writeFileSync(join(root, "packages/real/setup.cjs"), "module.exports = {};\n");
+      writeFileSync(join(root, "packages/real/setup.mjs"), "export {};\n");
+      writeFileSync(
+        join(root, "packages/real/unit.test.mjs"),
+        'import { test } from "node:test";\ntest("x", () => {});\n',
+      );
+    });
+    assert.equal(result.status, 0, `${script}: ${result.stderr}`);
+  }
+});

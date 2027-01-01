@@ -111,7 +111,17 @@
 // different command — redirections interleaved with assignments
 // and wrappers are PREFIX, so the underlying command is what
 // classifies (a real runner behind a leading redirection stays
-// real). Remaining limit, stated plainly: an unrecognised command name is
+// real). Twelfth gate round on #380 (8270354573) closed three more
+// false-greens: an early exit is exempt only where its guard is
+// proven not to execute (`if (false) process.exit(0)`), so an
+// always-true or unknown branch, loop, ternary or short-circuit
+// exit — in a block or bare — poisons a later registration; a
+// template literal's interpolations are executable code, so an
+// exit inside `${...}` counts while template text stays inert;
+// and value-taking Node options before `--test`
+// (`node --require ./setup.cjs --test x.test.mjs`) are consumed as
+// flag values, so the zero-registration target is still analysed.
+// Remaining limit, stated plainly: an unrecognised command name is
 // treated as real work (a custom runner binary is indistinguishable
 // from a trivial one by name alone), and a file-based script's
 // contents are trusted as reviewable code. This guard enforces the
@@ -279,14 +289,20 @@ const splitSegments = (v) => {
 // named and present: an existing test file, a non-empty directory,
 // or a glob matching something, resolved from the package directory.
 // Flags (with values) are not targets.
-const NODE_TEST = new RegExp(
-  String.raw`^${PREFIX}${CMD}node\s+(?:-\S+(?:=\S+)?\s+)*--test(?:\s+(.*))?$`,
-);
+const NODE_HEAD = new RegExp(String.raw`^${PREFIX}${CMD}node\s+(.*)$`);
 const VALUE_FLAGS = new Set([
   "--test-reporter", "--test-reporter-destination", "--test-name-pattern",
   "--test-skip-pattern", "--test-concurrency", "--test-timeout",
   "--test-shard", "--experimental-test-coverage", "--conditions",
-  "--import", "--require", "--loader", "--max-old-space-size",
+  "--import", "--require", "--loader", "--experimental-loader",
+  "--max-old-space-size", "--env-file", "--env-file-if-exists",
+  "--input-type", "--stack-trace-limit", "--trace-event-categories",
+  "--trace-event-file-pattern", "--heapsnapshot-signal",
+  "--diagnostic-dir", "--report-directory", "--report-filename",
+  "--cpu-prof-dir", "--cpu-prof-name", "--heap-prof-dir",
+  "--heap-prof-name", "--secure-heap", "--secure-heap-min",
+  "--watch-path", "--experimental-permission",
+  "-r", "-C",
 ]);
 // A named target proves nothing unless it registers a test: an
 // empty, comment-only, declaration-only, import-only or
@@ -320,6 +336,89 @@ const depthsAt = (src, idx) => {
   return { brace, paren, bracket };
 };
 const GUARD = /\b(?:if|else|for|while|do|switch|catch|function)\b|=>|&&|\|\||\?(?!\.)/;
+
+// Strip comments, string literals, regex literals and template
+// *text* to spaces (newlines preserved, so ASI boundaries survive),
+// while keeping template interpolations as the executable code they
+// are: `` `x${process.exit(0)}` `` exits before a later registration
+// and must not read as inert string content (gate 8270354573 F2).
+// The `${`/`}` delimiters are blanked too, so interpolation code
+// sits at the surrounding depth.
+const stripNonCode = (raw) => {
+  const out = [...raw].map((ch) => (ch === "\n" ? "\n" : " "));
+  const stack = [{ template: false, interp: false, brace: 0 }];
+  let prev = ""; // last significant code token, for regex detection
+  const blank = (i) => { if (raw[i] !== "\n") out[i] = " "; };
+  for (let i = 0; i < raw.length; i += 1) {
+    const frame = stack.at(-1);
+    const ch = raw[i];
+    if (frame.template) {
+      if (ch === "\\") { blank(i); if (i + 1 < raw.length) blank(++i); }
+      else if (ch === "`") { blank(i); stack.pop(); prev = "x"; }
+      else if (ch === "$" && raw[i + 1] === "{") {
+        blank(i); blank(i + 1); i += 1;
+        stack.push({ template: false, interp: true, brace: 0 });
+        prev = "";
+      } else blank(i);
+      continue;
+    }
+    if (ch === "/" && raw[i + 1] === "/") {
+      while (i < raw.length && raw[i] !== "\n") blank(i++);
+      i -= 1; continue;
+    }
+    if (ch === "/" && raw[i + 1] === "*") {
+      blank(i); blank(i + 1); i += 2;
+      while (i < raw.length && !(raw[i] === "*" && raw[i + 1] === "/"))
+        blank(i++);
+      if (i < raw.length) { blank(i); blank(i + 1); i += 1; }
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      blank(i); i += 1;
+      while (i < raw.length && raw[i] !== ch && raw[i] !== "\n") {
+        blank(i);
+        if (raw[i] === "\\" && i + 1 < raw.length) blank(++i);
+        i += 1;
+      }
+      if (i < raw.length && raw[i] === ch) blank(i); else i -= 1;
+      prev = "x"; continue;
+    }
+    if (ch === "`") {
+      blank(i);
+      stack.push({ template: true, interp: false, brace: 0 });
+      continue;
+    }
+    if (ch === "/" && (prev === "" ||
+        /[=(:,;!&|?{}[\]+\-*%<>^~]$/.test(prev) ||
+        /\b(?:return|typeof|case|in|of|new|delete|void|instanceof|yield|await|do|else)$/.test(prev))) {
+      // Regex literal: blank through the closing slash and flags.
+      let inClass = false; blank(i); i += 1;
+      while (i < raw.length && raw[i] !== "\n") {
+        blank(i);
+        if (raw[i] === "\\" && i + 1 < raw.length) blank(++i);
+        else if (raw[i] === "[") inClass = true;
+        else if (raw[i] === "]") inClass = false;
+        else if (raw[i] === "/" && !inClass) break;
+        i += 1;
+      }
+      while (i + 1 < raw.length && /[a-z]/i.test(raw[i + 1])) blank(++i);
+      prev = "x"; continue;
+    }
+    if (frame.interp && ch === "{") frame.brace += 1;
+    if (frame.interp && ch === "}") {
+      if (frame.brace === 0) { blank(i); stack.pop(); prev = "x"; continue; }
+      frame.brace -= 1;
+    }
+    out[i] = ch;
+    if (!/\s/.test(ch)) {
+      // Track the trailing word/operator for regex detection.
+      prev = /[\w$]/.test(ch)
+        ? (prev.match(/[\w$]+$/)?.[0] ?? "") + ch
+        : ch;
+    }
+  }
+  return out.join("");
+};
 const fileProvesNothing = (p) => {
   try {
     const raw = readFileSync(p, "utf8");
@@ -351,10 +450,7 @@ const fileProvesNothing = (p) => {
     for (const m of raw.matchAll(
       /\b(?:const|let|var)\s+(test|it|describe|suite)\s*=\s*require\(\s*["']([^"']+)["']\s*\)(?:\s*\.\s*(\w+))?/g))
       noteBinding(m[3] ?? m[1], m[1], m[2]);
-    const src = raw
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .replace(/(^|\s)\/\/.*$/gm, "$1")
-      .replace(/'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`/g, '""');
+    const src = stripNonCode(raw);
     const shadowed = new Set(
       [...bindingShadow].filter((n) => !realBound.has(n)));
     for (const m of src.matchAll(
@@ -396,38 +492,196 @@ const fileProvesNothing = (p) => {
       for (const b of boundaries) if (b <= idx) start = b;
       return src.slice(start, idx);
     };
-    // First unguarded top-level exit: a registration after it never
-    // runs. Semicolonless ASI forms count (`return\ntest(...)`,
+    // First load-time exit: a registration after it never runs.
+    // Semicolonless ASI forms count (`return\ntest(...)`,
     // `process.exit(0)\ntest(...)`), as do exits that do not start
     // their statement (`const x = process.exit(0)`) and member-access
     // spellings (`process . exit (0)`, `.call`/`.apply`, computed
     // `process["exit"](0)`, optional-chained `process?.exit(0)` /
-    // `process.exit?.(0)` / `process?.["exit"](0)` — strings are stripped above, so any
-    // computed call on `process` fails closed). A guarded exit
-    // (`if (...)`/`else`/`&&`/`||`/ternary/arrow immediately before
-    // it) is conditional and does not poison a later registration.
-    const exitGuarded = (idx) => {
-      const before = src.slice(0, idx).replace(/\s+$/, "");
-      if (/(?:&&|\|\||\?|=>|\belse|\bdo)$/.test(before)) return true;
-      // Ternary colon guards; a label colon (`x: process.exit(0)`)
-      // executes unconditionally and does not.
-      if (before.endsWith(":") && segmentBefore(idx).includes("?"))
-        return true;
-      if (!before.endsWith(")")) return false;
-      let depth = 0;
-      for (let i = before.length - 1; i >= 0; i -= 1) {
-        if (before[i] === ")") depth += 1;
-        else if (before[i] === "(" && (depth -= 1) === 0)
-          return /\b(?:if|for|while|switch|catch)\s*$/
-            .test(before.slice(0, i));
+    // `process.exit?.(0)` / `process?.["exit"](0)` — strings are
+    // stripped above, so any computed call on `process` fails
+    // closed). An exit is exempt only where it is proven not to
+    // execute at load: inside a function/method/class body, or
+    // behind a guard proven false (`if (false)`, `false &&`,
+    // `true ||`, a proven-false ternary arm). An always-true or
+    // unknown branch, loop, ternary or short-circuit exit — bare
+    // or in a block (`if (true) { process.exit(0); }`, a plain
+    // block, `try { ... }`) — poisons a later registration
+    // (gate 8270354573 F1: "inside an if" is not "not executed").
+    const constValue = (expr) => {
+      let e = expr.trim();
+      // Strip one wrapping paren pair at a time.
+      while (e.startsWith("(") && e.endsWith(")")) {
+        let depth = 0, wraps = true;
+        for (let i = 0; i < e.length; i += 1) {
+          if (e[i] === "(") depth += 1;
+          else if (e[i] === ")" && (depth -= 1) === 0 && i < e.length - 1)
+            wraps = false;
+        }
+        if (!wraps) break;
+        e = e.slice(1, -1).trim();
       }
-      return false;
+      // Three-valued && / || over proven-constant operands.
+      for (const op of ["||", "&&"]) {
+        let depth = 0;
+        for (let i = 0; i < e.length - 1; i += 1) {
+          if ("([{".includes(e[i])) depth += 1;
+          else if (")]}".includes(e[i])) depth -= 1;
+          else if (depth === 0 && e.startsWith(op, i)) {
+            const a = constValue(e.slice(0, i));
+            const b = constValue(e.slice(i + 2));
+            if (op === "&&") {
+              if (a === false || b === false) return false;
+              if (a === true && b === true) return true;
+            } else {
+              if (a === true || b === true) return true;
+              if (a === false && b === false) return false;
+            }
+            return null;
+          }
+        }
+      }
+      if (/^!\s*/.test(e)) {
+        const v = constValue(e.replace(/^!\s*/, ""));
+        return v === null ? null : !v;
+      }
+      if (e === "true") return true;
+      if (["false", "null", "undefined", "NaN", "void 0"].includes(e))
+        return false;
+      if (/^-?\d+(?:\.\d+)?$/.test(e)) return Number(e) !== 0;
+      return null;
+    };
+    const matchingOpen = (text, closeIdx) => {
+      let depth = 0;
+      for (let i = closeIdx; i >= 0; i -= 1) {
+        if (text[i] === ")") depth += 1;
+        else if (text[i] === "(" && (depth -= 1) === 0) return i;
+      }
+      return -1;
+    };
+    // The condition of the `if` an `else` belongs to, if findable.
+    const elseIfValue = (elseIdx) => {
+      const before = src.slice(0, elseIdx);
+      const m = [...before.matchAll(/\bif\s*\(/g)].at(-1);
+      if (!m) return null;
+      const open = m.index + m[0].length - 1;
+      let depth = 0;
+      for (let i = open; i < before.length; i += 1) {
+        if (before[i] === "(") depth += 1;
+        else if (before[i] === ")" && (depth -= 1) === 0)
+          return constValue(before.slice(open + 1, i));
+      }
+      return null;
+    };
+    // Does the brace at `openIdx` execute at load? Function, method
+    // and class bodies do not; plain/if/loop/try/switch/do blocks
+    // do unless their guard is proven false. An object literal's
+    // direct initialisers execute (`{ x: process.exit(0) }`), while
+    // a method body inside it does not — the method brace is the
+    // inner one and classifies on its own header.
+    const braceExecutes = (openIdx) => {
+      const header = src.slice(
+        Math.max(src.lastIndexOf(";", openIdx), src.lastIndexOf("}", openIdx),
+          src.lastIndexOf("{", openIdx - 1)) + 1, openIdx).trim();
+      if (header.endsWith("=>") || /\bfunction\b/.test(header) ||
+          /\bclass\b/.test(header)) return false;
+      const kw = header.match(/\b(if|else\s+if|for|while|switch|catch)\s*\(([\s\S]*)\)$/);
+      if (kw) {
+        if (kw[1] === "switch") return true;
+        if (kw[1] === "catch") {
+          // Exempt unless the try block plainly throws.
+          const tryAt = src.lastIndexOf("try", openIdx);
+          return tryAt !== -1 &&
+            /\bthrow\b/.test(src.slice(tryAt, openIdx));
+        }
+        if (kw[1] === "for") {
+          const parts = kw[2].split(";");
+          if (parts.length === 3)
+            return constValue(parts[1] || "true") !== false;
+          return true; // for-of / for-in: unknown, fail closed
+        }
+        return constValue(kw[2]) !== false;
+      }
+      if (/\bcatch$/.test(header)) {
+        const tryAt = src.lastIndexOf("try", openIdx);
+        return tryAt !== -1 && /\bthrow\b/.test(src.slice(tryAt, openIdx));
+      }
+      if (/\belse$/.test(header))
+        return elseIfValue(openIdx - header.length +
+          header.lastIndexOf("else")) !== true;
+      if (/\b(?:try|finally|do|with)$/.test(header) ||
+          /\bstatic$/.test(header)) return true;
+      // Method/getter/setter/constructor body: `name(...) {`.
+      if (/[\w$]+\s*\([^()]*\)$/.test(header) &&
+          !/\b(?:if|for|while|switch|catch|with)\s*\([^()]*\)$/.test(header))
+        return false;
+      return true;
+    };
+    // Statement-level guard immediately before the exit, within its
+    // enclosing brace: proven-not-executed only.
+    const exitProvenSkipped = (idx) => {
+      // Prefix since the last statement boundary outside parens.
+      let start = 0, paren = 0;
+      for (let i = 0; i < idx; i += 1) {
+        if (src[i] === "(") paren += 1;
+        else if (src[i] === ")") paren -= 1;
+        else if (paren === 0 && ";{}".includes(src[i])) start = i + 1;
+      }
+      const prefix = src.slice(start, idx);
+      const trimmed = prefix.replace(/\s+$/, "");
+      if (trimmed.endsWith("=>")) return true; // arrow body, uninvoked here
+      if (/\belse$/.test(trimmed))
+        return elseIfValue(start + trimmed.lastIndexOf("else")) === true;
+      if (trimmed.endsWith(")")) {
+        const open = matchingOpen(trimmed, trimmed.length - 1);
+        if (open !== -1) {
+          const kw = trimmed.slice(0, open)
+            .match(/\b(if|else\s+if|for|while|switch|catch)\s*$/);
+          if (kw) {
+            const cond = trimmed.slice(open + 1, -1);
+            if (kw[1] === "for") {
+              const parts = cond.split(";");
+              return parts.length === 3 &&
+                constValue(parts[1] || "true") === false;
+            }
+            if (kw[1] === "switch" || kw[1] === "catch") return false;
+            return constValue(cond) === false;
+          }
+        }
+      }
+      // Last top-level &&, || or ternary ? in the prefix.
+      let depth = 0, opAt = -1, op = null;
+      for (let i = 0; i < prefix.length; i += 1) {
+        if ("([{".includes(prefix[i])) depth += 1;
+        else if (")]}".includes(prefix[i])) depth -= 1;
+        else if (depth === 0 && prefix.startsWith("&&", i)) { opAt = i; op = "&&"; }
+        else if (depth === 0 && prefix.startsWith("||", i)) { opAt = i; op = "||"; }
+        else if (depth === 0 && prefix[i] === "?" && prefix[i + 1] !== ".") {
+          opAt = i; op = "?";
+        }
+      }
+      if (opAt === -1) return false;
+      const left = prefix.slice(0, opAt)
+        .split(/=(?![=>])|\breturn\b/).at(-1);
+      const v = constValue(left);
+      if (op === "&&") return v === false;
+      if (op === "||") return v === true;
+      // Ternary: exit in the then arm needs a proven-false
+      // condition; in the else arm (after the colon) proven-true.
+      const inElseArm = prefix.slice(opAt + 1).includes(":");
+      return inElseArm ? v === true : v === false;
     };
     let exitAt = Infinity;
     for (const m of src.matchAll(
-      /(?<![\w$.])(?:return\b|process\s*(?:(?:\?\.\s*|\.\s*)(?:exit|abort)|\s*(?:\?\.)?\s*\[[^\]]*\])(?:\s*(?:\?\.\s*|\.\s*)(?:call|apply))?\s*(?:\?\.)?\s*\()/g)) {
-      if (depthsAt(src, m.index).brace !== 0) continue;
-      if (exitGuarded(m.index)) continue;
+      /(?<![\w$.])(?:return\b|process\s*(?:(?:\?\.|\.)\s*(?:exit|abort)|\s*(?:\?\.)?\s*\[[^\]]*\])(?:\s*(?:\?\.|\.)\s*(?:call|apply))?\s*(?:\?\.)?\s*\()/g)) {
+      // Every enclosing brace must execute at load.
+      const stack = [];
+      for (let i = 0; i < m.index; i += 1) {
+        if (src[i] === "{") stack.push(i);
+        else if (src[i] === "}") stack.pop();
+      }
+      if (stack.some((open) => !braceExecutes(open))) continue;
+      if (exitProvenSkipped(m.index)) continue;
       exitAt = Math.min(exitAt, m.index);
     }
     for (const m of src.matchAll(REGISTRATION)) {
@@ -472,19 +726,60 @@ const dirProvesNothing = (d, inTestDir = false) => {
     });
   } catch { return true; }
 };
+// Parse `node [flags] --test [flags] [targets]` in order, consuming
+// flag values on both sides of `--test`: `node --require
+// ./setup.cjs --test x.test.mjs` still analyses x.test.mjs, where a
+// regex that only allowed bare flag tokens before `--test` read the
+// preload path as a different command and passed a zero-test target
+// (gate 8270354573 F3). Before `--test` a bare token can only be a
+// flag value (anything else is the entry file, not the test
+// runner), so an unrecognised flag consumes one value token and
+// unrecognised layouts fail closed instead of reading as proof.
+const shellTokens = (text) => {
+  const tokens = [];
+  let current = "", quote = null;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === quote) quote = null;
+      else if (ch === "\\" && quote === '"' && i + 1 < text.length)
+        current += text[++i];
+      else current += ch;
+    } else if (ch === '"' || ch === "'") quote = ch;
+    else if (ch === "\\" && i + 1 < text.length) current += text[++i];
+    else if (/\s/.test(ch)) {
+      if (current) tokens.push(current);
+      current = "";
+    } else current += ch;
+  }
+  if (current) tokens.push(current);
+  return tokens;
+};
 const nodeTestProvesNothing = (text, pkgDir) => {
-  const m = NODE_TEST.exec(text.replace(/(?:\s+\d*>>?\s*\S+)+$/, ""));
+  const m = NODE_HEAD.exec(text.replace(/(?:\s+\d*>>?\s*\S+)+$/, ""));
   if (!m) return false;
-  const tokens = (m[1] ?? "").split(/\s+/).filter(Boolean)
-    .map((t) => t.replace(/^["']|["']$/g, ""));
+  const tokens = shellTokens(m[1]);
   const targets = [];
+  let testing = false;
   for (let i = 0; i < tokens.length; i += 1) {
     const t = tokens[i];
+    if (!testing) {
+      if (t === "--test" || t === "--test=true") { testing = true; continue; }
+      if (!t.startsWith("-")) return false; // entry file, not --test
+      if (t.includes("=")) continue;
+      // Value-taking (known or unrecognised) flag: consume its
+      // value, which is the next bare token. A following flag
+      // token means this flag took no value.
+      if (VALUE_FLAGS.has(t) || !t.startsWith("--test"))
+        { if (tokens[i + 1] && !tokens[i + 1].startsWith("-")) i += 1; }
+      continue;
+    }
     if (t === "--") { targets.push(...tokens.slice(i + 1)); break; }
     if (t.startsWith("-")) {
       if (!t.includes("=") && VALUE_FLAGS.has(t)) i += 1;
     } else targets.push(t);
   }
+  if (!testing) return false;
   if (targets.length === 0) return true;
   return targets.every((t) => {
     if (/[*?[\]]/.test(t)) {
