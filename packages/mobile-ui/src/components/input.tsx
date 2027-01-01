@@ -25,7 +25,7 @@ function Input({
         }),
         className
       )}
-      placeholderTextColorClassName={cn('text-muted-foreground', placeholderTextColorClassName)}
+      placeholderTextColorClassName={cn('accent-muted-foreground', placeholderTextColorClassName)}
       {...props}
     />
   );

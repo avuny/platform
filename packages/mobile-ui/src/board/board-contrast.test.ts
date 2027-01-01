@@ -532,7 +532,7 @@ describe("mobile-ui board host palette AA (issues #301, #306)", () => {
             const first = attr.initializer.expression.arguments[0];
             if (first && ts.isStringLiteral(first)) {
               const token = first.text.match(
-                /^text-([a-z-]+?)(?:\/(\d+))?$/,
+                /^accent-([a-z-]+?)(?:\/(\d+))?$/,
               );
               if (token)
                 mechanisms.push({
@@ -562,7 +562,7 @@ describe("mobile-ui board host palette AA (issues #301, #306)", () => {
     // reds the exact-kind tally below.
     expect(
       censusOf(
-        "Platform.select({ native: dynamicNativeClass }); // placeholder:text-muted-foreground\n/* placeholderTextColorClassName={cn('text-muted-foreground' */",
+        "Platform.select({ native: dynamicNativeClass }); // placeholder:text-muted-foreground\n/* placeholderTextColorClassName={cn('accent-muted-foreground' */",
         "mutation.tsx",
       ).mechanisms.length,
       "comment-spoof mutation censuses zero mechanisms",
@@ -588,12 +588,25 @@ describe("mobile-ui board host palette AA (issues #301, #306)", () => {
       censusOf(
         [
           "const detached = Platform.select({ web: 'placeholder:text-muted-foreground', native: 'placeholder:text-muted-foreground' });",
-          "function decoy() { return <TextInput className={cn(Platform.select({ web: 'placeholder:text-muted-foreground', native: 'placeholder:text-muted-foreground' }))} placeholderTextColorClassName={cn('text-muted-foreground')} />; }",
-          "function Input() { return <View placeholderTextColorClassName={cn('text-muted-foreground')}><TextInput className={cn('bg-background dark:bg-input/30')} /></View>; }",
+          "function decoy() { return <TextInput className={cn(Platform.select({ web: 'placeholder:text-muted-foreground', native: 'placeholder:text-muted-foreground' }))} placeholderTextColorClassName={cn('accent-muted-foreground')} />; }",
+          "function Input() { return <View placeholderTextColorClassName={cn('accent-muted-foreground')}><TextInput className={cn('bg-background dark:bg-input/30')} /></View>; }",
         ].join("\n"),
         "mutation.tsx",
       ).mechanisms.length,
       "detached-decoy mutation censuses zero mechanisms",
+    ).toBe(0);
+    // Root-cause pin (032 capture inspection, 1 Jan 2027, PR #179
+    // head d1b8156): Uniwind's native TextInput extracts
+    // accentColor from placeholderTextColorClassName, so a text-*
+    // utility there resolves to no colour and the platform default
+    // (near-black) placeholder renders in dark. The text-* form
+    // must census zero prop mechanisms; only accent-* counts.
+    expect(
+      censusOf(
+        "function Input() { return <TextInput className={cn('bg-background dark:bg-input/30')} placeholderTextColorClassName={cn('text-muted-foreground')} />; }",
+        "mutation.tsx",
+      ).mechanisms.length,
+      "text-* placeholderTextColorClassName censuses zero mechanisms",
     ).toBe(0);
     const schemes = {
       light: variantBlock("light"),
