@@ -234,6 +234,34 @@ describe("no glob can drop the guard from the run", () => {
 const postgresWorkflowText = readFileSync(join(root, ".github", "workflows", "postgres.yml"), "utf8")
 const signinSuite = readFileSync(join(root, "packages", "auth", "src", "drizzle", "signin-unverified.pg.test.ts"), "utf8")
 
+// The job block, not the file: an env key above the auth step in some other job
+// satisfies a file-order check while the job that runs the suite has nothing.
+const postgresJobBlock = (workflowText) => {
+  const lines = workflowText.split("\n")
+  const start = lines.findIndex((line) => /^  postgres:\s*$/.test(line))
+  if (start === -1) return null
+  let end = lines.length
+  for (let index = start + 1; index < lines.length; index += 1) {
+    if (/^  [A-Za-z0-9_-]+:\s*$/.test(lines[index])) {
+      end = index
+      break
+    }
+  }
+  return lines.slice(start, end).join("\n")
+}
+
+// Factored so a mutation can be handed to it and expected to throw, which is what
+// makes the mutation case prove the assertion rather than re-run its regex.
+const assertSigninWiring = (workflowText) => {
+  const block = postgresJobBlock(workflowText)
+  assert.ok(block !== null, "the workflow must have a postgres job")
+  assert.ok(/(^|\n)\s*DATABASE_URL:/.test(block), "the postgres job must set DATABASE_URL")
+  assert.ok(
+    block.includes("run: pnpm --filter @avuny/auth test"),
+    "the postgres job must run the auth tests",
+  )
+}
+
 describe("the sign-in Postgres suite cannot be silently skipped", () => {
   it("the suite skips only on a missing DATABASE_URL", () => {
     assert.ok(
@@ -242,19 +270,21 @@ describe("the sign-in Postgres suite cannot be silently skipped", () => {
     )
   })
 
-  it("the workflow sets DATABASE_URL for the job that runs the auth tests", () => {
-    // Anchored to the key, so `TEST_DATABASE_URL:` further down the file cannot
-    // stand in for the job env this suite needs.
-    const envAt = postgresWorkflowText.search(/(^|\n)\s*DATABASE_URL:/)
-    const runAt = postgresWorkflowText.indexOf("run: pnpm --filter @avuny/auth test")
-    assert.ok(envAt !== -1, "the postgres workflow must set DATABASE_URL")
-    assert.ok(runAt !== -1, "the postgres workflow must run the auth tests")
-    assert.ok(envAt < runAt, "DATABASE_URL must be set before the auth step runs")
+  it("the postgres job sets DATABASE_URL and runs the auth tests", () => {
+    assertSigninWiring(postgresWorkflowText)
   })
 
-  it("the assertion rejects a workflow with the env block removed", () => {
+  it("the assertion fails on a workflow whose postgres job has no env block", () => {
     const withoutEnv = postgresWorkflowText.replace(/\n\s*DATABASE_URL:[^\n]*/, "\n")
-    const envAt = withoutEnv.search(/(^|\n)\s*DATABASE_URL:/)
-    assert.equal(envAt, -1)
+    assert.throws(() => assertSigninWiring(withoutEnv), /must set DATABASE_URL/)
+  })
+
+  it("the assertion fails when the env block belongs to another job", () => {
+    // The shape a file-order check cannot see: the env exists, the auth step runs,
+    // and they are in different jobs.
+    const moved = postgresWorkflowText
+      .replace(/\n\s*DATABASE_URL:[^\n]*/, "")
+      .replace(/^jobs:\s*$/m, "jobs:\n  other:\n    runs-on: ubuntu-latest\n    env:\n      DATABASE_URL: postgres://example/ci")
+    assert.throws(() => assertSigninWiring(moved), /must set DATABASE_URL/)
   })
 })
