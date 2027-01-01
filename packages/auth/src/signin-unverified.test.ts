@@ -92,7 +92,7 @@ describe("sign-in through an identifier that was never verified", () => {
     //
     // Non-primary on purpose: the Postgres schema refuses a primary identifier
     // with a null verified_at, so seeding a primary one would prove the rule on a
-    // row only the memory store can hold (advisory pass at 01f12346).
+    // row only the memory store can hold (advisory pass at 36c93426).
     const mem = createMemoryAuthStore();
     mem.seedIdentity({
       identifier: {
