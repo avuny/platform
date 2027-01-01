@@ -73,3 +73,34 @@ describe("the schema-insert guard is present and invoked", () => {
     assert.ok(!/continue-on-error:\s*true/.test(step), "the auth test step must not be allowed to fail softly")
   })
 })
+
+// A file that exists and a workflow line that says "test" still do not prove the
+// guard is selected: changing the package script to exclude it, or appending an
+// exclude to the workflow command, leaves both of the assertions above green.
+// So the script itself is asserted, and the assertion is proved against a mutated
+// script rather than trusted.
+const authPackage = JSON.parse(readFileSync(join(root, "packages", "auth", "package.json"), "utf8"))
+const authVitestConfig = readFileSync(join(root, "packages", "auth", "vitest.config.ts"), "utf8")
+
+const assertSelectsGuard = (script) => {
+  // `vitest run` with nothing after it runs the package's whole suite, which is
+  // what selects this guard. An exclude, a project filter or a narrowed path all
+  // fail, because each one can leave the guard out while the workflow line still
+  // reads "test".
+  assert.ok(/^vitest\s+run\s*$/.test(script.trim()), `the auth test script must be exactly "vitest run": "${script}"`)
+}
+
+describe("the auth test command selects the guard", () => {
+  it("the package test script runs vitest and excludes nothing", () => {
+    assertSelectsGuard(authPackage.scripts.test ?? "")
+  })
+
+  it("the vitest config does not exclude the guard", () => {
+    assert.ok(!/exclude[\s\S]{0,200}schema-insert-guard/.test(authVitestConfig), "the vitest config must not exclude the guard")
+  })
+
+  it("the assertion rejects an exclusion, which is the mutation it guards against", () => {
+    assert.throws(() => assertSelectsGuard("vitest run --exclude src/drizzle/schema-insert-guard.test.ts"))
+    assert.throws(() => assertSelectsGuard("vitest run src/other.test.ts"))
+  })
+})
