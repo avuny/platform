@@ -274,12 +274,14 @@ Content-Type: application/json
 {"ok":true}
 ```
 
-Both commits named on this page are PR branch commits, not `dev` commits. PR
-#390 was squash-merged, so the runbook and the entry it proves reached `dev`
-as `a906c6c6360246a23760d35f81a10344647961dd`. Neither branch commit is an
-ancestor of `dev` and `git merge-base --is-ancestor` will say so, which is
-expected provenance and not a failed proof. To read the proven tree on `dev`,
-start at `a906c6c6`.
+**Where the proof sits relative to `dev`.** The boot proof above was run at
+`a2e07966`, a commit on PR #390's branch, and that commit is not an ancestor
+of `dev`. PR #390 was squash-merged, so its content reached `dev` as
+`a906c6c6360246a23760d35f81a10344647961dd`, which is an ancestor of `dev`.
+The runbook and the API entry are identical at those two commits - `git diff
+a2e07966 a906c6c6` is empty for both files - so reading `a906c6c6` on `dev`
+shows exactly what was proven. `git merge-base --is-ancestor a2e07966 dev`
+returns non-zero, and that is expected squash provenance, not a failed proof.
 
 Earlier commits failed here. Until the entry was fixed,
 `products/erp/api/src/index.ts` re-exported values that are not handlers and
