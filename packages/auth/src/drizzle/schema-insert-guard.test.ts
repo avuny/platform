@@ -485,6 +485,12 @@ describe("a store method that writes has a real-Postgres case", () => {
   // method without a Postgres case changes this list and fails, and paying one of
   // these items also fails until the name is removed - which is the pin working,
   // not the guard getting in the way.
+  //
+  // `consumeProof` was on this list and came off it on the merge that brought dev
+  // up to #430 (`fa2474c`), which added its real-Postgres cases in
+  // `drizzle/race.test.ts`. The guard caught the debt being paid, which is the
+  // same mechanism that catches new debt; the number here did not move to make a
+  // run pass.
   const KNOWN_WITHOUT_POSTGRES = [
     "releaseThrottle",
     "clearThrottle",
@@ -496,7 +502,6 @@ describe("a store method that writes has a real-Postgres case", () => {
     "releaseSend",
     "incrementAttempts",
     "consumeChallenge",
-    "consumeProof",
   ];
 
   it("classifies writers by direct SQL and by a call to a writing helper", () => {
