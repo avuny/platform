@@ -750,10 +750,17 @@ const fileProvesNothing = (p) => {
       for (const prop of splitTop(arg.slice(1, -1))) {
         const p = prop.trim();
         if (!p) continue;
-        if (p.startsWith("...") || p.startsWith("[") || p.startsWith(":"))
-          return false; // spread/computed/quoted key could hide skip
-        const m = p.match(/^(skip|todo)\s*(?::([\s\S]*))?$/);
-        if (m && (m[2] == null || constValue(m[2]) !== false)) return false;
+        // Only a simple data property (`name: value`, or shorthand
+        // `name`) can be proven running. Accessors (`get skip()`),
+        // methods (`skip() {}`), async/generator/set forms, spread,
+        // computed/quoted/escaped keys, and `__proto__` (which can
+        // supply an inherited skip) all fail closed: Node reads a
+        // getter/method-backed skip as truthy and skips the test
+        // (gate 8273319419 F1).
+        const m = p.match(/^([A-Za-z_$][\w$]*)\s*(?::([\s\S]*))?$/);
+        if (!m || m[1] === "__proto__") return false;
+        if ((m[1] === "skip" || m[1] === "todo") &&
+            (m[2] == null || constValue(m[2]) !== false)) return false;
       }
       return true;
     };

@@ -943,3 +943,48 @@ test("thirteenth gate round false-greens fail closed (8272373043)", () => {
   );
   assert.equal(scaffold.status, 0, scaffold.stderr);
 });
+
+test("fourteenth gate round accessor/method skip fails closed (8273319419)", () => {
+  // F1: only a simple data property can prove an options object
+  // running. Getter/method-backed skip/todo (Node reads them truthy
+  // and skips), every other non-simple property form, and
+  // __proto__ (inherited skip) fail closed, at top level and
+  // inside describe.
+  for (const body of [
+    'import { test } from "node:test";\ntest("x", { get skip() { return true; } }, () => {});\n',
+    'import { test } from "node:test";\ntest("x", { skip() { return true; } }, () => {});\n',
+    'import { test } from "node:test";\ntest("x", { get todo() { return true; } }, () => {});\n',
+    'import { test } from "node:test";\ntest("x", { async skip() { return true; } }, () => {});\n',
+    'import { test } from "node:test";\ntest("x", { *skip() { yield true; } }, () => {});\n',
+    'import { test } from "node:test";\ntest("x", { set skip(v) {} }, () => {});\n',
+    'import { test } from "node:test";\ntest("x", { get "skip"() { return true; } }, () => {});\n',
+    'import { test } from "node:test";\ntest("x", { "skip"() { return true; } }, () => {});\n',
+    'import { test } from "node:test";\ntest("x", { get timeout() { return 1; } }, () => {});\n',
+    'import { test } from "node:test";\ntest("x", { __proto__: { skip: true } }, () => {});\n',
+    'import { test } from "node:test";\ntest("x", { sk\\u0069p: true }, () => {});\n',
+    'import { describe, it } from "node:test";\ndescribe("x", { get skip() { return true; } }, () => { it("y", () => {}); });\n',
+    'import { describe, it } from "node:test";\ndescribe("x", () => { it("y", { todo() { return true; } }, () => {}); });\n',
+  ]) {
+    const result = run((root) => {
+      writePkg(root, "packages/new", "@avuny/new", {
+        test: "node --test unit.test.mjs",
+      });
+      writeFileSync(join(root, "packages/new/unit.test.mjs"), body);
+    });
+    assert.equal(result.status, 1, body);
+  }
+  // Simple data properties (proven-false skip/todo, other options,
+  // shorthand non-skip) stay real.
+  for (const body of [
+    'import { test } from "node:test";\ntest("x", { skip: false, timeout: 1000 }, () => {});\n',
+    'import { test } from "node:test";\nconst concurrency = true;\ntest("x", { concurrency }, () => {});\n',
+  ]) {
+    const result = run((root) => {
+      writePkg(root, "packages/real", "@avuny/real", {
+        test: "node --test unit.test.mjs",
+      });
+      writeFileSync(join(root, "packages/real/unit.test.mjs"), body);
+    });
+    assert.equal(result.status, 0, `${body}: ${result.stderr}`);
+  }
+});
