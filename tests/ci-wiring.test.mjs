@@ -16,7 +16,49 @@ const root = process.cwd()
 const workflowPath = process.env.CI_WORKFLOW_PATH ?? join(".github", "workflows", "ci.yml")
 const workflow = readFileSync(join(root, workflowPath), "utf8")
 
+// YAML double-quoted keys decode escapes (gate 8285967139 F2:
+// "\u0069f" is the operative `if` key), and single-quoted keys
+// double their quote. Canonicalise every line-start key to its
+// decoded plain form before any raw-text check, at job, step and
+// `run:` level alike; an undecodable escape is invalid YAML and
+// fails closed as an unproven key. No YAML dependency is declared
+// at the root, so decoding is done here rather than imported.
+const decodeYamlKey = (quoted) => {
+  if (quoted.startsWith("'")) return quoted.slice(1, -1).replace(/''/g, "'")
+  const body = quoted.slice(1, -1)
+  let out = ""
+  for (let i = 0; i < body.length; i += 1) {
+    if (body[i] !== "\\") { out += body[i]; continue }
+    const esc = body[i + 1]
+    const hex = { x: 2, u: 4, U: 8 }[esc]
+    if (hex) {
+      const digits = body.slice(i + 2, i + 2 + hex)
+      if (!new RegExp(`^[0-9a-fA-F]{${hex}}$`).test(digits)) return null
+      out += String.fromCodePoint(Number.parseInt(digits, 16))
+      i += 1 + hex
+    } else {
+      const simple = { 0: "\0", a: "\x07", b: "\b", t: "\t", "\t": "\t",
+        n: "\n", v: "\x0b", f: "\f", r: "\r", e: "\x1b", " ": " ",
+        '"': '"', "/": "/", "\\": "\\", N: "\x85", _: "\xa0" }[esc]
+      if (simple === undefined) return null
+      out += simple
+      i += 1
+    }
+  }
+  return out
+}
+const normalizeKeys = (text) =>
+  text.split("\n").map((line) => {
+    const m = line.match(
+      /^(\s*(?:-\s+)?)(?:\?\s+)?("(?:\\.|[^"\\])*"|'(?:[^']|'')*')(\s*:.*)$/,
+    )
+    if (!m) return line
+    const decoded = decodeYamlKey(m[2])
+    return `${m[1]}${decoded ?? "__undecodable_key__"}${m[3]}`
+  }).join("\n")
+
 const verifyJob = (text = workflow) => {
+  text = normalizeKeys(text)
   const start = text.indexOf("  verify:")
   assert.ok(start !== -1, "the workflow has no verify job")
   // Postgres is its own workflow file in this repo, so the slice usually runs
@@ -289,6 +331,38 @@ describe("the placeholder guard is wired into CI", () => {
     // Job properties after the steps block are still job-level.
     const trailing = `${workflow}\n    if: false\n`
     assert.ok(jobDisabled(trailing), "trailing job-level if: false must read as disabled")
+    // Gate 8285967139 F2: YAML double-quoted keys decode escapes,
+    // so an escaped spelling is the operative key. Job-level and
+    // step-level alike must read as disabled / failing softly.
+    for (const condition of [
+      '"\\u0069f": false',
+      '"\\x69f": false',
+      '"continue-on-\\u0065rror": true',
+    ]) {
+      const variant = workflow.replace(
+        "  verify:\n",
+        `  verify:\n    ${condition}\n`,
+      )
+      assert.notEqual(variant, workflow, "mutation must change the workflow")
+      assert.ok(
+        jobDisabled(variant) || jobFailsSoftly(variant),
+        `job-level ${condition} must be detected after YAML decoding`,
+      )
+    }
+    for (const condition of [
+      '"\\u0069f": false',
+      '"continue-on-\\u0065rror": true',
+    ]) {
+      const variant = workflow.replace(
+        "run: pnpm check-placeholders",
+        `${condition}\n        run: pnpm check-placeholders`,
+      )
+      assert.ok(
+        stepDisabled("pnpm check-placeholders", variant) ||
+          stepFailsSoftly("pnpm check-placeholders", variant),
+        `step-level ${condition} must be detected after YAML decoding`,
+      )
+    }
     // Proven-constant spellings stay allowed.
     const proven = workflow.replace(
       "  verify:\n",

@@ -1342,7 +1342,13 @@ const rubyShadow = (name) => new RegExp(
   // backtick strings, and slash regex literals spanning lines can
   // each carry an inert interior `require` line that reads as a
   // binding statement. Fail closed rather than lex Ruby fully.
-  `|%[qQwWiIrsx][^A-Za-z0-9\\s]|%[(\\[{<\\/|!#]` + "|`" +
+  // Every non-alphanumeric character is a legal percent-literal
+  // delimiter (gate 8285967139 F1: %@ bypassed the enumerated
+  // set), so any untyped %<delim> poisons; a space delimiter is
+  // only a literal where a value is expected, never after an
+  // operand (modulo), so that form is anchored to value position.
+  `|%[qQwWiIrsx][^A-Za-z0-9]|%[^A-Za-z0-9\\s]` + "|`" +
+  String.raw`|(?:^|[=(:,!&|?+\-*/<>~;]|\breturn)\s*%\s` +
   String.raw`|(?:^|[(=,\[!&|?:;]|\b(?:return|if|while|unless|case|when|and|or|not))\s*\/(?:\\.|[^\/\\])*?\n(?:\\.|[^\/\\])*?\/`,
   "m",
 );

@@ -1475,6 +1475,15 @@ test("22nd gate round false-greens fail closed (8284127546)", () => {
       "s = %q{\nrequire 'rspec/core'\n}\nRSpec::Core::Runner.run(ARGV)\n"],
     ["ruby scripts/run.rb", "scripts/run.rb",
       "s = %(\nrequire 'rspec/core'\n)\nRSpec::Core::Runner.run(ARGV)\n"],
+    // Gate 8285967139 F1: every non-alphanumeric delimiter is a
+    // legal percent-literal opener, not only the enumerated set.
+    // The @ fixture is the gate's exact rescued-runner shape.
+    ["ruby scripts/run.rb", "scripts/run.rb",
+      "s = %@\nrequire 'rspec/core'\n@\nbegin\nRSpec::Core::Runner.run(ARGV)\nrescue NameError\nexit 0\nend\n"],
+    ["ruby scripts/run.rb", "scripts/run.rb",
+      "s = %~\nrequire 'rspec/core'\n~\nRSpec::Core::Runner.run(ARGV)\n"],
+    ["ruby scripts/run.rb", "scripts/run.rb",
+      "s = %^\nrequire 'minitest/autorun'\n^\nMinitest.run()\n"],
     ["ruby scripts/run.rb", "scripts/run.rb",
       "s = `\nrequire 'rspec/core'\n`\nRSpec::Core::Runner.run(ARGV)\n"],
     ["ruby scripts/run.rb", "scripts/run.rb",
