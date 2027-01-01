@@ -4,7 +4,7 @@ import { cn } from "cn"
 
 import { Button } from "@avuny/web-ui/components/button"
 import { XIcon } from "lucide-react"
-import { useUiLabels } from "@avuny/web-ui/providers/ui-labels-provider"
+import { useCloseLabel } from "@avuny/web-ui/providers/ui-labels-provider"
 
 function Sheet({ ...props }: SheetPrimitive.Root.Props) {
   return <SheetPrimitive.Root data-slot="sheet" {...props} />
@@ -45,7 +45,7 @@ function SheetContent({
   side?: "top" | "right" | "bottom" | "left"
   showCloseButton?: boolean
 }) {
-  const { closeLabel } = useUiLabels()
+  const closeLabel = useCloseLabel()
   return (
     <SheetPortal>
       <SheetOverlay />

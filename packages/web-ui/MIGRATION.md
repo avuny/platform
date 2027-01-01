@@ -72,4 +72,4 @@ board leg to #65, which stays open gated on the #36 mobile host
 #65's, not this record's. Record cured under #182; author never
 merges own PR.
 
-Inventory (guarded by src/migration-record.test.ts): 143 src files, 22 test files, 8 story files.
+Inventory (guarded by src/migration-record.test.ts): 145 src files, 23 test files, 8 story files.

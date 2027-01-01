@@ -22,6 +22,16 @@ export {
 } from "./ci-tier.js"
 export { formatCiTierSummary, parseCiTierEnv } from "./ci-tier-cli.js"
 export {
+  assertResolvedPackages,
+  resolveCiAffectedBase,
+  type CiAffectedInput,
+  type CiAffectedResolution,
+} from "./ci-affected.js"
+export {
+  formatCiAffectedResolution,
+  parseCiAffectedEnv,
+} from "./ci-affected-cli.js"
+export {
   checkTestTierPaths,
   classifyTestFile,
   TEST_TIER_ALLOWLIST,
