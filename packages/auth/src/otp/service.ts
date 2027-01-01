@@ -198,6 +198,14 @@ export function createOtpService(deps: {
     identityId: string;
     sessionId?: string | null;
   }): Promise<AuthResult<true>> {
+    // Plan 4.4: re-auth is bound to identity AND session. A re-auth
+    // spend presenting no session is refused at the boundary, before
+    // the store, so a sessionless REAUTHENTICATE challenge can never
+    // be spent by matching null against null (#412 gate F1). The
+    // store predicates below enforce the same rule in the statement.
+    if (input.purpose === "REAUTHENTICATE" && !input.sessionId) {
+      return fail(AuthErrorCode.VERIFICATION_TOKEN_INVALID);
+    }
     // B2/#412: the binding is enforced inside the conditional consume,
     // so a proof for one purpose, identity or session cannot spend a
     // challenge for another, and no caller can spend unbound by omitting

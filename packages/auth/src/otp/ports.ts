@@ -83,7 +83,10 @@ export interface OtpStore {
    * sign-up redeems through its dedicated purpose-bound flow instead
    * (`redeemSignUp`). The session binding is exact too: a session-bound
    * challenge (re-auth) spends only when that session is presented, and
-   * presenting a session cannot spend a challenge bound to none. The
+   * presenting a session cannot spend a challenge bound to none. A
+   * REAUTHENTICATE challenge bound to no session spends for nobody
+   * (plan 4.4: re-auth is identity- and session-bound); null/null
+   * matching is preserved only for purposes that permit it. The
    * binding is part of the statement, not a check before it, so a proof
    * for one purpose or identity cannot consume a challenge for another.
    * Drizzle: `UPDATE auth_otp_challenges SET consumed_at = $now WHERE

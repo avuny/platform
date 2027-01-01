@@ -96,6 +96,9 @@ export function createMemoryOtpStore() {
       // a session-bound challenge.
       if (row.identityId !== identityId) return false;
       if (row.sessionId !== sessionId) return false;
+      // Plan 4.4 re-auth fails closed, as in the drizzle statement:
+      // a sessionless REAUTHENTICATE challenge spends for nobody.
+      if (purpose === "REAUTHENTICATE" && !row.sessionId) return false;
       row.consumedAt = now;
       return true;
     },
