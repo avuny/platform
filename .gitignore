@@ -12,3 +12,7 @@ storybook-static/
 playwright-report/
 test-results/
 products/erp/web/.e2e/
+capture-artifacts/
+# expo prebuild output; generated in the capture job, never committed
+products/erp/mobile/android/
+products/erp/mobile/ios/

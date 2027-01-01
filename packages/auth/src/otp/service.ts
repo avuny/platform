@@ -194,16 +194,28 @@ export function createOtpService(deps: {
   async function consumeProof(input: {
     challengeId: string;
     purpose: OtpPurpose;
-    identityId?: string | null;
+    /** Required (#412): a generic proof spend is always identity-bound. */
+    identityId: string;
     sessionId?: string | null;
   }): Promise<AuthResult<true>> {
-    // B2: the binding is enforced inside the conditional consume, so a
-    // proof for one purpose or identity cannot spend a challenge for
-    // another. A mismatch is indistinguishable from an invalid proof.
+    // Plan 4.4: re-auth is bound to identity AND session. A re-auth
+    // spend presenting no session is refused at the boundary, before
+    // the store, so a sessionless REAUTHENTICATE challenge can never
+    // be spent by matching null against null (#412 gate F1). The
+    // store predicates below enforce the same rule in the statement.
+    if (input.purpose === "REAUTHENTICATE" && !input.sessionId) {
+      return fail(AuthErrorCode.VERIFICATION_TOKEN_INVALID);
+    }
+    // B2/#412: the binding is enforced inside the conditional consume,
+    // so a proof for one purpose, identity or session cannot spend a
+    // challenge for another, and no caller can spend unbound by omitting
+    // the identity. Sign-up never comes through here: it redeems via
+    // its dedicated purpose-bound flow. A mismatch is indistinguishable
+    // from an invalid proof.
     const consumed = await store.consumeProof({
       id: input.challengeId,
       purpose: input.purpose,
-      identityId: input.identityId ?? null,
+      identityId: input.identityId,
       sessionId: input.sessionId ?? null,
       now: now(),
     });

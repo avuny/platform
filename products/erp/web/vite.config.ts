@@ -17,6 +17,10 @@ const apiProxy = {
     // Generated client base is /api; erp/api serves /auth/* at
     // its root, so strip the prefix (first live consumer, #83).
     rewrite: (path: string) => path.replace(/^\/api/, ""),
+    // The api sets the refresh cookie with Path=/auth; the browser
+    // only sends it to browser-facing /api/auth/* if the proxy
+    // rewrites the Set-Cookie path to match (gate 8202614036).
+    cookiePathRewrite: { "/auth": "/api/auth" },
   },
 };
 

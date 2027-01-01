@@ -27,9 +27,9 @@ path you will touch. Nearest wins; exceptions are written explicitly.
 
 ## Non-negotiables (details in rules)
 - Identity, evidence, owner-only areas: `.agents/rules/00-identity.md`,
-  `10-evidence.md`, `20-owner-only.md`; owner seat
-  (approved, decision 16; effective on landing):
-  `.agents/roles/owner.md`
+  `10-evidence.md`, `20-owner-only.md`; owner seat (approved,
+  decision 16; effective on landing): `.agents/roles/owner.md`
+- Owner authority (`khni`): `.agents/rules/20-owner-only.md`
 - Outcome, coordinator charter, security, state (approved
   decision 16, 2026-12-27; effective on landing): `05-outcome.md`, `15-coordinator.md`,
   `25-security.md`, `55-state.md` in `.agents/rules/`

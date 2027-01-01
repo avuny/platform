@@ -185,6 +185,51 @@ export interface AuthStore {
     now: Date;
   }): Promise<"removed" | "missing" | "last" | "proof_invalid">;
   /**
+   * S3: add a sign-in method to the identity, stored unverified, behind a
+   * re-auth proof spent in the same transaction as the insert. A value that
+   * any identity already holds answers "duplicate" rather than surfacing the
+   * partial unique index as a 500, and a refusal that changes nothing leaves
+   * the proof usable - the same ordering the guarded removal uses.
+   *
+   * The insert is the duplicate check: the partial unique index on
+   * (type, value_normalised) decides it under the per-identity advisory
+   * lock, so two concurrent adds of one value cannot both win.
+   *
+   * The new row is unverified (owner-approved policy, the register at #420
+   * comment 8253385924 section 3B): it can neither sign in nor reset until a
+   * verify step sets verified_at, and it is never primary.
+   */
+  addIdentifierGuarded(input: {
+    identityId: string;
+    /**
+     * The session the caller was authorised against, re-checked inside the
+     * transaction so an add that raced a sign-out-all, a reset, a password
+     * change or a suspension writes nothing (review 1 at 978f720f).
+     */
+    sessionId: string;
+    /** The security version the caller was authorised against; a change means
+     * something moved under this request. */
+    expectedSecurityVersion: number;
+    type: IdentifierRecord["type"];
+    valueNormalised: string;
+    event: Omit<AuditEventInput, "sessionId">;
+    /**
+     * Written instead of `event` when the value is already taken. The caller
+     * answers that case exactly as it answers a success, so this audit row is
+     * the only place the truth is recorded: the operator sees the duplicate,
+     * the client does not.
+     */
+    duplicateEvent: Omit<AuditEventInput, "sessionId">;
+    proof: ProofConsume;
+    now: Date;
+  }): Promise<
+    | { outcome: "added"; identifierId: string }
+    | { outcome: "duplicate" }
+    | { outcome: "proof_invalid" }
+    | { outcome: "limit" }
+    | { outcome: "session_dead" }
+  >;
+  /**
    * S3 criterion 1: set a new password and revoke every other session of
    * the identity in one transaction, conditional on the security version
    * the caller was authorised against. A version that moved (a reset or a

@@ -66,6 +66,17 @@ jobs:
           pnpm db:migrate:ci
           node tests/postgres/assert-table.mjs auth_identities
 
+      # 1a2. Idempotent re-run proof for the actual ERP migration set
+      #     (#140 slice 11C1): the owning runner against the same
+      #     database must be a no-op, and the jobs tables it created
+      #     must still be there. Step 4 below only re-runs the
+      #     throwaway test migration set, not this one.
+      - name: Re-run the ERP migration (must be a no-op)
+        run: |
+          pnpm db:migrate:ci
+          node tests/postgres/assert-table.mjs jobs_jobs
+          node tests/postgres/assert-table.mjs jobs_outbox_events
+
       # 1b. The auth race suite against the same migrated database. It
       #     skips without DATABASE_URL, which is why it is green in the
       #     verify job and only proves anything here.
@@ -92,6 +103,35 @@ jobs:
           # first or vitest collection fails on a clean checkout.
           pnpm exec turbo run build --filter=@avuny/erp-api
           pnpm --filter @avuny/erp-api test
+
+      # 1d. Persisted session e2e (#50, owner decision 6): the real
+      #     erp/web build + real erp/api e2e-server entry + a dedicated
+      #     test database, EN/AR x dark/light. Boundaries per decision
+      #     6: dedicated test DB only (avuny_e2e, created here, dies
+      #     with the runner), test-only entry, loopback bind, no
+      #     prod/remote DB, no secret (e2e-server generates its own
+      #     per-boot secrets and ignores DATABASE_URL), no production
+      #     behaviour change. Only the session spec runs here; the
+      #     sign-up persisted spec stays with the #83 train.
+      - name: Persisted session e2e against a dedicated test database
+        env:
+          TEST_DATABASE_URL: postgres://avuny:avuny@localhost:5432/avuny_e2e
+          ERP_API_E2E_COMMAND: node ../api/dist/e2e-server.js
+        run: |
+          pnpm --filter @avuny/erp-api exec node --input-type=module -e "
+            import pg from 'pg';
+            const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+            await client.connect();
+            await client.query('CREATE DATABASE avuny_e2e');
+            await client.end();
+          "
+          DATABASE_URL="$TEST_DATABASE_URL" pnpm db:migrate:ci
+          # Playwright config imports @avuny/test-support from dist at
+          # load time, before any webServer starts: build the erp-web
+          # dependency closure first (advisory 8247535312 P1).
+          pnpm exec turbo run build --filter=@avuny/erp-web
+          pnpm --filter @avuny/erp-web exec playwright install --with-deps chromium
+          pnpm --filter @avuny/erp-web exec playwright test e2e/session-persisted.e2e.ts
 
       # 2. The test project against that database. Its emptiness check stands
       #    down once a runner has recorded a migration, which is now the case.
