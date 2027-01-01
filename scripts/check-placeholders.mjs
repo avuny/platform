@@ -133,11 +133,25 @@
 // (`test: "pnpm run test:unit"`) resolves recursively to its leaf
 // script, cycles and unresolved aliases failing closed, with
 // `test:*` (and kin) script bodies checked in their own right.
-// Remaining limit, stated plainly: an unrecognised command name is
-// treated as real work (a custom runner binary is indistinguishable
-// from a trivial one by name alone), and a file-based script's
-// contents are trusted as reviewable code. This guard enforces the
-// enumerated false-green shapes; it is not a shell analyser.
+// Fifteenth gate round on #380 (8274704847, dual 025+005 concurring)
+// closed two more: shell quoting/escaping in the command word
+// (`'true'`, `t\ru\e`, `t''rue`, `'vitest' --passWithNoTests`, a
+// quoted alias manager) no longer hides the command — every segment
+// is shell-word-normalised (quotes/escapes resolved, word boundaries
+// kept) before classification; and a file-backed runner
+// (`node scripts/no-op.mjs` whose file only exits 0) is no longer
+// trusted by name — the entry file is inspected and must prove
+// meaningful work (a registration, a spawned recognised runner whose
+// status propagates, a relative import that proves either; shell
+// entries must contain a non-no-op command, other interpreters a
+// recognised test framework), kin included (bun/deno/tsx, sh-family,
+// python/perl/ruby/php/lua, a directly executed script file). A
+// missing entry file fails closed like a missing `node --test`
+// target. Remaining limit, stated plainly: an unrecognised command
+// name is treated as real work (a custom runner binary is
+// indistinguishable from a trivial one by name alone). This guard
+// enforces the enumerated false-green shapes; it is not a shell
+// analyser.
 import { existsSync, globSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 const root = process.cwd();
@@ -295,6 +309,63 @@ const splitSegments = (v) => {
   }
   push();
   return parts;
+};
+// Shell-word normalisation (gate 8274704847 F1): `'true'`, `t\ru\e`
+// and `t''rue` all execute as `true`, so quotes/escapes are resolved
+// word by word before classification — a quoted command word cannot
+// hide a no-op, and a quoted real runner (`'vitest' run`) stays real.
+// Word boundaries are kept: a word containing whitespace or shell
+// metacharacters is re-quoted, so printed text (`echo "a; b"`) stays
+// one argument; an assignment keeps its `NAME=` head; a redirection
+// (`true>/dev/null`, `2>&1`, `>'/dev/null'`) stays one token.
+const normalizeSegment = (text) => {
+  const tokens = [];
+  let current = "", started = false, quote = null;
+  const push = () => { if (started) tokens.push(current); current = ""; started = false; };
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === quote) quote = null;
+      else if (ch === "\\" && quote === '"' && i + 1 < text.length)
+        current += text[++i];
+      else current += ch;
+    } else if (ch === '"' || ch === "'") { quote = ch; started = true; }
+    else if (ch === "\\" && i + 1 < text.length) {
+      current += text[++i]; started = true;
+    } else if (/\s/.test(ch)) push();
+    else if (ch === "<" || ch === ">") {
+      // A redirection: leading fd digits belong to it, and an
+      // attached target (`>/dev/null`, `>&2`, `>'/dev/null'`) is
+      // part of the same token; a preceding word ends first.
+      if (!/^\d*$/.test(current)) push();
+      started = true;
+      current += ch;
+      if (text[i + 1] === ch) current += text[++i];
+      if (text[i + 1] === "&" || text[i + 1] === "|") current += text[++i];
+      while (i + 1 < text.length && !/[\s;&|]/.test(text[i + 1])) {
+        const next = text[++i];
+        if (next === '"' || next === "'") {
+          while (i + 1 < text.length && text[i + 1] !== next) {
+            i += 1;
+            if (text[i] === "\\" && next === '"' && i + 1 < text.length) i += 1;
+            current += text[i];
+          }
+          i += 1; // closing quote
+        } else if (next === "\\" && i + 1 < text.length) current += text[++i];
+        else current += next;
+      }
+      push();
+    } else { current += ch; started = true; }
+  }
+  push();
+  const SAFE = /^[A-Za-z0-9_@%+=:,./*?[\]{}~^#!$()+-]+$/;
+  const requote = (t) => `'${t.replaceAll("'", "'\\''")}'`;
+  return tokens.map((t) => {
+    if (/^\d*(?:>>?|<{1,3}|>&|<&|<>|>\|)\S*$/.test(t) || SAFE.test(t)) return t;
+    const assign = /^([A-Za-z_]\w*)=([\s\S]*)$/.exec(t);
+    if (assign) return `${assign[1]}=${requote(assign[2])}`;
+    return requote(t);
+  }).join(" ");
 };
 // Bare `node --test` discovers nothing in an empty package and
 // exits 0 with 0 tests, so it proves nothing unless a target is
@@ -1136,8 +1207,116 @@ const nodeTestProvesNothing = (text, pkgDir) => {
     return statSync(p).isDirectory() ? dirProvesNothing(p) : fileProvesNothing(p);
   });
 };
+// A file-backed runner proves nothing by name alone (gate
+// 8274704847 F2): `node scripts/no-op.mjs` whose file only exits 0
+// is a false-green, so the entry file is inspected. A JS/TS entry
+// proves work only with a meaningful registration (the same proof
+// as a `node --test` target), a spawned recognised runner whose
+// exit status propagates (`scripts/test-postgres.mjs` shape), or a
+// relative import that proves either. A shell entry must contain a
+// non-no-op command; another interpreter's entry must name a
+// recognised test framework. A missing entry fails closed, like a
+// missing `node --test` target; register real work in a recognised
+// runner instead of an opaque file.
+const JS_ENTRY = /\.[cm]?[jt]sx?$/;
+const SPAWN_RUNNER =
+  /\b(?:spawnSync|spawn|execFileSync|execFile|execSync|exec|fork)\s*\([\s\S]{0,300}?(?:--test\b|vitest|jest|mocha|pytest|ava|tap|playwright|cypress)/;
+const jsEntryProvesNothing = (p, seen = new Set(), depth = 0) => {
+  if (seen.has(p) || depth > 3) return true;
+  seen.add(p);
+  let raw;
+  try { raw = readFileSync(p, "utf8"); } catch { return true; }
+  if (!fileProvesNothing(p)) return false;
+  if (SPAWN_RUNNER.test(raw) &&
+      /(?:process\.exit\s*\([^)]*\.status|process\.exitCode\s*=)/.test(raw))
+    return false;
+  for (const m of raw.matchAll(
+    /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](\.[^"']+)["']/g)) {
+    const base = join(dirname(p), m[1]);
+    const candidates = [base, `${base}.mjs`, `${base}.js`, `${base}.cjs`,
+      `${base}.ts`, join(base, "index.mjs"), join(base, "index.js")];
+    const target = candidates.find((c) => existsSync(c) &&
+      statSync(c).isFile());
+    if (target && !jsEntryProvesNothing(target, seen, depth + 1))
+      return false;
+  }
+  return true;
+};
+const shellEntryProvesNothing = (p) => {
+  let raw;
+  try { raw = readFileSync(p, "utf8"); } catch { return true; }
+  const parts = splitSegments(raw.replace(/^#!.*$/m, ""))
+    .map((part) => ({ ...part, text: normalizeSegment(part.text) }));
+  return parts.length === 0 ||
+    parts.every((part) => isNoopSegment(part.text, dirname(p)));
+};
+const FRAMEWORK =
+  /\b(?:pytest|unittest|nose2?|Test::More|prove|rspec|minitest|phpunit|busted|phpunit|ctest|googletest|gtest)\b/;
+const entryProvesNothing = (entry, pkgDir, kind) => {
+  const p = join(pkgDir, entry);
+  if (!existsSync(p) || !statSync(p).isFile()) return true;
+  if (kind === "js" || JS_ENTRY.test(entry))
+    return jsEntryProvesNothing(p);
+  if (kind === "shell" || /\.(?:sh|bash|zsh|ksh)$/.test(entry))
+    return shellEntryProvesNothing(p);
+  try { return !FRAMEWORK.test(readFileSync(p, "utf8")); }
+  catch { return true; }
+};
+const INTERPRETER_HEAD = new RegExp(String.raw`^${PREFIX}${CMD}(node|bun|deno|tsx|ts-node|sh|bash|dash|zsh|ksh|ash|python3?|perl|ruby|php|lua|Rscript)(?:\s+(.*))?$`);
+const fileRunnerProvesNothing = (text, pkgDir) => {
+  const m = INTERPRETER_HEAD.exec(text.replace(/(?:\s+\d*>>?\s*\S+)+$/, ""));
+  if (m) {
+    const [, tool, rest] = m;
+    const tokens = shellTokens(rest ?? "");
+    const kind = ["node", "bun", "deno", "tsx", "ts-node"].includes(tool)
+      ? "js"
+      : ["sh", "bash", "dash", "zsh", "ksh", "ash"].includes(tool)
+        ? "shell" : "other";
+    let i = 0;
+    if (tool === "deno" && (tokens[0] === "run" || tokens[0] === "test")) {
+      const sub = tokens[0];
+      i = 1;
+      while (tokens[i]?.startsWith("-")) {
+        if (["--config", "--import-map", "--lock", "--seed"]
+            .includes(tokens[i])) i += 1;
+        i += 1;
+      }
+      if (sub === "test")
+        return tokens.length === i ||
+          tokens.slice(i).every((t) => entryProvesNothing(t, pkgDir, "js"));
+    }
+    // Skip flags (known value flags consume their value; an unknown
+    // flag may consume one bare token) to the entry file. Inline
+    // forms are already no-op segments; `--test` is judged above.
+    for (; i < tokens.length; i += 1) {
+      const t = tokens[i];
+      if (t === "--") { i += 1; break; }
+      if (!t.startsWith("-")) break;
+      if (["-e", "--eval", "-p", "--print", "-c", "--test"].includes(t) ||
+          t.startsWith("--test=")) return false;
+      if (!t.includes("=") &&
+          (VALUE_FLAGS.has(t) ||
+            ["-o", "-W", "-X", "-I", "-M", "-d", "-l", "--config",
+              "--import-map", "--lock"].includes(t)) &&
+          tokens[i + 1] && !tokens[i + 1].startsWith("-")) i += 1;
+    }
+    const entry = tokens[i];
+    if (!entry) return true; // bare interpreter reads stdin/help, runs no tests
+    return entryProvesNothing(entry, pkgDir, kind);
+  }
+  // A directly executed script file (`./scripts/run.sh`) is judged
+  // by its contents when it exists in the package.
+  const direct = new RegExp(String.raw`^${PREFIX}(\S+/\S+)(?:\s.*)?$`).exec(text);
+  if (direct && /\.(?:[cm]?[jt]sx?|sh|bash|zsh|ksh|py|pl|rb|php|lua)$/.test(direct[1])) {
+    const p = join(pkgDir, direct[1]);
+    if (existsSync(p) && statSync(p).isFile())
+      return entryProvesNothing(direct[1], pkgDir, "other");
+  }
+  return false;
+};
 const isNoopSegment = (text, pkgDir) =>
-  NOOP_SEGMENT.test(text) || nodeTestProvesNothing(text, pkgDir);
+  NOOP_SEGMENT.test(text) || nodeTestProvesNothing(text, pkgDir) ||
+  fileRunnerProvesNothing(text, pkgDir);
 const isNoop = (parts, pkgDir) =>
   parts.length > 0 && parts.every((p) => isNoopSegment(p.text, pkgDir));
 // Subshell / command or parameter substitution is outside the
@@ -1275,7 +1454,10 @@ const expandScript = (value, scripts, chain) => {
   if (parts.length === 0) return { text: value };
   const out = [];
   for (const part of parts) {
-    const target = delegationTarget(part.text);
+    // A quoted manager (`'pnpm' run test:unit`) still delegates;
+    // the original segment text is kept for non-delegations so
+    // substitution evidence survives for the masking check.
+    const target = delegationTarget(normalizeSegment(part.text));
     const prefix = part.operator ? `${part.operator} ` : "";
     if (!target) { out.push(prefix + part.text); continue; }
     if (chain.includes(target.script))
@@ -1317,7 +1499,8 @@ for (const f of pkgs) {
     }
     const ev = expanded.text;
     const shown = ev === v ? v : `${v} (expands to: ${ev})`;
-    const parts = splitSegments(ev);
+    const parts = splitSegments(ev)
+      .map((part) => ({ ...part, text: normalizeSegment(part.text) }));
     if (parts.length === 0) {
       // Comment-only (or operator-only): the shell runs nothing, and a
       // label inside a comment is not a labelled placeholder.

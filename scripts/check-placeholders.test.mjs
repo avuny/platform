@@ -988,3 +988,93 @@ test("fourteenth gate round accessor/method skip fails closed (8273319419)", () 
     assert.equal(result.status, 0, `${body}: ${result.stderr}`);
   }
 });
+
+test("fifteenth gate round quoted words and file runners fail closed (8274704847)", () => {
+  // F1: quoting/escaping the command word does not hide a no-op,
+  // standalone, behind wrappers/prefixes, as a masking suffix, in
+  // empty-run/info forms, or in an alias manager.
+  for (const script of [
+    "'true'", '"true"', "t\\ru\\e", "t''rue", '"tr"ue', "'/bin/true'",
+    "'echo' ok", "command 'true'", "env 'true'", "nice 'true'",
+    "FOO=1 'echo' ok", ">/dev/null 'true'", "'exit' 0",
+    "vitest run; 'true'", "'vitest' --passWithNoTests",
+    "'npm' run", "'git' status", "'node' -e \"process.exit(0)\"",
+  ]) {
+    const result = run((root) =>
+      writePkg(root, "packages/new", "@avuny/new", { test: script }),
+    );
+    assert.equal(result.status, 1, script);
+  }
+  const quotedAlias = run((root) =>
+    writePkg(root, "packages/new", "@avuny/new", {
+      test: "'pnpm' run test:unit", "test:unit": "echo ok",
+    }),
+  );
+  assert.equal(quotedAlias.status, 1, quotedAlias.stderr);
+  // A quoted/escaped real runner, a quoted argument, and an
+  // assignment with a spaced value stay real.
+  for (const script of [
+    "'vitest' run", '"vitest" run', "v\\itest run",
+    'vitest run --testNamePattern "true story"',
+    'FOO="a b" vitest run',
+  ]) {
+    const result = run((root) =>
+      writePkg(root, "packages/real", "@avuny/real", { test: script }),
+    );
+    assert.equal(result.status, 0, `${script}: ${result.stderr}`);
+  }
+  // F2: a file-backed runner whose entry proves nothing fails
+  // closed — JS kin, shell, other interpreters, a directly executed
+  // script, and a missing entry alike.
+  for (const [script, files] of [
+    ["node scripts/no-op.mjs", { "scripts/no-op.mjs": "process.exit(0);\n" }],
+    ["node scripts/no-op.mjs", { "scripts/no-op.mjs": "console.log('ok');\n" }],
+    ["node scripts/missing.mjs", {}],
+    ["bun scripts/no-op.mjs", { "scripts/no-op.mjs": "process.exit(0);\n" }],
+    ["tsx scripts/no-op.ts", { "scripts/no-op.ts": "process.exit(0);\n" }],
+    ["deno run scripts/no-op.ts", { "scripts/no-op.ts": "Deno.exit(0);\n" }],
+    ["node --require ./setup.cjs scripts/no-op.mjs",
+      { "setup.cjs": "", "scripts/no-op.mjs": "process.exit(0);\n" }],
+    ["sh scripts/run.sh", { "scripts/run.sh": "#!/bin/sh\nexit 0\n" }],
+    ["bash scripts/run.sh", { "scripts/run.sh": "echo ok\n" }],
+    ["./scripts/run.sh", { "scripts/run.sh": "#!/bin/sh\ntrue\n" }],
+    ["python3 scripts/run.py", { "scripts/run.py": "print('ok')\n" }],
+    ["node", {}],
+  ]) {
+    const result = run((root) => {
+      writePkg(root, "packages/new", "@avuny/new", { test: script });
+      for (const [rel, body] of Object.entries(files)) {
+        mkdirSync(join(root, "packages/new", rel, ".."), { recursive: true });
+        writeFileSync(join(root, "packages/new", rel), body);
+      }
+    });
+    assert.equal(result.status, 1, `${script} ${JSON.stringify(files)}`);
+  }
+  // An entry that registers tests, spawns a recognised runner with
+  // status propagation (the test-postgres shape), imports a
+  // registering file, or runs a real command/framework stays real.
+  for (const [script, files] of [
+    ["node unit.test.mjs",
+      { "unit.test.mjs": 'import { test } from "node:test";\ntest("x", () => {});\n' }],
+    ["node scripts/run.mjs", { "scripts/run.mjs":
+      'import { spawnSync } from "node:child_process";\n' +
+      'const result = spawnSync(process.execPath, ["--test", "unit.test.mjs"], { stdio: "inherit" });\n' +
+      "process.exit(result.status ?? 1);\n" }],
+    ["node scripts/run.mjs", {
+      "scripts/run.mjs": 'import "../unit.test.mjs";\n',
+      "unit.test.mjs": 'import { test } from "node:test";\ntest("x", () => {});\n',
+    }],
+    ["sh scripts/run.sh", { "scripts/run.sh": "set -e\nvitest run\n" }],
+    ["python3 scripts/run.py",
+      { "scripts/run.py": "import pytest\nraise SystemExit(pytest.main())\n" }],
+  ]) {
+    const result = run((root) => {
+      writePkg(root, "packages/real", "@avuny/real", { test: script });
+      for (const [rel, body] of Object.entries(files)) {
+        mkdirSync(join(root, "packages/real", rel, ".."), { recursive: true });
+        writeFileSync(join(root, "packages/real", rel), body);
+      }
+    });
+    assert.equal(result.status, 0, `${script}: ${result.stderr}`);
+  }
+});
