@@ -1,7 +1,8 @@
 # erp
 
-ERP is the successor identity of books: web, admin and api, English/Arabic
-RTL from the first design step, no mobile surface yet.
+ERP is the successor identity of books: web, admin, api and an Expo mobile
+base host, English/Arabic RTL from the first design step. The mobile app is a
+shell: sign-in exists, sign-up and the domain screens do not.
 
 **This file is the single runbook home for running the ERP API and web
 locally and completing a sign-up.** The other ERP README files point here
@@ -163,7 +164,19 @@ cd products/erp/api
 cp .env.example .dev.vars
 ```
 
-`.dev.vars` is in the repository `.gitignore`, so the file you are about to put credentials in cannot be committed by accident. Then edit `.dev.vars`. Required values:
+`.dev.vars` is in the repository `.gitignore`, so the file you are about to put credentials in cannot be committed by accident. Then edit `.dev.vars`.
+
+**Quote `DATABASE_URL` in the file.** Sections 2 and 3 load this file with
+`set -a; . products/erp/api/.dev.vars; set +a`, which is the shell's `source`.
+Neon's connection strings typically carry `?sslmode=require&channel_binding=require`,
+and an unquoted `&` ends the assignment and starts a new command: the URL is
+truncated and the rest of the string runs as a command. Write it quoted:
+
+```text
+DATABASE_URL='postgresql://user:password@host.example/dbname?sslmode=require&channel_binding=require'
+```
+
+Required values:
 
 | Variable | What it is |
 | --- | --- |
@@ -188,8 +201,10 @@ refused at startup.
 The three message modes mean different things:
 
 - **`console`** logs that an OTP was issued, without the code.
-- **`capture`** keeps messages in memory for tests, which can read them;
-  nothing leaves the process.
+- **`capture`** keeps messages in memory for tests, which can read them. Set
+  `MESSAGE_OUTBOX_FILE` and the capture sender also appends each message as
+  JSONL to that file for tests that run out of process. The Worker does not
+  serve that file over HTTP, and the file is not a sign-up path.
 - **`live`** delivers for real, through Resend for email.
 
 `console` and `capture` are refused outside `development`/`test`, so they
@@ -365,9 +380,12 @@ State these plainly rather than discovering them:
   `AuthenticatedLayout`, the org sidebar block (#324), with `/dashboard` as
   the only authenticated route. There is no org switcher until membership
   data exists, and no admin area.
+- **Mobile is a base host, not a product.** `products/erp/mobile` is an Expo
+  Router shell with EN/AR RTL, theme roles and an email sign-in screen. Sign-up,
+  OTP, forgot-password, the domain screens and the app-shell proof are not
+  built.
 - **Not built yet:** ERP domain screens, org membership and the org
-  switcher, the books web port, native mobile, a Docker Compose file, and a
-  seed command.
+  switcher, the books web port, a Docker Compose file, and a seed command.
 - **The API runs locally but is not a deployed service.** It starts under
   `wrangler dev` and answers `/health` (verified at `a2e07966`, step 6; that
   commit is a PR head, not a `dev` commit, see step 6 on squash provenance);

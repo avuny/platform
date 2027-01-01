@@ -12,8 +12,8 @@ divergence (`.agents/rules/30-boundaries.md`).
 - `products/workout/` — personal gym-floor training log. Mobile (Uniwind),
   web, admin, api. Offline-first, English/Arabic RTL, light/dark, guest
   path with claim-on-signup.
-- `products/erp/` — ERP, the successor identity of books. Web, admin, api;
-  English/Arabic RTL from the first design step. Auth is built ERP-first
+- `products/erp/` — ERP, the successor identity of books. Web, admin, api and
+  an Expo mobile base host; English/Arabic RTL from the first design step. Auth is built ERP-first
   (plan: `docs/plans/auth-build-plan.md`), then adopted by workout.
 
 Most product surfaces are still scaffold. The ERP api and web are the
