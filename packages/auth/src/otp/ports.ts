@@ -92,7 +92,8 @@ export interface OtpStore {
    * Drizzle: `UPDATE auth_otp_challenges SET consumed_at = $now WHERE
    * id = $id AND verified_at IS NOT NULL AND consumed_at IS NULL AND
    * purpose = $p AND identity_id = $identity AND session_id IS NOT
-   * DISTINCT FROM $session RETURNING id`.
+   * DISTINCT FROM $session AND (purpose <> 'REAUTHENTICATE' OR
+   * session_id IS NOT NULL) RETURNING id`.
    */
   consumeProof(input: {
     id: string;
