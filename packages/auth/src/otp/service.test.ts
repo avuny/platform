@@ -130,29 +130,110 @@ describe("verify (attempt counted before the comparison)", () => {
   });
 });
 
-describe("consumeProof (D-AUTH-07 single use)", () => {
-  it("consumes once, and a second consume of the same challenge fails", async () => {
+describe("consumeProof (D-AUTH-07 single use, #412 identity binding)", () => {
+  it("consumes once for the bound identity, and a replay fails", async () => {
+    const { mem, service } = await setup();
+    const issued = await service.issue({ ...issueInput, identityId: "identity-1" });
+    if (!issued.ok) throw new Error("issue failed");
+    await service.verify({
+      challengeId: issued.data.challengeId, code: issued.data.code, ip: null, userAgent: null,
+    });
+    expect(await service.consumeProof({
+      challengeId: issued.data.challengeId, purpose: "SIGN_UP", identityId: "identity-1",
+    })).toMatchObject({ ok: true });
+    // Replay: the same binding a second time is refused (single-use).
+    expect(await service.consumeProof({
+      challengeId: issued.data.challengeId, purpose: "SIGN_UP", identityId: "identity-1",
+    })).toMatchObject({ ok: false, error: "VERIFICATION_TOKEN_INVALID" });
+    expect(mem.challenges.get(issued.data.challengeId)?.consumedAt).not.toBeNull();
+  });
+
+  it("refuses a cross-identity spend and leaves the challenge spendable", async () => {
+    const { mem, service } = await setup();
+    const issued = await service.issue({ ...issueInput, identityId: "identity-1" });
+    if (!issued.ok) throw new Error("issue failed");
+    await service.verify({
+      challengeId: issued.data.challengeId, code: issued.data.code, ip: null, userAgent: null,
+    });
+    expect(await service.consumeProof({
+      challengeId: issued.data.challengeId, purpose: "SIGN_UP", identityId: "identity-2",
+    })).toMatchObject({ ok: false, error: "VERIFICATION_TOKEN_INVALID" });
+    expect(mem.challenges.get(issued.data.challengeId)?.consumedAt).toBeNull();
+    expect(await service.consumeProof({
+      challengeId: issued.data.challengeId, purpose: "SIGN_UP", identityId: "identity-1",
+    })).toMatchObject({ ok: true });
+  });
+
+  it("refuses a generic spend of an identity-less (sign-up) challenge", async () => {
     const { mem, service } = await setup();
     const issued = await service.issue(issueInput);
     if (!issued.ok) throw new Error("issue failed");
     await service.verify({
       challengeId: issued.data.challengeId, code: issued.data.code, ip: null, userAgent: null,
     });
+    // Presenting any identity cannot spend it: sign-up redeems through
+    // its dedicated purpose-bound flow, never this generic operation.
     expect(await service.consumeProof({
-      challengeId: issued.data.challengeId, purpose: "SIGN_UP",
+      challengeId: issued.data.challengeId, purpose: "SIGN_UP", identityId: "identity-1",
+    })).toMatchObject({ ok: false, error: "VERIFICATION_TOKEN_INVALID" });
+    expect(mem.challenges.get(issued.data.challengeId)?.consumedAt).toBeNull();
+  });
+
+  it("refuses a sessionless re-auth spend, and spends session-bound re-auth once", async () => {
+    const { mem, service } = await setup();
+    // Plan 4.4: re-auth is identity- and session-bound. A
+    // REAUTHENTICATE challenge issued with no session can never be
+    // spent generically - not sessionless (null/null), not by
+    // presenting a session after the fact.
+    const sessionless = await service.issue({
+      ...issueInput, purpose: "REAUTHENTICATE", identityId: "identity-1",
+    });
+    if (!sessionless.ok) throw new Error("issue failed");
+    await service.verify({
+      challengeId: sessionless.data.challengeId, code: sessionless.data.code,
+      ip: null, userAgent: null,
+    });
+    expect(await service.consumeProof({
+      challengeId: sessionless.data.challengeId, purpose: "REAUTHENTICATE",
+      identityId: "identity-1",
+    })).toMatchObject({ ok: false, error: "VERIFICATION_TOKEN_INVALID" });
+    expect(await service.consumeProof({
+      challengeId: sessionless.data.challengeId, purpose: "REAUTHENTICATE",
+      identityId: "identity-1", sessionId: "session-1",
+    })).toMatchObject({ ok: false, error: "VERIFICATION_TOKEN_INVALID" });
+    expect(mem.challenges.get(sessionless.data.challengeId)?.consumedAt).toBeNull();
+
+    // The same purpose bound to a session spends for that session,
+    // exactly once; omitting the session is refused.
+    const bound = await service.issue({
+      ...issueInput, identifier: "bound@example.com", purpose: "REAUTHENTICATE",
+      identityId: "identity-1", sessionId: "session-1",
+    });
+    if (!bound.ok) throw new Error("issue failed");
+    await service.verify({
+      challengeId: bound.data.challengeId, code: bound.data.code,
+      ip: null, userAgent: null,
+    });
+    expect(await service.consumeProof({
+      challengeId: bound.data.challengeId, purpose: "REAUTHENTICATE",
+      identityId: "identity-1",
+    })).toMatchObject({ ok: false, error: "VERIFICATION_TOKEN_INVALID" });
+    expect(await service.consumeProof({
+      challengeId: bound.data.challengeId, purpose: "REAUTHENTICATE",
+      identityId: "identity-1", sessionId: "session-1",
     })).toMatchObject({ ok: true });
     expect(await service.consumeProof({
-      challengeId: issued.data.challengeId, purpose: "SIGN_UP",
+      challengeId: bound.data.challengeId, purpose: "REAUTHENTICATE",
+      identityId: "identity-1", sessionId: "session-1",
     })).toMatchObject({ ok: false, error: "VERIFICATION_TOKEN_INVALID" });
-    expect(mem.challenges.get(issued.data.challengeId)?.consumedAt).not.toBeNull();
   });
 
   it("refuses a challenge that was never verified", async () => {
     const { service } = await setup();
-    const issued = await service.issue(issueInput);
+    const issued = await service.issue({ ...issueInput, identityId: "identity-1" });
     if (!issued.ok) throw new Error("issue failed");
     expect(await service.consumeProof({
-      challengeId: issued.data.challengeId, purpose: "SIGN_UP",
+      challengeId: issued.data.challengeId, purpose: "SIGN_UP", identityId: "identity-1",
     })).toMatchObject({ ok: false, error: "VERIFICATION_TOKEN_INVALID" });
   });
 });
@@ -210,17 +291,24 @@ describe("cures from the first review (B1-B5)", () => {
     await service.verify({
       challengeId: issued.data.challengeId, code: issued.data.code, ip: null, userAgent: null,
     });
-    // Wrong purpose, wrong identity, wrong session: all refused.
+    // Wrong purpose, wrong identity, wrong session, and omitting the
+    // session on a session-bound challenge: all refused (#412).
     expect(await service.consumeProof({
       challengeId: issued.data.challengeId, purpose: "FORGET_PASSWORD",
+      identityId: "identity-1", sessionId: "session-1",
     })).toMatchObject({ ok: false });
     expect(await service.consumeProof({
       challengeId: issued.data.challengeId, purpose: "SIGN_UP", identityId: "identity-2",
+      sessionId: "session-1",
     })).toMatchObject({ ok: false });
     expect(await service.consumeProof({
       challengeId: issued.data.challengeId, purpose: "SIGN_UP",
       identityId: "identity-1", sessionId: "session-2",
     })).toMatchObject({ ok: false });
+    expect(await service.consumeProof({
+      challengeId: issued.data.challengeId, purpose: "SIGN_UP", identityId: "identity-1",
+    })).toMatchObject({ ok: false });
+    expect(mem.challenges.get(issued.data.challengeId)?.consumedAt).toBeNull();
     // The matching binding still spends it, once.
     expect(await service.consumeProof({
       challengeId: issued.data.challengeId, purpose: "SIGN_UP",

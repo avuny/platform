@@ -75,20 +75,29 @@ export interface OtpStore {
   /** Close a challenge: spent, superseded, or killed. */
   consumeChallenge(id: string, now: Date): Promise<void>;
   /**
-   * Conditional single-use consume for a proof (D-AUTH-07): true only
-   * for the call that consumes a verified, unconsumed challenge whose
-   * purpose and identity/session binding match. The binding is part of
-   * the statement, not a check before it, so a proof for one purpose
-   * cannot consume a challenge for another. Drizzle:
-   * `UPDATE otp_challenges SET consumed_at = $now WHERE id = $id AND
-   * verified_at IS NOT NULL AND consumed_at IS NULL AND purpose = $p
-   * AND ($identity IS NULL OR identity_id = $identity) AND ($session IS
-   * NULL OR session_id = $session) RETURNING id`.
+   * Conditional single-use consume for a proof (D-AUTH-07, #412): true
+   * only for the call that consumes a verified, unconsumed challenge
+   * whose purpose, identity and session binding match exactly. The
+   * identity is required - there is no unbound generic spend, and a
+   * challenge with no identity (sign-up) can never match this statement;
+   * sign-up redeems through its dedicated purpose-bound flow instead
+   * (`redeemSignUp`). The session binding is exact too: a session-bound
+   * challenge (re-auth) spends only when that session is presented, and
+   * presenting a session cannot spend a challenge bound to none. A
+   * REAUTHENTICATE challenge bound to no session spends for nobody
+   * (plan 4.4: re-auth is identity- and session-bound); null/null
+   * matching is preserved only for purposes that permit it. The
+   * binding is part of the statement, not a check before it, so a proof
+   * for one purpose or identity cannot consume a challenge for another.
+   * Drizzle: `UPDATE auth_otp_challenges SET consumed_at = $now WHERE
+   * id = $id AND verified_at IS NOT NULL AND consumed_at IS NULL AND
+   * purpose = $p AND identity_id = $identity AND session_id IS NOT
+   * DISTINCT FROM $session RETURNING id`.
    */
   consumeProof(input: {
     id: string;
     purpose: OtpPurpose;
-    identityId: string | null;
+    identityId: string;
     sessionId: string | null;
     now: Date;
   }): Promise<boolean>;

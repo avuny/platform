@@ -111,6 +111,115 @@ withDatabase("drizzle store races against Postgres", () => {
     expect([a, b].filter(Boolean)).toHaveLength(1);
   });
 
+  it("consumeProof requires the bound identity and session, once (#412)", async () => {
+    const otp = createDrizzleOtpStore(db as never);
+    const now = new Date("2026-12-25T00:00:00Z");
+    const owner = await seedIdentity(client);
+    const other = await seedIdentity(client);
+    const sessionId = uuidv7();
+    await client.query(
+      `insert into auth_sessions
+         (id, identity_id, platform, authenticated_at, idle_expires_at, absolute_expires_at)
+       values ($1, $2, 'web', $3, $4, $5)`,
+      [sessionId, owner, now, new Date(now.getTime() + 60_000), new Date(now.getTime() + 120_000)],
+    );
+    const seedVerified = async (input: {
+      identityId: string | null; sessionId: string | null; hmac: string;
+      purpose?: "REAUTHENTICATE" | "FORGET_PASSWORD";
+    }) => {
+      const id = uuidv7();
+      await client.query(
+        `insert into auth_otp_challenges
+           (id, purpose, identifier_hmac, code_hmac, key_version, identity_id, session_id,
+            max_attempts, expires_at, verified_at)
+         values ($1, $5, $2, 'code-hmac', 1, $3, $4, 5,
+                 now() + interval '15 minutes', now())`,
+        [id, input.hmac, input.identityId, input.sessionId,
+         input.purpose ?? "REAUTHENTICATE"],
+      );
+      return id;
+    };
+    const consumedAt = async (id: string) => {
+      const { rows } = await client.query(
+        "select consumed_at from auth_otp_challenges where id = $1", [id],
+      );
+      return rows[0].consumed_at;
+    };
+
+    // Identity+session bound: cross-identity, omitted session, wrong
+    // session and wrong purpose all match no row and spend nothing.
+    const bound = await seedVerified({ identityId: owner, sessionId, hmac: "hmac-412-bound" });
+    expect(await otp.consumeProof({
+      id: bound, purpose: "REAUTHENTICATE", identityId: other, sessionId, now,
+    })).toBe(false);
+    expect(await otp.consumeProof({
+      id: bound, purpose: "REAUTHENTICATE", identityId: owner, sessionId: null, now,
+    })).toBe(false);
+    expect(await otp.consumeProof({
+      id: bound, purpose: "REAUTHENTICATE", identityId: owner, sessionId: uuidv7(), now,
+    })).toBe(false);
+    expect(await otp.consumeProof({
+      id: bound, purpose: "FORGET_PASSWORD", identityId: owner, sessionId, now,
+    })).toBe(false);
+    expect(await consumedAt(bound)).toBeNull();
+    // The exact binding spends it, exactly once: replay is refused.
+    expect(await otp.consumeProof({
+      id: bound, purpose: "REAUTHENTICATE", identityId: owner, sessionId, now,
+    })).toBe(true);
+    expect(await otp.consumeProof({
+      id: bound, purpose: "REAUTHENTICATE", identityId: owner, sessionId, now,
+    })).toBe(false);
+
+    // Re-auth without a stored session fails closed (plan 4.4, gate
+    // F1): presenting a session cannot spend it, and neither can the
+    // sessionless (identity, no session) binding - null/null is not
+    // the session binding re-auth requires. It stays unconsumed.
+    const noSession = await seedVerified({
+      identityId: owner, sessionId: null, hmac: "hmac-412-no-session",
+    });
+    expect(await otp.consumeProof({
+      id: noSession, purpose: "REAUTHENTICATE", identityId: owner, sessionId, now,
+    })).toBe(false);
+    expect(await otp.consumeProof({
+      id: noSession, purpose: "REAUTHENTICATE", identityId: other, sessionId: null, now,
+    })).toBe(false);
+    expect(await otp.consumeProof({
+      id: noSession, purpose: "REAUTHENTICATE", identityId: owner, sessionId: null, now,
+    })).toBe(false);
+    expect(await consumedAt(noSession)).toBeNull();
+
+    // A purpose that permits no session binding keeps null/null: an
+    // identity-bound FORGET_PASSWORD challenge with no session spends
+    // for its identity presenting none, exactly once.
+    const forget = await seedVerified({
+      identityId: owner, sessionId: null, hmac: "hmac-412-forget-no-session",
+      purpose: "FORGET_PASSWORD",
+    });
+    expect(await otp.consumeProof({
+      id: forget, purpose: "FORGET_PASSWORD", identityId: owner, sessionId, now,
+    })).toBe(false);
+    expect(await otp.consumeProof({
+      id: forget, purpose: "FORGET_PASSWORD", identityId: owner, sessionId: null, now,
+    })).toBe(true);
+    expect(await otp.consumeProof({
+      id: forget, purpose: "FORGET_PASSWORD", identityId: owner, sessionId: null, now,
+    })).toBe(false);
+
+    // Identity-less challenge (sign-up shape): no presented identity can
+    // spend it through the generic operation. FORGET_PASSWORD permits no
+    // session binding, so only the identity predicate can refuse this
+    // row - the re-auth session guard cannot mask a missing identity
+    // guard here (gate F3).
+    const unbound = await seedVerified({
+      identityId: null, sessionId: null, hmac: "hmac-412-unbound",
+      purpose: "FORGET_PASSWORD",
+    });
+    expect(await otp.consumeProof({
+      id: unbound, purpose: "FORGET_PASSWORD", identityId: owner, sessionId: null, now,
+    })).toBe(false);
+    expect(await consumedAt(unbound)).toBeNull();
+  });
+
   it("serialises two concurrent sends for one identifier on the cooldown", async () => {
     // The cooldown is atomic (plan 4.4). Two sends that arrive together are
     // serialised on the identifier lock: the winner creates the challenge,

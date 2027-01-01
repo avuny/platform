@@ -789,14 +789,22 @@ export function createDrizzleOtpStore(db: Db): OtpStore {
         where id = ${id} and consumed_at is null`);
     },
 
-    // Binding is part of the statement, not a check before it.
+    // Binding is part of the statement, not a check before it (#412):
+    // identity_id must equal the presented identity, so an unbound or
+    // cross-identity spend matches no row, and session_id must match
+    // exactly (IS NOT DISTINCT FROM), so omitting the session cannot
+    // spend a session-bound challenge. Re-auth fails closed (plan
+    // 4.4): a REAUTHENTICATE row with no stored session matches no
+    // spend, not even a sessionless one - null/null is preserved
+    // only for purposes that permit no session binding.
     async consumeProof({ id, purpose, identityId, sessionId, now }) {
       const { rows } = await db.execute(sql`
         update auth_otp_challenges set consumed_at = ${now.toISOString()}
         where id = ${id} and verified_at is not null and consumed_at is null
           and purpose = ${purpose}
-          and (${identityId}::uuid is null or identity_id = ${identityId}::uuid)
-          and (${sessionId}::uuid is null or session_id = ${sessionId}::uuid)
+          and identity_id = ${identityId}::uuid
+          and session_id is not distinct from ${sessionId}::uuid
+          and (purpose <> 'REAUTHENTICATE' or session_id is not null)
         returning id`);
       return rows.length > 0;
     },
