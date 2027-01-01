@@ -402,6 +402,7 @@ describe("sign-in adapter (generated client behind auth-api.ts)", () => {
     // have replaced the cookie), so compensation runs; the
     // surfaced key is the retryable network copy, not
     // auth.signInFailed.
+    setAccessToken("token-alice");
     const fetchImpl = vi.fn(
       async () => new Response("true", { status: 200 }),
     );
@@ -411,6 +412,9 @@ describe("sign-in adapter (generated client behind auth-api.ts)", () => {
       ok: false,
       code: "auth.networkError",
     });
+    // Compensation actually ran (one verified sign-out) and the
+    // prior session expired rather than surviving the timeout.
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(getAccessToken()).toBeNull();
     vi.unstubAllGlobals();
   });
