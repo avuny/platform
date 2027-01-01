@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  applyResendResult,
   changeSignUpEmail,
   initialSignUpFlowState,
   resendSignUpCode,
@@ -330,5 +331,65 @@ describe("sign-up flow (email -> code -> password)", () => {
     };
     await expect(resendSignUpCode(resending, d)).resolves.toBe(resending);
     expect(d.sendOtpCode).not.toHaveBeenCalled();
+  });
+
+  it("a late resend never overwrites a changed email step (gate R1)", async () => {
+    let resolveResend!: (v: {
+      ok: true;
+      challengeId: string;
+      resendAvailableAt: string;
+    }) => void;
+    const d = deps({
+      sendOtpCode: vi
+        .fn()
+        .mockResolvedValueOnce({
+          ok: true,
+          challengeId: "challenge-1",
+          resendAvailableAt: "",
+        })
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              resolveResend = resolve;
+            }),
+        ),
+    });
+    const startedFrom = await atCodeStep(d);
+    const pending = resendSignUpCode(startedFrom, d);
+    // User changes email while the resend is still in flight.
+    const changed = {
+      ...changeSignUpEmail(startedFrom),
+      email: "other@company.com",
+    };
+    resolveResend({
+      ok: true,
+      challengeId: "challenge-2",
+      resendAvailableAt: "",
+    });
+    const result = await pending;
+    const applied = applyResendResult(changed, startedFrom, result);
+    expect(applied).toBe(changed);
+    expect(applied.step).toBe("email");
+    expect(applied.email).toBe("other@company.com");
+  });
+
+  it("a failed resend keeps a code entered while it was in flight (gate R1)", async () => {
+    const d = deps({
+      sendOtpCode: vi
+        .fn()
+        .mockResolvedValueOnce({
+          ok: true,
+          challengeId: "challenge-1",
+          resendAvailableAt: "",
+        })
+        .mockResolvedValueOnce({ ok: false, code: "auth.otpResendTooSoon" }),
+    });
+    const startedFrom = await atCodeStep(d);
+    const result = await resendSignUpCode(startedFrom, d);
+    const current = { ...startedFrom, code: "654321", isResendPending: true };
+    const applied = applyResendResult(current, startedFrom, result);
+    expect(applied.code).toBe("654321");
+    expect(applied.errorKey).toBe("auth.otpResendTooSoon");
+    expect(applied.challengeId).toBe("challenge-1");
   });
 });

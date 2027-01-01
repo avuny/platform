@@ -98,7 +98,12 @@ export function SignUpBlock({
   noticeMessage,
 }: SignUpBlockProps) {
   const stepCopy = copy[step];
-  const canSubmit = canSubmitSignUp(step, values, codeLength, isPending);
+  const canSubmit = canSubmitSignUp(
+    step,
+    values,
+    codeLength,
+    isPending || isResendPending,
+  );
   return (
     <Card className="w-full max-w-sm">
       <CardHeader>
@@ -142,7 +147,7 @@ export function SignUpBlock({
             value={values.code}
             onChange={onCodeChange}
             length={codeLength}
-            disabled={isPending}
+            disabled={isPending || isResendPending}
             onComplete={onCodeComplete}
           />
         ) : null}
@@ -177,7 +182,10 @@ export function SignUpBlock({
               onPress={onResendCode}>
               <Text className="text-sm">{copy.code.resendLabel}</Text>
             </Button>
-            <Button variant="outline" disabled={isPending} onPress={onChangeEmail}>
+            <Button
+              variant="outline"
+              disabled={isPending || isResendPending}
+              onPress={onChangeEmail}>
               <Text className="text-sm">{copy.code.changeEmailLabel}</Text>
             </Button>
           </View>

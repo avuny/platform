@@ -102,7 +102,7 @@ export const submitSignUpStep = async (
 ): Promise<{ state: SignUpFlowState; signedUp: boolean }> => {
   // Double-submit guard: the block disables submit while pending,
   // and auto-submit on code completion can race a manual tap.
-  if (state.isPending) return { state, signedUp: false };
+  if (state.isPending || state.isResendPending) return { state, signedUp: false };
 
   if (state.step === "email") {
     const parsed = signUpEmailSchema.safeParse({ email: state.email });
@@ -245,4 +245,29 @@ export const resendSignUpCode = async (
     noticeKey: "auth.codeResent",
     isResendPending: false,
   };
+};
+
+/**
+ * Apply a settled resend to the *current* screen state (gate R1,
+ * PR #440): a resend that resolves after the user changed email /
+ * step / challenge must not restore the captured snapshot over the
+ * new state. A failed resend keeps a code typed while it was in
+ * flight; a successful one clears it (new challenge, old code dead).
+ */
+export const applyResendResult = (
+  current: SignUpFlowState,
+  startedFrom: SignUpFlowState,
+  result: SignUpFlowState,
+): SignUpFlowState => {
+  if (
+    current.step !== startedFrom.step ||
+    current.email !== startedFrom.email ||
+    current.challengeId !== startedFrom.challengeId
+  ) {
+    return current;
+  }
+  if (result.errorKey && current.code !== startedFrom.code) {
+    return { ...result, code: current.code };
+  }
+  return result;
 };

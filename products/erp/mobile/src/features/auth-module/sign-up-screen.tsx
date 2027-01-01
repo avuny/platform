@@ -9,6 +9,7 @@ import { nextThemeMode } from "../../lib/theme";
 import { sendOtpCode, signUpWithOtp, verifyOtpCode } from "./auth-api";
 import { errorMessageValues } from "./sign-in-schema";
 import {
+  applyResendResult,
   changeSignUpEmail,
   initialSignUpFlowState,
   resendSignUpCode,
@@ -66,9 +67,13 @@ export const SignUpScreen = ({
   const resend = async () => {
     if (inFlight.current) return;
     inFlight.current = true;
+    const startedFrom = state;
     setState({ ...state, isResendPending: true });
     try {
-      setState(await resendSignUpCode(state, deps));
+      const result = await resendSignUpCode(startedFrom, deps);
+      // Generation guard (gate R1): never let a late resend restore
+      // its captured snapshot over a changed email/step.
+      setState((current) => applyResendResult(current, startedFrom, result));
     } finally {
       inFlight.current = false;
     }
@@ -146,11 +151,15 @@ export const SignUpScreen = ({
         }}
         codeLength={otpCodeLength}
         onEmailChange={(email) => setState({ ...state, email })}
-        onCodeChange={(code) => setState({ ...state, code })}
+        onCodeChange={(code) => {
+          if (!state.isResendPending) setState({ ...state, code });
+        }}
         onPasswordChange={(password) => setState({ ...state, password })}
         onSubmit={() => void submit(state)}
         onResendCode={() => void resend()}
-        onChangeEmail={() => setState(changeSignUpEmail(state))}
+        onChangeEmail={() => {
+          if (!state.isResendPending) setState(changeSignUpEmail(state));
+        }}
         onCodeComplete={(code) => void submit({ ...state, code })}
         isPending={state.isPending}
         isResendPending={state.isResendPending}
