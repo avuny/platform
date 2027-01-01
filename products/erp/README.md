@@ -261,7 +261,7 @@ curl http://localhost:8787/health
 ```
 
 **Verified at this commit: the Worker starts.** Run in a clean checkout at
-`1088af50b20eacc05921b55b0c32ecd6e5715d86`: `pnpm install --frozen-lockfile`, then
+`a2e0796617aec5cdc89abb6954e6f8ce36c05ef5`: `pnpm install --frozen-lockfile`, then
 `pnpm --filter "@avuny/erp-api..." build`, a `.dev.vars` with the values in
 step 4, then `npx wrangler dev --port 8787` on Wrangler 4.177.0. The first
 request answered:
@@ -274,13 +274,23 @@ Content-Type: application/json
 {"ok":true}
 ```
 
+Both commits named on this page are PR branch commits, not `dev` commits. PR
+#390 was squash-merged, so the runbook and the entry it proves reached `dev`
+as `a906c6c6360246a23760d35f81a10344647961dd`. Neither branch commit is an
+ancestor of `dev` and `git merge-base --is-ancestor` will say so, which is
+expected provenance and not a failed proof. To read the proven tree on `dev`,
+start at `a906c6c6`.
+
 Earlier commits failed here. Until the entry was fixed,
 `products/erp/api/src/index.ts` re-exported values that are not handlers and
 the Workers runtime rejected the first of them (`Incorrect type for map
 entry 'DISPATCHER_CRON'`), so `/health` never answered. The entry now
 exports `createErpApiApp`, `createErpDispatcher`, `parseEnv` and their
 types, plus `export default`; `DISPATCHER_INVOKE_PATH` is imported rather
-than re-exported.
+than re-exported. Since #391 the entry also exports the Worker composition
+itself: `createTrackedExecutionContext`, `createWorkerApp`,
+`createWorkerComposition` and the `WorkerComposition` type, so a caller can
+build the app, dispatcher and logger on one pool and close that pool.
 
 **What that proof does not cover, and where this page stops.** `/health`
 touches no database, so a 200 says the Worker is serving and `parseEnv`
@@ -343,10 +353,17 @@ State these plainly rather than discovering them:
 - **The dashboard is a shell.** Authentication is real — OTP, sign-up,
   session and `/auth/me` are implemented and tested — but the ERP domain
   screens are not built.
-- **Not built yet:** ERP domain screens, the organisation shell, the books
-  web port, native mobile, a Docker Compose file, and a seed command.
+- **The authenticated shell exists and is thin.** `_authenticated` renders
+  `AuthenticatedLayout` (#324): theme and language providers, a selected-org
+  context that holds an id, and the org sidebar block, with `/dashboard` as
+  the only authenticated route. There is no org switcher until membership
+  data exists, and no admin area.
+- **Not built yet:** ERP domain screens, org membership and the org
+  switcher, the books web port, native mobile, a Docker Compose file, and a
+  seed command.
 - **The API runs locally but is not a deployed service.** It starts under
-  `wrangler dev` and answers `/health` (verified at `1088af50b20eacc05921b55b0c32ecd6e5715d86`, step 6);
+  `wrangler dev` and answers `/health` (verified at `a2e07966`, step 6; that
+  commit is a PR head, not a `dev` commit, see step 6 on squash provenance);
   deployment, Hyperdrive/Neon client decisions and the jobs dispatcher's
   production prerequisites are separate work again.
 - **Proof status.** Nothing here claims that issue #83 is complete or that
