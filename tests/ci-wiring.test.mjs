@@ -108,14 +108,248 @@ const normalizeKeys = (text) =>
 const UNPROVEN_KEY_CONSTRUCT =
   /^\s*(?:-\s+)?(?:<<\s*:|["']|\?(?:\s|$)|:(?:\s|$)|[&*!]\S)/
 
+
+// Scalar and flow content is data, not workflow structure (gate
+// 8291148915 F1): a top-level `env:` literal/folded block scalar
+// containing YAML-looking text impersonated `jobs.verify` for the
+// old substring search while the real job carried `if: false`.
+// Blank every line that is block-scalar content, multiline quoted
+// scalar continuation, or flow-collection continuation before any
+// structural check, so only mapping/sequence structure remains.
+// Header lines stay: they carry the key. A quote or flow that
+// never closes blanks to end of file, which fails closed as a
+// missing verify job. No YAML dependency is declared at the root,
+// so this scanner is the structural proof, exactly as the key
+// decoder above is.
+const scanQuoted = (text, quote) => {
+  for (let i = 0; i < text.length; i += 1) {
+    if (quote === '"') {
+      if (text[i] === "\\") i += 1
+      else if (text[i] === '"') return i + 1
+    } else if (text[i] === "'") {
+      if (text[i + 1] === "'") i += 1
+      else return i + 1
+    }
+  }
+  return -1
+}
+
+const scanFlow = (text, depth, quote) => {
+  let i = 0
+  while (i < text.length) {
+    const ch = text[i]
+    if (quote) {
+      const end = scanQuoted(text.slice(i), quote)
+      if (end === -1) return { depth, quote }
+      i += end
+      quote = null
+      continue
+    }
+    // A quote opens a scalar only at a node start; an apostrophe
+    // inside a plain scalar (`don't`) is data.
+    if ((ch === '"' || ch === "'") &&
+        (i === 0 || /[\s[{,:]/.test(text[i - 1]))) {
+      quote = ch
+      i += 1
+      continue
+    }
+    if (ch === "#" && (i === 0 || /\s/.test(text[i - 1]))) break
+    if (ch === "{" || ch === "[") depth += 1
+    if (ch === "}" || ch === "]") depth -= 1
+    i += 1
+  }
+  return { depth, quote }
+}
+
+// The scalar/flow node a line opens, if any: a mapping value
+// (`key: |`, `- key: "`, `: {`), a sequence item node (`- |`),
+// or a standalone node line (value on its own line under a key).
+// Anchors/tags before the node are skipped. `nodeIndent` is the
+// indent block-scalar content must exceed: the key column for a
+// mapping value, the dash indent for a sequence item.
+const scalarHeader = (line) => {
+  const indent = line.match(/^ */)[0].length
+  const dash = line.match(/^(\s*)-\s+/)
+  const rest = dash ? line.slice(dash[0].length) : line.slice(indent)
+  const keyColumn = line.length - rest.length
+  let value = null
+  let nodeIndent = dash ? dash[1].length : indent
+  const quotedKey = rest.match(
+    /^("(?:\\.|[^"\\])*"|'(?:[^']|'')*')\s*:(?:\s+(.*))?$/,
+  )
+  const explicitValue = rest.match(/^:(?:\s+(.*))?$/)
+  const plainKey = rest.match(/^[^:#\s][^:]*?:(?:\s+(.*))?$/)
+  if (/^["']/.test(rest) && scanQuoted(rest.slice(1), rest[0]) === -1) {
+    value = rest
+  } else if (quotedKey) {
+    value = quotedKey[2] ?? null
+    nodeIndent = keyColumn
+  } else if (explicitValue) {
+    value = explicitValue[1] ?? null
+    nodeIndent = indent
+  } else if (plainKey) {
+    value = plainKey[1] ?? null
+    nodeIndent = keyColumn
+  } else {
+    value = rest
+    if (!dash) nodeIndent = indent - 1
+  }
+  if (value === null) return null
+  let node = value.trim()
+  while (/^(?:&\S+|!\S+)\s+/.test(node)) {
+    node = node.replace(/^(?:&\S+|!\S+)\s+/, "")
+  }
+  const block = node.match(/^[|>](?:([+-])?(\d)?|(\d)([+-])?)?\s*(?:#.*)?$/)
+  if (block) {
+    const digit = block[2] ?? block[3]
+    return {
+      kind: "block",
+      minContentIndent: nodeIndent + 1,
+      contentIndent: digit ? nodeIndent + Number(digit) : null,
+    }
+  }
+  if (/^["']/.test(node)) {
+    return scanQuoted(node.slice(1), node[0]) === -1
+      ? { kind: "quote", quote: node[0] }
+      : null
+  }
+  if (node.startsWith("{") || node.startsWith("[")) {
+    return { kind: "flow", value: node }
+  }
+  return null
+}
+
+const blankScalarContent = (text) => {
+  const out = []
+  let block = null
+  let quote = null
+  let flow = null
+  for (const line of text.split("\n")) {
+    if (block) {
+      const indent = line.match(/^ */)[0].length
+      if (!line.trim()) { out.push(""); continue }
+      if (block.contentIndent === null &&
+          indent >= block.minContentIndent) {
+        block.contentIndent = indent
+      }
+      if (block.contentIndent !== null &&
+          indent >= block.contentIndent) {
+        out.push("")
+        continue
+      }
+      block = null
+    }
+    if (quote) {
+      out.push("")
+      if (scanQuoted(line, quote) !== -1) quote = null
+      continue
+    }
+    if (flow) {
+      out.push("")
+      flow = scanFlow(line, flow.depth, flow.quote)
+      if (flow.depth <= 0 && !flow.quote) flow = null
+      continue
+    }
+    out.push(line)
+    if (!line.trim() || line.trimStart().startsWith("#")) continue
+    const header = scalarHeader(line)
+    if (!header) continue
+    if (header.kind === "block") block = header
+    else if (header.kind === "quote") quote = header.quote
+    else {
+      const scanned = scanFlow(header.value, 0, null)
+      if (scanned.depth > 0 || scanned.quote) flow = scanned
+    }
+  }
+  return out.join("\n")
+}
+
+// The verify job, located structurally: the single direct
+// `verify` child of the single top-level `jobs:` mapping, sliced
+// to the next job or top-level key. Substring search is gone
+// (gate 8291148915 F1): scalar content is blanked first, quoted
+// and explicit keys are normalised, and every shape this proof
+// cannot establish — flow/anchored `jobs:` or `verify:`, a merge
+// key at top or jobs level importing the job from an anchor,
+// duplicate `jobs:`/`verify:` keys (parsers resolve duplicates
+// last-wins, so the first match proves nothing), a second
+// document — fails closed instead of reading as wired.
 const verifyJob = (text = workflow) => {
-  text = normalizeKeys(text)
-  const start = text.indexOf("  verify:")
-  assert.ok(start !== -1, "the workflow has no verify job")
-  // Postgres is its own workflow file in this repo, so the slice usually runs
-  // to the end of ci.yml; if a postgres job is ever added here, stop there.
-  const next = text.indexOf("  postgres")
-  return text.slice(start, next > start ? next : undefined)
+  const lines = normalizeKeys(blankScalarContent(text)).split("\n")
+  const structural = (line) =>
+    line.trim() !== "" && !line.trimStart().startsWith("#")
+  const indentOf = (line) => line.match(/^ */)[0].length
+  const topLevel = lines
+    .map((line, index) => ({ line, index }))
+    .filter(({ line }) => structural(line) && indentOf(line) === 0)
+  const markers = topLevel.filter(({ line }) =>
+    /^(?:---|\.\.\.)(?:\s|$)/.test(line))
+  assert.ok(
+    markers.length === 0 ||
+      (markers.length === 1 && markers[0].index === topLevel[0].index &&
+        markers[0].line.startsWith("---")),
+    "the workflow must be a single YAML document",
+  )
+  for (const { line } of topLevel) {
+    assert.ok(
+      !UNPROVEN_KEY_CONSTRUCT.test(line),
+      `unproven top-level key construct: ${line}`,
+    )
+  }
+  const jobs = topLevel.filter(({ line }) => /^jobs\s*:/.test(line))
+  assert.ok(jobs.length === 1, "the workflow must have exactly one jobs mapping")
+  assert.ok(
+    /^jobs:\s*(?:#.*)?$/.test(jobs[0].line),
+    "jobs must be a plain block mapping this proof can read",
+  )
+  const jobsAt = jobs[0].index
+  const jobsEnd = topLevel.find(({ index }) => index > jobsAt)?.index ??
+    lines.length
+  const firstChild = lines.findIndex(
+    (line, index) => index > jobsAt && index < jobsEnd && structural(line),
+  )
+  assert.ok(firstChild !== -1, "the jobs mapping is empty")
+  const childIndent = indentOf(lines[firstChild])
+  assert.ok(childIndent > 0, "jobs children must be indented under jobs:")
+  const children = lines
+    .map((line, index) => ({ line, index }))
+    .filter(({ line, index }) =>
+      index > jobsAt && index < jobsEnd && structural(line) &&
+      indentOf(line) === childIndent)
+  for (const { line } of children) {
+    assert.ok(
+      !UNPROVEN_KEY_CONSTRUCT.test(line),
+      `unproven jobs-level key construct: ${line}`,
+    )
+  }
+  const verify = children.filter(({ line }) =>
+    new RegExp(`^ {${childIndent}}verify\\s*:`).test(line))
+  assert.ok(
+    verify.length === 1,
+    "the workflow must have exactly one verify job",
+  )
+  const verifyAt = verify[0].index
+  let end = jobsEnd
+  for (let i = verifyAt + 1; i < jobsEnd; i += 1) {
+    if (structural(lines[i]) && indentOf(lines[i]) <= childIndent) {
+      end = i
+      break
+    }
+  }
+  return lines.slice(verifyAt, end).join("\n")
+}
+
+// Direct property indent of the verify job: the shallowest
+// structural indent below the `verify:` line. Nested mappings
+// (env, with) and step items sit deeper, so only lines at this
+// indent are job properties — including the one `steps:` key.
+const jobPropertyIndent = (lines) => {
+  const verifyIndent = lines[0].match(/^ */)[0].length
+  const indents = lines.slice(1)
+    .filter((line) => line.trim() && !line.trimStart().startsWith("#"))
+    .map((line) => line.match(/^ */)[0].length)
+    .filter((indent) => indent > verifyIndent)
+  return indents.length ? Math.min(...indents) : null
 }
 
 // Direct properties of each item in the verify job's `steps:`
@@ -134,8 +368,19 @@ const verifyJob = (text = workflow) => {
 // establish, so they fail closed as not wired.
 const stepItems = (text = workflow) => {
   const lines = verifyJob(text).split("\n")
-  const stepsAt = lines.findIndex((line) => /^\s+steps:\s*(?:#.*)?$/.test(line))
-  if (stepsAt === -1) return []
+  // Only the direct job-level `steps:` key counts: a nested
+  // `env.steps` mapping before it is data, and duplicate direct
+  // `steps:` keys resolve last-wins in YAML parsers, so either
+  // shape fails closed as not wired (gate 8291148915 F1 sweep).
+  const propertyIndent = jobPropertyIndent(lines)
+  const stepsLines = lines
+    .map((line, index) => ({ line, index }))
+    .filter(({ line }) =>
+      propertyIndent !== null &&
+      line.match(/^ */)[0].length === propertyIndent &&
+      /^\s+steps:\s*(?:#.*)?$/.test(line))
+  if (stepsLines.length !== 1) return []
+  const stepsAt = stepsLines[0].index
   const stepsIndent = lines[stepsAt].match(/^\s*/)[0].length
   const items = []
   let itemIndent = null
@@ -241,9 +486,7 @@ const stepFailsSoftly = (runCommand, text = workflow) =>
 // before this runs and anything still unproven fails closed.
 const jobPropertyLines = (text = workflow) => {
   const lines = verifyJob(text).split("\n")
-  const first = lines.slice(1).find((line) => /^\s+\S/.test(line) &&
-    !line.trimStart().startsWith("#"))
-  const indent = first?.match(/^\s*/)[0].length ?? 4
+  const indent = jobPropertyIndent(lines) ?? 4
   return lines.filter(
     (line) =>
       new RegExp(`^ {${indent}}\\S`).test(line) &&
@@ -636,6 +879,167 @@ describe("the placeholder guard is wired into CI", () => {
       '  verify:\n    ? "if"\n    : true\n',
     )
     assert.ok(!jobDisabled(provenExplicit))
+  })
+
+  // Gate 8291148915 F1: scalar content is data, not structure. A
+  // top-level `env:` block scalar containing a fake `jobs.verify`
+  // impersonated the real job for the old substring search while
+  // the real job was disabled / the guard step missing. Literal
+  // and folded scalars, multiline quoted scalars, and a scalar
+  // nested inside the verify job itself must all read as the
+  // real job's state, never the fake one's.
+  it("a scalar cannot impersonate the verify job", () => {
+    const fakeJob = (header) => [
+      "env:",
+      `  CI_WIRING_FIXTURE: ${header}`,
+      "    jobs:",
+      "      verify:",
+      "        runs-on: ubuntu-latest",
+      "        steps:",
+      "          - run: pnpm check-placeholders",
+      "          - run: pnpm check-route-conventions",
+      "          - run: node --test tests/ci-wiring.test.mjs",
+    ].join("\n")
+    const guardRemoved = workflow.replace(
+      "run: pnpm check-placeholders",
+      "run: echo skipped",
+    )
+    assert.notEqual(guardRemoved, workflow)
+    for (const header of ["|", ">", "|-", ">+", "|2"]) {
+      const variant = `${fakeJob(header)}\n${guardRemoved}`
+      assert.ok(
+        !activeRuns(variant).includes("pnpm check-placeholders"),
+        `block scalar ${header} must not impersonate the verify job`,
+      )
+    }
+    // The gate's exact scenario: fake job in a literal scalar,
+    // real verify job disabled.
+    const disabled = `${fakeJob("|")}\n${workflow.replace(
+      "  verify:\n",
+      "  verify:\n    if: false\n",
+    )}`
+    assert.ok(jobDisabled(disabled), "real job-level if: false must be seen")
+    // Multiline quoted scalars carrying the same fake job.
+    for (const quote of ['"', "'"]) {
+      const variant = [
+        "env:",
+        `  CI_WIRING_FIXTURE: ${quote}jobs:`,
+        "      verify:",
+        "        steps:",
+        `          - run: pnpm check-placeholders${quote}`,
+        guardRemoved,
+      ].join("\n")
+      assert.ok(
+        !activeRuns(variant).includes("pnpm check-placeholders"),
+        `multiline ${quote}-quoted scalar must not impersonate the verify job`,
+      )
+    }
+    // A scalar nested inside the real job, before its steps.
+    const nested = guardRemoved.replace(
+      "  verify:\n",
+      "  verify:\n    env:\n      FAKE: |\n        steps:\n" +
+        "          - run: pnpm check-placeholders\n",
+    )
+    assert.notEqual(nested, guardRemoved)
+    assert.ok(!activeRuns(nested).includes("pnpm check-placeholders"))
+    // A block-scalar step script containing a fake step item.
+    const scriptStep = workflow.replace(
+      "      - name: Placeholder-script guard (#160)\n" +
+        "        run: pnpm check-placeholders",
+      "      - name: Placeholder-script guard (#160)\n" +
+        "        run: |\n          echo not the guard\n" +
+        "          - run: pnpm check-placeholders",
+    )
+    assert.notEqual(scriptStep, workflow)
+    assert.ok(!activeRuns(scriptStep).includes("pnpm check-placeholders"))
+  })
+
+  // Sibling structural shapes swept with gate 8291148915 F1: the
+  // job is located as the single direct `verify` child of the
+  // single top-level `jobs:` mapping, so other jobs, duplicate
+  // keys, merge keys, flow mappings and a nested `env.steps`
+  // cannot stand in for it, while quoted and explicit
+  // `jobs:`/`verify:` keys still read as wired.
+  it("only the direct jobs.verify child counts as the verify job", () => {
+    const guardRemoved = workflow.replace(
+      "run: pnpm check-placeholders",
+      "run: echo skipped",
+    )
+    // Another job before verify carrying the guard step.
+    const otherFirst = guardRemoved.replace(
+      "jobs:\n  verify:\n",
+      "jobs:\n  other:\n    runs-on: ubuntu-latest\n    steps:\n" +
+        "      - run: pnpm check-placeholders\n  verify:\n",
+    )
+    assert.notEqual(otherFirst, guardRemoved)
+    assert.ok(!activeRuns(otherFirst).includes("pnpm check-placeholders"))
+    // A job after verify carrying if: false does not disable verify.
+    const otherAfter = `${workflow}\n  postgres:\n    if: false\n` +
+      "    runs-on: ubuntu-latest\n    steps:\n      - run: echo hi\n"
+    assert.ok(!jobDisabled(otherAfter))
+    assert.ok(activeRuns(otherAfter).includes("pnpm check-placeholders"))
+    // Duplicate keys resolve last-wins in YAML parsers: fail closed.
+    assert.throws(
+      () => activeRuns(`${workflow}\n  verify:\n    steps:\n` +
+        "      - run: echo duplicate\n"),
+      /exactly one verify job/,
+    )
+    assert.throws(
+      () => activeRuns(`${workflow}\njobs:\n  verify:\n    steps:\n` +
+        "      - run: echo duplicate\n"),
+      /exactly one jobs mapping/,
+    )
+    // A merge key importing jobs/verify from an anchor: unproven.
+    assert.throws(
+      () => activeRuns(workflow.replace("jobs:\n", "jobs:\n  <<: *shared\n")),
+      /unproven jobs-level key construct/,
+    )
+    assert.throws(
+      () => activeRuns(`<<: *shared\n${workflow}`),
+      /unproven top-level key construct/,
+    )
+    // Flow-style jobs mapping: unproven, never wired.
+    assert.throws(
+      () => activeRuns(workflow.replace(
+        "jobs:\n",
+        "jobs: {verify: {steps: [{run: pnpm check-placeholders}]}}\n",
+      )),
+      /plain block mapping/,
+    )
+    // A nested env.steps mapping before the real steps key is
+    // data; duplicate direct steps keys fail closed.
+    const nestedSteps = guardRemoved.replace(
+      "  verify:\n",
+      "  verify:\n    env:\n      steps:\n" +
+        "        - run: pnpm check-placeholders\n",
+    )
+    assert.notEqual(nestedSteps, guardRemoved)
+    assert.ok(!activeRuns(nestedSteps).includes("pnpm check-placeholders"))
+    const duplicateSteps = workflow.replace(
+      "    steps:\n",
+      "    steps:\n      - run: echo first\n    steps:\n",
+    )
+    assert.notEqual(duplicateSteps, workflow)
+    assert.ok(!activeRuns(duplicateSteps).includes("pnpm check-placeholders"))
+    // A multiline flow step: the run continuation is flow data,
+    // and its if: false cannot hide behind the flow shape.
+    const flowStep = workflow.replace(
+      "      - name: Placeholder-script guard (#160)\n" +
+        "        run: pnpm check-placeholders",
+      "      - {if: false,\n        run: pnpm check-placeholders}",
+    )
+    assert.notEqual(flowStep, workflow)
+    assert.ok(!activeRuns(flowStep).includes("pnpm check-placeholders"))
+    // Quoted and explicit jobs/verify keys are the same mapping.
+    for (const header of [
+      '"jobs":\n  "verify":\n',
+      "? jobs\n:\n  ? verify\n  :\n",
+    ]) {
+      const variant = workflow.replace("jobs:\n  verify:\n", header)
+      assert.notEqual(variant, workflow)
+      assert.ok(activeRuns(variant).includes("pnpm check-placeholders"))
+      assert.ok(!jobDisabled(variant))
+    }
   })
 })
 
