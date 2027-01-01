@@ -42,6 +42,11 @@ const hostKeyByServerCode: Record<string, string> = {
   ACCOUNT_SUSPENDED: "auth.accountSuspended",
   TOO_MANY_ATTEMPTS: "auth.tooManyAttempts",
   NETWORK_ERROR: "auth.networkError",
+  // Mutator deadline expiry (gate F1 on PR #355): retryable,
+  // same host copy as a transport failure, on every surface
+  // that maps through this table (sign-in, sign-up/OTP,
+  // current identity) instead of each surface fallback.
+  REQUEST_TIMEOUT: "auth.networkError",
   OTP_INVALID: "auth.otpInvalid",
   OTP_EXPIRED: "auth.otpExpired",
   OTP_ATTEMPTS_EXCEEDED: "auth.otpAttemptsExceeded",

@@ -75,6 +75,7 @@ describe("server code -> host i18n key mapping", () => {
       ["WEAK_PASSWORD", "auth.passwordTooShort"],
       ["INVALID_CREDENTIALS", "auth.invalidCredentials"],
       ["NETWORK_ERROR", "auth.networkError"],
+      ["REQUEST_TIMEOUT", "auth.networkError"],
     ];
     for (const [code, key] of cases) {
       expect(
@@ -83,6 +84,22 @@ describe("server code -> host i18n key mapping", () => {
           "auth.signUpFailed",
         ),
       ).toBe(key);
+    }
+  });
+
+  it("maps REQUEST_TIMEOUT to retryable networkError on every surface", () => {
+    // Gate F1 on PR #355: the mutator deadline code must not
+    // fall through to a surface fallback (sign-in failed /
+    // sign-up failed / session expired) — a timeout is
+    // retryable transport failure copy everywhere.
+    for (const fallback of [
+      "auth.signInFailed",
+      "auth.signUpFailed",
+      "auth.sessionExpired",
+    ]) {
+      expect(hostAuthErrorKey({ code: "REQUEST_TIMEOUT" }, fallback)).toBe(
+        "auth.networkError",
+      );
     }
   });
 

@@ -29,7 +29,9 @@ in-memory labelled, no persisted-OTP or session claim. First run needs
 Authentication is **not** a stub: the sign-in and sign-up flows call the
 real API through the Vite `/api` proxy, and the dashboard reads the live
 identity from `GET /auth/me`. What is still a shell is the dashboard's
-content, not its auth. ## Browser requirements
+content, not its auth.
+
+## Browser requirements
 
 Cookie-writing auth operations (sign-in, sign-up, session
 refresh) require the Web Locks API (`navigator.locks`) in a
