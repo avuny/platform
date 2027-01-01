@@ -47,15 +47,66 @@ const decodeYamlKey = (quoted) => {
   }
   return out
 }
+// Explicit mapping keys put the key and its value indicator on
+// separate lines (gate 8288088734 F1):
+//     ? "if"
+//     : false
+// A line-oriented check reads neither line as an `if:` property, so
+// the job/step is disabled while the wiring test stays green. Join
+// every explicit key with its `:` line (blank/comment lines may sit
+// between them) into the plain `key: value` form before any check,
+// at job, step and `run:` level alike. An explicit key whose value
+// indicator never arrives, or whose key is a block scalar / flow
+// node this join cannot prove, is left in place and fails closed
+// as an unproven key construct below.
+const joinExplicitKeys = (text) => {
+  const lines = text.split("\n")
+  const out = []
+  for (let i = 0; i < lines.length; i += 1) {
+    const m = lines[i].match(
+      /^(\s*(?:-\s+)?)\?\s+("(?:\\.|[^"\\])*"|'(?:[^']|'')*'|[^\s:#][^:#]*?)\s*(?:#.*)?$/,
+    )
+    if (!m) { out.push(lines[i]); continue }
+    let j = i + 1
+    while (j < lines.length && /^\s*(?:#.*)?$/.test(lines[j])) j += 1
+    const value = lines[j]?.match(/^\s*:(?:\s+(.*\S))?\s*(?:#.*)?$/)
+    if (!value) { out.push(lines[i]); continue }
+    const key = /^["']/.test(m[2])
+      ? decodeYamlKey(m[2]) ?? "__undecodable_key__"
+      : m[2].trim()
+    out.push(`${m[1]}${key}:${value[1] ? ` ${value[1]}` : ""}`)
+    i = j
+  }
+  return out.join("\n")
+}
+
 const normalizeKeys = (text) =>
-  text.split("\n").map((line) => {
+  joinExplicitKeys(text).split("\n").map((line) => {
     const m = line.match(
       /^(\s*(?:-\s+)?)(?:\?\s+)?("(?:\\.|[^"\\])*"|'(?:[^']|'')*')(\s*:.*)$/,
     )
-    if (!m) return line
-    const decoded = decodeYamlKey(m[2])
-    return `${m[1]}${decoded ?? "__undecodable_key__"}${m[3]}`
+    if (m) {
+      const decoded = decodeYamlKey(m[2])
+      return `${m[1]}${decoded ?? "__undecodable_key__"}${m[3]}`
+    }
+    // Plain explicit key on one line (`? if: false`): strip the
+    // indicator so the property reads in its plain form.
+    const plain = line.match(/^(\s*(?:-\s+)?)\?\s+([^\s:#][^:#]*?\s*:.*)$/)
+    return plain ? `${plain[1]}${plain[2]}` : line
   }).join("\n")
+
+// Key constructs the line checks cannot prove, in a scope where a
+// key can disable or soften the guard: a merge key (`<<:`, quoted
+// form already normalised) importing `if:`/`continue-on-error:`
+// from an anchor defined anywhere in the file, an anchored or
+// tagged key, an alias standing in for the whole mapping, a
+// leftover explicit key/value indicator the join could not prove
+// (block-scalar or flow key), or a quoted key the normaliser did
+// not canonicalise (multiline quoted key). Any of these in the
+// guard step or the job properties reads as unproven and fails
+// closed, exactly as an unproven `if:` condition does.
+const UNPROVEN_KEY_CONSTRUCT =
+  /^\s*(?:-\s+)?(?:<<\s*:|["']|\?(?:\s|$)|:(?:\s|$)|[&*!]\S)/
 
 const verifyJob = (text = workflow) => {
   text = normalizeKeys(text)
@@ -107,13 +158,17 @@ const stepBlock = (runCommand, text = workflow) => {
 // (gate 8272373043 finding 4). A step that legitimately gains a
 // condition must update this proof in the same change.
 const PROVEN_TRUE_IF =
-  /^\s*if:\s*(?:true|'true'|"true"|\$\{\{\s*(?:true|!\s*false|!!\s*true)\s*\}\})\s*(?:#.*)?$/
+  /^\s*(?:-\s+)?if\s*:\s*(?:true|'true'|"true"|\$\{\{\s*(?:true|!\s*false|!!\s*true)\s*\}\})\s*(?:#.*)?$/
 
 const stepDisabled = (runCommand, text = workflow) =>
   stepBlock(runCommand, text)
     .split("\n")
     .filter((line) => !line.trimStart().startsWith("#"))
-    .some((line) => /^\s*if:/.test(line) && !PROVEN_TRUE_IF.test(line))
+    .some(
+      (line) =>
+        UNPROVEN_KEY_CONSTRUCT.test(line) ||
+        (/^\s*(?:-\s+)?if\s*:/.test(line) && !PROVEN_TRUE_IF.test(line)),
+    )
 
 // A guard step carrying any `continue-on-error:` that is not proven
 // constantly false fails softly: the literal-`true` regex this
@@ -122,7 +177,7 @@ const stepDisabled = (runCommand, text = workflow) =>
 // (gate 8283591890 F2). Fail closed on every other spelling,
 // exactly as stepDisabled does for `if:`.
 const PROVEN_FALSE_CONTINUE_ON_ERROR =
-  /^\s*continue-on-error:\s*(?:false|'false'|"false"|\$\{\{\s*(?:false|!\s*true|!!\s*false)\s*\}\})\s*(?:#.*)?$/
+  /^\s*(?:-\s+)?continue-on-error\s*:\s*(?:false|'false'|"false"|\$\{\{\s*(?:false|!\s*true|!!\s*false)\s*\}\})\s*(?:#.*)?$/
 
 const stepFailsSoftly = (runCommand, text = workflow) =>
   stepBlock(runCommand, text)
@@ -130,8 +185,9 @@ const stepFailsSoftly = (runCommand, text = workflow) =>
     .filter((line) => !line.trimStart().startsWith("#"))
     .some(
       (line) =>
-        /^\s*continue-on-error:/.test(line) &&
-        !PROVEN_FALSE_CONTINUE_ON_ERROR.test(line),
+        UNPROVEN_KEY_CONSTRUCT.test(line) ||
+        (/^\s*(?:-\s+)?continue-on-error\s*:/.test(line) &&
+          !PROVEN_FALSE_CONTINUE_ON_ERROR.test(line)),
     )
 
 // The enclosing job can disable every step at once: a job-level
@@ -139,24 +195,45 @@ const stepFailsSoftly = (runCommand, text = workflow) =>
 // skipped required job reports success), and a job-level
 // `continue-on-error:` not proven constantly false fails it soft.
 // Step-level checks cannot see either (gate 8284127546 F2). Job
-// properties sit at four-space indent in this workflow's proven
-// shape (verifyJob anchors on `  verify:`); quoted keys fail closed
-// because the proven-spelling patterns do not match them.
-const jobPropertyLines = (text = workflow) =>
-  verifyJob(text)
-    .split("\n")
-    .filter((line) => /^ {4}\S/.test(line) && !line.trimStart().startsWith("#"))
+// property indent is derived from the first property line rather
+// than assumed four spaces, so reindenting the whole job cannot
+// move its properties out of the check; quoted keys are normalised
+// before this runs and anything still unproven fails closed.
+const jobPropertyLines = (text = workflow) => {
+  const lines = verifyJob(text).split("\n")
+  const first = lines.slice(1).find((line) => /^\s+\S/.test(line) &&
+    !line.trimStart().startsWith("#"))
+  const indent = first?.match(/^\s*/)[0].length ?? 4
+  return lines.filter(
+    (line) =>
+      new RegExp(`^ {${indent}}\\S`).test(line) &&
+      !line.trimStart().startsWith("#"),
+  )
+}
+
+// Anything on the `verify:` line itself after the colon (a flow
+// mapping carrying `if:`, an alias standing in for the job, an
+// anchor) is a job shape the line checks cannot prove.
+const verifyLineUnproven = (text = workflow) => {
+  const first = verifyJob(text).split("\n")[0]
+  return !/^\s*verify:\s*(?:#.*)?$/.test(first)
+}
 
 const jobDisabled = (text = workflow) =>
+  verifyLineUnproven(text) ||
   jobPropertyLines(text).some(
-    (line) => /^ {4}["']?if["']?\s*:/.test(line) && !PROVEN_TRUE_IF.test(line),
+    (line) =>
+      UNPROVEN_KEY_CONSTRUCT.test(line) ||
+      (/^\s*if\s*:/.test(line) && !PROVEN_TRUE_IF.test(line)),
   )
 
 const jobFailsSoftly = (text = workflow) =>
+  verifyLineUnproven(text) ||
   jobPropertyLines(text).some(
     (line) =>
-      /^ {4}["']?continue-on-error["']?\s*:/.test(line) &&
-      !PROVEN_FALSE_CONTINUE_ON_ERROR.test(line),
+      UNPROVEN_KEY_CONSTRUCT.test(line) ||
+      (/^\s*continue-on-error\s*:/.test(line) &&
+        !PROVEN_FALSE_CONTINUE_ON_ERROR.test(line)),
   )
 
 describe("the route-convention guard is wired into CI", () => {
@@ -363,12 +440,124 @@ describe("the placeholder guard is wired into CI", () => {
         `step-level ${condition} must be detected after YAML decoding`,
       )
     }
-    // Proven-constant spellings stay allowed.
+    // Gate 8288088734 F1: multiline explicit mapping keys resolve
+    // to the operative property in YAML, so job-level and
+    // step-level explicit `if:` / `continue-on-error:` must read
+    // as disabled / failing softly, quoted and plain alike, with
+    // or without a comment between key and value indicator.
+    for (const condition of [
+      '? "if"\n    : false',
+      "? if\n    : false",
+      '? "if"\n    # disabled for now\n    : false',
+      '? "continue-on-error"\n    : true',
+      "? continue-on-error\n    : true",
+    ]) {
+      const variant = workflow.replace(
+        "  verify:\n",
+        `  verify:\n    ${condition}\n`,
+      )
+      assert.notEqual(variant, workflow, "mutation must change the workflow")
+      assert.ok(
+        jobDisabled(variant) || jobFailsSoftly(variant),
+        `job-level explicit key ${JSON.stringify(condition)} must be detected`,
+      )
+      assert.ok(
+        activeRuns(variant).includes("pnpm check-placeholders"),
+        "mutation keeps the run line, proving step checks alone are blind to it",
+      )
+    }
+    for (const condition of [
+      '? "if"\n        : false',
+      "? if\n        : false",
+      '? "continue-on-error"\n        : true',
+    ]) {
+      const variant = workflow.replace(
+        "run: pnpm check-placeholders",
+        `${condition}\n        run: pnpm check-placeholders`,
+      )
+      assert.notEqual(variant, workflow, "mutation must change the workflow")
+      assert.ok(
+        stepDisabled("pnpm check-placeholders", variant) ||
+          stepFailsSoftly("pnpm check-placeholders", variant),
+        `step-level explicit key ${JSON.stringify(condition)} must be detected`,
+      )
+    }
+    // Sibling key forms swept in the same cure: explicit key as
+    // the step's first property, space before the colon, `- if:`
+    // as first property, merge keys importing the property from
+    // an anchor, anchored/tagged keys, and a multiline quoted
+    // key the normaliser cannot canonicalise. Each must fail
+    // closed at job and step level alike.
+    for (const condition of [
+      "if : false",
+      "<<: *guard-off",
+      '"<<": *guard-off',
+      "&anchor if: false",
+      "!!str if: false",
+      '"i\\\n      f": false',
+    ]) {
+      const variant = workflow.replace(
+        "  verify:\n",
+        `  verify:\n    ${condition}\n`,
+      )
+      assert.notEqual(variant, workflow, "mutation must change the workflow")
+      assert.ok(
+        jobDisabled(variant),
+        `job-level ${JSON.stringify(condition)} must fail closed`,
+      )
+    }
+    for (const condition of [
+      "if : false",
+      "continue-on-error : true",
+      "<<: *guard-off",
+      "&anchor if: false",
+      "!!str if: false",
+    ]) {
+      const variant = workflow.replace(
+        "run: pnpm check-placeholders",
+        `${condition}\n        run: pnpm check-placeholders`,
+      )
+      assert.ok(
+        stepDisabled("pnpm check-placeholders", variant) ||
+          stepFailsSoftly("pnpm check-placeholders", variant),
+        `step-level ${JSON.stringify(condition)} must fail closed`,
+      )
+    }
+    const dashIf = workflow.replace(
+      "      - name: Placeholder-script guard (#160)\n        run: pnpm check-placeholders",
+      "      - if: false\n        run: pnpm check-placeholders",
+    )
+    assert.notEqual(dashIf, workflow, "mutation must change the workflow")
+    assert.ok(stepDisabled("pnpm check-placeholders", dashIf))
+    const dashExplicit = workflow.replace(
+      "      - name: Placeholder-script guard (#160)\n        run: pnpm check-placeholders",
+      "      - ? if\n        : false\n        run: pnpm check-placeholders",
+    )
+    assert.notEqual(dashExplicit, workflow, "mutation must change the workflow")
+    assert.ok(stepDisabled("pnpm check-placeholders", dashExplicit))
+    // Reindenting the whole job cannot move job properties out
+    // of the check: property indent is derived, not assumed.
+    const reindented = workflow
+      .split("\n")
+      .map((line) => (/^ {4}\S/.test(line) || /^ {5,}/.test(line)
+        ? `  ${line}`
+        : line))
+      .join("\n")
+      .replace("  verify:\n", "  verify:\n      if: false\n")
+    assert.notEqual(reindented, workflow, "mutation must change the workflow")
+    assert.ok(jobDisabled(reindented), "reindented job-level if: must be detected")
+    // Proven-constant spellings stay allowed, explicit-key form
+    // included: the join proves the value, it does not ban the key.
     const proven = workflow.replace(
       "  verify:\n",
       "  verify:\n    if: true\n    continue-on-error: false\n",
     )
     assert.ok(!jobDisabled(proven))
     assert.ok(!jobFailsSoftly(proven))
+    const provenExplicit = workflow.replace(
+      "  verify:\n",
+      '  verify:\n    ? "if"\n    : true\n',
+    )
+    assert.ok(!jobDisabled(provenExplicit))
   })
 })
