@@ -90,8 +90,12 @@ export function createMemoryOtpStore() {
       // The binding is part of the condition, exactly as the drizzle
       // statement will carry it in its WHERE clause.
       if (row.purpose !== purpose) return false;
-      if (identityId !== null && row.identityId !== identityId) return false;
-      if (sessionId !== null && row.sessionId !== sessionId) return false;
+      // #412: identity binding is mandatory and exact - an identity-less
+      // challenge (sign-up) never matches a generic spend - and the
+      // session binding is exact, so omitting the session cannot spend
+      // a session-bound challenge.
+      if (row.identityId !== identityId) return false;
+      if (row.sessionId !== sessionId) return false;
       row.consumedAt = now;
       return true;
     },
