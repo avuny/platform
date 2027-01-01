@@ -187,6 +187,7 @@ const guardSelected = (relativePath, includeKey, excludeKey, configPresent = tru
 }
 
 const GUARD_RELATIVE = "src/drizzle/schema-insert-guard.test.ts"
+const SIGNIN_RELATIVE = "src/drizzle/signin-unverified.pg.test.ts"
 
 describe("no glob can drop the guard from the run", () => {
   it("the vitest config's own globs select the guard", () => {
@@ -238,8 +239,9 @@ const signinSuite = readFileSync(join(root, "packages", "auth", "src", "drizzle"
 // satisfies a file-order check while the job that runs the suite has nothing.
 const postgresJobBlock = (workflowText) => {
   const lines = workflowText.split("\n")
-  const start = lines.findIndex((line) => /^  postgres:\s*$/.test(line))
-  if (start === -1) return null
+  const starts = lines.reduce((acc, line, index) => (/^  postgres:\s*$/.test(line) ? [...acc, index] : acc), [])
+  if (starts.length !== 1) return null // absent, or duplicated and therefore ambiguous
+  const start = starts[0]
   let end = lines.length
   for (let index = start + 1; index < lines.length; index += 1) {
     if (/^  [A-Za-z0-9_-]+:\s*$/.test(lines[index])) {
@@ -247,18 +249,43 @@ const postgresJobBlock = (workflowText) => {
       break
     }
   }
-  return lines.slice(start, end).join("\n")
+  return lines.slice(start, end)
 }
 
+// The step that runs the auth tests, sliced the way the runner reads it: from its
+// `- ` marker to the next one at the same indent.
+const authStepBlock = (jobLines) => {
+  const runAt = jobLines.findIndex((line) => line.includes("run: pnpm --filter @avuny/auth test"))
+  if (runAt === -1) return null
+  let start = runAt
+  while (start > 0 && !/^\s*- /.test(jobLines[start])) start -= 1
+  let end = jobLines.length
+  for (let index = start + 1; index < jobLines.length; index += 1) {
+    if (/^\s*- /.test(jobLines[index])) {
+      end = index
+      break
+    }
+  }
+  return jobLines.slice(start, end)
+}
+
+const setsDatabaseUrl = (lines) => lines.some((line) => /^\s*DATABASE_URL:\s*[^\s#]/.test(line))
+
 // Factored so a mutation can be handed to it and expected to throw, which is what
-// makes the mutation case prove the assertion rather than re-run its regex.
+// makes the mutation cases prove the assertion rather than re-run its regex.
 const assertSigninWiring = (workflowText) => {
-  const block = postgresJobBlock(workflowText)
-  assert.ok(block !== null, "the workflow must have a postgres job")
-  assert.ok(/(^|\n)\s*DATABASE_URL:/.test(block), "the postgres job must set DATABASE_URL")
+  const jobLines = postgresJobBlock(workflowText)
+  assert.ok(jobLines !== null, "the workflow must have exactly one postgres job")
+  const step = authStepBlock(jobLines)
+  assert.ok(step !== null, "the postgres job must run the auth tests")
   assert.ok(
-    block.includes("run: pnpm --filter @avuny/auth test"),
-    "the postgres job must run the auth tests",
+    setsDatabaseUrl(jobLines) || setsDatabaseUrl(step),
+    "the auth test step must see a non-empty DATABASE_URL, from the job or the step",
+  )
+  assert.ok(!step.some((line) => /^\s*if:\s*false\b/.test(line)), "the auth step must not be disabled")
+  assert.ok(
+    !step.some((line) => /continue-on-error:\s*true/.test(line)),
+    "the auth step must not be allowed to fail softly",
   )
 }
 
@@ -270,21 +297,47 @@ describe("the sign-in Postgres suite cannot be silently skipped", () => {
     )
   })
 
-  it("the postgres job sets DATABASE_URL and runs the auth tests", () => {
+  it("the auth step sees a non-empty DATABASE_URL and is not disabled", () => {
     assertSigninWiring(postgresWorkflowText)
+  })
+
+  it("vitest selects this file", () => {
+    assert.ok(
+      guardSelected(SIGNIN_RELATIVE, globsNamed("include"), globsNamed("exclude"), true),
+      "the vitest include/exclude globs must select the sign-in suite",
+    )
   })
 
   it("the assertion fails on a workflow whose postgres job has no env block", () => {
     const withoutEnv = postgresWorkflowText.replace(/\n\s*DATABASE_URL:[^\n]*/, "\n")
-    assert.throws(() => assertSigninWiring(withoutEnv), /must set DATABASE_URL/)
+    assert.throws(() => assertSigninWiring(withoutEnv), /non-empty DATABASE_URL/)
   })
 
-  it("the assertion fails when the env block belongs to another job", () => {
-    // The shape a file-order check cannot see: the env exists, the auth step runs,
-    // and they are in different jobs.
+  it("the assertion fails on an empty DATABASE_URL, which still skips the suite", () => {
+    const empty = postgresWorkflowText.replace(/(\n\s*DATABASE_URL:)\s*[^\n]*/, "$1\n")
+    assert.throws(() => assertSigninWiring(empty), /non-empty DATABASE_URL/)
+  })
+
+  it("the assertion fails when the env belongs to another job", () => {
     const moved = postgresWorkflowText
       .replace(/\n\s*DATABASE_URL:[^\n]*/, "")
       .replace(/^jobs:\s*$/m, "jobs:\n  other:\n    runs-on: ubuntu-latest\n    env:\n      DATABASE_URL: postgres://example/ci")
-    assert.throws(() => assertSigninWiring(moved), /must set DATABASE_URL/)
+    assert.throws(() => assertSigninWiring(moved), /non-empty DATABASE_URL/)
+  })
+
+  it("the assertion fails when the auth step is disabled or allowed to fail softly", () => {
+    const disabled = postgresWorkflowText.replace(/(\n\s*run: pnpm --filter @avuny\/auth test)/, "\n        if: false$1")
+    assert.throws(() => assertSigninWiring(disabled), /must not be disabled/)
+    const soft = postgresWorkflowText.replace(/(\n\s*run: pnpm --filter @avuny\/auth test)/, "\n        continue-on-error: true$1")
+    assert.throws(() => assertSigninWiring(soft), /fail softly/)
+  })
+
+  it("the assertion fails on a duplicated postgres job key", () => {
+    const duplicated = postgresWorkflowText.replace(/^jobs:\s*$/m, "jobs:\n  postgres:\n    runs-on: ubuntu-latest")
+    assert.throws(() => assertSigninWiring(duplicated), /exactly one postgres job/)
+  })
+
+  it("the selection check rejects a vitest exclusion of this file", () => {
+    assert.equal(guardSelected(SIGNIN_RELATIVE, { present: false, globs: null }, { present: true, globs: ["src/drizzle/**"] }), false)
   })
 })

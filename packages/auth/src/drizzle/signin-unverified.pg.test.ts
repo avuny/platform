@@ -175,10 +175,12 @@ withDatabase("unverified identifier sign-in against Postgres", () => {
     expect(await sessionCount()).toBe(1);
     const audit = await refusalAudit();
     // `every` is true on an empty array, so the old assertion would pass if the
-    // success path stopped writing an audit row entirely - the guard would read
-    // as coverage of a write that never happened. Assert the row exists first.
-    expect(audit.length).toBeGreaterThan(0);
-    expect(audit.at(-1)?.outcome).toBe("success");
+    // success path stopped writing an audit row entirely. Exactly one row is what
+    // this operation should write, and asserting that also rejects an unexpected
+    // extra row that happened to end in a success - the shape the refusal cases
+    // above already use.
+    expect(audit).toHaveLength(1);
+    expect(audit[0]?.outcome).toBe("success");
   });
 
   it("does not refuse a wrong password as unverified, so the two answers stay distinguishable", async () => {
