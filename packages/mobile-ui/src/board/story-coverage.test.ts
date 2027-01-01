@@ -47,6 +47,6 @@ describe("mobile storybook board coverage", () => {
       .map((entry) => entry.id)
       .filter((id) => !imported.has(id));
     expect(missing).toEqual([]);
-    expect(boardManifest).toHaveLength(24);
+    expect(boardManifest).toHaveLength(25);
   });
 });

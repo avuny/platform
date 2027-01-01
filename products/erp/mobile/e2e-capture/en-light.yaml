@@ -30,3 +30,13 @@ appId: com.avuny.erp
     timeout: 10000
 - assertVisible: "Theme: Light"
 - takeScreenshot: en-light-01-sign-in
+
+# The sign-up screen is the screen PR #440 changes; a sign-in-only capture
+# cannot prove it. Tap through from sign-in and assert the sign-up title
+# on the device before the second screenshot (#83 AC2).
+- tapOn: "Sign up"
+- extendedWaitUntil:
+    visible: "Create your account"
+    timeout: 10000
+- assertVisible: "Create your account"
+- takeScreenshot: en-light-02-sign-up

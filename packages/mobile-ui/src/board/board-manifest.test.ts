@@ -194,7 +194,7 @@ describe("mobile-ui board manifest coverage", () => {
       "native-only-animated-view",
       "text",
     ]);
-    expect(byKind("block")).toEqual(["otp", "sign-in"]);
+    expect(byKind("block")).toEqual(["otp", "sign-in", "sign-up"]);
     expect(byKind("primitive")).toEqual([
       "alert",
       "alert-dialog",
@@ -253,6 +253,13 @@ describe("mobile-ui board manifest coverage", () => {
     expect(states("sign-in")).toEqual([
       "empty",
       "filled",
+      "pending",
+      "error",
+    ]);
+    expect(states("sign-up")).toEqual([
+      "email",
+      "code",
+      "password",
       "pending",
       "error",
     ]);
@@ -394,6 +401,30 @@ describe("mobile-ui board manifest coverage", () => {
         "title",
       ],
       otp: ["errorMessage", "label"],
+      "sign-up": [
+        "code.changeEmailLabel",
+        "code.description",
+        "code.label",
+        "code.resendLabel",
+        "code.submitLabel",
+        "code.submittingLabel",
+        "code.title",
+        "email.description",
+        "email.label",
+        "email.placeholder",
+        "email.submitLabel",
+        "email.submittingLabel",
+        "email.title",
+        "errorMessage",
+        "noticeMessage",
+        "password.description",
+        "password.label",
+        "password.placeholder",
+        "password.submitLabel",
+        "password.submittingLabel",
+        "password.title",
+        "stepLabel",
+      ],
     };
     expect(Object.keys(expected).sort()).toEqual(
       boardManifest.map((e) => e.id).sort(),
@@ -441,6 +472,7 @@ describe("mobile-ui board manifest coverage", () => {
       "native-only-animated-view": { en: { "label": "Animated container" }, ar: { "label": "حاوية متحركة" } },
       "text": { en: { "body": "The quick brown fox." }, ar: { "body": "نص عربي للمعاينة." } },
       "sign-in": { en: { "title": "Sign in", "description": "Use your work email.", "identifier.label": "Email", "identifier.placeholder": "name@company.com", "password.label": "Password", "password.placeholder": "Your password", "submitLabel": "Sign in", "submittingLabel": "Signing in…", "signUpPrompt": "New here?", "signUpLabel": "Create account", "forgotPasswordLabel": "Forgot password?", "errorMessage": "Email or password is incorrect." }, ar: { "title": "تسجيل الدخول", "description": "استخدم بريد العمل.", "identifier.label": "البريد الإلكتروني", "identifier.placeholder": "name@company.com", "password.label": "كلمة المرور", "password.placeholder": "كلمة المرور", "submitLabel": "تسجيل الدخول", "submittingLabel": "جارٍ تسجيل الدخول…", "signUpPrompt": "جديد هنا؟", "signUpLabel": "إنشاء حساب", "forgotPasswordLabel": "نسيت كلمة المرور؟", "errorMessage": "البريد أو كلمة المرور غير صحيحة." } },
+      "sign-up": { en: {"stepLabel": "Step 1 of 3", "email.title": "Create account", "email.description": "Use your work email.", "email.label": "Email", "email.placeholder": "name@company.com", "email.submitLabel": "Send code", "email.submittingLabel": "Sending code…", "code.title": "Enter the code", "code.description": "We sent a code to your email.", "code.label": "Verification code", "code.submitLabel": "Verify code", "code.submittingLabel": "Verifying code…", "code.resendLabel": "Resend code", "code.changeEmailLabel": "Change email", "password.title": "Set a password", "password.description": "Choose a password for your account.", "password.label": "Password", "password.placeholder": "Your password", "password.submitLabel": "Create account", "password.submittingLabel": "Creating account…", "errorMessage": "That code is incorrect.", "noticeMessage": "Code resent."}, ar: {"stepLabel": "الخطوة 1 من 3", "email.title": "إنشاء حساب", "email.description": "استخدم بريد العمل.", "email.label": "البريد الإلكتروني", "email.placeholder": "name@company.com", "email.submitLabel": "إرسال الرمز", "email.submittingLabel": "جارٍ إرسال الرمز…", "code.title": "أدخل الرمز", "code.description": "أرسلنا رمزاً إلى بريدك الإلكتروني.", "code.label": "رمز التحقق", "code.submitLabel": "التحقق من الرمز", "code.submittingLabel": "جارٍ التحقق من الرمز…", "code.resendLabel": "إعادة إرسال الرمز", "code.changeEmailLabel": "تغيير البريد الإلكتروني", "password.title": "تعيين كلمة المرور", "password.description": "اختر كلمة مرور لحسابك.", "password.label": "كلمة المرور", "password.placeholder": "كلمة المرور", "password.submitLabel": "إنشاء حساب", "password.submittingLabel": "جارٍ إنشاء الحساب…", "errorMessage": "هذا الرمز غير صحيح.", "noticeMessage": "أُعيد إرسال الرمز."} },
       "otp": { en: { "label": "Verification code", "errorMessage": "That code is incorrect." }, ar: { "label": "رمز التحقق", "errorMessage": "هذا الرمز غير صحيح." } },
     };
     expect(Object.keys(expected).sort()).toEqual(
@@ -487,6 +519,7 @@ describe("mobile-ui board manifest coverage", () => {
       "text",
       "sign-in",
       "otp",
+      "sign-up",
     ]);
     for (const e of boardManifest) {
       const folder = e.kind === "block" ? "blocks" : "components";

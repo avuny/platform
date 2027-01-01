@@ -17,8 +17,10 @@ import { errorMessageValues, signInSchema } from "./sign-in-schema";
 // #36, not worse than the plain-RN stub it replaces).
 export const SignInScreen = ({
   onSignedIn,
+  onSignUp,
 }: {
   onSignedIn: () => void;
+  onSignUp: () => void;
 }) => {
   const { t } = useTranslation();
   const { locale, setLocale } = useLanguage();
@@ -47,10 +49,11 @@ export const SignInScreen = ({
     else setErrorKey(result.code);
   };
 
-  // Named interim (#36): no sign-up / forgot-password routes exist
-  // in this host yet, so the block's callbacks surface the honest
-  // not-configured message instead of fake navigation or dead
-  // buttons, until those auth routes land.
+  // Named interim (#36): no forgot-password route exists in this
+  // host yet, so that callback surfaces the honest not-configured
+  // message instead of fake navigation or a dead button, until
+  // that auth route lands. Sign-up landed with #83: the route
+  // navigates via onSignUp.
   const notConfigured = () => setErrorKey("auth.notConfigured");
 
   return (
@@ -110,7 +113,7 @@ export const SignInScreen = ({
         onIdentifierChange={setEmail}
         onPasswordChange={setPassword}
         onSubmit={() => void submit()}
-        onSignUp={notConfigured}
+        onSignUp={onSignUp}
         onForgotPassword={notConfigured}
         isPending={submitting}
         errorMessage={errorKey ? t(errorKey, errorMessageValues(errorKey)) : null}
