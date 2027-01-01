@@ -147,11 +147,21 @@
 // recognised test framework), kin included (bun/deno/tsx, sh-family,
 // python/perl/ruby/php/lua, a directly executed script file). A
 // missing entry file fails closed like a missing `node --test`
-// target. Remaining limit, stated plainly: an unrecognised command
-// name is treated as real work (a custom runner binary is
-// indistinguishable from a trivial one by name alone). This guard
-// enforces the enumerated false-green shapes; it is not a shell
-// analyser.
+// target. Sixteenth gate round on #380 (8276394822) closed four
+// file-backed residuals: only a synchronous spawned runner whose
+// own status variable is propagated proves work (an unawaited async
+// spawn plus an unrelated `process.exitCode = 0` proves nothing);
+// a shell entry file gets the same masking analysis as a package
+// script (`vitest run || true` inside the file masks exactly like
+// it does inline); another interpreter's entry must invoke a test
+// framework, not merely import or mention one in a comment; and a
+// directly executed file is inspected whatever its extension
+// (shebang chooses the analyser, an unrecognised executable fails
+// closed — invoke a named runner, not an opaque bin path).
+// Remaining limit, stated plainly: an unrecognised bare command
+// name (no path) is treated as real work, as it is indistinguishable
+// from a trivial one by name alone. This guard enforces the
+// enumerated false-green shapes; it is not a shell analyser.
 import { existsSync, globSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 const root = process.cwd();
@@ -1219,17 +1229,34 @@ const nodeTestProvesNothing = (text, pkgDir) => {
 // missing `node --test` target; register real work in a recognised
 // runner instead of an opaque file.
 const JS_ENTRY = /\.[cm]?[jt]sx?$/;
-const SPAWN_RUNNER =
-  /\b(?:spawnSync|spawn|execFileSync|execFile|execSync|exec|fork)\s*\([\s\S]{0,300}?(?:--test\b|vitest|jest|mocha|pytest|ava|tap|playwright|cypress)/;
+// Only a synchronous spawn proves work, and only when that call's
+// own status is propagated (gate 8276394822 F1): an unawaited async
+// `spawn("vitest", ...)` beside `process.exitCode = 0` exits 0
+// whatever the child does. The tied shapes are an assignment whose
+// variable's `.status` reaches `process.exit`/`process.exitCode`,
+// or a direct `process.exit(spawnSync(...).status)`.
+const SYNC_SPAWN =
+  "(?:spawnSync|execFileSync|execSync)\\s*\\([\\s\\S]{0,300}?(?:--test\\b|vitest|jest|mocha|pytest|ava|tap|playwright|cypress)";
+const spawnProvesWork = (raw) => {
+  if (new RegExp(
+    `process\\.exit\\s*\\(\\s*${SYNC_SPAWN}[\\s\\S]{0,200}?\\.status\\b`,
+  ).test(raw)) return true;
+  for (const m of raw.matchAll(new RegExp(
+    `(?:const|let|var)\\s+([A-Za-z_$][\\w$]*)\\s*=\\s*${SYNC_SPAWN}`, "g"))) {
+    const name = m[1].replace(/[$]/g, "\\$&");
+    if (new RegExp(
+      `(?:process\\.exit\\s*\\(|process\\.exitCode\\s*=\\s*)[^;\\n]*\\b${name}\\.status\\b`,
+    ).test(raw)) return true;
+  }
+  return false;
+};
 const jsEntryProvesNothing = (p, seen = new Set(), depth = 0) => {
   if (seen.has(p) || depth > 3) return true;
   seen.add(p);
   let raw;
   try { raw = readFileSync(p, "utf8"); } catch { return true; }
   if (!fileProvesNothing(p)) return false;
-  if (SPAWN_RUNNER.test(raw) &&
-      /(?:process\.exit\s*\([^)]*\.status|process\.exitCode\s*=)/.test(raw))
-    return false;
+  if (spawnProvesWork(raw)) return false;
   for (const m of raw.matchAll(
     /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](\.[^"']+)["']/g)) {
     const base = join(dirname(p), m[1]);
@@ -1242,16 +1269,37 @@ const jsEntryProvesNothing = (p, seen = new Set(), depth = 0) => {
   }
   return true;
 };
+const shellSeen = new Set();
 const shellEntryProvesNothing = (p) => {
+  if (shellSeen.has(p)) return true; // self-invoking entry proves nothing
   let raw;
   try { raw = readFileSync(p, "utf8"); } catch { return true; }
-  const parts = splitSegments(raw.replace(/^#!.*$/m, ""))
+  const body = raw.replace(/^#!.*$/m, "");
+  const parts = splitSegments(body)
     .map((part) => ({ ...part, text: normalizeSegment(part.text) }));
-  return parts.length === 0 ||
-    parts.every((part) => isNoopSegment(part.text, dirname(p)));
+  if (parts.length === 0 ||
+      parts.every((part) => isNoopSegment(part.text, dirname(p))))
+    return true;
+  // The file's own operators mask exactly like a package script's
+  // (gate 8276394822 F2): `vitest run || true` or a trailing
+  // `; echo done` inside the file replaces the runner's status, so
+  // the same masking analysis runs over the contents. maskingShape
+  // is defined below; it is only called once the module has loaded.
+  shellSeen.add(p);
+  try { return maskingShape(body, parts, dirname(p)) != null; }
+  finally { shellSeen.delete(p); }
 };
-const FRAMEWORK =
-  /\b(?:pytest|unittest|nose2?|Test::More|prove|rspec|minitest|phpunit|busted|phpunit|ctest|googletest|gtest)\b/;
+// Another interpreter's entry must invoke a framework, not merely
+// import or mention one (gate 8276394822 F3): `import pytest` and a
+// comment naming pytest both exit 0 having run nothing. Comments
+// and string literals are stripped, then an actual call is required
+// (`pytest.main()`, `unittest.main()`, `done_testing()` kin).
+const FRAMEWORK_CALL =
+  /\b(?:pytest|unittest|nose2?|rspec|minitest|phpunit|busted|ctest|googletest|gtest)\b\s*(?:\.\s*\w+\s*\(|\()|\bdone_testing\s*\(/;
+const frameworkInvoked = (raw) => FRAMEWORK_CALL.test(raw
+  .replace(/\/\*[\s\S]*?\*\//g, " ")
+  .replace(/^[ \t]*(?:#|\/\/)[^\n]*$/gm, " ")
+  .replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '""'));
 const entryProvesNothing = (entry, pkgDir, kind) => {
   const p = join(pkgDir, entry);
   if (!existsSync(p) || !statSync(p).isFile()) return true;
@@ -1259,7 +1307,20 @@ const entryProvesNothing = (entry, pkgDir, kind) => {
     return jsEntryProvesNothing(p);
   if (kind === "shell" || /\.(?:sh|bash|zsh|ksh)$/.test(entry))
     return shellEntryProvesNothing(p);
-  try { return !FRAMEWORK.test(readFileSync(p, "utf8")); }
+  if (kind === "direct") {
+    // Extensionless executable: the shebang chooses the analyser;
+    // no recognised shebang fails closed (gate 8276394822 F4).
+    let head = "";
+    try { head = readFileSync(p, "utf8").split("\n", 1)[0]; }
+    catch { return true; }
+    if (/^#!.*\b(?:node|bun|deno|tsx|ts-node)\b/.test(head))
+      return jsEntryProvesNothing(p);
+    if (/^#!.*\b(?:sh|bash|dash|zsh|ksh|ash)\b/.test(head))
+      return shellEntryProvesNothing(p);
+    if (!/^#!.*\b(?:python3?|perl|ruby|php|lua|Rscript)\b/.test(head))
+      return true;
+  }
+  try { return !frameworkInvoked(readFileSync(p, "utf8")); }
   catch { return true; }
 };
 const INTERPRETER_HEAD = new RegExp(String.raw`^${PREFIX}${CMD}(node|bun|deno|tsx|ts-node|sh|bash|dash|zsh|ksh|ash|python3?|perl|ruby|php|lua|Rscript)(?:\s+(.*))?$`);
@@ -1307,10 +1368,11 @@ const fileRunnerProvesNothing = (text, pkgDir) => {
   // A directly executed script file (`./scripts/run.sh`) is judged
   // by its contents when it exists in the package.
   const direct = new RegExp(String.raw`^${PREFIX}(\S+/\S+)(?:\s.*)?$`).exec(text);
-  if (direct && /\.(?:[cm]?[jt]sx?|sh|bash|zsh|ksh|py|pl|rb|php|lua)$/.test(direct[1])) {
+  if (direct) {
     const p = join(pkgDir, direct[1]);
     if (existsSync(p) && statSync(p).isFile())
-      return entryProvesNothing(direct[1], pkgDir, "other");
+      return entryProvesNothing(direct[1], pkgDir,
+        /\.(?:py|pl|rb|php|lua)$/.test(direct[1]) ? "other" : "direct");
   }
   return false;
 };
@@ -1361,6 +1423,10 @@ const maskingShape = (v, parts, pkgDir) => {
     return "a shell expansion in command position is outside the supported grammar";
   if (parts.some((p) => p.operator === "||")) return "|| can skip or mask the real command";
   if (parts.some((p) => p.operator === "&")) return "& backgrounds the real command";
+  // A trailing `&` leaves no following segment for splitSegments to
+  // tag, so it is caught on the raw text (`vitest run &`).
+  if (/(?:^|[^&>])&\s*$/.test(v.trim()))
+    return "& backgrounds the real command";
   if (parts.some((p) => p.operator === "|"))
     return "| hands the exit status to the last pipeline command";
   if (parts.slice(0, -1).some((p) => EXIT_SEGMENT.test(p.text)))

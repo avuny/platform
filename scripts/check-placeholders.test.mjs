@@ -1078,3 +1078,74 @@ test("fifteenth gate round quoted words and file runners fail closed (8274704847
     assert.equal(result.status, 0, `${script}: ${result.stderr}`);
   }
 });
+
+test("sixteenth gate round file-backed residuals fail closed (8276394822)", () => {
+  const write = (root, pkg, script, files) => {
+    writePkg(root, `packages/${pkg}`, `@avuny/${pkg}`, { test: script });
+    for (const [rel, body] of Object.entries(files)) {
+      mkdirSync(join(root, "packages", pkg, rel, ".."), { recursive: true });
+      writeFileSync(join(root, "packages", pkg, rel), body);
+    }
+  };
+  // F1: an unawaited async spawn, or a sync spawn whose status is
+  // not the propagated value, proves nothing.
+  for (const body of [
+    'import { spawn } from "node:child_process";\nspawn("vitest", ["run"], { stdio: "inherit" });\nprocess.exitCode = 0;\n',
+    'import { fork } from "node:child_process";\nfork("vitest");\nprocess.exitCode = 0;\n',
+    'import { spawnSync } from "node:child_process";\nconst result = spawnSync("vitest", ["run"]);\nprocess.exitCode = 0;\n',
+    'import { spawnSync } from "node:child_process";\nspawnSync("vitest", ["run"]);\nprocess.exit(0);\n',
+  ]) {
+    const result = run((root) =>
+      write(root, "new", "node scripts/run.mjs", { "scripts/run.mjs": body }));
+    assert.equal(result.status, 1, body);
+  }
+  // F2: masking inside a shell entry file masks like inline.
+  for (const body of [
+    "vitest run || true\n", "vitest run; echo done\n",
+    "vitest run | tee log\n", "vitest run &\n",
+  ]) {
+    const result = run((root) =>
+      write(root, "new", "sh scripts/run.sh", { "scripts/run.sh": body }));
+    assert.equal(result.status, 1, body);
+  }
+  // F3: importing or mentioning a framework runs nothing.
+  for (const body of [
+    "import pytest\n", "# pytest runs here\nprint('ok')\n",
+    "x = 'pytest.main()'\n",
+  ]) {
+    const result = run((root) =>
+      write(root, "new", "python3 scripts/run.py", { "scripts/run.py": body }));
+    assert.equal(result.status, 1, body);
+  }
+  // F4: an extensionless or custom-bin executable is inspected.
+  for (const [script, files] of [
+    ["./tools/no-test-runner",
+      { "tools/no-test-runner": "#!/bin/sh\nexit 0\n" }],
+    ["./tools/no-test-runner",
+      { "tools/no-test-runner": "#!/usr/bin/env node\nprocess.exit(0);\n" }],
+    ["./node_modules/.bin/no-test",
+      { "node_modules/.bin/no-test": "#!/bin/sh\ntrue\n" }],
+    ["./tools/opaque", { "tools/opaque": "not a script at all\n" }],
+  ]) {
+    const result = run((root) => write(root, "new", script, files));
+    assert.equal(result.status, 1, script);
+  }
+  // The tied sync spawn, an unmasked shell entry, a framework call
+  // and a real extensionless runner stay real.
+  for (const [script, files] of [
+    ["node scripts/run.mjs", { "scripts/run.mjs":
+      'import { spawnSync } from "node:child_process";\n' +
+      'const result = spawnSync("vitest", ["run"], { stdio: "inherit" });\n' +
+      "process.exitCode = result.status ?? 1;\n" }],
+    ["sh scripts/run.sh", { "scripts/run.sh": "set -e\nvitest run\n" }],
+    ["python3 scripts/run.py",
+      { "scripts/run.py": "import unittest\nunittest.main()\n" }],
+    ["./tools/run-tests",
+      { "tools/run-tests": "#!/bin/sh\nset -e\nvitest run\n" }],
+    ["./tools/run-tests", { "tools/run-tests":
+      '#!/usr/bin/env node\nimport { test } from "node:test";\ntest("x", () => {});\n' }],
+  ]) {
+    const result = run((root) => write(root, "real", script, files));
+    assert.equal(result.status, 0, `${script}: ${result.stderr}`);
+  }
+});
