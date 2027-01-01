@@ -5,6 +5,20 @@
  * OpenAPI spec version: 0.0.0
  */
 
+export * from './addIdentifier201.ts';
+export * from './addIdentifier400.ts';
+export * from './addIdentifier400Error.ts';
+export * from './addIdentifier401.ts';
+export * from './addIdentifier401Error.ts';
+export * from './addIdentifier403.ts';
+export * from './addIdentifier403Error.ts';
+export * from './addIdentifier413.ts';
+export * from './addIdentifier413Error.ts';
+export * from './addIdentifier422.ts';
+export * from './addIdentifier500.ts';
+export * from './addIdentifier500Code.ts';
+export * from './addIdentifier500Type.ts';
+export * from './addIdentifierBody.ts';
 export * from './changePassword200.ts';
 export * from './changePassword401.ts';
 export * from './changePassword401Error.ts';
