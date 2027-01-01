@@ -27,7 +27,10 @@ the block header. Blocks layer started under issue #69 (sign-in block,
 legal host consumption for #36): books mobile sign-in is scaffold
 only, so the block mirrors the books web `SignInForm` copy/callback
 contract, controlled and presentational; screens mirror when a host
-consumes them, not speculatively.
+consumes them, not speculatively. `blocks/sign-up` (`SignUpBlock`,
+issue #83) follows the same pattern for erp/mobile's sign-up screen:
+email -> code -> password mirroring the erp/web sign-up flow shape,
+code step composing `blocks/otp`; no web-ui counterpart.
 
 Named divergences from registry source:
 - Imports `@/registry/uniwind/...` -> `@avuny/mobile-ui/...`
