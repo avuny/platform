@@ -4,7 +4,7 @@
 // check fires) plus the package under test.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -34,12 +34,17 @@ function run(subject) {
       test: `node -e "console.log('test placeholder: ${name}')"`,
     });
   }
-  subject(root);
   try {
-    const stdout = execFileSync("node", [guard], { cwd: root, encoding: "utf8" });
-    return { status: 0, stdout, stderr: "" };
-  } catch (error) {
-    return { status: error.status, stdout: error.stdout ?? "", stderr: error.stderr ?? "" };
+    subject(root);
+    try {
+      const stdout = execFileSync("node", [guard], { cwd: root, encoding: "utf8" });
+      return { status: 0, stdout, stderr: "" };
+    } catch (error) {
+      return { status: error.status, stdout: error.stdout ?? "", stderr: error.stderr ?? "" };
+    }
+  } finally {
+    // Gate 8272373043 F6: fixture trees must not accumulate in /tmp.
+    rmSync(root, { recursive: true, force: true });
   }
 }
 
@@ -390,11 +395,13 @@ test("sixth gate round empty runs fail closed (8257886464)", () => {
   for (const script of [
     "vitest run --passWithNoTests=false",
     "npm run test:unit",
-    "pnpm run test",
+    "pnpm run test:unit",
     "vitest run && node --test unit.test.mjs",
   ]) {
     const result = run((root) => {
-      writePkg(root, "packages/real", "@avuny/real", { test: script });
+      writePkg(root, "packages/real", "@avuny/real", {
+        test: script, "test:unit": "node --test unit.test.mjs",
+      });
       writeFileSync(join(root, "packages/real/unit.test.mjs"), "import { test } from \"node:test\";\ntest(\"x\", () => {});\n");
     });
     assert.equal(result.status, 0, `${script}: ${result.stderr}`);
@@ -433,11 +440,12 @@ test("seventh gate round manager globals and empty targets fail closed (82623349
   for (const script of [
     "npm --silent run test:unit",
     "pnpm --filter @avuny/x run test",
-    "yarn --cwd . run test",
-    "npm --silent test",
+    "yarn --cwd . run test:unit",
   ]) {
     const result = run((root) =>
-      writePkg(root, "packages/real", "@avuny/real", { test: script }),
+      writePkg(root, "packages/real", "@avuny/real", {
+        test: script, "test:unit": "vitest run",
+      }),
     );
     assert.equal(result.status, 0, `${script}: ${result.stderr}`);
   }
@@ -816,4 +824,122 @@ test("twelfth gate round false-greens fail closed (8270354573)", () => {
     });
     assert.equal(result.status, 0, `${script}: ${result.stderr}`);
   }
+});
+
+test("thirteenth gate round false-greens fail closed (8272373043)", () => {
+  // F1: a registration skipped/todo'd through its options object,
+  // or with no handler, registers zero running tests.
+  for (const body of [
+    'import { test } from "node:test";\ntest("never executes", { skip: true }, () => {});\n',
+    'import { test } from "node:test";\ntest("x", { todo: true }, () => {});\n',
+    'import { test } from "node:test";\ntest("x", { skip: "later" }, () => {});\n',
+    'import { test } from "node:test";\ntest("x", { skip: process.env.CI }, () => {});\n',
+    'import { test } from "node:test";\nconst skip = true;\ntest("x", { skip }, () => {});\n',
+    'import { test } from "node:test";\nconst opts = { skip: true };\ntest("x", { ...opts }, () => {});\n',
+    'import { test } from "node:test";\ntest("x", { ["skip"]: true }, () => {});\n',
+    'import { test } from "node:test";\ntest("x", { "skip": true }, () => {});\n',
+    'import { test } from "node:test";\nconst opts = { skip: true };\ntest("x", opts, () => {});\n',
+    'import { test } from "node:test";\ntest("x");\n',
+    'import { test } from "node:test";\ntest("x", { skip: false });\n',
+    'import { test } from "node:test";\ntest.only("x", { skip: true }, () => {});\n',
+    'import { describe, it } from "node:test";\ndescribe("x", { skip: true }, () => { it("y", () => {}); });\n',
+    'import { describe, it } from "node:test";\ndescribe("x", () => { it("y", { todo: true }, () => {}); });\n',
+    // F2: an exit inside a function invoked at load exits before
+    // any later registration, whatever the invocation shape.
+    'import { test } from "node:test";\n(() => process.exit(0))();\ntest("x", () => {});\n',
+    'import { test } from "node:test";\n(() => { process.exit(0); })();\ntest("x", () => {});\n',
+    'import { test } from "node:test";\n(function () { process.exit(0); })();\ntest("x", () => {});\n',
+    'import { test } from "node:test";\n!function () { process.exit(0); }();\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nfunction helper() { process.exit(0); }\nhelper();\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nconst helper = () => process.exit(0);\nhelper();\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nconst helper = function () { process.exit(0); };\nhelper();\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nfunction helper() { process.exit(0); }\n[1].forEach(helper);\ntest("x", () => {});\n',
+    'import { test } from "node:test";\n[1].forEach(() => process.exit(0));\ntest("x", () => {});\n',
+    'import { test, before } from "node:test";\nbefore(() => process.exit(0));\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nconst o = { m() { process.exit(0); } };\no.m();\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nconst o = { get x() { process.exit(0); } };\no.x;\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nconst o = { m: () => process.exit(0) };\no.m();\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nclass C { constructor() { process.exit(0); } }\nnew C();\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nclass C { static x = process.exit(0); }\ntest("x", () => {});\n',
+    'import { describe, it } from "node:test";\ndescribe("x", () => { process.exit(0); it("y", () => {}); });\n',
+    'import { describe, it } from "node:test";\ndescribe("x", () => { return; it("y", () => {}); });\n',
+  ]) {
+    const result = run((root) => {
+      writePkg(root, "packages/new", "@avuny/new", {
+        test: "node --test unit.test.mjs",
+      });
+      writeFileSync(join(root, "packages/new/unit.test.mjs"), body);
+    });
+    assert.equal(result.status, 1, body);
+  }
+  // Proven-running options, proven-uninvoked bodies, exits inside
+  // a test body, both-arms registration, and destructured/default
+  // parameters all stay real.
+  for (const body of [
+    'import { test } from "node:test";\ntest("x", { skip: false, todo: false }, () => {});\n',
+    'import { test } from "node:test";\ntest("x", { timeout: 1000, concurrency: true }, () => {});\n',
+    'import { test } from "node:test";\nconst handler = () => {};\ntest("x", handler);\n',
+    'import { test } from "node:test";\nfunction helper() { process.exit(0); }\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nconst helper = () => process.exit(0);\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nconst o = { m() { process.exit(0); } };\ntest("x", () => {});\n',
+    'import { test } from "node:test";\ntest("x", () => { process.exit(0); });\n',
+    'import { test } from "node:test";\nfunction helper() { process.exit(0); }\ntest("x", () => { helper(); });\n',
+    'import { test } from "node:test";\nfunction helper() { process.exit(0); }\nif (false) helper();\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nif (process.env.X) { test("a", () => {}); } else { test("b", () => {}); }\n',
+    'import { test } from "node:test";\nasync function helper({ a } = {}) { return a; }\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nconst o = { m(x = 1) { return x; } };\ntest("x", () => {});\n',
+  ]) {
+    const result = run((root) => {
+      writePkg(root, "packages/real", "@avuny/real", {
+        test: "node --test unit.test.mjs",
+      });
+      writeFileSync(join(root, "packages/real/unit.test.mjs"), body);
+    });
+    assert.equal(result.status, 0, `${body}: ${result.stderr}`);
+  }
+  // F3: a same-package alias is judged by its leaf script,
+  // recursively; cycles and unresolved aliases fail closed, and
+  // a placeholder in a `test:*` body fails in its own right.
+  for (const scripts of [
+    { test: "pnpm run test:unit", "test:unit": "echo ok" },
+    { test: "npm run test:unit", "test:unit": "echo ok" },
+    { test: "yarn run test:unit", "test:unit": "echo ok" },
+    { test: "bun run test:unit", "test:unit": "echo ok" },
+    { test: "pnpm test:unit", "test:unit": "echo ok" },
+    { test: "yarn test:unit", "test:unit": "echo ok" },
+    { test: "pnpm run test:a", "test:a": "pnpm run test:b", "test:b": "echo ok" },
+    { test: "pnpm run test:a", "test:a": "pnpm run test" },
+    { test: "pnpm run test" },
+    { test: "pnpm run test:missing" },
+    { test: "pnpm run test:unit -- --passWithNoTests", "test:unit": "vitest run" },
+    { test: "pnpm run test:unit", "test:unit": "vitest run; true" },
+    { test: "vitest run", "test:unit": "echo ok" },
+    { test: "vitest run", build: "npm run test:unit", "test:unit": "echo ok" },
+  ]) {
+    const result = run((root) =>
+      writePkg(root, "packages/new", "@avuny/new", scripts),
+    );
+    assert.equal(result.status, 1, JSON.stringify(scripts));
+  }
+  // An alias to a real leaf, a chain of aliases, and a variant
+  // script with a real body stay real.
+  for (const scripts of [
+    { test: "pnpm run test:unit", "test:unit": "vitest run" },
+    { test: "pnpm run test:a", "test:a": "npm run test:b", "test:b": "vitest run" },
+    { test: "vitest run", "test:watch": "vitest" },
+  ]) {
+    const result = run((root) =>
+      writePkg(root, "packages/real", "@avuny/real", scripts),
+    );
+    assert.equal(result.status, 0, `${JSON.stringify(scripts)}: ${result.stderr}`);
+  }
+  // An allowlisted scaffold delegating to its labelled leaf keeps
+  // its allowlist entry honest.
+  const scaffold = run((root) =>
+    writePkg(root, "scaffolds/sync", "@avuny/sync", {
+      test: "pnpm run test:unit",
+      "test:unit": "node -e \"console.log('test placeholder: @avuny/sync')\"",
+    }),
+  );
+  assert.equal(scaffold.status, 0, scaffold.stderr);
 });

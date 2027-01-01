@@ -58,15 +58,20 @@ const stepBlock = (runCommand, text = workflow) => {
   return lines.slice(start, end).join("\n")
 }
 
-// Statically-false spellings, inline YAML comment included
-// (`if: false # disabled` still evaluates false — gate 8270354573
-// finding 4). Conservative: a condition this cannot prove false
-// is left to review, never assumed active-proof on its own.
-const ALWAYS_FALSE_IF =
-  /^\s*if:\s*(?:false|0|'false'|"false"|\$\{\{\s*(?:false|!\s*true|!!\s*false|0|1\s*==\s*2|false\s*&&[^}]*|[^}]*&&\s*false)\s*\}\})\s*(?:#.*)?$/m
+// A guard step carrying any `if:` condition that is not proven
+// constantly true reads as disabled: enumerating constant-false
+// spellings (`false`, `!true`, `2 > 3`, ...) always lags the
+// expression grammar, so the check fails closed instead
+// (gate 8272373043 finding 4). A step that legitimately gains a
+// condition must update this proof in the same change.
+const PROVEN_TRUE_IF =
+  /^\s*if:\s*(?:true|'true'|"true"|\$\{\{\s*(?:true|!\s*false|!!\s*true)\s*\}\})\s*(?:#.*)?$/
 
 const stepDisabled = (runCommand, text = workflow) =>
-  ALWAYS_FALSE_IF.test(stepBlock(runCommand, text))
+  stepBlock(runCommand, text)
+    .split("\n")
+    .filter((line) => !line.trimStart().startsWith("#"))
+    .some((line) => /^\s*if:/.test(line) && !PROVEN_TRUE_IF.test(line))
 
 describe("the route-convention guard is wired into CI", () => {
   it("the verify job runs the guard command", () => {
@@ -152,6 +157,12 @@ describe("the placeholder guard is wired into CI", () => {
       "if: ${{ false }}",
       "if: ${{ !true }}",
       "if: 'false'",
+      // Constant-false comparisons and unproven conditions alike:
+      // fail closed on anything not proven constantly true.
+      "if: ${{ 2 > 3 }}",
+      "if: ${{ 1 == 2 }}",
+      "if: ${{ github.ref == 'refs/heads/main' }}",
+      "if: ${{ !cancelled() }}",
     ]) {
       const variant = workflow.replace(
         "run: pnpm check-placeholders",

@@ -121,6 +121,18 @@
 // and value-taking Node options before `--test`
 // (`node --require ./setup.cjs --test x.test.mjs`) are consumed as
 // flag values, so the zero-registration target is still analysed.
+// Thirteenth gate round on #380 (8272373043) closed three more:
+// a registration whose options object skips/todos it
+// (`test("x", { skip: true }, fn)`, unknown conditions included)
+// or that has no handler registers zero running tests; an exit
+// inside a function that is invoked at load (IIFE, called helper,
+// callback handed to a non-registration call, method/getter that
+// is referenced) exits before later registrations, where only a
+// proven-uninvoked body (bound name never referenced, test body)
+// is exempt; and a same-package script alias
+// (`test: "pnpm run test:unit"`) resolves recursively to its leaf
+// script, cycles and unresolved aliases failing closed, with
+// `test:*` (and kin) script bodies checked in their own right.
 // Remaining limit, stated plainly: an unrecognised command name is
 // treated as real work (a custom runner binary is indistinguishable
 // from a trivial one by name alone), and a file-based script's
@@ -579,10 +591,46 @@ const fileProvesNothing = (p) => {
     // direct initialisers execute (`{ x: process.exit(0) }`), while
     // a method body inside it does not — the method brace is the
     // inner one and classifies on its own header.
+    // The header of a brace: text since the last statement
+    // boundary outside parens/brackets, so a destructured
+    // parameter (`function f({ a } = {}) {`) does not slice the
+    // header at the parameter's own braces.
+    const headerOf = (openIdx) => {
+      let paren = 0, bracket = 0, start = 0;
+      for (let i = openIdx - 1; i >= 0; i -= 1) {
+        const ch = src[i];
+        if (ch === ")") paren += 1;
+        else if (ch === "(") paren -= 1;
+        else if (ch === "]") bracket += 1;
+        else if (ch === "[") bracket -= 1;
+        else if (paren === 0 && bracket === 0 && ";{}".includes(ch)) {
+          start = i + 1; break;
+        }
+      }
+      return { header: src.slice(start, openIdx).trim(), start };
+    };
+    // Method/getter/setter/constructor name from a brace header,
+    // "" for a computed name, null when the header is no method.
+    // Parameter lists may nest parens (defaults calling helpers).
+    const methodNameOf = (header) => {
+      if (header.includes("=>") || /\bfunction\b/.test(header))
+        return null;
+      const t = header.trim();
+      if (!t.endsWith(")")) return null;
+      const open = matchingOpen(t, t.length - 1);
+      if (open === -1) return null;
+      const before = t.slice(0, open).trimEnd();
+      if (before.endsWith("]")) return "";
+      const m = before.match(/([A-Za-z_$][\w$]*)$/);
+      if (!m || ["if", "for", "while", "switch", "catch", "with"]
+        .includes(m[1])) return null;
+      const prefix = before.slice(0, m.index).trimEnd();
+      if (prefix && !/(?:^|\s)(?:get|set|static|async|\*)$/.test(prefix) &&
+          !/[{;,#]$/.test(prefix)) return null;
+      return m[1];
+    };
     const braceExecutes = (openIdx) => {
-      const header = src.slice(
-        Math.max(src.lastIndexOf(";", openIdx), src.lastIndexOf("}", openIdx),
-          src.lastIndexOf("{", openIdx - 1)) + 1, openIdx).trim();
+      const { header } = headerOf(openIdx);
       if (header.endsWith("=>") || /\bfunction\b/.test(header) ||
           /\bclass\b/.test(header)) return false;
       const kw = header.match(/\b(if|else\s+if|for|while|switch|catch)\s*\(([\s\S]*)\)$/);
@@ -612,14 +660,12 @@ const fileProvesNothing = (p) => {
       if (/\b(?:try|finally|do|with)$/.test(header) ||
           /\bstatic$/.test(header)) return true;
       // Method/getter/setter/constructor body: `name(...) {`.
-      if (/[\w$]+\s*\([^()]*\)$/.test(header) &&
-          !/\b(?:if|for|while|switch|catch|with)\s*\([^()]*\)$/.test(header))
-        return false;
+      if (methodNameOf(header) !== null) return false;
       return true;
     };
     // Statement-level guard immediately before the exit, within its
     // enclosing brace: proven-not-executed only.
-    const exitProvenSkipped = (idx) => {
+    const exitProvenSkipped = (idx, arrowExempt = true) => {
       // Prefix since the last statement boundary outside parens.
       let start = 0, paren = 0;
       for (let i = 0; i < idx; i += 1) {
@@ -629,7 +675,7 @@ const fileProvesNothing = (p) => {
       }
       const prefix = src.slice(start, idx);
       const trimmed = prefix.replace(/\s+$/, "");
-      if (trimmed.endsWith("=>")) return true; // arrow body, uninvoked here
+      if (arrowExempt && trimmed.endsWith("=>")) return true; // arrow body
       if (/\belse$/.test(trimmed))
         return elseIfValue(start + trimmed.lastIndexOf("else")) === true;
       if (trimmed.endsWith(")")) {
@@ -671,18 +717,256 @@ const fileProvesNothing = (p) => {
       const inElseArm = prefix.slice(opAt + 1).includes(":");
       return inElseArm ? v === true : v === false;
     };
-    let exitAt = Infinity;
-    for (const m of src.matchAll(
-      /(?<![\w$.])(?:return\b|process\s*(?:(?:\?\.|\.)\s*(?:exit|abort)|\s*(?:\?\.)?\s*\[[^\]]*\])(?:\s*(?:\?\.|\.)\s*(?:call|apply))?\s*(?:\?\.)?\s*\()/g)) {
-      // Every enclosing brace must execute at load.
+    // Registration arguments: an options object that skips/todos
+    // the test (`{ skip: true }`, `{ todo: "later" }`, an unknown
+    // condition, a spread or computed key that could hide either)
+    // registers zero running tests, as does a registration with no
+    // handler (`test("x")` is a todo). Only a skip/todo proven
+    // false by constValue, and a real handler as the last
+    // argument, count (gate 8272373043 F1).
+    const matchingClose = (text, openIdx, open = "(", close = ")") => {
+      let depth = 0;
+      for (let i = openIdx; i < text.length; i += 1) {
+        if (text[i] === open) depth += 1;
+        else if (text[i] === close && (depth -= 1) === 0) return i;
+      }
+      return -1;
+    };
+    const splitTop = (text) => {
+      const parts = []; let depth = 0, start = 0;
+      for (let i = 0; i < text.length; i += 1) {
+        if ("([{".includes(text[i])) depth += 1;
+        else if (")]}".includes(text[i])) depth -= 1;
+        else if (text[i] === "," && depth === 0) {
+          parts.push(text.slice(start, i)); start = i + 1;
+        }
+      }
+      parts.push(text.slice(start));
+      return parts;
+    };
+    const optionsProvenRunning = (arg) => {
+      const close = matchingClose(arg, 0, "{", "}");
+      if (close !== arg.length - 1) return false;
+      for (const prop of splitTop(arg.slice(1, -1))) {
+        const p = prop.trim();
+        if (!p) continue;
+        if (p.startsWith("...") || p.startsWith("[") || p.startsWith(":"))
+          return false; // spread/computed/quoted key could hide skip
+        const m = p.match(/^(skip|todo)\s*(?::([\s\S]*))?$/);
+        if (m && (m[2] == null || constValue(m[2]) !== false)) return false;
+      }
+      return true;
+    };
+    const registrationMeaningful = (openIdx) => {
+      const close = matchingClose(src, openIdx);
+      if (close === -1) return false;
+      const args = splitTop(src.slice(openIdx + 1, close));
+      const handler = (args.at(-1) ?? "").trim();
+      const handlerOk = /=>/.test(handler) || /\bfunction\b/.test(handler) ||
+        /^[A-Za-z_$][\w$]*(?:\s*(?:\.|\?\.)\s*[A-Za-z_$][\w$]*)*$/.test(handler);
+      if (!handlerOk) return false;
+      for (const [i, arg] of args.slice(0, -1).entries()) {
+        const t = arg.trim();
+        if (!t) continue; // string name, stripped
+        if (t.startsWith("{")) { if (!optionsProvenRunning(t)) return false; }
+        else if (/^[A-Za-z_$][\w$]*$/.test(t)) {
+          // A name variable is fine first; an options variable in
+          // any later position cannot be proven running.
+          if (i > 0) return false;
+        } else return false;
+      }
+      return true;
+    };
+    // Registration call spans, for telling a test body (trusted,
+    // runs after registration) from a describe callback (runs at
+    // load, so an exit inside it kills later registrations).
+    const regSpans = [...src.matchAll(REGISTRATION)]
+      .filter((m) => !shadowed.has(m[1]))
+      .map((m) => ({
+        name: m[1], start: m.index,
+        open: m.index + m[0].length - 1,
+        close: matchingClose(src, m.index + m[0].length - 1),
+      }));
+    const insideReg = (idx, names) => regSpans.some((r) =>
+      names.includes(r.name) && idx > r.start && idx < r.close);
+    const braceStackAt = (idx) => {
       const stack = [];
-      for (let i = 0; i < m.index; i += 1) {
+      for (let i = 0; i < idx; i += 1) {
         if (src[i] === "{") stack.push(i);
         else if (src[i] === "}") stack.pop();
       }
-      if (stack.some((open) => !braceExecutes(open))) continue;
-      if (exitProvenSkipped(m.index)) continue;
-      exitAt = Math.min(exitAt, m.index);
+      return stack;
+    };
+    const guardBraceProvenSkipped = (idx) =>
+      braceStackAt(idx).some((open) => {
+        if (braceExecutes(open)) return false;
+        const { header } = headerOf(open);
+        return /\b(?:if|else|for|while|catch)\b/.test(header) &&
+          !/=>|\bfunction\b|\bclass\b/.test(header);
+      });
+    // A reference that cannot invoke anything at load: inside a
+    // test/it body or handler position, behind a proven-false
+    // guard, or inside a bound function that is itself never
+    // referenced. Anything else is treated as an invocation site.
+    const referenceDeferred = (pos, depth = 0) => {
+      if (insideReg(pos, ["test", "it"])) return true;
+      if (guardBraceProvenSkipped(pos)) return true;
+      if (!insideReg(pos, ["describe", "suite"]) &&
+          exitProvenSkipped(pos, false)) return true;
+      if (depth > 1) return false;
+      for (const open of braceStackAt(pos)) {
+        if (braceExecutes(open)) continue;
+        const { header, start } = headerOf(open);
+        const bound = header.match(
+          /(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=/) ??
+          header.match(/\bfunction\s*\*?\s*([A-Za-z_$][\w$]*)/);
+        if (bound && referencesOf(bound[1], start,
+          matchingClose(src, open, "{", "}"), false, depth + 1).length === 0)
+          return true;
+      }
+      return false;
+    };
+    const referencesOf = (name, spanStart, spanEnd, property, depth = 0) => {
+      const positions = [];
+      const re = property
+        ? new RegExp(String.raw`(?:\.|\?\.)\s*${name}\b|(?<![\w$.])${name}\s*(?=[,)])`, "g")
+        : new RegExp(String.raw`(?<![\w$.])${name}\b`, "g");
+      for (const m of src.matchAll(re)) {
+        if (m.index >= spanStart && m.index <= spanEnd) continue;
+        // Object keys and export lists do not invoke.
+        if (/^\s*:/.test(src.slice(m.index + name.length))) continue;
+        const stmtStart = Math.max(src.lastIndexOf(";", m.index),
+          src.lastIndexOf("{", m.index), src.lastIndexOf("}", m.index));
+        if (/\bexport\s*\{[^}]*$/.test(src.slice(stmtStart, m.index)))
+          continue;
+        if (!referenceDeferred(m.index, depth)) positions.push(m.index);
+      }
+      return positions;
+    };
+    // The function contexts enclosing an exit, outermost first.
+    // A context is proven uninvoked only when its bound name (or
+    // method/property name) is never referenced outside it; an
+    // anonymous function handed to a non-registration call, an
+    // IIFE, and a describe callback all execute at load
+    // (gate 8272373043 F2).
+    const contextVerdict = (ctx) => {
+      const { header, start, end } = ctx;
+      if (insideReg(start, ["test", "it"]) &&
+          /\b(?:test|it)\b/.test(header)) return { uninvoked: true };
+      const assign = header.match(
+        /([A-Za-z_$][\w$]*(?:\s*(?:\.|\?\.)\s*[A-Za-z_$][\w$]*)?)\s*=(?![=>])[^=]*$/);
+      const decl = header.match(
+        /(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=/);
+      const fnName = header.match(/\bfunction\s*\*?\s*([A-Za-z_$][\w$]*)/);
+      const propValue = header.match(
+        /(?:^|[{,]\s*)([A-Za-z_$][\w$]*)\s*:\s*(?:async\s*)?(?:function\b|\(|[A-Za-z_$][\w$]*\s*=>)/);
+      const method = methodNameOf(header);
+      let name = null, property = false;
+      if (decl) name = decl[1];
+      else if (assign && !/\b(?:if|for|while|switch|catch)\b/.test(header)) {
+        name = assign[1].split(".").at(-1).trim();
+        property = assign[1].includes(".") || ctx.inClass;
+      } else if (fnName && !header.includes("=")) name = fnName[1];
+      else if (propValue) { name = propValue[1]; property = true; }
+      else if (method) { name = method; property = true; }
+      if (name === "constructor" && ctx.className) {
+        const news = [...src.matchAll(
+          new RegExp(String.raw`\bnew\s+${ctx.className}\b`, "g"))]
+          .map((m) => m.index)
+          .filter((pos) => !referenceDeferred(pos));
+        const refs = referencesOf(name, start, end, true);
+        const all = [...news, ...refs].sort((a, b) => a - b);
+        return all.length ? { poisonAt: all[0] } : { uninvoked: true };
+      }
+      if (name) {
+        const refs = referencesOf(name, start, end, property);
+        return refs.length ? { poisonAt: refs[0] } : { uninvoked: true };
+      }
+      return { poisonAt: start };
+    };
+    const functionContexts = (idx) => {
+      const contexts = [];
+      const stack = braceStackAt(idx);
+      let className = null;
+      for (const open of stack) {
+        const { header, start } = headerOf(open);
+        if (/\bclass\b/.test(header) && !header.includes("=>")) {
+          className = header.match(/\bclass\s+([A-Za-z_$][\w$]*)/)?.[1] ?? null;
+          contexts.push({ header, start, end: matchingClose(src, open, "{", "}"),
+            classBody: true, className });
+          continue;
+        }
+        if (braceExecutes(open)) continue;
+        if (header.endsWith("=>") || /\bfunction\b/.test(header) ||
+            methodNameOf(header) !== null)
+          contexts.push({ header, start,
+            end: matchingClose(src, open, "{", "}"),
+            inClass: className !== null &&
+              stack.some((o) => o < open && /\bclass\b/.test(headerOf(o).header)),
+            className });
+      }
+      // Expression-bodied arrow: `() => process.exit(0)`, bound or
+      // immediately invoked — the exit sits right after `=>`.
+      const prefixStart = Math.max(src.lastIndexOf(";", idx),
+        src.lastIndexOf("{", idx), src.lastIndexOf("}", idx)) + 1;
+      const prefix = src.slice(prefixStart, idx).replace(/\s+$/, "");
+      if (prefix.endsWith("=>"))
+        contexts.push({ header: prefix, start: prefixStart, end: idx,
+          className });
+      return contexts;
+    };
+    let exitAt = Infinity;
+    for (const m of src.matchAll(
+      /(?<![\w$.])(?:return\b|process\s*(?:(?:\?\.|\.)\s*(?:exit|abort)|\s*(?:\?\.)?\s*\[[^\]]*\])(?:\s*(?:\?\.|\.)\s*(?:call|apply))?\s*(?:\?\.)?\s*\()/g)) {
+      if (insideReg(m.index, ["test", "it"])) continue;
+      const contexts = functionContexts(m.index);
+      const fnContexts = contexts.filter((c) => !c.classBody);
+      if (m[0].startsWith("return")) {
+        // `return` only skips registrations at top level (CJS) or
+        // directly in a describe callback; in any other function
+        // body it returns from that function alone.
+        if (fnContexts.length === 0) {
+          if (!guardBraceProvenSkipped(m.index) &&
+              !exitProvenSkipped(m.index))
+            exitAt = Math.min(exitAt, m.index);
+        } else if (insideReg(m.index, ["describe", "suite"]) &&
+            fnContexts.length === 1 &&
+            /\b(?:describe|suite)\b/.test(fnContexts[0].header))
+          exitAt = Math.min(exitAt, m.index);
+        continue;
+      }
+      if (fnContexts.length === 0) {
+        const classCtx = contexts.find((c) => c.classBody);
+        if (classCtx) {
+          // Directly in a class body: a static field, static
+          // block or computed name executes at definition; an
+          // instance field only on construction.
+          const segStart = Math.max(src.lastIndexOf(";", m.index),
+            src.lastIndexOf("{", m.index), src.lastIndexOf("}", m.index));
+          const seg = src.slice(segStart, m.index);
+          if (/\bstatic\b/.test(seg) || seg.includes("["))
+            exitAt = Math.min(exitAt, m.index);
+          else if (classCtx.className) {
+            const news = [...src.matchAll(new RegExp(
+              String.raw`\bnew\s+${classCtx.className}\b`, "g"))]
+              .map((x) => x.index)
+              .filter((pos) => !referenceDeferred(pos));
+            if (news.length) exitAt = Math.min(exitAt, news[0]);
+          } else exitAt = Math.min(exitAt, m.index);
+          continue;
+        }
+        if (!guardBraceProvenSkipped(m.index) &&
+            !exitProvenSkipped(m.index))
+          exitAt = Math.min(exitAt, m.index);
+        continue;
+      }
+      let exempt = false, poisonAt = m.index;
+      for (const ctx of fnContexts) {
+        const verdict = contextVerdict(ctx);
+        if (verdict.uninvoked) { exempt = true; break; }
+        poisonAt = verdict.poisonAt ?? poisonAt;
+      }
+      if (!exempt) exitAt = Math.min(exitAt, poisonAt);
     }
     for (const m of src.matchAll(REGISTRATION)) {
       if (shadowed.has(m[1]) || m.index > exitAt) continue;
@@ -690,22 +974,70 @@ const fileProvesNothing = (p) => {
       const d = depthsAt(src, m.index);
       if (d.brace !== 0 || d.paren !== 0 || d.bracket !== 0) continue;
       if (GUARD.test(segmentBefore(m.index))) continue;
+      const openIdx = m.index + m[0].length - 1;
+      if (!registrationMeaningful(openIdx)) continue;
       if (m[1] === "test" || m[1] === "it") return false;
       // describe/suite: needs a direct inner test/it in its callback.
-      let paren = 0, end = src.length;
-      for (let i = m.index; i < src.length; i += 1) {
-        if (src[i] === "(") paren += 1;
-        else if (src[i] === ")" && (paren -= 1) === 0) { end = i; break; }
-      }
+      const end = matchingClose(src, openIdx);
+      if (end === -1) continue;
       const body = src.slice(m.index, end);
       for (const inner of body.matchAll(REGISTRATION)) {
         if (inner[1] !== "test" && inner[1] !== "it") continue;
         if (shadowed.has(inner[1])) continue;
+        if (m.index + inner.index > exitAt) continue;
         if (depthsAt(body, inner.index).brace !== 1) continue;
         const segStart = Math.max(
           body.lastIndexOf(";", inner.index), body.lastIndexOf("{", inner.index));
-        if (!GUARD.test(body.slice(segStart + 1, inner.index))) return false;
+        if (GUARD.test(body.slice(segStart + 1, inner.index))) continue;
+        if (!registrationMeaningful(m.index + inner.index +
+            inner[0].length - 1)) continue;
+        return false;
       }
+    }
+    // Both arms of a top-level if/else registering a test also
+    // prove registration: whichever way the condition goes, one
+    // arm runs (the auth-characterisation http suite registers a
+    // not-run marker without a target, its cases with one). One
+    // arm alone, or an arm whose registration is nested/guarded/
+    // skipped, proves nothing.
+    const branchRegisters = (start, end) => {
+      const body = src.slice(start, end);
+      for (const inner of body.matchAll(REGISTRATION)) {
+        if (inner[1] !== "test" && inner[1] !== "it") continue;
+        if (shadowed.has(inner[1])) continue;
+        if (start + inner.index > exitAt) continue;
+        if (depthsAt(body, inner.index).brace !== 1) continue;
+        const segStart = Math.max(body.lastIndexOf(";", inner.index),
+          body.lastIndexOf("{", inner.index));
+        if (GUARD.test(body.slice(segStart + 1, inner.index))) continue;
+        if (!registrationMeaningful(start + inner.index +
+            inner[0].length - 1)) continue;
+        return true;
+      }
+      return false;
+    };
+    for (const m of src.matchAll(/\bif\s*\(/g)) {
+      const d = depthsAt(src, m.index);
+      if (d.brace !== 0 || d.paren !== 0 || d.bracket !== 0) continue;
+      if (GUARD.test(segmentBefore(m.index))) continue;
+      const condClose = matchingClose(src, m.index + m[0].length - 1);
+      if (condClose === -1) continue;
+      let i = condClose + 1;
+      while (/\s/.test(src[i] ?? "")) i += 1;
+      if (src[i] !== "{") continue;
+      const thenEnd = matchingClose(src, i, "{", "}");
+      if (thenEnd === -1) continue;
+      let j = thenEnd + 1;
+      while (/\s/.test(src[j] ?? "")) j += 1;
+      if (!src.startsWith("else", j) || /[\w$]/.test(src[j + 4] ?? ""))
+        continue;
+      j += 4;
+      while (/\s/.test(src[j] ?? "")) j += 1;
+      if (src[j] !== "{") continue;
+      const elseEnd = matchingClose(src, j, "{", "}");
+      if (elseEnd === -1) continue;
+      if (branchRegisters(i, thenEnd) && branchRegisters(j, elseEnd))
+        return false;
     }
     return true;
   } catch { return true; }
@@ -867,12 +1199,102 @@ const maskingShape = (v, parts, pkgDir) => {
         return "a trailing no-op chain after ; replaces the real command's exit status";
   return null;
 };
+// Same-package script aliases resolve to their leaf script
+// (gate 8272373043 F3): `test: "pnpm run test:unit"` is judged by
+// what `test:unit` runs, recursively, for every manager spelling
+// (`run`/`run-script`, shorthand `pnpm test:unit`/`yarn test:unit`,
+// `npm test`). A cycle or an alias naming no script in the same
+// manifest fails closed. Cross-package delegation (`--filter`,
+// `--prefix <dir>`, `--cwd <dir>`, `-r`, `--workspace`) is left
+// alone: the target package's own script is checked in its own
+// manifest. Extra arguments after the alias name are appended to
+// the leaf, so `pnpm run test:unit -- --passWithNoTests` cannot
+// smuggle an empty-run flag past the leaf classification.
+const MANAGER_HEAD = new RegExp(
+  String.raw`^${PREFIX}${CMD}(npm|pnpm|yarn|bun)\s+(.*)$`);
+const CROSS_FLAGS = new Set([
+  "-r", "--recursive", "--workspace-root", "-w", "--workspace",
+  "--workspaces", "--filter", "-F", "--filter-prod",
+]);
+const DIR_FLAGS = new Set(["--prefix", "--cwd", "-C", "--dir"]);
+const BOOLEAN_FLAGS = new Set([
+  "--silent", "-s", "--if-present", "--ignore-scripts", "--parallel",
+  "--stream", "--aggregate-output", "--reporter-hide-prefix",
+  "--use-node-version", "--node-options",
+]);
+const delegationTarget = (text) => {
+  const m = MANAGER_HEAD.exec(text);
+  if (!m) return null;
+  const manager = m[1];
+  const tokens = shellTokens(m[2]);
+  let i = 0;
+  const skipFlags = () => {
+    while (i < tokens.length && tokens[i].startsWith("-")) {
+      const [flag, inline] = tokens[i].split(/=(.*)/s).filter(Boolean);
+      if (CROSS_FLAGS.has(flag)) return "cross";
+      if (DIR_FLAGS.has(flag)) {
+        const value = inline ?? tokens[i + 1];
+        if (value !== "." && value !== "./") return "cross";
+        i += inline ? 1 : 2;
+        continue;
+      }
+      if (BOOLEAN_FLAGS.has(flag) || inline) { i += 1; continue; }
+      // Unknown flag: it may consume one value token (never `run`).
+      i += tokens[i + 1] && !tokens[i + 1].startsWith("-") &&
+        tokens[i + 1] !== "run" && tokens[i + 1] !== "run-script" ? 2 : 1;
+    }
+    return null;
+  };
+  if (skipFlags() === "cross") return null;
+  let script = null;
+  if (tokens[i] === "run" || tokens[i] === "run-script") {
+    i += 1;
+    if (skipFlags() === "cross") return null;
+    script = tokens[i];
+    if (!script) return null; // bare run: already an empty-run no-op
+    i += 1;
+  } else if (manager === "npm" &&
+      ["test", "start", "stop", "restart"].includes(tokens[i])) {
+    script = tokens[i]; i += 1;
+  } else if ((manager === "pnpm" || manager === "yarn") &&
+      tokens[i] && (tokens[i].includes(":") || tokens[i] === "test")) {
+    script = tokens[i]; i += 1;
+  } else return null;
+  const args = tokens.slice(i);
+  return { script, args: args[0] === "--" ? args.slice(1) : args };
+};
+const expandScript = (value, scripts, chain) => {
+  const parts = splitSegments(value);
+  if (parts.length === 0) return { text: value };
+  const out = [];
+  for (const part of parts) {
+    const target = delegationTarget(part.text);
+    const prefix = part.operator ? `${part.operator} ` : "";
+    if (!target) { out.push(prefix + part.text); continue; }
+    if (chain.includes(target.script))
+      return { error: `script alias cycle (${[...chain, target.script].join(" -> ")}) never reaches a real command` };
+    const leaf = scripts?.[target.script];
+    if (leaf == null)
+      return { error: `script alias ${JSON.stringify(target.script)} names no script in the same package.json` };
+    const expanded = expandScript(leaf, scripts, [...chain, target.script]);
+    if (expanded.error) return expanded;
+    out.push(prefix + expanded.text +
+      (target.args.length ? ` ${target.args.join(" ")}` : ""));
+  }
+  return { text: out.join(" ") };
+};
 for (const f of pkgs) {
   const pkg = JSON.parse(readFileSync(f, "utf8"));
   const rel = relative(root, f);
   if (!pkg.scripts?.test && !rel.startsWith("scripts/fixtures/"))
     errors.push(`${rel} (${pkg.name}): no test script — silently absent from the root test run; add a real test script or a labelled placeholder with an allowlist entry`);
-  for (const k of ["build", "lint", "typecheck", "test"]) {
+  // Checked keys include the `test:*` kin (and build/lint/
+  // typecheck variants): a placeholder hiding in `test:unit`
+  // presents as proof exactly like one in `test`.
+  const checkedKeys = Object.keys(pkg.scripts ?? {})
+    .filter((k) => /^(?:build|lint|typecheck|test)(?::.+)?$/.test(k))
+    .sort((a, b) => a.localeCompare(b));
+  for (const k of checkedKeys) {
     const v = pkg.scripts?.[k];
     if (v == null) continue;
     if (!v.trim()) {
@@ -881,23 +1303,30 @@ for (const f of pkgs) {
         errors.push(`${rel} (${pkg.name}): blank ${k} script runs nothing and reads as proof: ${JSON.stringify(v)}`);
       continue;
     }
-    const parts = splitSegments(v);
+    const expanded = expandScript(v, pkg.scripts, [k]);
+    if (expanded.error) {
+      errors.push(`${rel} (${pkg.name}): ${k} script alias fails closed (${expanded.error}): ${v}`);
+      continue;
+    }
+    const ev = expanded.text;
+    const shown = ev === v ? v : `${v} (expands to: ${ev})`;
+    const parts = splitSegments(ev);
     if (parts.length === 0) {
       // Comment-only (or operator-only): the shell runs nothing, and a
       // label inside a comment is not a labelled placeholder.
-      errors.push(`${rel} (${pkg.name}): comment-only ${k} script runs nothing and reads as proof: ${v}`);
+      errors.push(`${rel} (${pkg.name}): comment-only ${k} script runs nothing and reads as proof: ${shown}`);
       continue;
     }
-    const masking = maskingShape(v, parts, dirname(f));
+    const masking = maskingShape(ev, parts, dirname(f));
     if (masking) {
-      errors.push(`${rel} (${pkg.name}): ${k} script can present as proof without running it (${masking}): ${v}`);
+      errors.push(`${rel} (${pkg.name}): ${k} script can present as proof without running it (${masking}): ${shown}`);
       continue;
     }
     if (!isNoop(parts, dirname(f))) continue;
-    if (!/placeholder/.test(v))
-      errors.push(`${rel} (${pkg.name}): unlabelled no-op ${k} script reads as proof and proves nothing: ${v}`);
+    if (!/placeholder/.test(ev) && !/placeholder/.test(v))
+      errors.push(`${rel} (${pkg.name}): unlabelled no-op ${k} script reads as proof and proves nothing: ${shown}`);
     else if (ALLOW[pkg.name]) seen.add(pkg.name);
-    else errors.push(`${rel} (${pkg.name}): placeholder ${k} script not allowlisted: ${v}`);
+    else errors.push(`${rel} (${pkg.name}): placeholder ${k} script not allowlisted: ${shown}`);
   }
 }
 for (const name of Object.keys(ALLOW))
