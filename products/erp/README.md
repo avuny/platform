@@ -53,8 +53,11 @@ check below is what tells you whether it holds.
 1. In the Neon Console, open the project and choose **Branches → New
    branch**.
 2. Set the **parent branch** to `production`.
-3. Select **Schema only**. Neon documents schema-only branches as
-   **Beta**, so expect the wording to move.
+3. Select **Schema only**. Neon's guide for creating a schema-only branch
+   through its API marks that API **Beta** and subject to change
+   ([branching with the Neon API](https://neon.com/docs/guides/branching-neon-api));
+   the Console flow is documented without a Beta label. Follow the Console
+   label you see, not the API notice.
 4. Set **automatically delete branch** to **never**, so the branch does
    not disappear between sessions.
 5. Copy the branch's connection string and append `sslmode=require` if it
@@ -203,8 +206,13 @@ The three message modes mean different things:
 - **`console`** logs that an OTP was issued, without the code.
 - **`capture`** keeps messages in memory for tests, which can read them. Set
   `MESSAGE_OUTBOX_FILE` and the capture sender also appends each message as
-  JSONL to that file for tests that run out of process. The Worker does not
-  serve that file over HTTP, and the file is not a sign-up path.
+  JSONL to that file for tests that run out of process. **That file holds the
+  whole message, including the OTP code in plain text.** It is a test
+  convenience, not harmless metadata. Point it at a gitignored path (for
+  example under `.wrangler/`), never at a tracked or shared one, and use it
+  only with a throwaway local database and no production credentials. The
+  Worker does not serve that file over HTTP, and the file is not a sign-up
+  path.
 - **`live`** delivers for real, through Resend for email.
 
 `console` and `capture` are refused outside `development`/`test`, so they
