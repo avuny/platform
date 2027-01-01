@@ -1144,6 +1144,40 @@ for (const [name, sentence] of [
     "gate is not, in the normal course, a requirement (long noun-predicate qualifier)",
     "The Codex/GPT review gate is not, in the normal course, a requirement for low-risk PRs.",
   ],
+  // Gate 8270009985 (head a581a790, router 035): coordinated
+  // qualifiers passed green at a distance because and/or/but were
+  // blanket-stops in every intervening-token slot. A conjunction
+  // is consumable only with a following qualifier word, in every
+  // slot: after the negative, before it, modal, perfect,
+  // contraction, noun predicate.
+  [
+    "gate is not always, or even usually, required (coordinated qualifier)",
+    "The Codex/GPT review gate is not always, or even usually, required for low-risk PRs.",
+  ],
+  [
+    "gate is not generally and consistently required (coordinated qualifier)",
+    "The Codex/GPT review gate is not generally and consistently required for low-risk PRs.",
+  ],
+  [
+    "gate is generally and consistently not required (coordinated qualifier before negative)",
+    "The Codex/GPT review gate is generally and consistently not required for low-risk PRs.",
+  ],
+  [
+    "gate will not always or usually be necessary (coordinated modal qualifier)",
+    "The Codex/GPT review gate will not always or usually be necessary for low-risk PRs.",
+  ],
+  [
+    "check has not yet or ever been required (coordinated perfect qualifier)",
+    "The exact-head check has not yet or ever been required for T1 PRs.",
+  ],
+  [
+    "gate isn't generally and consistently required (coordinated contraction qualifier)",
+    "The Codex/GPT review gate isn't generally and consistently required for low-risk PRs.",
+  ],
+  [
+    "gate is not generally and consistently a requirement (coordinated noun-predicate qualifier)",
+    "The Codex/GPT review gate is not generally and consistently a requirement for low-risk PRs.",
+  ],
 ]) {
   test(`distant negated-requirement sentence fails: ${name}`, () => {
     const filler = " Unrelated filler sentence for spacing.".repeat(10);
@@ -1181,6 +1215,24 @@ test("distant legitimate parenthetical wording stays green", () => {
       "\n" +
       filler +
       "\nThe exact-head gate (Codex/GPT) is required for every PR — not only required, but binding; it is (in general) a requirement, not an option. Codex/GPT need not approve. Advisory review is not a substitute for the gate; the exact-head check is required for every PR.\n",
+  );
+  const r = run(file);
+  assert.equal(r.status, 0, r.stderr);
+});
+
+// Gate 8270009985 cure control: a conjunction introducing a new
+// clause is not a coordinated qualifier and must not be spanned
+// into a false red.
+test("distant legitimate conjunction wording stays green", () => {
+  const filler = " Unrelated filler sentence for spacing.".repeat(10);
+  assert.ok(filler.length > 200);
+  const file = join(mkdtempSync(join(tmpdir(), "review-skill-")), "SKILL.md");
+  writeFileSync(
+    file,
+    real +
+      "\n" +
+      filler +
+      "\nAdvisory review is not a substitute for the gate and the exact-head check is required for every PR. The review gate is not optional and is required for every PR; it is not only required but binding. Codex/GPT need not approve.\n",
   );
   const r = run(file);
   assert.equal(r.status, 0, r.stderr);
