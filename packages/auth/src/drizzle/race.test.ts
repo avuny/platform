@@ -1276,6 +1276,224 @@ withDatabase("drizzle store races against Postgres", () => {
       expect(recomputed).toBe(row.row_hash);
     }
   });
+
+  // The add transaction (#403, review finding 2). Every case below is a shape
+  // the memory twin cannot prove: the advisory lock, the partial unique index,
+  // and a rollback that has to restore a row another statement already changed.
+
+  async function seedSession(identityId: string): Promise<string> {
+    const id = uuidv7();
+    await client.query(
+      `insert into auth_sessions (
+         id, identity_id, platform, authenticated_at,
+         idle_expires_at, absolute_expires_at, created_at
+       ) values ($1, $2, 'web', now(), now() + interval '1 hour', now() + interval '1 day', now())`,
+      [id, identityId],
+    );
+    return id;
+  }
+
+  function addInput(
+    identityId: string,
+    sessionId: string,
+    valueNormalised: string,
+    proof: { challengeId: string; purpose: string; identifierHmac: string },
+    now: Date,
+  ) {
+    return {
+      identityId,
+      sessionId,
+      expectedSecurityVersion: 1,
+      type: "email" as const,
+      valueNormalised,
+      now,
+      proof: proof as never,
+      event: {
+        eventType: "auth.identifier_added", outcome: "success" as const,
+        subjectIdentityId: identityId, ipAddress: null, userAgent: null, requestId: null,
+      },
+      duplicateEvent: {
+        eventType: "auth.identifier_added", outcome: "failure" as const,
+        subjectIdentityId: identityId, ipAddress: null, userAgent: null, requestId: null,
+        metadata: { reason: "duplicate_identifier" },
+      },
+    };
+  }
+
+  it("adds one row when two identities race for the same value, and audits the duplicate", async () => {
+    // The locks are per identity, so the two callers here never contend on one
+    // lock: the partial unique index decides, and the loser's transaction must
+    // still commit its duplicate audit - a rollback would erase the operator's
+    // only record of why the caller was told it succeeded.
+    const store = createDrizzleAuthStore(db as never);
+    const a = await seedIdentity(client);
+    const b = await seedIdentity(client);
+    const now = new Date("2026-12-31T03:00:00Z");
+    const [first, second] = await Promise.all([
+      store.addIdentifierGuarded(addInput(a, await seedSession(a), "race@example.test",
+        await seedChallenge("REAUTHENTICATE", "race-a-hmac"), now)),
+      store.addIdentifierGuarded(addInput(b, await seedSession(b), "race@example.test",
+        await seedChallenge("REAUTHENTICATE", "race-b-hmac"), now)),
+    ]);
+    expect([first.outcome, second.outcome].sort()).toEqual(["added", "duplicate"]);
+
+    const rows = await client.query(
+      "select identity_id from auth_identity_identifiers where value_normalised = 'race@example.test'");
+    expect(rows.rows).toHaveLength(1);
+
+    const audit = await client.query(
+      `select outcome, metadata->>'reason' as reason from auth_audit_events
+       where event_type = 'auth.identifier_added'`);
+    expect(audit.rows.filter((r) => r.outcome === "success")).toHaveLength(1);
+    expect(
+      audit.rows.filter((r) => r.outcome === "failure" && r.reason === "duplicate_identifier"),
+    ).toHaveLength(1);
+
+    // Both callers paid: the duplicate spends its proof exactly as the add does.
+    const unspent = await client.query(
+      "select count(*)::int as n from auth_otp_challenges where consumed_at is null");
+    expect(unspent.rows[0].n).toBe(0);
+  });
+
+  it("admits one add at the ceiling and refuses the other without spending its proof", async () => {
+    // Cap is four live identifiers. The count runs under the per-identity lock
+    // and before the consume, so the loser writes nothing - no row, no audit,
+    // and its challenge still unconsumed. Without the lock both read three.
+    const store = createDrizzleAuthStore(db as never);
+    const identityId = await seedIdentity(client);
+    for (let i = 0; i < 3; i += 1) {
+      await client.query(
+        `insert into auth_identity_identifiers (id, identity_id, type, value_normalised, is_primary, verified_at, created_at)
+         values ($1, $2, 'email', $3, false, now(), now())`,
+        [uuidv7(), identityId, `taken${i}@example.test`],
+      );
+    }
+    const sessionId = await seedSession(identityId);
+    const now = new Date("2026-12-31T03:00:00Z");
+    const [first, second] = await Promise.all([
+      store.addIdentifierGuarded(addInput(identityId, sessionId, "ceiling-a@example.test",
+        await seedChallenge("REAUTHENTICATE", "ceiling-a-hmac"), now)),
+      store.addIdentifierGuarded(addInput(identityId, sessionId, "ceiling-b@example.test",
+        await seedChallenge("REAUTHENTICATE", "ceiling-b-hmac"), now)),
+    ]);
+    expect([first.outcome, second.outcome].sort()).toEqual(["added", "limit"]);
+
+    const live = await client.query(
+      `select count(*)::int as n from auth_identity_identifiers
+       where identity_id = $1 and tombstoned_until is null`, [identityId]);
+    expect(live.rows[0].n).toBe(4);
+    const unspent = await client.query(
+      "select count(*)::int as n from auth_otp_challenges where consumed_at is null");
+    expect(unspent.rows[0].n).toBe(1);
+  });
+
+  it("rolls the add back when the audit insert fails, restoring the proof it consumed", async () => {
+    // The consume runs before the insert, so a failed audit has to undo a row
+    // that was already changed. Without the transaction the caller would lose
+    // its proof and get no identifier - and no record either.
+    const store = createDrizzleAuthStore(db as never);
+    const identityId = await seedIdentity(client);
+    const sessionId = await seedSession(identityId);
+    await client.query(`
+      create or replace function auth_audit_inject_failure() returns trigger
+      language plpgsql as $$
+      begin
+        raise exception 'audit failure injected';
+      end $$`);
+    await client.query(
+      "drop trigger if exists auth_audit_inject_failure on auth_audit_events");
+    await client.query(`
+      create trigger auth_audit_inject_failure before insert on auth_audit_events
+      for each row when (new.metadata->>'inject_failure' = 'true')
+      execute function auth_audit_inject_failure()`);
+
+    try {
+      const input = addInput(identityId, sessionId, "rollback@example.test",
+        await seedChallenge("REAUTHENTICATE", "rollback-hmac"),
+        new Date("2026-12-31T03:00:00Z"));
+      input.event = { ...input.event, metadata: { inject_failure: "true" } } as never;
+      await expect(store.addIdentifierGuarded(input)).rejects.toThrow(/audit failure injected/);
+
+      const rows = await client.query(
+        "select id from auth_identity_identifiers where value_normalised = 'rollback@example.test'");
+      expect(rows.rows).toHaveLength(0);
+      const challenge = await client.query(
+        "select consumed_at from auth_otp_challenges where identifier_hmac = 'rollback-hmac'");
+      expect(challenge.rows[0].consumed_at).toBeNull();
+    } finally {
+      await client.query(
+        "drop trigger if exists auth_audit_inject_failure on auth_audit_events");
+    }
+  });
+
+  it("refuses the add when a revocation commits while the add waits for the lock", async () => {
+    // Review F1 at 4e40b6ea. The add locks the identity and session rows, so a
+    // concurrent revoke either commits before the lock is granted (this case:
+    // the add then sees a revoked session and writes nothing) or waits behind
+    // it. Without the locks the add reads an active session, the revoke commits,
+    // and the add still inserts - which is what this case fails on.
+    const store = createDrizzleAuthStore(db as never);
+    const identityId = await seedIdentity(client);
+    const sessionId = await seedSession(identityId);
+    const proof = await seedChallenge("REAUTHENTICATE", "revoke-race-hmac");
+    const revoker = new Client({ connectionString: url });
+    await revoker.connect();
+    try {
+      await revoker.query("begin");
+      await revoker.query(
+        "update auth_sessions set revoked_at = now() where id = $1", [sessionId]);
+      const pending = store.addIdentifierGuarded(addInput(identityId, sessionId,
+        "revoke-race@example.test", proof, new Date("2026-12-31T03:00:00Z")));
+      // Let the add reach the lock and block on the uncommitted revoke.
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      await revoker.query("commit");
+      const outcome = await pending;
+      expect(outcome.outcome).toBe("session_dead");
+
+      const rows = await client.query(
+        "select id from auth_identity_identifiers where value_normalised = 'revoke-race@example.test'");
+      expect(rows.rows).toHaveLength(0);
+      const challenge = await client.query(
+        "select consumed_at from auth_otp_challenges where identifier_hmac = 'revoke-race-hmac'");
+      expect(challenge.rows[0].consumed_at).toBeNull();
+      const audit = await client.query(
+        "select count(*)::int as n from auth_audit_events where event_type = 'auth.identifier_added'");
+      expect(audit.rows[0].n).toBe(0);
+    } finally {
+      await revoker.end();
+    }
+  });
+
+  it("spends the proof on a replay, and lets a tombstoned value be added again", async () => {
+    // Replay: the same identity adding the same value twice. The second call is
+    // a duplicate, not an error, and it costs a proof - an unspent replay was
+    // the enumeration oracle (review P1 at 2daffd5d).
+    // Tombstone: the index is partial on tombstoned_until, so an erased value is
+    // free for another identity. The tombstone is set directly because the
+    // removal path has its own suite; what is under test here is the add.
+    const store = createDrizzleAuthStore(db as never);
+    const identityId = await seedIdentity(client);
+    const sessionId = await seedSession(identityId);
+    const now = new Date("2026-12-31T03:00:00Z");
+
+    const first = await store.addIdentifierGuarded(addInput(identityId, sessionId,
+      "replay@example.test", await seedChallenge("REAUTHENTICATE", "replay-1"), now));
+    expect(first.outcome).toBe("added");
+    const second = await store.addIdentifierGuarded(addInput(identityId, sessionId,
+      "replay@example.test", await seedChallenge("REAUTHENTICATE", "replay-2"), now));
+    expect(second.outcome).toBe("duplicate");
+    const unspent = await client.query(
+      "select count(*)::int as n from auth_otp_challenges where consumed_at is null");
+    expect(unspent.rows[0].n).toBe(0);
+
+    await client.query(
+      `update auth_identity_identifiers set tombstoned_until = now()
+       where value_normalised = 'replay@example.test'`);
+    const other = await seedIdentity(client);
+    const readded = await store.addIdentifierGuarded(addInput(other, await seedSession(other),
+      "replay@example.test", await seedChallenge("REAUTHENTICATE", "replay-3"), now));
+    expect(readded.outcome).toBe("added");
+  });
 });
 
 // The test recomputes the chain with its own copy of the canonical form

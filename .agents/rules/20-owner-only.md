@@ -86,13 +86,13 @@ that does not depend on it.
   exists, post the owner-decision question on #420
   (decision needed / context and affected issue or PR /
   options / recommended default / impact of waiting / work
-  meanwhile) and use the labelled decision-queue issue
-  the interim workflow requires: first search for an
-  existing `decision-queue` issue for the same question
-  and reuse it, creating one only if none exists
-  (`.agents/workflows/decision-queue.md`: proposed
-  default, cost of delay, expiry; no queue entry exists
-  only in a comment), then immediately take ungated work.
+  meanwhile), and file the labelled `decision-queue` issue
+  the interim workflow requires: search for an existing
+  issue for the same question and reuse it, creating one
+  only if none exists (`.agents/workflows/decision-queue.md`:
+  proposed default, cost of delay, expiry; no queue entry
+  exists only in a comment). Then take ungated work
+  immediately.
 - #420 is for owner decisions only — not a fleet post. No
   status, reactions, reviews, coordinator routing, or
   general discussion there; those belong on the fleet
