@@ -66,6 +66,17 @@ jobs:
           pnpm db:migrate:ci
           node tests/postgres/assert-table.mjs auth_identities
 
+      # 1a2. Idempotent re-run proof for the actual ERP migration set
+      #     (#140 slice 11C1): the owning runner against the same
+      #     database must be a no-op, and the jobs tables it created
+      #     must still be there. Step 4 below only re-runs the
+      #     throwaway test migration set, not this one.
+      - name: Re-run the ERP migration (must be a no-op)
+        run: |
+          pnpm db:migrate:ci
+          node tests/postgres/assert-table.mjs jobs_jobs
+          node tests/postgres/assert-table.mjs jobs_outbox_events
+
       # 1b. The auth race suite against the same migrated database. It
       #     skips without DATABASE_URL, which is why it is green in the
       #     verify job and only proves anything here.
