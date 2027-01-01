@@ -104,3 +104,56 @@ describe("the auth test command selects the guard", () => {
     assert.throws(() => assertSelectsGuard("vitest run src/other.test.ts"))
   })
 })
+
+// F4: a broad glob can drop the guard without ever naming it. Matching the config
+// for the guard's filename only catches the explicit case, so the guard path is
+// evaluated against the include and exclude globs the way the runner would.
+const globToRegExp = (glob) => {
+  let out = "^"
+  for (let index = 0; index < glob.length; index += 1) {
+    const char = glob[index]
+    if (char === "*") {
+      if (glob[index + 1] === "*") {
+        out += ".*"
+        index += 1
+        if (glob[index + 1] === "/") index += 1
+      } else {
+        out += "[^/]*"
+      }
+      continue
+    }
+    if ("\\^$.|?+()[]{}".includes(char)) out += `\\${char}`
+    else out += char
+  }
+  return new RegExp(`${out}$`)
+}
+
+const globsNamed = (key) => {
+  const match = new RegExp(`${key}\\s*:\\s*\\[([^\\]]*)\\]`).exec(authVitestConfig)
+  if (!match) return null
+  return [...match[1].matchAll(/["'`]([^"'`]+)["'`]/g)].map((hit) => hit[1])
+}
+
+const guardSelected = (relativePath, includes, excludes) => {
+  const inside = includes === null ? true : includes.some((glob) => globToRegExp(glob).test(relativePath))
+  const excluded = (excludes ?? []).some((glob) => globToRegExp(glob).test(relativePath))
+  return inside && !excluded
+}
+
+describe("no glob can drop the guard from the run", () => {
+  it("the vitest config's own globs select the guard", () => {
+    const relative = "src/drizzle/schema-insert-guard.test.ts"
+    assert.ok(
+      guardSelected(relative, globsNamed("include"), globsNamed("exclude")),
+      "the vitest include/exclude globs must select the schema-insert guard",
+    )
+  })
+
+  it("the check rejects a broad exclusion that never names the guard", () => {
+    const relative = "src/drizzle/schema-insert-guard.test.ts"
+    assert.equal(guardSelected(relative, null, ["src/**"]), false)
+    assert.equal(guardSelected(relative, null, ["**/*.pg.test.ts"]), true)
+    assert.equal(guardSelected(relative, ["src/other/**"], null), false)
+    assert.equal(guardSelected(relative, null, null), true)
+  })
+})

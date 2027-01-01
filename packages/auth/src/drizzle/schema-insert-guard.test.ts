@@ -418,6 +418,28 @@ function conditionalSkipFindings(text: string): string[] {
   );
 }
 
+// A call counts only when it sits inside a test body. The suite-wide text search
+// counted a method named in an unused helper, a comment-free string or any other
+// place that never runs; the body is what executes.
+function testBodies(codeOnly: string): string[] {
+  const bodies: string[] = [];
+  for (const marker of ["it(", "test(", "it.concurrent(", "test.concurrent("]) {
+    let index = codeOnly.indexOf(marker);
+    while (index !== -1) {
+      // Skip `it.skip(`-style prefixes already removed by removeSkippedBlocks, and
+      // skip a match that is part of a longer identifier (e.g. `wait(`).
+      const before = codeOnly[index - 1] ?? "";
+      if (!/[\w$.]/.test(before)) {
+        const open = codeOnly.indexOf("(", index);
+        const close = closingParen(codeOnly, open);
+        if (close !== -1) bodies.push(codeOnly.slice(open, close + 1));
+      }
+      index = codeOnly.indexOf(marker, index + marker.length);
+    }
+  }
+  return bodies;
+}
+
 function removeSkippedBlocks(text: string): string {
   const markers = [
     "it.skip(",
@@ -677,6 +699,16 @@ describe("a store method that writes has a real-Postgres case", () => {
     }
   });
 
+  it("does not count a method mention that is outside any test body", () => {
+    const code = [
+      "function unusedHelper(store) { return store.retireRefreshToken(one); }",
+      'it("a real case", async () => { await store.revokeSession(one); });',
+    ].join("\n");
+    const bodies = testBodies(removeSkippedBlocks(blankStrings(code, "all")));
+    expect(bodies.some((body) => body.includes(".revokeSession("))).toBe(true);
+    expect(bodies.some((body) => body.includes(".retireRefreshToken("))).toBe(false);
+  });
+
   it("has no conditional or chained skip in the suites it counts", () => {
     const view = blankStrings(stripComments(postgresSuites.map((file) => readFileSync(file, "utf8")).join("\n")), "all");
     expect(conditionalSkipFindings(view)).toEqual([]);
@@ -814,8 +846,11 @@ describe("a store method that writes has a real-Postgres case", () => {
   });
 
   it("has no writing method outside the pinned gaps", () => {
+    // Inside a test body, not merely somewhere in the file: a mention in an unused
+    // helper or a title is not a case that ran.
+    const bodies = testBodies(postgresText);
     const uncovered = writingMethods()
-      .filter((name) => !new RegExp(`\\.\\s*${name}\\s*\\(`).test(postgresText))
+      .filter((name) => !bodies.some((body) => new RegExp(`\\.\\s*${name}\\s*\\(`).test(body)))
       .sort();
     expect(uncovered).toEqual([...KNOWN_WITHOUT_POSTGRES].sort());
   });
