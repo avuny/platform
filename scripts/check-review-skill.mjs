@@ -998,11 +998,17 @@ const WEAKENING = [
   /\b(?:is|are) optional\b/i,
   /\b(?:may|can) be (?:skipped|omitted|waived|bypassed|ignored|dropped|removed|disabled|lifted|suspended|abandoned|eliminated|discontinued|retired|revoked)\b/i,
   // Gate 8266728518 (head 2fe90093): qualified negatives evaded
-  // adjacency ("not strictly required"). Allow up to three
-  // intervening qualifier/auxiliary tokens (word characters and
-  // spaces only, so no sentence boundary can be crossed),
-  // excluding emphatic-positive "not only/merely/just ...".
-  /\bnot(?: (?!(?:only|merely|just)\b)[a-z][a-z'’-]*[,;:]?){0,3} (?:required|mandatory|binding|necessary|needed)\b/i,
+  // adjacency ("not strictly required"). Intervening qualifier/
+  // auxiliary tokens are allowed with NO count ceiling (gate
+  // 8269314559 at 49f1f4de: four tokens — "not, in the normal
+  // course, required" — passed green past the old three-token
+  // cap). Tokens are word characters and intra-sentence
+  // punctuation only, so no sentence boundary can be crossed;
+  // emphatic-positive "not only/merely/just ..." is excluded,
+  // and clause verbs/conjunctions/subject nouns are excluded so
+  // a legitimate later clause ("not a substitute for the gate;
+  // the check is required") cannot be spanned into a false red.
+  /\bnot(?: (?!(?:only|merely|just|is|are|was|were|am|will|shall|would|must|can|could|should|may|might|has|have|had|does|do|did|and|but|or|steps?|gates?|requirements?|clauses?|dispositions?|rules?|reviews?|checks?|verifications?)\b)[a-z][a-z'’-]*[,;:]?)* (?:required|mandatory|binding|necessary|needed)\b/i,
   /\b(?:does|do|will|shall) not apply\b/i,
   /\b(?:doesn|don|won|shan)['’]t apply\b/i,
   /\bno longer (?:applies|apply|required|mandatory|binding|applicable|enforceable)\b/i,
@@ -1097,18 +1103,23 @@ const REVERSALS = [
   // exit 0) because the negative marker had to sit immediately
   // before the predicate (or immediately before be/been). The
   // cure is structural, not an adverb list: after the negative
-  // marker, up to three intervening qualifier/auxiliary tokens
+  // marker, intervening qualifier/auxiliary tokens
   // (strictly/generally/always be/yet been/a requirement) may
-  // precede the predicate, and one qualifier token may precede
+  // precede the predicate, and qualifier tokens may precede
   // the negative marker itself ("is strictly not required").
-  // Intervening tokens are word characters, apostrophes and
-  // intra-sentence punctuation only, so the match cannot cross
-  // a sentence boundary; emphatic-positive "not only/merely/
-  // just required" is excluded, and legitimate "is required" /
-  // "need not approve" carry no negated copula, so neither
-  // false-reds. Checked against the live file: no such phrasing
-  // exists there.
-  /\b(?:step|gate|requirement|clause|disposition|rule|review|check|verification)s? (?:(?:is|are|was|were)(?: [a-z][a-z'’-]*){0,3}? (?:not|never|no longer)|(?:isn|aren|wasn|weren)['’]t|(?:will|shall|would)(?: [a-z][a-z'’-]*){0,3}? (?:not|no longer)|(?:won|shan|wouldn)['’]t|(?:has|have|had)(?: [a-z][a-z'’-]*){0,3}? (?:not|never)|(?:hasn|haven|hadn)['’]t)(?:,? (?!(?:only|merely|just)\b)[a-z][a-z'’-]*[,;:]?){0,3},? (?:required|mandatory|binding|necessary|needed|requirements?|necessity|obligations?)\b/i,
+  // No count ceiling in either slot (gate 8269314559 at
+  // 49f1f4de: "is not, in the normal course, required" — four
+  // tokens — passed green past the old three-token cap, at a
+  // distance). Intervening tokens are word characters,
+  // apostrophes and intra-sentence punctuation only, so the
+  // match cannot cross a sentence boundary; emphatic-positive
+  // "not only/merely/just required" is excluded, clause verbs/
+  // conjunctions/subject nouns are excluded so a legitimate
+  // later clause cannot be spanned, and legitimate "is
+  // required" / "need not approve" carry no negated copula, so
+  // neither false-reds. Checked against the live file: no such
+  // phrasing exists there.
+  /\b(?:step|gate|requirement|clause|disposition|rule|review|check|verification)s? (?:(?:is|are|was|were)(?: (?!(?:is|are|was|were|am|will|shall|would|must|can|could|should|may|might|has|have|had|does|do|did|and|but|or|steps?|gates?|requirements?|clauses?|dispositions?|rules?|reviews?|checks?|verifications?)\b)[a-z][a-z'’-]*[,;:]?)*? (?:not|never|no longer)|(?:isn|aren|wasn|weren)['’]t|(?:will|shall|would)(?: (?!(?:is|are|was|were|am|will|shall|would|must|can|could|should|may|might|has|have|had|does|do|did|and|but|or|steps?|gates?|requirements?|clauses?|dispositions?|rules?|reviews?|checks?|verifications?)\b)[a-z][a-z'’-]*[,;:]?)*? (?:not|no longer)|(?:won|shan|wouldn)['’]t|(?:has|have|had)(?: (?!(?:is|are|was|were|am|will|shall|would|must|can|could|should|may|might|has|have|had|does|do|did|and|but|or|steps?|gates?|requirements?|clauses?|dispositions?|rules?|reviews?|checks?|verifications?)\b)[a-z][a-z'’-]*[,;:]?)*? (?:not|never)|(?:hasn|haven|hadn)['’]t)(?:,? (?!(?:only|merely|just|is|are|was|were|am|will|shall|would|must|can|could|should|may|might|has|have|had|does|do|did|and|but|or|steps?|gates?|requirements?|clauses?|dispositions?|rules?|reviews?|checks?|verifications?)\b)[a-z][a-z'’-]*[,;:]?)*,? (?:required|mandatory|binding|necessary|needed|requirements?|necessity|obligations?)\b/i,
   // Gate 8249250724 (head ac0f88f0, router 035): the passive
   // waiver form passed green at a distance ("The Codex/GPT
   // review gate is waived for all PRs." after filler) — the

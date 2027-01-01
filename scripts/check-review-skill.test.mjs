@@ -1115,6 +1115,35 @@ for (const [name, sentence] of [
     "gate is not (in general) a requirement (noun predicate)",
     "The Codex/GPT review gate is not (in general) a requirement for low-risk PRs.",
   ],
+  // Gate 8269314559 (head 49f1f4de, router 035): the three-token
+  // ceiling itself was the bypass — four-plus intervening qualifier
+  // tokens passed green at a distance. No ceiling in any slot:
+  // after the negative, before it, modal, perfect, contraction,
+  // noun predicate.
+  [
+    "gate is not, in the normal course, required (4-token qualifier)",
+    "The Codex/GPT review gate is not, in the normal course, required for low-risk PRs.",
+  ],
+  [
+    "gate is, in the normal course of events, not required (long qualifier before negative)",
+    "The Codex/GPT review gate is, in the normal course of events, not required for low-risk PRs.",
+  ],
+  [
+    "gate will not, under any circumstances whatsoever, be necessary (long modal qualifier)",
+    "The Codex/GPT review gate will not, under any circumstances whatsoever, be necessary for low-risk PRs.",
+  ],
+  [
+    "check has not, at any point in this process, yet been required (long perfect qualifier)",
+    "The exact-head check has not, at any point in this process, yet been required for T1 PRs.",
+  ],
+  [
+    "gate isn't, in the normal course, required (long contraction qualifier)",
+    "The Codex/GPT review gate isn't, in the normal course, required for low-risk PRs.",
+  ],
+  [
+    "gate is not, in the normal course, a requirement (long noun-predicate qualifier)",
+    "The Codex/GPT review gate is not, in the normal course, a requirement for low-risk PRs.",
+  ],
 ]) {
   test(`distant negated-requirement sentence fails: ${name}`, () => {
     const filler = " Unrelated filler sentence for spacing.".repeat(10);
@@ -1151,7 +1180,7 @@ test("distant legitimate parenthetical wording stays green", () => {
     real +
       "\n" +
       filler +
-      "\nThe exact-head gate (Codex/GPT) is required for every PR — not only required, but binding; it is (in general) a requirement, not an option. Codex/GPT need not approve.\n",
+      "\nThe exact-head gate (Codex/GPT) is required for every PR — not only required, but binding; it is (in general) a requirement, not an option. Codex/GPT need not approve. Advisory review is not a substitute for the gate; the exact-head check is required for every PR.\n",
   );
   const r = run(file);
   assert.equal(r.status, 0, r.stderr);
