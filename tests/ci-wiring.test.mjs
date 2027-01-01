@@ -118,37 +118,77 @@ const verifyJob = (text = workflow) => {
   return text.slice(start, next > start ? next : undefined)
 }
 
-// Active `run:` values in the verify job. Comment lines are not steps:
-// a commented-out guard step must not satisfy the wiring assertion
-// (gate 035 on #380, finding 3 — a raw substring match passed on the
-// comment text alone).
-const activeRuns = (text = workflow) =>
-  verifyJob(text)
-    .split("\n")
-    .filter((line) => !line.trimStart().startsWith("#"))
-    .map((line) => line.match(/^\s*(?:-\s*)?run:\s*(.+?)\s*$/)?.[1])
-    .filter(Boolean)
-
-
-// The step block carrying a `run:` command: from its `- ` line to
-// the next step at the same indent. A step can be present yet
-// disabled (`if: false`), which activeRuns alone cannot see
-// (gate 8268836634 finding 3).
-const stepBlock = (runCommand, text = workflow) => {
+// Direct properties of each item in the verify job's `steps:`
+// sequence. Only a `run:` that is a direct property of a step item
+// executes: a nested `env.run` / `with.run` string on a `uses:`
+// step is inert data, yet a line search over the whole job reads
+// it as the guard command while nothing runs (gate 8289474448 F1,
+// concurred by dual 005). The same nesting applies in reverse to
+// `if:` / `continue-on-error:`: nested under `env:` they are
+// variable names, not step controls. So parse the sequence shape:
+// step items sit at one indent under the job-level `steps:` key,
+// their direct properties at the key column of the item's first
+// line, and anything deeper is nested data. Flow-mapping steps
+// (`- {run: ...}`), a step carrying both `uses:` and `run:`, and
+// duplicate direct `run:` keys are shapes this proof cannot
+// establish, so they fail closed as not wired.
+const stepItems = (text = workflow) => {
   const lines = verifyJob(text).split("\n")
-  const runAt = lines.findIndex(
-    (line) => line.match(/^\s*(?:-\s*)?run:\s*(.+?)\s*$/)?.[1] === runCommand,
-  )
-  assert.ok(runAt !== -1, `no step runs ${runCommand}`)
-  let start = runAt
-  while (start > 0 && !/^\s*-\s/.test(lines[start])) start -= 1
-  const indent = lines[start].match(/^\s*/)[0].length
-  let end = runAt + 1
-  while (
-    end < lines.length &&
-    !(new RegExp(`^ {${indent}}-\\s`).test(lines[end]))
-  ) end += 1
-  return lines.slice(start, end).join("\n")
+  const stepsAt = lines.findIndex((line) => /^\s+steps:\s*(?:#.*)?$/.test(line))
+  if (stepsAt === -1) return []
+  const stepsIndent = lines[stepsAt].match(/^\s*/)[0].length
+  const items = []
+  let itemIndent = null
+  for (let i = stepsAt + 1; i < lines.length; i += 1) {
+    const line = lines[i]
+    if (!line.trim() || line.trimStart().startsWith("#")) {
+      items.at(-1)?.lines.push(line)
+      continue
+    }
+    const indent = line.match(/^\s*/)[0].length
+    if (indent <= stepsIndent) break
+    const item = line.match(/^(\s*)-\s+(\S.*)?$/)
+    if (item && (itemIndent === null || indent === itemIndent)) {
+      itemIndent = indent
+      const keyColumn = line.length - (item[2]?.length ?? 0)
+      items.push({ keyColumn, lines: [item[2] ?? ""] })
+      continue
+    }
+    items.at(-1)?.lines.push(line)
+  }
+  return items.map(({ keyColumn, lines: itemLines }) => {
+    const direct = itemLines.filter(
+      (line, index) =>
+        index === 0 ||
+        (line.match(/^\s*/)[0].length === keyColumn &&
+          !line.trimStart().startsWith("#")),
+    )
+    const runs = direct
+      .map((line) => line.trim().match(/^run:\s*(.+?)\s*$/)?.[1])
+      .filter(Boolean)
+    const hasUses = direct.some((line) => /^uses\s*:/.test(line.trim()))
+    return {
+      direct,
+      run: runs.length === 1 && !hasUses ? runs[0] : null,
+    }
+  })
+}
+
+// Active `run:` values in the verify job: direct step properties
+// only (see stepItems). Comment lines are not steps: a
+// commented-out guard step must not satisfy the wiring assertion
+// (gate 035 on #380, finding 3).
+const activeRuns = (text = workflow) =>
+  stepItems(text).map((item) => item.run).filter(Boolean)
+
+// The direct property lines of the step carrying a `run:` command.
+// A step can be present yet disabled (`if: false`), which
+// activeRuns alone cannot see (gate 8268836634 finding 3); nested
+// `env.if` data must not read as that control either.
+const stepBlock = (runCommand, text = workflow) => {
+  const item = stepItems(text).find((step) => step.run === runCommand)
+  assert.ok(item, `no step runs ${runCommand}`)
+  return item.direct.join("\n")
 }
 
 // A guard step carrying any `if:` condition that is not proven
@@ -306,6 +346,43 @@ describe("the placeholder guard is wired into CI", () => {
       "commented-out step must read as not wired",
     )
     assert.ok(activeRuns().includes("pnpm check-placeholders"))
+  })
+
+  // Gate 8289474448 F1: only a direct `run:` property of a
+  // `verify.steps` item executes. A `uses:` step carrying the
+  // guard command as nested `env.run` / `with.run` data runs
+  // nothing, so every nested spelling must read as not wired,
+  // and nested `env.if` / `env.continue-on-error` data on the
+  // real step must not read as step controls either.
+  it("a nested env.run on a uses step does not satisfy the wiring assertion", () => {
+    const step =
+      "      - name: Placeholder-script guard (#160)\n        run: pnpm check-placeholders"
+    for (const nested of [
+      "      - name: Placeholder-script guard (#160)\n        uses: actions/checkout@v4\n        env:\n          run: pnpm check-placeholders",
+      "      - name: Placeholder-script guard (#160)\n        uses: actions/checkout@v4\n        with:\n          run: pnpm check-placeholders",
+      "      - name: Placeholder-script guard (#160)\n        uses: actions/checkout@v4\n        env:\n          ? run\n          : pnpm check-placeholders",
+      "      - name: Placeholder-script guard (#160)\n        uses: actions/checkout@v4\n        env: { run: pnpm check-placeholders }",
+      // Sibling unproven step shapes fail closed the same way:
+      // flow-mapping step, uses+run together, duplicate run keys.
+      "      - { name: Placeholder-script guard, run: pnpm check-placeholders }",
+      "      - name: Placeholder-script guard (#160)\n        uses: actions/checkout@v4\n        run: pnpm check-placeholders",
+      "      - name: Placeholder-script guard (#160)\n        run: pnpm check-placeholders\n        run: echo done",
+    ]) {
+      const mutated = workflow.replace(step, nested)
+      assert.notEqual(mutated, workflow, "mutation must change the workflow text")
+      assert.ok(
+        !activeRuns(mutated).includes("pnpm check-placeholders"),
+        `nested/unproven step must read as not wired: ${nested}`,
+      )
+    }
+    const nestedControls = workflow.replace(
+      step,
+      `${step}\n        env:\n          if: false\n          continue-on-error: true`,
+    )
+    assert.notEqual(nestedControls, workflow)
+    assert.ok(activeRuns(nestedControls).includes("pnpm check-placeholders"))
+    assert.ok(!stepDisabled("pnpm check-placeholders", nestedControls))
+    assert.ok(!stepFailsSoftly("pnpm check-placeholders", nestedControls))
   })
 
   // Owner decision 5E (khni, #420 comment 8253385924) approved the
