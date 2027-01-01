@@ -804,7 +804,6 @@ export function createDrizzleOtpStore(db: Db): OtpStore {
           and purpose = ${purpose}
           and identity_id = ${identityId}::uuid
           and session_id is not distinct from ${sessionId}::uuid
-          and (purpose <> 'REAUTHENTICATE' or session_id is not null)
         returning id`);
       return rows.length > 0;
     },
