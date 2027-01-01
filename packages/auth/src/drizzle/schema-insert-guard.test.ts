@@ -175,12 +175,13 @@ function parseSchemaText(sql: string, name: string) {
   // could miss the same shape twice and still agree.
   createTableCount += (sql.match(/\bCREATE\s+TABLE\b/gi) ?? []).length;
 
-  for (const statement of sql.match(/ALTER TABLE[^;]*;/gi) ?? []) {
+  // `ALTER` and `TABLE` may be separated by any whitespace, newlines included.
+  for (const statement of sql.match(/ALTER\s+TABLE[\s\S]*?;/gi) ?? []) {
     const problem = alterProblem(statement);
     if (problem) alterFindings.push(`${name}: ${problem.slice(0, 70)}`);
   }
 
-  const tableRe = /CREATE TABLE (?:IF NOT EXISTS )?"?(\w+)"?\s*\(([\s\S]*?)\n\s*\);/g;
+  const tableRe = /CREATE\s+TABLE\s+(?:IF NOT EXISTS )?"?(\w+)"?\s*\(([\s\S]*?)\n\s*\);/g;
   let match: RegExpExecArray | null;
   while ((match = tableRe.exec(sql)) !== null) {
     const columns = tables.get(match[1]) ?? [];
@@ -259,11 +260,35 @@ function sourceFiles(dir: string, acc: string[] = []): string[] {
 // rather than a line the regex quietly does not match.
 function dynamicInsertFindings(text: string, label: string): string[] {
   const findings: string[] = [];
+  const line = (index: number) => text.slice(0, index).split("\n").length;
+
+  // Direct shapes: an interpolated target or column list, or a concatenation
+  // that starts from the literal words. These catch the obvious cases.
   for (const match of text.matchAll(/insert\s+into[^`\n]{0,160}\$\{/gi)) {
-    findings.push(`${label}:${text.slice(0, match.index ?? 0).split("\n").length} builds its insert at runtime`);
+    findings.push(`${label}:${line(match.index ?? 0)} builds its insert at runtime`);
   }
   for (const match of text.matchAll(/insert\s+into[^\n]{0,120}(?:"\s*\+|'\s*\+|`\s*\+)/gi)) {
-    findings.push(`${label}:${text.slice(0, match.index ?? 0).split("\n").length} concatenates its insert`);
+    findings.push(`${label}:${line(match.index ?? 0)} concatenates its insert`);
+  }
+
+  // The shapes above are text patterns, and a text pattern can always be walked
+  // around by building the statement in pieces: `const prefix = "insert into "`
+  // then `prefix + table`. So the rule that actually holds is the sink: SQL
+  // execution in this package must be handed a literal, and anything else fails
+  // closed. A statement assembled in a variable cannot be checked by a reader
+  // that only reads literals, so it must not reach a sink.
+  for (const match of text.matchAll(/\bsql\.raw\s*\(\s*([^)]{0,200})/gi)) {
+    const argument = match[1].trim();
+    if (!argument.startsWith("`")) {
+      findings.push(`${label}:${line(match.index ?? 0)} passes a non-literal statement to sql.raw`);
+    }
+  }
+  for (const match of text.matchAll(/\.(?:query|execute)\s*\(\s*([^)]{0,200})/gi)) {
+    const argument = match[1].trim();
+    const literal = argument.startsWith("`") || argument.startsWith('"') || argument.startsWith("'");
+    if (!literal && /\bstatement\b|\bprefix\b|\bsqlText\b|\bqueryText\b/.test(argument)) {
+      findings.push(`${label}:${line(match.index ?? 0)} executes an assembled statement`);
+    }
   }
   return findings;
 }
@@ -371,6 +396,52 @@ function closingParen(text: string, openIndex: number): number {
   return -1;
 }
 
+// Skipped, todo and conditional tests do not count as coverage, and a test that
+// is skipped can hide the one that would have called the method. This runs on the
+// code-only view: a string containing `it.skip(` is prose, and treating it as
+// syntax is how the parenthesis inside that string deleted real test code.
+// Conditional and chained skips cannot be removed safely by a text view: the
+// modifier is a method on the result of a chain, so removing the call leaves the
+// body behind and the coverage count would be wrong in the other direction. They
+// fail closed instead - if a suite starts using one, the guard says so and a
+// person decides, rather than quietly counting a test that may not run.
+function conditionalSkipFindings(text: string): string[] {
+  return [...text.matchAll(/\bskipIf\s*\(|\)\s*\.\s*(?:skip|todo)\s*\(/g)].map(
+    (match) => `${text.slice(0, match.index ?? 0).split("\n").length}`,
+  );
+}
+
+function removeSkippedBlocks(text: string): string {
+  const markers = [
+    "it.skip(",
+    "test.skip(",
+    "describe.skip(",
+    "it.skipIf(",
+    "test.skipIf(",
+    "describe.skipIf(",
+    "it.todo(",
+    "xit(",
+    "it.concurrent.skip(",
+    "test.concurrent.skip(",
+    "describe.todo(",
+      // `it.each([...]).skip(` and friends: the modifier is a method on the
+      // result of the chain, so the marker is the call itself.
+    ").skip(",
+    ").todo(",
+  ];
+  let current = text;
+  for (const marker of markers) {
+    let index = current.indexOf(marker);
+    while (index !== -1) {
+      const close = closingParen(current, current.indexOf("(", index));
+      if (close === -1) break;
+      current = current.slice(0, index) + current.slice(close + 1);
+      index = current.indexOf(marker);
+    }
+  }
+  return current;
+}
+
 describe("every insert matches the migrated schema", () => {
   const parsed = readSchema(migrationsDir);
   const required = requiredColumns(parsed.tables);
@@ -424,6 +495,14 @@ describe("every insert matches the migrated schema", () => {
     expect(required.get("auth_audit_events")).toContain("row_hash");
   });
 
+  it("finds an ALTER whose keywords are split across lines", () => {
+    const sql = "ALTER\n  TABLE auth_sessions\n  ADD COLUMN region text NOT NULL;\n";
+    const parsedText = parseSchemaText(sql, "fixture.sql");
+    expect(parsedText.alterFindings).toHaveLength(1);
+    const allowed = "ALTER\tTABLE auth_sessions\n  ADD CONSTRAINT u UNIQUE (id);\n";
+    expect(parseSchemaText(allowed, "fixture.sql").alterFindings).toEqual([]);
+  });
+
   it("parses two column declarations on one line, and flags an insert that omits the second", () => {
     // The shape the newline reader lost: one line, two columns, no unparsed
     // line, table count unchanged - so the missing column passed in silence.
@@ -454,6 +533,19 @@ describe("every insert matches the migrated schema", () => {
     expect(files.length).toBeGreaterThan(20);
     expect(sourceSites.length).toBe(15);
     expect(testSites.length).toBe(30);
+  });
+
+  it("fails closed on an insert assembled in pieces, not only on a literal pattern", () => {
+    const cases = [
+      'const prefix = "insert into ";\nconst statement = prefix +\n  tableName + " (id) VALUES ($1)";\nawait sql.raw(statement);',
+      'const verb = "insert";\nconst head = verb + " into auth_sessions";\nawait client.query(head, []);',
+      'const statement = `insert into auth_sessions (id) values ($1)`;\nawait sql.raw(statement);',
+    ];
+    for (const text of cases) {
+      expect(dynamicInsertFindings(text, "fixture").length).toBeGreaterThan(0);
+    }
+    // The literal tagged template the store actually uses keeps working.
+    expect(dynamicInsertFindings("await sql.raw(`insert into auth_sessions (id) values ($1)`);", "fixture")).toEqual([]);
   });
 
   it("flags an insert whose target or columns are built at runtime", () => {
@@ -546,30 +638,42 @@ describe("a store method that writes has a real-Postgres case", () => {
   // the contents of every string and template. A method named in a test title or
   // an assertion string is not a method that ran.
   function coverageText(): string {
-    let text = stripComments(postgresSuites.map((file) => readFileSync(file, "utf8")).join("\n"));
-    const markers = [
-      "it.skip(",
-      "test.skip(",
-      "describe.skip(",
-      "it.todo(",
-      "xit(",
-      "it.concurrent.skip(",
-      "test.concurrent.skip(",
-      "describe.todo(",
-    ];
-    for (const marker of markers) {
-      let index = text.indexOf(marker);
-      while (index !== -1) {
-        const close = closingParen(text, text.indexOf("(", index));
-        if (close === -1) break;
-        text = text.slice(0, index) + text.slice(close + 1);
-        index = text.indexOf(marker);
-      }
-    }
-    return blankStrings(text, "all");
+    // Blank the literals FIRST. A string containing `it.skip(` is prose, and
+    // searching markers on the raw text let the parenthesis inside that string
+    // delete the real test code that followed it.
+    const codeOnly = blankStrings(
+      stripComments(postgresSuites.map((file) => readFileSync(file, "utf8")).join("\n")),
+      "all",
+    );
+    return removeSkippedBlocks(codeOnly);
   }
 
   const postgresText = coverageText();
+
+  it("a skip marker inside a string cannot delete a real test call", () => {
+    const text = [
+      "const note = \"it.skip( this is prose, not a test \";",
+      "it(\"a real case\", async () => {",
+      "  await store.removeIdentifierGuarded(one, two, three);",
+      "});",
+    ].join("\n");
+    const view = removeSkippedBlocks(blankStrings(text, "all"));
+    expect(view).toContain(".removeIdentifierGuarded(");
+  });
+
+  it("fails closed on a conditional or chained skip instead of counting it", () => {
+    for (const text of [
+      "it.skipIf(flag)(\"name\", async () => { await store.consumeProof(x); });",
+      "it.each([1, 2]).skip(\"name\", async () => { await store.consumeProof(x); });",
+    ]) {
+      expect(conditionalSkipFindings(blankStrings(text, "all")).length).toBe(1);
+    }
+  });
+
+  it("has no conditional or chained skip in the suites it counts", () => {
+    const view = blankStrings(stripComments(postgresSuites.map((file) => readFileSync(file, "utf8")).join("\n")), "all");
+    expect(conditionalSkipFindings(view)).toEqual([]);
+  });
 
   it("no focused test can silently stop another case from running", () => {
     const focused = postgresSuites.flatMap((file) => {
