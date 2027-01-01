@@ -23,7 +23,8 @@
     "clean:build": "rm -rf dist tsconfig.build.tsbuildinfo .turbo",
     "clean:modules": "rm -rf node_modules",
     "clean:all": "pnpm clean:modules && pnpm clean:build",
-    "codegen:openapi": "node scripts/write-openapi-snapshot.mjs"
+    "codegen:openapi": "node scripts/write-openapi-snapshot.mjs",
+    "gen:route-registry:plan": "node scripts/route-registry-plan.mjs --dry-run"
   },
   "dependencies": {
     "@avuny/auth": "workspace:*",

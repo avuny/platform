@@ -166,6 +166,75 @@ describe("createFetchMutator", () => {
     ).toBeUndefined();
   });
 
+  it("host headers ride every request; caller-supplied headers win", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({ ok: true }));
+    const mutator = createFetchMutator({
+      baseUrl: "/api",
+      hostHeaders: { "x-client-platform": "mobile" },
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    await mutator({ url: "/auth/sign-in", method: "POST", data: {} });
+    await mutator("/auth/sign-in", {
+      method: "POST",
+      headers: { "x-client-platform": "web" },
+      body: "{}",
+    });
+    const first = new Headers(
+      (fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].headers,
+    );
+    const second = new Headers(
+      (fetchImpl.mock.calls[1] as unknown as [string, RequestInit])[1].headers,
+    );
+    expect(first.get("x-client-platform")).toBe("mobile");
+    // The host default never overrides a caller-supplied header.
+    expect(second.get("x-client-platform")).toBe("web");
+  });
+
+  it("hung request settles as REQUEST_TIMEOUT at the deadline", async () => {
+    const fetchImpl = vi.fn(
+      (_url: string, init: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init.signal?.addEventListener("abort", () => {
+            const abort = new Error("aborted");
+            abort.name = "AbortError";
+            reject(abort);
+          });
+        }),
+    );
+    const mutator = createFetchMutator({
+      baseUrl: "/api",
+      timeoutMs: 10,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    await expect(mutator({ url: "/auth/sign-in", method: "POST", data: {} }))
+      .rejects.toMatchObject({ code: "REQUEST_TIMEOUT" });
+    // A bounded signal is always handed to fetch, caller signal or not.
+    const init = (fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1];
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("caller abort still passes through, never as REQUEST_TIMEOUT", async () => {
+    const caller = new AbortController();
+    const fetchImpl = vi.fn(
+      (_url: string, init: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init.signal?.addEventListener("abort", () => {
+            const abort = new Error("aborted");
+            abort.name = "AbortError";
+            reject(abort);
+          });
+        }),
+    );
+    const mutator = createFetchMutator({
+      baseUrl: "/api",
+      timeoutMs: 60_000,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    const pending = mutator({ url: "/x", signal: caller.signal });
+    caller.abort();
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  });
+
   it("network failure is NETWORK_ERROR; abort passes through; 204 is undefined", async () => {
     const down = createFetchMutator({
       baseUrl: "/api",

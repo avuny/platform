@@ -44,6 +44,22 @@ export interface FetchMutatorOptions {
   baseUrl: string;
   getAccessToken?: () => string | null | undefined;
   getLocale?: () => string | null | undefined;
+  /**
+   * Host identity headers sent on every request (e.g. mobile's
+   * `x-client-platform: mobile`, which the auth routes use to
+   * choose body tokens over the web cookie shape). Defaults only:
+   * a caller-supplied per-request header always wins and is never
+   * overridden by a host header.
+   */
+  hostHeaders?: Record<string, string>;
+  /**
+   * Request deadline in ms, covering fetch + body read. A request
+   * that outlives it aborts and throws ApiError REQUEST_TIMEOUT
+   * (hosts map the code to localised copy, D-0004). Defaults to
+   * DEFAULT_REQUEST_TIMEOUT_MS; a non-positive value disables the
+   * deadline (named opt-out, never the default).
+   */
+  timeoutMs?: number;
   fetchImpl?: typeof fetch;
   /**
    * Host-owned session refresh (e.g. POST /auth/refresh). Resolve
@@ -105,6 +121,8 @@ export interface FetchMutatorOptions {
   onSessionExpired?: () => void;
 }
 
+export const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
+
 /** Orval passes either (url, RequestInit) or one config object. */
 export interface MutatorRequestConfig {
   url: string;
@@ -156,7 +174,10 @@ function isCredentialPath(url: string): boolean {
 }
 
 export function createFetchMutator(options: FetchMutatorOptions) {
-  const fetchImpl = options.fetchImpl ?? fetch;
+  // Resolve the global fetch lazily so a host/test replacing
+  // globalThis.fetch after import is honoured (dev, #179).
+  const fetchImpl: typeof fetch =
+    options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
   // Single-flight refresh: concurrent 401s share one attempt, and
   // `onSessionExpired` fires once for that attempt, not per caller.
   const expireSession = (): void => {
@@ -244,9 +265,13 @@ export function createFetchMutator(options: FetchMutatorOptions) {
       init.body === undefined || init.body === null ||
       typeof init.body === "string";
 
-    const attempt = async (): Promise<{ response: Response; token: string | null | undefined; generation: number | string | undefined }> => {
+    const attempt = async (): Promise<{ response: Response; text: string; token: string | null | undefined; generation: number | string | undefined }> => {
       const headers = new Headers(config.headers);
       for (const [k, v] of new Headers(init.headers)) headers.set(k, v);
+      // Host identity defaults (dev, #179): never override caller.
+      for (const [k, v] of Object.entries(options.hostHeaders ?? {})) {
+        if (!headers.has(k)) headers.set(k, v);
+      }
       const snapshot = options.getSessionSnapshot?.();
       const token = snapshot ? snapshot.token : options.getAccessToken?.();
       const generation = snapshot
@@ -274,6 +299,25 @@ export function createFetchMutator(options: FetchMutatorOptions) {
       if (hasBody && !headers.has("content-type")) {
         headers.set("content-type", "application/json");
       }
+      // Bounded deadline per attempt (dev gate F7, #179), covering
+      // fetch + body read: compose the caller's signal with a
+      // timeout so a hung attempt (first or replay) settles as
+      // REQUEST_TIMEOUT; a caller abort passes through as
+      // AbortError, never as a timeout. Body is read here so the
+      // 401 code check and error parser share one read.
+      const timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+      const deadline = new AbortController();
+      let timedOut = false;
+      const onCallerAbort = () => deadline.abort(signal?.reason);
+      if (signal?.aborted) onCallerAbort();
+      else signal?.addEventListener("abort", onCallerAbort, { once: true });
+      const timer =
+        timeoutMs > 0
+          ? setTimeout(() => {
+              timedOut = true;
+              deadline.abort();
+            }, timeoutMs)
+          : undefined;
       try {
         const response = await fetchImpl(
           withParams(joinUrl(options.baseUrl, config.url), config.params),
@@ -281,16 +325,21 @@ export function createFetchMutator(options: FetchMutatorOptions) {
             ...init,
             method: config.method ?? init.method ?? "GET",
             headers,
-            signal,
+            signal: deadline.signal,
             body:
               init.body ??
               (config.data === undefined ? undefined : JSON.stringify(config.data)),
           },
         );
-        return { response, token, generation };
+        const text = response.status === 204 ? "" : await response.text();
+        return { response, text, token, generation };
       } catch (cause) {
+        if (timedOut) throw new ApiError({ code: "REQUEST_TIMEOUT" });
         if (cause instanceof Error && cause.name === "AbortError") throw cause;
         throw new ApiError({ code: "NETWORK_ERROR" });
+      } finally {
+        if (timer !== undefined) clearTimeout(timer);
+        signal?.removeEventListener("abort", onCallerAbort);
       }
     };
 
@@ -306,17 +355,17 @@ export function createFetchMutator(options: FetchMutatorOptions) {
     }
 
     const firstAttempt = await attempt();
-    let { response } = firstAttempt;
+    let { response, text } = firstAttempt;
     const attemptedToken = firstAttempt.token;
 
     // Code-gated refresh (frontend-standards): only the canonical
     // expired-session code refreshes. Other 401 codes (invalid
     // credentials, refresh reuse, ...) surface as-is, without a
-    // refresh round-trip or session expiry. Read a clone so the
-    // original body still reaches the error parser below.
+    // refresh round-trip or session expiry. The body was read
+    // once in attempt(), so the same text reaches the parser.
     const isExpiredSession = async (): Promise<boolean> => {
       try {
-        const body: unknown = await response.clone().json();
+        const body: unknown = text ? JSON.parse(text) : undefined;
         if (body && typeof body === "object") {
           const record = body as Record<string, unknown>;
           return (record.error ?? record.code) === "UNAUTHENTICATED";
@@ -372,18 +421,16 @@ export function createFetchMutator(options: FetchMutatorOptions) {
         // surface a retryable error, not the original 401 (which
         // hosts read as session-expired). No replay: the request
         // was never authorised under a fresh token.
-        await response.body?.cancel().catch(() => undefined);
         throw new ApiError({ code: "NETWORK_ERROR" });
       }
       if (outcome === "refreshed" && !signal?.aborted && sameSession()) {
-        // Release the 401 body before replaying on a new request.
-        await response.body?.cancel().catch(() => undefined);
-        // Generation may have changed during the awaited cancel:
-        // never replay under a replacement identity.
+        // 401 body already read in attempt(); re-check generation
+        // immediately before replay: never replay under a
+        // replacement identity.
         if (!sameSession()) {
           throw new ApiError({ code: "UNAUTHENTICATED", status: 401 });
         }
-        ({ response } = await attempt());
+        ({ response, text } = await attempt());
         // Terminal 401: the fresh token was also rejected (e.g.
         // session revoked between refresh and replay). Clear the
         // host session instead of leaving it marked present; no
@@ -400,7 +447,6 @@ export function createFetchMutator(options: FetchMutatorOptions) {
     }
 
     if (response.status === 204) return undefined as T;
-    const text = await response.text();
     let body: unknown;
     try {
       body = text ? JSON.parse(text) : undefined;
