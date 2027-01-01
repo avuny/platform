@@ -1502,6 +1502,9 @@ const RECOGNISED_BARE = new Map([
   ["mvn", /^(?:test|verify)(?:\s|$)/],
   ["gradle", /^(?:test|check)(?:\s|$)/],
   ["rake", /^test(?:\s|$)/],
+  // `expo export` bundles the real app (#179 erp-mobile build);
+  // other expo subcommands prove nothing here.
+  ["expo", /^export(?:\s|$)/],
 ]);
 const HANDLED_HEADS = new Set([
   "node", "bun", "deno", "tsx", "ts-node", "sh", "bash", "dash",
@@ -1532,6 +1535,7 @@ const infoOnlyProvesNothing = (name, rest) => {
     case "mvn":
       return has(/-D(?:skipTests|skipITs|maven\.test\.skip)(?!=false\b)/);
     case "go": return has(/(?:^|\s)-list(?:=|\s|$)/);
+    case "expo": return has(/(?:^|\s)(?:--help|-h|--version|-v)(?:\s|$)/);
     default: return false;
   }
 };

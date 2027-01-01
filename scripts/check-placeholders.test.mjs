@@ -1331,3 +1331,15 @@ test("nineteenth gate round false-greens fail closed (8281176419)", () => {
     assert.equal(result.status, 0, `${body}: ${result.stderr}`);
   }
 });
+
+test("expo export build is real, info modes fail closed (#179 merge)", () => {
+  for (const script of ["expo export --help", "expo --version", "expo start"]) {
+    const result = run((root) =>
+      writePkg(root, "packages/new", "@avuny/new", { build: script, test: "vitest run" }));
+    assert.equal(result.status, 1, script);
+  }
+  const result = run((root) =>
+    writePkg(root, "packages/real", "@avuny/real",
+      { build: "expo export --platform ios --platform android", test: "vitest run" }));
+  assert.equal(result.status, 0, result.stderr);
+});
