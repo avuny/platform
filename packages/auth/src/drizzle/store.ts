@@ -802,7 +802,6 @@ export function createDrizzleOtpStore(db: Db): OtpStore {
         update auth_otp_challenges set consumed_at = ${now.toISOString()}
         where id = ${id} and verified_at is not null and consumed_at is null
           and purpose = ${purpose}
-          and identity_id = ${identityId}::uuid
           and session_id is not distinct from ${sessionId}::uuid
           and (purpose <> 'REAUTHENTICATE' or session_id is not null)
         returning id`);
