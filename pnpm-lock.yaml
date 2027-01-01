@@ -911,7 +911,7 @@ importers:
         specifier: workspace:*
         version: link:../../../packages/zod
       '@tanstack/react-query':
-        specifier: ^5.67.0
+        specifier: ^5.67.1
         version: 5.108.9(@types/react@19.3.4)(react@19.1.0)
       expo:
         specifier: ~54.0.31
