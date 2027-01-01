@@ -82,6 +82,7 @@ describe("mobile-ui native capture matrix", () => {
       "input.placeholder",
       "input.value",
       "sign-in.identifier.placeholder",
+      "sign-up.email.placeholder",
     ]);
     // External-review cure (PR #201, finding 8091411155): the
     // whole U+0600–U+06FF block also matches Arabic punctuation
