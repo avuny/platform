@@ -8,7 +8,7 @@
 // Run it against a different workflow file with CI_WORKFLOW_PATH, which is how
 // the mutation is demonstrated red and then green.
 import assert from "node:assert/strict"
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, it } from "node:test"
 
@@ -45,5 +45,31 @@ describe("the route-convention guard is wired into CI", () => {
       verifyJob().includes("node --test tests/ci-wiring.test.mjs"),
       "the wiring test needs its own CI step so removing the guard step cannot silence it",
     )
+  })
+})
+
+// The schema-insert guard has the same problem one layer down: it protects every
+// auth insert, and nothing protects it. Deleting the file leaves the auth suite
+// green because the remaining tests still pass. This assertion is run by its own
+// CI step, so removing the guard cannot silence it, and it is demonstrated red by
+// moving the file away and green by putting it back.
+const guardPath = join("packages", "auth", "src", "drizzle", "schema-insert-guard.test.ts")
+const postgresWorkflow = readFileSync(join(root, ".github", "workflows", "postgres.yml"), "utf8")
+
+describe("the schema-insert guard is present and invoked", () => {
+  it("the guard test file exists", () => {
+    assert.ok(existsSync(join(root, guardPath)), `missing ${guardPath}`)
+  })
+
+  it("a CI step runs the auth package tests that include it", () => {
+    assert.ok(
+      postgresWorkflow.includes("run: pnpm --filter @avuny/auth test"),
+      "the postgres workflow must run the auth package tests",
+    )
+  })
+
+  it("that step cannot fail softly", () => {
+    const step = postgresWorkflow.slice(postgresWorkflow.indexOf("run: pnpm --filter @avuny/auth test"))
+    assert.ok(!/continue-on-error:\s*true/.test(step), "the auth test step must not be allowed to fail softly")
   })
 })
