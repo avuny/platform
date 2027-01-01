@@ -1023,6 +1023,9 @@ importers:
       '@avuny/auth':
         specifier: workspace:*
         version: link:../../../../packages/auth
+      '@avuny/jobs':
+        specifier: workspace:*
+        version: link:../../../../packages/jobs
     devDependencies:
       '@avuny/tsconfig':
         specifier: workspace:*

@@ -5,3 +5,4 @@
 // the schema draft. The migration lands with drizzle/0000_*.sql and is
 // applied by this package's drizzle-kit runner (db:migrate).
 export * from "@avuny/auth/drizzle";
+export * from "@avuny/jobs/drizzle";
