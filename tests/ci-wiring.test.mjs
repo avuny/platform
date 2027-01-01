@@ -4,6 +4,10 @@
 // removal: that file only runs because the CI step it asserts exists. This file
 // is run by its own CI step, so deleting the guard step leaves this one running
 // and failing - which is the mutation the review skill asks for.
+// It also runs in the independent `ci-wiring` job (gate
+// 8293324642 F1): a check inside the verify job cannot detect
+// that job itself being skipped, so the job-level assertions
+// below execute outside the job they assert on.
 //
 // Run it against a different workflow file with CI_WORKFLOW_PATH, which is how
 // the mutation is demonstrated red and then green.
@@ -264,8 +268,8 @@ const blankScalarContent = (text) => {
   return out.join("\n")
 }
 
-// The verify job, located structurally: the single direct
-// `verify` child of the single top-level `jobs:` mapping, sliced
+// A job, located structurally: the single direct child of the
+// single top-level `jobs:` mapping, sliced
 // to the next job or top-level key. Substring search is gone
 // (gate 8291148915 F1): scalar content is blanked first, quoted
 // and explicit keys are normalised, and every shape this proof
@@ -274,7 +278,7 @@ const blankScalarContent = (text) => {
 // duplicate `jobs:`/`verify:` keys (parsers resolve duplicates
 // last-wins, so the first match proves nothing), a second
 // document — fails closed instead of reading as wired.
-const verifyJob = (text = workflow) => {
+const jobBlock = (name, text = workflow) => {
   const lines = normalizeKeys(blankScalarContent(text)).split("\n")
   const structural = (line) =>
     line.trim() !== "" && !line.trimStart().startsWith("#")
@@ -323,10 +327,10 @@ const verifyJob = (text = workflow) => {
     )
   }
   const verify = children.filter(({ line }) =>
-    new RegExp(`^ {${childIndent}}verify\\s*:`).test(line))
+    new RegExp(`^ {${childIndent}}${name}\\s*:`).test(line))
   assert.ok(
     verify.length === 1,
-    "the workflow must have exactly one verify job",
+    `the workflow must have exactly one ${name} job`,
   )
   const verifyAt = verify[0].index
   let end = jobsEnd
@@ -366,8 +370,8 @@ const jobPropertyIndent = (lines) => {
 // (`- {run: ...}`), a step carrying both `uses:` and `run:`, and
 // duplicate direct `run:` keys are shapes this proof cannot
 // establish, so they fail closed as not wired.
-const stepItems = (text = workflow) => {
-  const lines = verifyJob(text).split("\n")
+const stepItems = (text = workflow, job = "verify") => {
+  const lines = jobBlock(job, text).split("\n")
   // Only the direct job-level `steps:` key counts: a nested
   // `env.steps` mapping before it is data, and duplicate direct
   // `steps:` keys resolve last-wins in YAML parsers, so either
@@ -423,15 +427,15 @@ const stepItems = (text = workflow) => {
 // only (see stepItems). Comment lines are not steps: a
 // commented-out guard step must not satisfy the wiring assertion
 // (gate 035 on #380, finding 3).
-const activeRuns = (text = workflow) =>
-  stepItems(text).map((item) => item.run).filter(Boolean)
+const activeRuns = (text = workflow, job = "verify") =>
+  stepItems(text, job).map((item) => item.run).filter(Boolean)
 
 // The direct property lines of the step carrying a `run:` command.
 // A step can be present yet disabled (`if: false`), which
 // activeRuns alone cannot see (gate 8268836634 finding 3); nested
 // `env.if` data must not read as that control either.
-const stepBlock = (runCommand, text = workflow) => {
-  const item = stepItems(text).find((step) => step.run === runCommand)
+const stepBlock = (runCommand, text = workflow, job = "verify") => {
+  const item = stepItems(text, job).find((step) => step.run === runCommand)
   assert.ok(item, `no step runs ${runCommand}`)
   return item.direct.join("\n")
 }
@@ -445,8 +449,8 @@ const stepBlock = (runCommand, text = workflow) => {
 const PROVEN_TRUE_IF =
   /^\s*(?:-\s+)?if\s*:\s*(?:true|'true'|"true"|\$\{\{\s*(?:true|!\s*false|!!\s*true)\s*\}\})\s*(?:#.*)?$/
 
-const stepDisabled = (runCommand, text = workflow) =>
-  stepBlock(runCommand, text)
+const stepDisabled = (runCommand, text = workflow, job = "verify") =>
+  stepBlock(runCommand, text, job)
     .split("\n")
     .filter((line) => !line.trimStart().startsWith("#"))
     .some(
@@ -464,8 +468,8 @@ const stepDisabled = (runCommand, text = workflow) =>
 const PROVEN_FALSE_CONTINUE_ON_ERROR =
   /^\s*(?:-\s+)?continue-on-error\s*:\s*(?:false|'false'|"false"|\$\{\{\s*(?:false|!\s*true|!!\s*false)\s*\}\})\s*(?:#.*)?$/
 
-const stepFailsSoftly = (runCommand, text = workflow) =>
-  stepBlock(runCommand, text)
+const stepFailsSoftly = (runCommand, text = workflow, job = "verify") =>
+  stepBlock(runCommand, text, job)
     .split("\n")
     .filter((line) => !line.trimStart().startsWith("#"))
     .some(
@@ -484,8 +488,8 @@ const stepFailsSoftly = (runCommand, text = workflow) =>
 // than assumed four spaces, so reindenting the whole job cannot
 // move its properties out of the check; quoted keys are normalised
 // before this runs and anything still unproven fails closed.
-const jobPropertyLines = (text = workflow) => {
-  const lines = verifyJob(text).split("\n")
+const jobPropertyLines = (text = workflow, job = "verify") => {
+  const lines = jobBlock(job, text).split("\n")
   const indent = jobPropertyIndent(lines) ?? 4
   return lines.filter(
     (line) =>
@@ -497,22 +501,22 @@ const jobPropertyLines = (text = workflow) => {
 // Anything on the `verify:` line itself after the colon (a flow
 // mapping carrying `if:`, an alias standing in for the job, an
 // anchor) is a job shape the line checks cannot prove.
-const verifyLineUnproven = (text = workflow) => {
-  const first = verifyJob(text).split("\n")[0]
-  return !/^\s*verify:\s*(?:#.*)?$/.test(first)
+const verifyLineUnproven = (text = workflow, job = "verify") => {
+  const first = jobBlock(job, text).split("\n")[0]
+  return !new RegExp(`^\\s*${job}:\\s*(?:#.*)?$`).test(first)
 }
 
-const jobDisabled = (text = workflow) =>
-  verifyLineUnproven(text) ||
-  jobPropertyLines(text).some(
+const jobDisabled = (text = workflow, job = "verify") =>
+  verifyLineUnproven(text, job) ||
+  jobPropertyLines(text, job).some(
     (line) =>
       UNPROVEN_KEY_CONSTRUCT.test(line) ||
       (/^\s*if\s*:/.test(line) && !PROVEN_TRUE_IF.test(line)),
   )
 
-const jobFailsSoftly = (text = workflow) =>
-  verifyLineUnproven(text) ||
-  jobPropertyLines(text).some(
+const jobFailsSoftly = (text = workflow, job = "verify") =>
+  verifyLineUnproven(text, job) ||
+  jobPropertyLines(text, job).some(
     (line) =>
       UNPROVEN_KEY_CONSTRUCT.test(line) ||
       (/^\s*continue-on-error\s*:/.test(line) &&
@@ -967,8 +971,8 @@ describe("the placeholder guard is wired into CI", () => {
     )
     // Another job before verify carrying the guard step.
     const otherFirst = guardRemoved.replace(
-      "jobs:\n  verify:\n",
-      "jobs:\n  other:\n    runs-on: ubuntu-latest\n    steps:\n" +
+      "  verify:\n",
+      "  other:\n    runs-on: ubuntu-latest\n    steps:\n" +
         "      - run: pnpm check-placeholders\n  verify:\n",
     )
     assert.notEqual(otherFirst, guardRemoved)
@@ -1016,8 +1020,9 @@ describe("the placeholder guard is wired into CI", () => {
     assert.notEqual(nestedSteps, guardRemoved)
     assert.ok(!activeRuns(nestedSteps).includes("pnpm check-placeholders"))
     const duplicateSteps = workflow.replace(
-      "    steps:\n",
-      "    steps:\n      - run: echo first\n    steps:\n",
+      "    timeout-minutes: 30\n    steps:\n",
+      "    timeout-minutes: 30\n    steps:\n" +
+        "      - run: echo first\n    steps:\n",
     )
     assert.notEqual(duplicateSteps, workflow)
     assert.ok(!activeRuns(duplicateSteps).includes("pnpm check-placeholders"))
@@ -1031,15 +1036,15 @@ describe("the placeholder guard is wired into CI", () => {
     assert.notEqual(flowStep, workflow)
     assert.ok(!activeRuns(flowStep).includes("pnpm check-placeholders"))
     // Quoted and explicit jobs/verify keys are the same mapping.
-    for (const header of [
-      '"jobs":\n  "verify":\n',
-      "? jobs\n:\n  ? verify\n  :\n",
-    ]) {
-      const variant = workflow.replace("jobs:\n  verify:\n", header)
+    for (const header of ['  "verify":\n', "  ? verify\n  :\n"]) {
+      const variant = workflow.replace("  verify:\n", header)
       assert.notEqual(variant, workflow)
       assert.ok(activeRuns(variant).includes("pnpm check-placeholders"))
       assert.ok(!jobDisabled(variant))
     }
+    const quotedJobs = workflow.replace("jobs:\n", '"jobs":\n')
+    assert.notEqual(quotedJobs, workflow)
+    assert.ok(activeRuns(quotedJobs).includes("pnpm check-placeholders"))
   })
 })
 
@@ -1050,6 +1055,95 @@ describe("the placeholder guard is wired into CI", () => {
 // moving the file away and green by putting it back.
 const guardPath = join("packages", "auth", "src", "drizzle", "schema-insert-guard.test.ts")
 const postgresWorkflow = readFileSync(join(root, ".github", "workflows", "postgres.yml"), "utf8")
+
+// Gate 8293324642 F1: the verify-job assertions above execute
+// inside the verify job, so a job-level `if: false` on verify
+// skips the very test that would catch it, and a skipped required
+// job reports success. The same file therefore also runs in the
+// independent `ci-wiring` job: no `needs:` on verify (a skipped
+// need skips the dependent), no job/step condition, no soft
+// failure. Disabling verify then leaves this job running and red
+// on the jobDisabled assertion; disabling this job instead is
+// caught by the assertions below whenever either job runs, and
+// making `ci-wiring` a required check is the repository owner's
+// branch-protection setting, named in the PR disposition.
+describe("an independent job watches the verify job", () => {
+  const wiringRun = "node --test tests/ci-wiring.test.mjs"
+  const needsVerify = (text) =>
+    jobPropertyLines(text, "ci-wiring").some((line) =>
+      /^\s*needs\s*:/.test(line),
+    )
+
+  it("the ci-wiring job runs this file, enabled and hard-failing", () => {
+    assert.ok(
+      activeRuns(workflow, "ci-wiring").includes(wiringRun),
+      "the ci-wiring job must run the ci-wiring tests",
+    )
+    assert.ok(!jobDisabled(workflow, "ci-wiring"), "ci-wiring job must not be disabled")
+    assert.ok(
+      !jobFailsSoftly(workflow, "ci-wiring"),
+      "ci-wiring job must not fail soft",
+    )
+    assert.ok(!needsVerify(workflow), "ci-wiring must not need verify")
+    assert.ok(
+      !stepDisabled(wiringRun, workflow, "ci-wiring"),
+      "the ci-wiring step must not be disabled",
+    )
+    assert.ok(
+      !stepFailsSoftly(wiringRun, workflow, "ci-wiring"),
+      "the ci-wiring step must not fail soft",
+    )
+    assert.ok(
+      /^on:\n  pull_request:/m.test(workflow),
+      "the workflow must trigger on pull_request",
+    )
+  })
+
+  it("disabling verify leaves the independent job running and red", () => {
+    const variant = workflow.replace(
+      "  verify:\n",
+      "  verify:\n    if: false\n",
+    )
+    assert.notEqual(variant, workflow, "mutation must change the workflow")
+    // The independent job is untouched by the mutation, so it
+    // still executes; the assertion it runs on verify goes red.
+    assert.ok(!jobDisabled(variant, "ci-wiring"))
+    assert.ok(activeRuns(variant, "ci-wiring").includes(wiringRun))
+    assert.ok(jobDisabled(variant), "disabled verify must read as disabled")
+  })
+
+  it("disabling or softening the independent job is detected", () => {
+    for (const [mutation, detected] of [
+      ["    if: false\n", (t) => jobDisabled(t, "ci-wiring")],
+      [
+        "    continue-on-error: true\n",
+        (t) => jobFailsSoftly(t, "ci-wiring"),
+      ],
+      ["    needs: verify\n", needsVerify],
+    ]) {
+      const variant = workflow.replace(
+        "  ci-wiring:\n",
+        `  ci-wiring:\n${mutation}`,
+      )
+      assert.notEqual(variant, workflow, "mutation must change the workflow")
+      assert.ok(detected(variant), `${mutation.trim()} must be detected`)
+    }
+    // Both jobs carry this run line; target the ci-wiring copy
+    // by replacing from its job header.
+    const at = workflow.indexOf("  ci-wiring:\n")
+    assert.ok(at !== -1, "ci-wiring job header must exist")
+    const tail = workflow.slice(at).replace(
+      `run: ${wiringRun}`,
+      `if: false\n        run: ${wiringRun}`,
+    )
+    const variant = workflow.slice(0, at) + tail
+    assert.notEqual(variant, workflow, "mutation must change the workflow")
+    assert.ok(
+      stepDisabled(wiringRun, variant, "ci-wiring"),
+      "a disabled ci-wiring step must read as disabled",
+    )
+  })
+})
 
 describe("the schema-insert guard is present and invoked", () => {
   it("the guard test file exists", () => {
