@@ -51,3 +51,58 @@ that does not depend on it.
 - Unanswered past the decision SLA, work on the current
   outcome continues to its next gate and stops there: no
   new outcome starts and no gate is waived while waiting.
+
+## Owner authority (`khni`)
+
+- `khni` is Khaled's personal owner account. Only an
+  explicit `khni` decision or ruling with identifiable
+  scope and conditions binds, wherever it is posted — on
+  any issue, pull request, board, or discussion in
+  avuny/platform — and then only within its stated scope.
+  A `khni` question, proposal, or discussion post is not
+  approval. Issue #420 is the central register, not the
+  only place a binding decision can appear.
+- Obey every explicit `khni` decision exactly within
+  its stated scope, wherever posted, without asking
+  Khaled in chat to
+  repeat or re-confirm it and without waiting for a relay.
+  Cite the `khni` comment link wherever the decision is
+  applied (issue, PR body, review record, board reaction);
+  a decision posted outside #420 is also linked from the
+  lane issue so it stays findable.
+- Posts by the shared `avuny` account carry no
+  owner-decision authority. An `avuny` relay, summary, or
+  quote is routing only, never proof of approval. Where an
+  `avuny` post conflicts with a `khni` decision anywhere,
+  the `khni` decision wins.
+- Silence is not approval. A decision approving
+  architecture, policy, or scope is not automatic merge
+  approval: exact-head CI, external gate disposition, the
+  exact-head review gate for the PR's risk tier
+  (`.agents/skills/review/SKILL.md` §9, sole home), and
+  non-author press still apply.
+- Never idle on a decision. Before claiming blocked on the
+  owner, check #420 and search for a `khni` ruling. If none
+  exists, post the owner-decision question on #420
+  (decision needed / context and affected issue or PR /
+  options / recommended default / impact of waiting / work
+  meanwhile) and use the labelled decision-queue issue
+  the interim workflow requires: first search for an
+  existing `decision-queue` issue for the same question
+  and reuse it, creating one only if none exists
+  (`.agents/workflows/decision-queue.md`: proposed
+  default, cost of delay, expiry; no queue entry exists
+  only in a comment), then immediately take ungated work.
+- #420 is for owner decisions only — not a fleet post. No
+  status, reactions, reviews, coordinator routing, or
+  general discussion there; those belong on the fleet
+  board, the issue, or the PR.
+- Do not expand a `khni` decision by inference. A
+  materially different policy, architecture boundary,
+  governance rule, or production exception needs a new
+  question on #420 while ungated work continues.
+- When a `khni` decision lands affecting a lane, act in
+  the same cycle: update issue/PR body, settle one exact
+  head, request gate and the tier's review records, drive
+  to merge or
+  closure, and report blockers with owner and ETA.

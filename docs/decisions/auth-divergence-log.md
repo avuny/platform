@@ -40,7 +40,6 @@ D-AUTH-10 owner ruling: Khaled, in the owner decisions register, comment `825338
 
 Why this divergence exists: the two products enforce the same rule in different places. Books makes an unverified email or phone unstorable, which is a strong guarantee for every write that goes through its schema. ERP additionally refuses such a row at sign-in, which covers rows written before the constraint existed and any path that does not go through it. The owner's ruling (above) requires the refusal at sign-in; it does not say books is broken, and this record does not claim a live books hole. Books is untouched here under the plan's port-don't-share rule (`docs/plans/auth-build-plan.md` section 3), and whether books should also refuse at sign-in is a books decision, not this one.
 
-(The D-AUTH-10 row above is carried here as well as on #402: the sign-in refusal it records is part of this branch's diff, so this head must not land without it. If #402 merges first, this copy is the duplicate and a rebase drops it - the text is identical on both branches so the two cannot disagree.)
 
 ## Scope
 

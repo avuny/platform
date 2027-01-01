@@ -119,9 +119,10 @@ export function createAuthService(deps: AuthDeps) {
       });
       return fail(AuthErrorCode.INVALID_CREDENTIALS);
     }
-    // Owner-approved policy, the register at #420 comment 8253385924 section
-    // 3A: an identifier that was added but never verified is not a sign-in
-    // method yet.
+    // Owner-approved policy, not a default: an identifier that was added but
+    // never verified is not a sign-in method. Khaled's ruling is the owner
+    // decisions register, #420 comment 8253385924 section 3A, and the divergence
+    // it authorises is recorded as D-AUTH-10 in docs/decisions/auth-divergence-log.md.
     // The answer is the same one a wrong password gets, so it cannot be used to
     // test which addresses an identity holds - and it comes after the password
     // check, so an unverified row does not answer faster than a wrong password.
@@ -130,8 +131,7 @@ export function createAuthService(deps: AuthDeps) {
     // method: books' data model permits a null verified_at for usernames only
     // (they cannot receive an OTP), and requires it for email and phone. A
     // username with a null timestamp is legitimate and signs in (review B1 at
-    // 018873e9); an email or phone with one does not. This is the same rule #402
-    // carries; the two branches must not drift (review F2 at 4e40b6ea).
+    // 018873e9); an email or phone with one does not.
     const mustBeVerified =
       found.identifier.type === "email" || found.identifier.type === "phone";
     if (mustBeVerified && found.identifier.verifiedAt === null) {

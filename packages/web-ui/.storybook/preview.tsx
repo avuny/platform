@@ -1,30 +1,24 @@
 import type { Decorator, Preview } from "@storybook/react-vite"
-import { localeDir, storybookGlobals } from "@avuny/ui-tokens"
-import { BoardLocaleContext, type BoardLocale } from "./locale"
+import { storybookGlobals } from "@avuny/ui-tokens"
+import { BoardGlobals } from "./board-globals"
+import type { BoardLocale } from "./locale"
 import "./board.css"
 
 // Dark/light and EN/AR are board globals from the shared
 // @avuny/ui-tokens contract (issue #38 criterion 4; host landed with
-// #35): the decorator sets the .dark class the theme.css custom
-// variant keys on, plus lang/dir so RTL logical utilities and Arabic
-// tracking rules apply exactly as in a host app. Every story renders
-// in all four combinations.
+// #35). They are applied at the document root, exactly as a host app
+// does (books toggles .dark on document.documentElement): scoping
+// .dark to a wrapper div let portal overlays (Dialog, Sheet,
+// AlertDialog), which render into document.body, escape the dark
+// tokens and show light surfaces in dark mode (issue #398). Every
+// story renders in all four combinations.
 const withBoardGlobals: Decorator = (Story, context) => {
   const theme = context.globals.theme as string
   const locale = context.globals.locale as BoardLocale
-  const dark = theme === "dark"
   return (
-    <BoardLocaleContext.Provider value={locale}>
-      <div
-        className={dark ? "dark" : undefined}
-        lang={locale}
-        dir={localeDir(locale)}
-      >
-        <div className="min-h-screen bg-background p-6 font-sans text-foreground">
-          <Story />
-        </div>
-      </div>
-    </BoardLocaleContext.Provider>
+    <BoardGlobals dark={theme === "dark"} locale={locale}>
+      <Story />
+    </BoardGlobals>
   )
 }
 

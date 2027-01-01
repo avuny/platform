@@ -1,0 +1,119 @@
+@import "tailwindcss";
+@import "uniwind";
+
+/* Consumed @avuny/mobile-ui block + its primitives only (mirrors
+   erp/web @source narrowing): classes outside the host tree are
+   not auto-detected, and scanning the whole package would ship
+   every primitive's classes. */
+@source "../../../packages/mobile-ui/src/blocks/sign-in.tsx";
+@source "../../../packages/mobile-ui/src/components/button.tsx";
+@source "../../../packages/mobile-ui/src/components/card.tsx";
+@source "../../../packages/mobile-ui/src/components/input.tsx";
+@source "../../../packages/mobile-ui/src/components/label.tsx";
+@source "../../../packages/mobile-ui/src/components/text.tsx";
+
+/* Role values re-derived from erp/web src/global.css (same slate/blue
+   neutral defaults; brand values are an open Khaled item,
+   frontend-standards §7). The full @avuny/ui-tokens COLOR_ROLES set
+   is declared in both schemes (coordinator ruling 2026-12-23, #36:
+   no consumed-subset declaration), values identical to erp/web so
+   the two hosts cannot drift on a shared role. Values live only
+   here; code uses role classes. Letter-spacing is never applied
+   to Arabic (breaks joins). */
+
+@layer theme {
+  :root {
+    @variant light {
+      --color-background: oklch(0.985 0.002 247);
+      --color-foreground: oklch(0.21 0.03 256);
+      --color-card: oklch(1 0 0);
+      --color-card-foreground: oklch(0.21 0.03 256);
+      --color-popover: oklch(1 0 0);
+      --color-popover-foreground: oklch(0.21 0.03 256);
+      --color-primary: oklch(0.52 0.19 259);
+      --color-primary-foreground: oklch(0.99 0.005 247);
+      --color-primary-hover: oklch(0.47 0.19 259);
+      --color-secondary: oklch(0.96 0.008 247);
+      --color-secondary-foreground: oklch(0.32 0.03 256);
+      --color-muted: oklch(0.96 0.005 247);
+      --color-muted-foreground: oklch(0.47 0.03 256);
+      --color-accent: oklch(0.94 0.02 259);
+      --color-accent-foreground: oklch(0.38 0.12 259);
+      --color-destructive: oklch(0.55 0.2 27);
+      --color-destructive-foreground: oklch(0.99 0.005 247);
+      --color-destructive-hover: oklch(0.5 0.2 27);
+      --color-destructive-text: oklch(0.48 0.19 27);
+      --color-success: oklch(0.54 0.13 155);
+      --color-success-foreground: oklch(0.99 0.005 155);
+      --color-warning: oklch(0.75 0.15 80);
+      --color-warning-foreground: oklch(0.28 0.06 65);
+      --color-info: oklch(0.55 0.13 240);
+      --color-info-foreground: oklch(0.99 0.005 240);
+      --color-border: oklch(0.9 0.008 247);
+      --color-input: oklch(0.87 0.01 247);
+      --color-ring: oklch(0.62 0.16 259);
+      --color-chart-1: oklch(0.52 0.19 259);
+      --color-chart-2: oklch(0.65 0.13 190);
+      --color-chart-3: oklch(0.75 0.15 80);
+      --color-chart-4: oklch(0.6 0.18 350);
+      --color-chart-5: oklch(0.62 0.14 300);
+      --color-sidebar: oklch(0.21 0.03 256);
+      --color-sidebar-foreground: oklch(0.93 0.01 247);
+      --color-sidebar-primary: oklch(0.56 0.17 259);
+      --color-sidebar-primary-foreground: oklch(0.99 0.005 247);
+      --color-sidebar-accent: oklch(0.28 0.035 256);
+      --color-sidebar-accent-foreground: oklch(0.95 0.01 247);
+      --color-sidebar-border: oklch(1 0 0 / 10%);
+      --color-sidebar-ring: oklch(0.62 0.16 259);
+    }
+    @variant dark {
+      --color-background: oklch(0.17 0.02 256);
+      --color-foreground: oklch(0.93 0.01 247);
+      --color-card: oklch(0.21 0.025 256);
+      --color-card-foreground: oklch(0.93 0.01 247);
+      --color-popover: oklch(0.23 0.025 256);
+      --color-popover-foreground: oklch(0.93 0.01 247);
+      --color-primary: oklch(0.65 0.17 259);
+      --color-primary-foreground: oklch(0.16 0.03 256);
+      --color-primary-hover: oklch(0.7 0.16 259);
+      --color-secondary: oklch(0.27 0.025 256);
+      --color-secondary-foreground: oklch(0.9 0.01 247);
+      --color-muted: oklch(0.25 0.025 256);
+      --color-muted-foreground: oklch(0.72 0.02 247);
+      --color-accent: oklch(0.3 0.05 259);
+      --color-accent-foreground: oklch(0.88 0.04 259);
+      --color-destructive: oklch(0.68 0.19 27);
+      --color-destructive-foreground: oklch(0.16 0.03 256);
+      --color-destructive-hover: oklch(0.73 0.18 27);
+      --color-destructive-text: oklch(0.78 0.15 27);
+      --color-success: oklch(0.7 0.14 155);
+      --color-success-foreground: oklch(0.16 0.04 155);
+      --color-warning: oklch(0.8 0.14 80);
+      --color-warning-foreground: oklch(0.24 0.05 65);
+      --color-info: oklch(0.7 0.13 240);
+      --color-info-foreground: oklch(0.16 0.04 240);
+      --color-border: oklch(0.3 0.025 256);
+      --color-input: oklch(0.34 0.03 256);
+      --color-ring: oklch(0.7 0.14 259);
+      --color-chart-1: oklch(0.65 0.17 259);
+      --color-chart-2: oklch(0.72 0.12 190);
+      --color-chart-3: oklch(0.8 0.14 80);
+      --color-chart-4: oklch(0.7 0.16 350);
+      --color-chart-5: oklch(0.72 0.13 300);
+      --color-sidebar: oklch(0.14 0.02 256);
+      --color-sidebar-foreground: oklch(0.93 0.01 247);
+      --color-sidebar-primary: oklch(0.65 0.17 259);
+      --color-sidebar-primary-foreground: oklch(0.16 0.03 256);
+      --color-sidebar-accent: oklch(0.24 0.03 256);
+      --color-sidebar-accent-foreground: oklch(0.95 0.01 247);
+      --color-sidebar-border: oklch(1 0 0 / 10%);
+      --color-sidebar-ring: oklch(0.7 0.14 259);
+    }
+  }
+}
+
+@theme {
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+}

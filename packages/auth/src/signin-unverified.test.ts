@@ -88,9 +88,11 @@ describe("sign-in through an identifier that was never verified", () => {
     // The number is the repository's placeholder, not a real one: this fixture
     // carried the owner's own mobile number, which is his data and not this
     // repo's, and it was replaced with the same-shape placeholder the messaging
-    // tests use. Non-primary on purpose: the Postgres schema refuses a primary
-    // identifier with a null verified_at, so a primary seed would prove the rule
-    // on a row only the memory store can hold.
+    // tests use.
+    //
+    // Non-primary on purpose: the Postgres schema refuses a primary identifier
+    // with a null verified_at, so seeding a primary one would prove the rule on a
+    // row only the memory store can hold (advisory pass at 36c93426).
     const mem = createMemoryAuthStore();
     mem.seedIdentity({
       identifier: {
@@ -116,10 +118,15 @@ describe("sign-in through an identifier that was never verified", () => {
     // Books' data model permits null verified_at for usernames only, because a
     // username cannot receive an OTP. A blanket null check would lock that
     // method out - review B1 at 018873e9, which the email-only tests missed.
+    //
+    // Non-primary on purpose: the Postgres schema refuses a primary row with a
+    // null verified_at (`not isPrimary or verifiedAt is not null`, schema.ts),
+    // so a primary fixture here would prove the rule on a row production cannot
+    // hold. This is the shape a real username actually has.
     const mem = createMemoryAuthStore();
     mem.seedIdentity({
       identifier: {
-        type: "username", valueNormalised: "khaled.ops", isPrimary: true, verifiedAt: null,
+        type: "username", valueNormalised: "khaled.ops", isPrimary: false, verifiedAt: null,
       },
       passwordHash: await hashPassword(password),
     });
