@@ -38,3 +38,13 @@ appId: com.avuny.erp
     timeout: 10000
 - assertVisible: "المظهر: فاتح"
 - takeScreenshot: ar-light-01-sign-in
+
+# The sign-up screen is the screen PR #440 changes; a sign-in-only capture
+# cannot prove it. Tap through from sign-in and assert the sign-up title
+# on the device before the second screenshot (#83 AC2).
+- tapOn: "إنشاء حساب"
+- extendedWaitUntil:
+    visible: "إنشاء حسابك"
+    timeout: 10000
+- assertVisible: "إنشاء حسابك"
+- takeScreenshot: ar-light-02-sign-up

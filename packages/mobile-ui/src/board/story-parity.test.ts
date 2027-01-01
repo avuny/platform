@@ -64,6 +64,8 @@ const noWebStory: Record<string, string> = {
   "sign-in":
     "block mirroring the books web SignInForm contract; no web-ui counterpart (MIGRATION.md)",
   otp: "block; web counterpart is input-otp, photographed in forms.stories.tsx",
+  "sign-up":
+    "block mirroring the erp/web sign-up flow shape; no web-ui counterpart (MIGRATION.md)",
 };
 
 // Web-ui primitives with no RNR equivalent — not mirrored, named
