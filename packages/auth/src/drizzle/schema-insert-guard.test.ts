@@ -62,8 +62,19 @@ function stripParens(text: string): string {
 function splitTopLevel(text: string): string[] {
   const parts: string[] = [];
   let depth = 0;
+  let quote: string | null = null;
   let current = "";
   for (const char of text) {
+    if (quote) {
+      current += char;
+      if (char === quote) quote = null;
+      continue;
+    }
+    if (char === "'" || char === "\"") {
+      quote = char;
+      current += char;
+      continue;
+    }
     if (char === "(") depth += 1;
     else if (char === ")") depth -= 1;
     if (char === "," && depth === 0) {
@@ -75,6 +86,45 @@ function splitTopLevel(text: string): string[] {
   }
   if (current.trim()) parts.push(current.trim());
   return parts;
+}
+
+// Two readers need two views of the same text. A template literal is how the
+// store writes SQL, so a statement inside one is real; a plain string is how a
+// test names that SQL, so `"insert into auth_audit_events"` in an assertion is
+// prose, not a site. Blanking the plain strings keeps offsets and line numbers
+// and leaves templates intact - and blanking everything gives the code-only view
+// used to decide whether a method is called.
+function blankStrings(text: string, mode: "plain" | "all"): string {
+  let out = "";
+  let index = 0;
+  while (index < text.length) {
+    const char = text[index];
+    if (char !== '"' && char !== "'" && char !== "`") {
+      out += char;
+      index += 1;
+      continue;
+    }
+    const quote = char;
+    const keep = quote === "`" && mode === "plain";
+    out += char;
+    index += 1;
+    while (index < text.length) {
+      const inner = text[index];
+      if (inner === "\\") {
+        out += keep ? inner + (text[index + 1] ?? "") : "  ";
+        index += 2;
+        continue;
+      }
+      if (inner === quote) {
+        out += quote;
+        index += 1;
+        break;
+      }
+      out += keep ? inner : inner === "\n" ? "\n" : " ";
+      index += 1;
+    }
+  }
+  return out;
 }
 
 // A CHECK that asserts a column is not null changes what an insert must supply,
@@ -115,6 +165,52 @@ function alterProblem(statement: string): string | null {
   return null;
 }
 
+function parseSchemaText(sql: string, name: string) {
+  const tables = new Map<string, Column[]>();
+  const unparsedColumnLines: string[] = [];
+  const alterFindings: string[] = [];
+  let createTableCount = 0;
+
+  // Counted independently of the reader below: the same regex on both sides
+  // could miss the same shape twice and still agree.
+  createTableCount += (sql.match(/\bCREATE\s+TABLE\b/gi) ?? []).length;
+
+  for (const statement of sql.match(/ALTER TABLE[^;]*;/gi) ?? []) {
+    const problem = alterProblem(statement);
+    if (problem) alterFindings.push(`${name}: ${problem.slice(0, 70)}`);
+  }
+
+  const tableRe = /CREATE TABLE (?:IF NOT EXISTS )?"?(\w+)"?\s*\(([\s\S]*?)\n\s*\);/g;
+  let match: RegExpExecArray | null;
+  while ((match = tableRe.exec(sql)) !== null) {
+    const columns = tables.get(match[1]) ?? [];
+    // Split on top-level commas, not on newlines: two column declarations on
+    // one line are two columns, and a declaration that spans lines is one.
+    for (const raw of splitTopLevel(match[2])) {
+      const line = raw.replace(/\s+/g, " ").trim().replace(/,$/, "");
+      if (!line || /^(CONSTRAINT|PRIMARY KEY|UNIQUE|FOREIGN KEY|CHECK)\b/.test(line)) continue;
+      const column = /^"?(\w+)"?\s+([\s\S]+)$/.exec(line);
+      if (!column) {
+        unparsedColumnLines.push(`${name}: ${line.slice(0, 60)}`);
+        continue;
+      }
+      // A DEFAULT belongs to the column only if it is the column's own: an
+      // inline comment that mentions the word, or a REFERENCES clause ending
+      // ON DELETE SET DEFAULT, is not a default for this column.
+      const definition = column[2].replace(/--.*$/, "").replace(/\bREFERENCES\b[\s\S]*$/i, "");
+      const rest = stripParens(definition).toUpperCase();
+      columns.push({
+        name: column[1],
+        notNull: rest.includes("NOT NULL"),
+        hasDefault: /\bDEFAULT\b/.test(rest) || /\bGENERATED\b/.test(rest),
+      });
+    }
+    tables.set(match[1], columns);
+  }
+
+  return { tables, createTableCount, unparsedColumnLines, alterFindings };
+}
+
 function readSchema(dir: string): ParsedSchema {
   const tables = new Map<string, Column[]>();
   const unparsedColumnLines: string[] = [];
@@ -122,42 +218,11 @@ function readSchema(dir: string): ParsedSchema {
   let createTableCount = 0;
 
   for (const name of readdirSync(dir).filter((f) => f.endsWith(".sql")).sort()) {
-    const sql = readFileSync(join(dir, name), "utf8");
-
-    // Counted independently of the reader below: the same regex on both sides
-    // could miss the same shape twice and still agree.
-    createTableCount += (sql.match(/\bCREATE\s+TABLE\b/gi) ?? []).length;
-
-    for (const statement of sql.match(/ALTER TABLE[^;]*;/gi) ?? []) {
-      const problem = alterProblem(statement);
-      if (problem) alterFindings.push(`${name}: ${problem.slice(0, 70)}`);
-    }
-
-    const tableRe = /CREATE TABLE (?:IF NOT EXISTS )?"?(\w+)"?\s*\(([\s\S]*?)\n\s*\);/g;
-    let match: RegExpExecArray | null;
-    while ((match = tableRe.exec(sql)) !== null) {
-      const columns = tables.get(match[1]) ?? [];
-      for (const raw of match[2].split("\n")) {
-        const line = raw.trim().replace(/,$/, "");
-        if (!line || /^(CONSTRAINT|PRIMARY KEY|UNIQUE|FOREIGN KEY|CHECK)\b/.test(line)) continue;
-        const column = /^"?(\w+)"?\s+([\s\S]+)$/.exec(line);
-        if (!column) {
-          unparsedColumnLines.push(`${name}: ${line.slice(0, 60)}`);
-          continue;
-        }
-        // A DEFAULT belongs to the column only if it is the column's own: an
-        // inline comment that mentions the word, or a REFERENCES clause ending
-        // ON DELETE SET DEFAULT, is not a default for this column.
-        const definition = column[2].replace(/--.*$/, "").replace(/\bREFERENCES\b[\s\S]*$/i, "");
-        const rest = stripParens(definition).toUpperCase();
-        columns.push({
-          name: column[1],
-          notNull: rest.includes("NOT NULL"),
-          hasDefault: /\bDEFAULT\b/.test(rest) || /\bGENERATED\b/.test(rest),
-        });
-      }
-      tables.set(match[1], columns);
-    }
+    const parsedFile = parseSchemaText(readFileSync(join(dir, name), "utf8"), name);
+    for (const [table, columns] of parsedFile.tables) tables.set(table, columns);
+    createTableCount += parsedFile.createTableCount;
+    unparsedColumnLines.push(...parsedFile.unparsedColumnLines);
+    alterFindings.push(...parsedFile.alterFindings);
   }
 
   return { tables, createTableCount, unparsedColumnLines, alterFindings };
@@ -174,13 +239,33 @@ function requiredColumns(tables: Map<string, Column[]>): Map<string, string[]> {
   return required;
 }
 
+// Every .ts file in the package, tests included. #407's acceptance scope counts
+// inserts in test files too, and a test that writes an auth table wrongly is the
+// same defect as a store that does. The single exclusion is this file, whose
+// fixtures are deliberately broken text.
+const GUARD_FILE = fileURLToPath(import.meta.url);
+
 function sourceFiles(dir: string, acc: string[] = []): string[] {
   for (const entry of readdirSync(dir)) {
     const path = join(dir, entry);
     if (statSync(path).isDirectory()) sourceFiles(path, acc);
-    else if (path.endsWith(".ts") && !path.endsWith(".test.ts")) acc.push(path);
+    else if (path.endsWith(".ts") && path !== GUARD_FILE) acc.push(path);
   }
   return acc;
+}
+
+// `insert into` built at runtime - a concatenation or an interpolated target or
+// column list - produces no literal site, so it has to be a finding of its own
+// rather than a line the regex quietly does not match.
+function dynamicInsertFindings(text: string, label: string): string[] {
+  const findings: string[] = [];
+  for (const match of text.matchAll(/insert\s+into[^`\n]{0,160}\$\{/gi)) {
+    findings.push(`${label}:${text.slice(0, match.index ?? 0).split("\n").length} builds its insert at runtime`);
+  }
+  for (const match of text.matchAll(/insert\s+into[^\n]{0,120}(?:"\s*\+|'\s*\+|`\s*\+)/gi)) {
+    findings.push(`${label}:${text.slice(0, match.index ?? 0).split("\n").length} concatenates its insert`);
+  }
+  return findings;
 }
 
 // The table is matched first, an optional schema qualifier is accepted, and the
@@ -194,7 +279,7 @@ function insertSites(text: string, tables: Map<string, Column[]>, label = ""): S
   while ((match = re.exec(text)) !== null) {
     sites.push({
       file: label,
-      line: text.slice(0, match.index).split("\n").length,
+      line: text.slice(0, match.index ?? 0).split("\n").length,
       table: match[1],
       columns:
         match[3] === undefined
@@ -213,6 +298,77 @@ function problemsWith(site: Site, required: Map<string, string[]>): string[] {
   return (required.get(site.table) ?? [])
     .filter((c) => !site.columns?.includes(c))
     .map((c) => `${where} missing ${c}`);
+}
+
+function stripComments(text: string): string {
+  let out = "";
+  let index = 0;
+  while (index < text.length) {
+    const char = text[index];
+    if (char === '"' || char === "'" || char === "`") {
+      const quote = char;
+      out += char;
+      index += 1;
+      while (index < text.length) {
+        out += text[index];
+        if (text[index] === "\\") {
+          out += text[index + 1] ?? "";
+          index += 2;
+          continue;
+        }
+        if (text[index] === quote) {
+          index += 1;
+          break;
+        }
+        index += 1;
+      }
+      continue;
+    }
+    if (char === "/" && text[index + 1] === "/") {
+      while (index < text.length && text[index] !== "\n") index += 1;
+      continue;
+    }
+    if (char === "/" && text[index + 1] === "*") {
+      index += 2;
+      while (index < text.length && !(text[index] === "*" && text[index + 1] === "/")) index += 1;
+      index += 2;
+      continue;
+    }
+    out += char;
+    index += 1;
+  }
+  return out;
+}
+
+function closingParen(text: string, openIndex: number): number {
+  let depth = 0;
+  let index = openIndex;
+  while (index < text.length) {
+    const char = text[index];
+    if (char === '"' || char === "'" || char === "`") {
+      const quote = char;
+      index += 1;
+      while (index < text.length) {
+        if (text[index] === "\\") {
+          index += 2;
+          continue;
+        }
+        if (text[index] === quote) {
+          index += 1;
+          break;
+        }
+        index += 1;
+      }
+      continue;
+    }
+    if (char === "(") depth += 1;
+    else if (char === ")") {
+      depth -= 1;
+      if (depth === 0) return index;
+    }
+    index += 1;
+  }
+  return -1;
 }
 
 describe("every insert matches the migrated schema", () => {
@@ -268,21 +424,62 @@ describe("every insert matches the migrated schema", () => {
     expect(required.get("auth_audit_events")).toContain("row_hash");
   });
 
-  it("finds the insert sites it is supposed to be checking", () => {
+  it("parses two column declarations on one line, and flags an insert that omits the second", () => {
+    // The shape the newline reader lost: one line, two columns, no unparsed
+    // line, table count unchanged - so the missing column passed in silence.
+    const sql = "CREATE TABLE auth_future (\n  id uuid NOT NULL, tenant_id uuid NOT NULL\n);\n";
+    const parsedText = parseSchemaText(sql, "fixture.sql");
+    expect(parsedText.unparsedColumnLines).toEqual([]);
+    expect(parsedText.tables.get("auth_future")?.map((column) => column.name)).toEqual(["id", "tenant_id"]);
+    const requiredHere = requiredColumns(parsedText.tables);
+    expect(requiredHere.get("auth_future")).toEqual(["id", "tenant_id"]);
+    const [site] = insertSites("insert into auth_future (id) values ($1)", parsedText.tables, "fixture");
+    expect(problemsWith(site!, requiredHere)).toEqual(["fixture:1 auth_future missing tenant_id"]);
+  });
+
+  it("finds the insert sites it is supposed to be checking, pinned by category", () => {
     const files = sourceFiles(packageSrc);
     const sites = files.flatMap((file) =>
-      insertSites(readFileSync(file, "utf8"), parsed.tables, file.slice(repoRoot.length + 1)),
+      insertSites(
+        blankStrings(stripComments(readFileSync(file, "utf8")), "plain"),
+        parsed.tables,
+        file.slice(repoRoot.length + 1),
+      ),
     );
+    // Pinned separately so a partial inventory cannot pass: the store's own
+    // writes, and the SQL the test suites exercise. A test that writes an auth
+    // table wrongly is the same defect as a store that does.
+    const sourceSites = sites.filter((site) => !site.file.endsWith(".test.ts"));
+    const testSites = sites.filter((site) => site.file.endsWith(".test.ts"));
     expect(files.length).toBeGreaterThan(20);
-    expect(sites.length).toBeGreaterThanOrEqual(10);
+    expect(sourceSites.length).toBe(15);
+    expect(testSites.length).toBe(30);
+  });
+
+  it("flags an insert whose target or columns are built at runtime", () => {
+    const cases = [
+      'const q = `insert into ${table} (${columns}) values (1)`;',
+      'const q = "insert into auth_sessions " + columns + " values (1)";',
+    ];
+    for (const text of cases) {
+      expect(dynamicInsertFindings(text, "fixture")).toHaveLength(1);
+    }
+    expect(dynamicInsertFindings("const q = `insert into auth_sessions (id) values ($1)`;", "fixture")).toEqual([]);
+  });
+
+  it("has no insert built at runtime in the package source", () => {
+    const findings = sourceFiles(packageSrc).flatMap((file) => {
+      const label = file.slice(repoRoot.length + 1);
+      return dynamicInsertFindings(stripComments(readFileSync(file, "utf8")), label);
+    });
+    expect(findings).toEqual([]);
   });
 
   it("supplies every NOT NULL column that has no default, and lists its columns", () => {
     const problems = sourceFiles(packageSrc).flatMap((file) => {
       const label = file.slice(repoRoot.length + 1);
-      return insertSites(readFileSync(file, "utf8"), parsed.tables, label).flatMap((site) =>
-        problemsWith(site, required),
-      );
+      const text = blankStrings(stripComments(readFileSync(file, "utf8")), "plain");
+      return insertSites(text, parsed.tables, label).flatMap((site) => problemsWith(site, required));
     });
     expect(problems).toEqual([]);
   });
@@ -345,77 +542,9 @@ describe("a store method that writes has a real-Postgres case", () => {
   // Comment markers inside a string are not comments, and a parenthesis inside a
   // string is not a bracket: both are scanned with strings honoured, or a `)` in a
   // test name silently truncates the block it is inside.
-  function stripComments(text: string): string {
-    let out = "";
-    let index = 0;
-    while (index < text.length) {
-      const char = text[index];
-      if (char === '"' || char === "'" || char === "`") {
-        const quote = char;
-        out += char;
-        index += 1;
-        while (index < text.length) {
-          out += text[index];
-          if (text[index] === "\\") {
-            out += text[index + 1] ?? "";
-            index += 2;
-            continue;
-          }
-          if (text[index] === quote) {
-            index += 1;
-            break;
-          }
-          index += 1;
-        }
-        continue;
-      }
-      if (char === "/" && text[index + 1] === "/") {
-        while (index < text.length && text[index] !== "\n") index += 1;
-        continue;
-      }
-      if (char === "/" && text[index + 1] === "*") {
-        index += 2;
-        while (index < text.length && !(text[index] === "*" && text[index + 1] === "/")) index += 1;
-        index += 2;
-        continue;
-      }
-      out += char;
-      index += 1;
-    }
-    return out;
-  }
-
-  function closingParen(text: string, openIndex: number): number {
-    let depth = 0;
-    let index = openIndex;
-    while (index < text.length) {
-      const char = text[index];
-      if (char === '"' || char === "'" || char === "`") {
-        const quote = char;
-        index += 1;
-        while (index < text.length) {
-          if (text[index] === "\\") {
-            index += 2;
-            continue;
-          }
-          if (text[index] === quote) {
-            index += 1;
-            break;
-          }
-          index += 1;
-        }
-        continue;
-      }
-      if (char === "(") depth += 1;
-      else if (char === ")") {
-        depth -= 1;
-        if (depth === 0) return index;
-      }
-      index += 1;
-    }
-    return -1;
-  }
-
+  // The coverage view is code only: comments, skipped blocks and - crucially -
+  // the contents of every string and template. A method named in a test title or
+  // an assertion string is not a method that ran.
   function coverageText(): string {
     let text = stripComments(postgresSuites.map((file) => readFileSync(file, "utf8")).join("\n"));
     const markers = [
@@ -437,10 +566,20 @@ describe("a store method that writes has a real-Postgres case", () => {
         index = text.indexOf(marker);
       }
     }
-    return text;
+    return blankStrings(text, "all");
   }
 
   const postgresText = coverageText();
+
+  it("no focused test can silently stop another case from running", () => {
+    const focused = postgresSuites.flatMap((file) => {
+      const text = stripComments(readFileSync(file, "utf8"));
+      return [...text.matchAll(/\b(it|test|describe)\.only\s*\(|\b(fit|fdescribe)\s*\(/g)].map(
+        (match) => `${file}:${text.slice(0, match.index ?? 0).split("\n").length}`,
+      );
+    });
+    expect(focused).toEqual([]);
+  });
 
   // Quoted or unquoted table, optional schema qualifier: `update "sessions" set`
   // writes exactly as `update sessions set` does.
@@ -450,8 +589,8 @@ describe("a store method that writes has a real-Postgres case", () => {
   // arrow, or as a const function expression. A method whose only write is a call
   // to one of these is a writing method; without this, an audit-only method would
   // need neither a Postgres case nor a debt entry.
-  function writingHelpers(): string[] {
-    const helpers = new Set<string>();
+  function helperBodies(source: string): Map<string, string> {
+    const bodies = new Map<string, string>();
     const declarations = [
       /^(?:export\s+)?async function (\w+)\s*\(/gm,
       /^(?:export\s+)?function (\w+)\s*\(/gm,
@@ -459,20 +598,41 @@ describe("a store method that writes has a real-Postgres case", () => {
       /^(?:export\s+)?const (\w+)\s*=\s*\([^)]*\)\s*=>/gm,
     ];
     for (const declaration of declarations) {
-      for (const match of storeSource.matchAll(declaration)) {
-        const ends = [storeSource.indexOf("\n}", match.index), storeSource.indexOf("\n};", match.index)]
+      for (const match of source.matchAll(declaration)) {
+        const ends = [source.indexOf("\n}", match.index), source.indexOf("\n};", match.index)]
           .filter((index) => index !== -1);
-        const end = ends.length ? Math.min(...ends) : storeSource.length;
-        if (WRITE.test(storeSource.slice(match.index, end))) helpers.add(match[1]);
+        const end = ends.length ? Math.min(...ends) : source.length;
+        bodies.set(match[1], source.slice(match.index, end));
+      }
+    }
+    return bodies;
+  }
+
+  // Helpers that write, to a fixed point: a helper that calls a writing helper
+  // writes too, so a chain of any depth is classified. One level was a hole -
+  // method -> reserveAndAudit -> writeAudit -> INSERT needed no Postgres case and
+  // no debt entry.
+  function writingHelpers(source: string = storeSource): string[] {
+    const bodies = helperBodies(source);
+    const helpers = new Set<string>();
+    for (const [name, body] of bodies) if (WRITE.test(body)) helpers.add(name);
+    for (let changed = true; changed; ) {
+      changed = false;
+      for (const [name, body] of bodies) {
+        if (helpers.has(name)) continue;
+        if ([...helpers].some((helper) => new RegExp(`\\b${helper}\\s*\\(`).test(body))) {
+          helpers.add(name);
+          changed = true;
+        }
       }
     }
     return [...helpers];
   }
 
-  function writingMethods(): string[] {
-    const helpers = writingHelpers();
+  function writingMethods(source: string = storeSource): string[] {
+    const helpers = writingHelpers(source);
     const writers = new Set<string>();
-    for (const body of storeSource.split(/\n    async /).slice(1)) {
+    for (const body of source.split(/\n    async /).slice(1)) {
       const name = /^(\w+)\(/.exec(body)?.[1];
       if (!name) continue;
       const viaHelper = helpers.some((helper) => new RegExp(`\\b${helper}\\s*\\(`).test(body));
@@ -513,6 +673,33 @@ describe("a store method that writes has a real-Postgres case", () => {
     expect(writers).toContain("reserveThrottle");
     expect(writers).not.toContain("getIdentity");
     expect(writers).not.toContain("findIdentifier");
+  });
+
+  it("classifies a writer reached through two helper levels", () => {
+    // method -> reserveAndAudit -> writeAudit -> INSERT. At one helper level this
+    // method was invisible and needed neither a Postgres case nor a debt entry.
+    const source = [
+      "async function writeAudit(client, row) {",
+      "  await client.query(`insert into auth_audit_events (id, row_hash) values ($1, $2)`);",
+      "}",
+      "async function reserveAndAudit(client, row) {",
+      "  await writeAudit(client, row);",
+      "}",
+      "class Store {",
+      "    async reserveAndAuditOnly(client, row) {",
+      "      await reserveAndAudit(client, row);",
+      "    }",
+      "    async readOnly(identityId) {",
+      "      return client.query(\"select 1 from auth_identities where id = $1\", [identityId]);",
+      "    }",
+      "}",
+    ].join("\n");
+    const helpers = writingHelpers(source);
+    expect(helpers).toContain("writeAudit");
+    expect(helpers).toContain("reserveAndAudit");
+    const writers = writingMethods(source);
+    expect(writers).toContain("reserveAndAuditOnly");
+    expect(writers).not.toContain("readOnly");
   });
 
   it("has no writing method outside the pinned gaps", () => {
