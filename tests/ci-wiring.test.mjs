@@ -108,52 +108,121 @@ describe("the auth test command selects the guard", () => {
 // F4: a broad glob can drop the guard without ever naming it. Matching the config
 // for the guard's filename only catches the explicit case, so the guard path is
 // evaluated against the include and exclude globs the way the runner would.
-const globToRegExp = (glob) => {
-  let out = "^"
-  for (let index = 0; index < glob.length; index += 1) {
-    const char = glob[index]
+// Brace expansion first: `**/*.{test,spec}.?(c|m)[jt]s?(x)` is vitest's own
+// default include, so a translator that cannot read braces cannot read the
+// config it is meant to check.
+const expandBraces = (glob) => {
+  const match = /\{([^{}]*)\}/.exec(glob)
+  if (!match) return [glob]
+  const head = glob.slice(0, match.index)
+  const tail = glob.slice(match.index + match[0].length)
+  return match[1].split(",").flatMap((alternative) => expandBraces(`${head}${alternative}${tail}`))
+}
+
+const translateFragment = (fragment) => {
+  let out = ""
+  for (let index = 0; index < fragment.length; index += 1) {
+    const char = fragment[index]
     if (char === "*") {
-      if (glob[index + 1] === "*") {
+      if (fragment[index + 1] === "*") {
         out += ".*"
         index += 1
-        if (glob[index + 1] === "/") index += 1
+        if (fragment[index + 1] === "/") index += 1
       } else {
         out += "[^/]*"
       }
       continue
     }
-    if ("\\^$.|?+()[]{}".includes(char)) out += `\\${char}`
+    if (char === "?") {
+      if (fragment[index + 1] === "(") {
+        const close = fragment.indexOf(")", index + 2)
+        const inner = fragment.slice(index + 2, close)
+        out += `(?:${inner})?`
+        index = close
+        continue
+      }
+      out += "[^/]"
+      continue
+    }
+    if (char === "[") {
+      const close = fragment.indexOf("]", index + 1)
+      out += fragment.slice(index, close + 1)
+      index = close
+      continue
+    }
+    if ("\\^$.|+()".includes(char)) out += `\\${char}`
     else out += char
   }
-  return new RegExp(`${out}$`)
+  return out
 }
+
+const globToRegExp = (glob) => new RegExp(`^${expandBraces(glob).map(translateFragment).join("|")}$`)
 
 const globsNamed = (key) => {
-  const match = new RegExp(`${key}\\s*:\\s*\\[([^\\]]*)\\]`).exec(authVitestConfig)
-  if (!match) return null
-  return [...match[1].matchAll(/["'`]([^"'`]+)["'`]/g)].map((hit) => hit[1])
+  const keyAt = authVitestConfig.indexOf(`${key}:`)
+  if (keyAt === -1) return { present: false, globs: null }
+  const open = authVitestConfig.indexOf("[", keyAt)
+  const close = authVitestConfig.indexOf("]", open)
+  if (open === -1 || close === -1) return { present: true, globs: null }
+  const body = authVitestConfig.slice(open + 1, close)
+  const globs = [...body.matchAll(/["'`]([^"'`]+)["'`]/g)].map((hit) => hit[1])
+  return { present: true, globs }
 }
 
-const guardSelected = (relativePath, includes, excludes) => {
-  const inside = includes === null ? true : includes.some((glob) => globToRegExp(glob).test(relativePath))
-  const excluded = (excludes ?? []).some((glob) => globToRegExp(glob).test(relativePath))
+// Vitest's own defaults, so an absent key is checked rather than skipped.
+const VITEST_DEFAULT_INCLUDE = ["**/*.{test,spec}.?(c|m)[jt]s?(x)"]
+
+// Fails closed: a config that is absent, or a key whose value is not a literal
+// array this can read, is a failure rather than a pass. Silence is not proof that
+// nothing is excluded.
+const guardSelected = (relativePath, includeKey, excludeKey, configPresent = true) => {
+  if (!configPresent) return false
+  if (includeKey.present && includeKey.globs === null) return false
+  if (excludeKey.present && excludeKey.globs === null) return false
+  const includes = includeKey.present ? includeKey.globs : VITEST_DEFAULT_INCLUDE
+  const excludes = excludeKey.present ? excludeKey.globs : []
+  const inside = includes.some((glob) => globToRegExp(glob).test(relativePath))
+  const excluded = excludes.some((glob) => globToRegExp(glob).test(relativePath))
   return inside && !excluded
 }
 
+const GUARD_RELATIVE = "src/drizzle/schema-insert-guard.test.ts"
+
 describe("no glob can drop the guard from the run", () => {
   it("the vitest config's own globs select the guard", () => {
-    const relative = "src/drizzle/schema-insert-guard.test.ts"
     assert.ok(
-      guardSelected(relative, globsNamed("include"), globsNamed("exclude")),
+      guardSelected(GUARD_RELATIVE, globsNamed("include"), globsNamed("exclude"), true),
       "the vitest include/exclude globs must select the schema-insert guard",
     )
   })
 
-  it("the check rejects a broad exclusion that never names the guard", () => {
-    const relative = "src/drizzle/schema-insert-guard.test.ts"
-    assert.equal(guardSelected(relative, null, ["src/**"]), false)
-    assert.equal(guardSelected(relative, null, ["**/*.pg.test.ts"]), true)
-    assert.equal(guardSelected(relative, ["src/other/**"], null), false)
-    assert.equal(guardSelected(relative, null, null), true)
+  it("reads brace expansion, optional groups and character classes the way vitest does", () => {
+    const cases = [
+      ["**/*.{test,spec}.?(c|m)[jt]s?(x)", "src/drizzle/schema-insert-guard.test.ts", true],
+      ["**/*.{test,spec}.?(c|m)[jt]s?(x)", "src/a.spec.mts", true],
+      ["**/*.{test,spec}.?(c|m)[jt]s?(x)", "src/a.ts", false],
+      ["src/**/*.test.ts", "src/drizzle/schema-insert-guard.test.ts", true],
+      ["src/*.test.ts", "src/drizzle/schema-insert-guard.test.ts", false],
+    ]
+    for (const [glob, path, expected] of cases) {
+      assert.equal(globToRegExp(glob).test(path), expected, `${glob} against ${path}`)
+    }
+  })
+
+  it("rejects a broad exclusion that never names the guard", () => {
+    const none = { present: false, globs: null }
+    const excludes = (globs) => ({ present: true, globs })
+    assert.equal(guardSelected(GUARD_RELATIVE, none, excludes(["src/**"])), false)
+    assert.equal(guardSelected(GUARD_RELATIVE, none, excludes(["**/*.pg.test.ts"])), true)
+    assert.equal(guardSelected(GUARD_RELATIVE, { present: true, globs: ["src/other/**"] }, none), false)
+    assert.equal(guardSelected(GUARD_RELATIVE, none, none), true)
+  })
+
+  it("fails closed when the config or a key cannot be read", () => {
+    const none = { present: false, globs: null }
+    const unreadable = { present: true, globs: null }
+    assert.equal(guardSelected(GUARD_RELATIVE, none, none, false), false, "absent config must fail")
+    assert.equal(guardSelected(GUARD_RELATIVE, unreadable, none), false, "unreadable include must fail")
+    assert.equal(guardSelected(GUARD_RELATIVE, none, unreadable), false, "unreadable exclude must fail")
   })
 })
