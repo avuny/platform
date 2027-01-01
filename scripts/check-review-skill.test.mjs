@@ -1069,6 +1069,52 @@ for (const [name, sentence] of [
     "gate is not strictly a requirement (qualified noun predicate)",
     "The Codex/GPT review gate is not strictly a requirement for low-risk PRs.",
   ],
+  // Gate 8267426744 (head 44d94da9, router 035): punctuation-set
+  // qualifiers bypassed adjacency. Separator flattening and
+  // parenthetical stripping must catch the whole class, not one
+  // bracket form: parenthetical, bracketed, dash-set, comma-set,
+  // subject-parenthetical, negation inside the parenthetical,
+  // multi-token qualifier before the negative, modal/perfect.
+  [
+    "gate is not (generally) required (parenthetical qualifier)",
+    "The Codex/GPT review gate is not (generally) required for low-risk PRs.",
+  ],
+  [
+    "gate isn't [generally] required (bracketed qualifier)",
+    "The Codex/GPT review gate isn't [generally] required for low-risk PRs.",
+  ],
+  [
+    "gate is not — generally — required (dash-set qualifier)",
+    "The Codex/GPT review gate is not — generally — required for low-risk PRs.",
+  ],
+  [
+    "gate is not, generally, required (comma-set qualifier)",
+    "The Codex/GPT review gate is not, generally, required for low-risk PRs.",
+  ],
+  [
+    "gate (exact-head) is not required (subject parenthetical)",
+    "The Codex/GPT review gate (exact-head) is not required for low-risk PRs.",
+  ],
+  [
+    "gate is (not) required (negation in parenthetical)",
+    "The Codex/GPT review gate is (not) required for low-risk PRs.",
+  ],
+  [
+    "gate is (in general) not required (qualifier before negative)",
+    "The Codex/GPT review gate is (in general) not required for low-risk PRs.",
+  ],
+  [
+    "gate will not (always) be necessary (modal parenthetical)",
+    "The Codex/GPT review gate will not (always) be necessary for low-risk PRs.",
+  ],
+  [
+    "check has not (yet) been required (perfect parenthetical)",
+    "The exact-head check has not (yet) been required for T1 PRs.",
+  ],
+  [
+    "gate is not (in general) a requirement (noun predicate)",
+    "The Codex/GPT review gate is not (in general) a requirement for low-risk PRs.",
+  ],
 ]) {
   test(`distant negated-requirement sentence fails: ${name}`, () => {
     const filler = " Unrelated filler sentence for spacing.".repeat(10);
@@ -1091,6 +1137,21 @@ test("distant legitimate requirement wording stays green", () => {
       "\n" +
       filler +
       "\nNo advisory review waives the gate, and the exact-head check is required for every PR; the gate is a requirement, not an option. Codex/GPT need not approve. The review gate is not only required but binding on every PR.\n",
+  );
+  const r = run(file);
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test("distant legitimate parenthetical wording stays green", () => {
+  const filler = " Unrelated filler sentence for spacing.".repeat(10);
+  assert.ok(filler.length > 200);
+  const file = join(mkdtempSync(join(tmpdir(), "review-skill-")), "SKILL.md");
+  writeFileSync(
+    file,
+    real +
+      "\n" +
+      filler +
+      "\nThe exact-head gate (Codex/GPT) is required for every PR — not only required, but binding; it is (in general) a requirement, not an option. Codex/GPT need not approve.\n",
   );
   const r = run(file);
   assert.equal(r.status, 0, r.stderr);

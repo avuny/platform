@@ -934,6 +934,41 @@ const CLAUSES = [
 
 const errors = [];
 let patterns = 0;
+// Gate 8267426744 (head 44d94da9, router 035): punctuation-set
+// qualifiers evaded every scan ("is not (generally) required"
+// reproduced exit 0 at a distance; dash-set, bracketed and
+// subject-parenthetical forms likewise). The cure is structural
+// normalisation, not another token list: the weakening and
+// reversal scans run over three renderings of the same visible
+// text — as written; with intra-sentence separators (brackets,
+// dashes, commas, semicolons, colons, slashes, quotes) flattened
+// to spaces so set-off qualifiers become ordinary intervening
+// tokens; and with bracketed parentheticals removed so a
+// parenthetical between subject and predicate, or around the
+// qualifier, cannot break adjacency. Sentence punctuation (.!?)
+// is preserved in every rendering, so no scan crosses a sentence
+// boundary, and emphatic-positive "not only/merely/just" stays
+// excluded in the patterns themselves. Checked against the live
+// file: no rendering of it matches a weakening or reversal
+// pattern (the suite runs the checker on the real skill).
+const flattenSeparators = (value) =>
+  value
+    .replace(/[()\[\]{}<>«»"“”`]/g, " ")
+    .replace(/\s*[—–]\s*/g, " ")
+    .replace(/\s+-\s+/g, " ")
+    .replace(/\s*[,;:\/]\s*/g, " ")
+    .replace(/\s+/g, " ");
+const stripParentheticals = (value) => {
+  let out = value;
+  for (;;) {
+    const next = out.replace(/\([^()]*\)|\[[^\[\]]*\]|\{[^{}]*\}/g, " ");
+    if (next === out) return out.replace(/\s+/g, " ");
+    out = next;
+  }
+};
+const scanVariants = (value) => [
+  ...new Set([value, flattenSeparators(value), stripParentheticals(value)]),
+];
 for (const [group, groupPatterns] of CLAUSES) {
   for (const pattern of groupPatterns) {
     patterns += 1;
@@ -1073,7 +1108,7 @@ const REVERSALS = [
   // "need not approve" carry no negated copula, so neither
   // false-reds. Checked against the live file: no such phrasing
   // exists there.
-  /\b(?:step|gate|requirement|clause|disposition|rule|review|check|verification)s? (?:(?:is|are|was|were)(?: [a-z][a-z'’-]*)? (?:not|never|no longer)|(?:isn|aren|wasn|weren)['’]t|(?:will|shall|would)(?: [a-z][a-z'’-]*)? (?:not|no longer)|(?:won|shan|wouldn)['’]t|(?:has|have|had)(?: [a-z][a-z'’-]*)? (?:not|never)|(?:hasn|haven|hadn)['’]t)(?:,? (?!(?:only|merely|just)\b)[a-z][a-z'’-]*[,;:]?){0,3},? (?:required|mandatory|binding|necessary|needed|requirements?|necessity|obligations?)\b/i,
+  /\b(?:step|gate|requirement|clause|disposition|rule|review|check|verification)s? (?:(?:is|are|was|were)(?: [a-z][a-z'’-]*){0,3}? (?:not|never|no longer)|(?:isn|aren|wasn|weren)['’]t|(?:will|shall|would)(?: [a-z][a-z'’-]*){0,3}? (?:not|no longer)|(?:won|shan|wouldn)['’]t|(?:has|have|had)(?: [a-z][a-z'’-]*){0,3}? (?:not|never)|(?:hasn|haven|hadn)['’]t)(?:,? (?!(?:only|merely|just)\b)[a-z][a-z'’-]*[,;:]?){0,3},? (?:required|mandatory|binding|necessary|needed|requirements?|necessity|obligations?)\b/i,
   // Gate 8249250724 (head ac0f88f0, router 035): the passive
   // waiver form passed green at a distance ("The Codex/GPT
   // review gate is waived for all PRs." after filler) — the
@@ -1167,14 +1202,14 @@ for (const [group, groupPatterns] of CLAUSES) {
     for (const match of text.matchAll(everyOccurrence)) {
       const window = text.slice(match.index + match[0].length, match.index + match[0].length + 200);
       for (const weakening of WEAKENING) {
-        if (weakening.test(window))
+        if (scanVariants(window).some((variant) => weakening.test(variant)))
           errors.push(`${file}: weakened binding clause [${group}]: ${weakening} after ${clause}`);
       }
     }
   }
 }
 for (const reversal of REVERSALS) {
-  if (reversal.test(text))
+  if (scanVariants(text).some((variant) => reversal.test(variant)))
     errors.push(`${file}: weakened binding clause [direct reversal]: ${reversal}`);
 }
 
