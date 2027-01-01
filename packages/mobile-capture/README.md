@@ -121,7 +121,7 @@ name the images inspected.
   related validation (not as the exclusive testing framework for all
   mobile behaviour) by the owner as `khni` on #420, comment
   8253385924 (https://github.com/avuny/platform/issues/420#issuecomment-8253385924), recorded `accepted` in
-  `docs/decisions/D-0017-maestro-capture-only.md`, which supersedes
+  `docs/decisions/D-0017-maestro-mobile-capture.md`, which supersedes
   decision 4's Maestro rejection for that scope only.
 - **Home.** The package sits at root `packages/` with one caller
   (the ERP workflow), short of the promotion rule in

@@ -16,6 +16,7 @@
 - No CLAUDE.md anywhere. Enforceable rules move to lint/CI/gate.
 - Repo memory (`docs/memory/`) holds pointers and dated
   snapshots only; rules/decisions keep their own homes.
+- Technical writing: `docs/standards/technical-writing.md` (standard; application notes subordinate in `docs/standards/technical-writing-application-notes.md`).
 
 ## One home (approved decision 16, §9.5)
 

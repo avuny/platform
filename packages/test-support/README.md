@@ -158,7 +158,7 @@ evidence of a test run.
 - S5: captures workflow — EN/AR × light/dark, exact-head
   artifact, human-inspected, no pixel-diff; native captures use
   Maestro for capture/validation under D-0017 `accepted`
-  (`docs/decisions/D-0017-maestro-capture-only.md`, owner `khni` on
+  (`docs/decisions/D-0017-maestro-mobile-capture.md`, owner `khni` on
   #420 comment 8253385924), superseding decision 4's Maestro rejection
   for that scope only.
 - Books must-not-copy list stands in TAKE/FIX/ABANDON above;

@@ -83,25 +83,27 @@ cannot be found does not count.
 - 2026-12-27 21:23 EET: decision 16 ruled (Khaled, own
   voice; #129 8128643499) — OS PRs #255–#264 released
   and merged-all into dev 28 Dec (`e59ced7b`, delta 254
-  8138596045). Decision 17 was still unruled in the live queue at
-  this point.
+  8138596045). Decision 17 stays unruled in live queue.
 - 2026-12-28 10:10–10:15 EET: Codex/GPT review gate
   reinstated (Khaled, via coordinator delta 264 on #226,
   8143967494 + cure 8143972303; codification #286 / PR #291
   merged to `dev`). Binding home and full rule text:
   `.agents/skills/review/SKILL.md` — pointer only here,
-  no rule restated. Decision 17 was unruled at this point;
-  silence is not approval.
-- 2026-12-28 22:16 EET: decision 17 reported ruled (Maestro
-  capture-only, sign-in scope, seed deferred) by coordinator
-  013's relay, 8163053509 on #226, quoting chat words not
-  openable here. Recorded as `PROPOSED` in
-  `docs/decisions/D-0017-maestro-capture-only.md`, because the
-  relay-citation rule in `docs/decisions/README.md` requires
-  Khaled's own message and timestamp for anything above that.
-  Decision 4's Maestro rejection therefore still stands; this
-  is the live status, not the queue's silence.
-- 2026-12-31 14:01 EET: owner as `khni` on #420 comment 8253385924 approved Maestro capture, root `packages/mobile-capture` home, and the two capture workflows with limits; D-0017 `PROPOSED` -> `accepted`. Not merge approval (gate/dual/CI/non-author press still required; #332 stands).
+  no rule restated. Decision 17 stays unruled; silence
+  is not approval.
+- 2026-12-28 22:16 EET: decision 17 reported ruled via coordinator 013 relay 8163053509 on #226; recorded `PROPOSED` only (relay citation), superseded by the `khni` ruling below.
+- 2026-12-31: owner register #420; `khni`
+  https://github.com/avuny/platform/issues/420#issuecomment-8253385924
+  decision 1: D-0017 APPROVED (not PROPOSED) — Maestro
+  standard mobile UI capture within its scope/conditions,
+  not exclusive mobile testing; canonical record
+  `docs/decisions/D-0017-maestro-mobile-capture.md`.
+  5A: register merges as factual pointers only; D-0017
+  reflects decision 1. 5B: #346 direction approved,
+  D1-D25 remain PROPOSED. 7: #358/Q13 plan/dry-run
+  only. 9: successor board #343 created; #226 capped
+  and remains authoritative until coordinator 013 posts
+  the formal transition record. Silence is not approval.
 
 ## Auth rulings D-AUTH-05..08 (2026-12-22)
 
