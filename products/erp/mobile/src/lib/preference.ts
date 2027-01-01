@@ -38,3 +38,20 @@ export const createRestoreGuard = (): RestoreGuard => {
     shouldApply: (startedAt) => startedAt === generation,
   };
 };
+
+// User choice racing the boot restore (gate F6, PR #179): the
+// guard is touched only AFTER the write succeeds. Touching first
+// meant a rejected write both left the UI unchanged and
+// invalidated the in-flight restore, so the persisted value was
+// ignored for the whole runtime. On failure the restore still
+// applies; on success the committed choice wins and a late
+// restore is dropped.
+export const commitChoice = async (input: {
+  guard: RestoreGuard;
+  write: () => Promise<void>;
+  commit: () => void;
+}): Promise<boolean> => {
+  const committed = await commitPreference(input.write, input.commit);
+  if (committed) input.guard.touch();
+  return committed;
+};

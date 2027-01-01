@@ -56,10 +56,10 @@ export const SignInScreen = ({
   return (
     <View className="flex-1 items-center justify-center bg-background px-6">
       {/* Language entry (issue #36): Arabic must be reachable on the
-          shipped head, pre-auth, for EN/AR captures. The switch is
-          live for copy; native RTL layout applies after reload
-          (I18nManager.forceRTL), and the persisted locale restores
-          Arabic on that boot. Label names the target language. */}
+          shipped head, pre-auth, for EN/AR captures. The switch
+          persists first, then providers force the native direction
+          and request a reload (app-reload seam); copy switches
+          live either way. Label names the target language. */}
       <View className="mb-4 flex-row items-center gap-2 self-end">
         <Pressable
           accessibilityRole="button"

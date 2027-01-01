@@ -14,10 +14,11 @@ import { I18nManager, useColorScheme } from "react-native";
 import { Uniwind } from "uniwind";
 import { i18next, initI18n } from "../i18n/index";
 import {
-  directionForLocale,
+  decideNativeDirection,
   languageStorageKey,
   resolveStoredLocale,
 } from "./language";
+import { reloadApp } from "./app-reload";
 import {
   resolveStoredThemeMode,
   resolveTheme,
@@ -25,7 +26,7 @@ import {
   type ThemeMode,
 } from "./theme";
 import type { Locale } from "@avuny/i18n";
-import { commitPreference, createRestoreGuard } from "./preference";
+import { commitChoice, createRestoreGuard } from "./preference";
 
 // Provider order (issue #36): query -> i18n -> theme -> adapters ->
 // router. Cross-cutting client state is providers only, no global
@@ -69,6 +70,10 @@ const LanguageProvider = ({ children }: { children: ReactNode }) => {
   // this is what brings Arabic (and the forceRTL flag set below)
   // back, so EN/AR captures run on the shipped head unmodified.
   const localeRestore = useRef(createRestoreGuard()).current;
+  // Native direction may only be applied from a settled locale
+  // (gate F2): until the restore read finishes (or the user
+  // chooses), the default-locale render must not forceRTL.
+  const [localeSettled, setLocaleSettled] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -80,7 +85,10 @@ const LanguageProvider = ({ children }: { children: ReactNode }) => {
           setLocaleState(resolveStoredLocale(stored));
         }
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) setLocaleSettled(true);
+      });
     return () => {
       cancelled = true;
     };
@@ -93,24 +101,43 @@ const LanguageProvider = ({ children }: { children: ReactNode }) => {
   // The Arabic cells failed exactly that way (run 52176470337): the tap
   // landed, the copy switched, and after the relaunch the app was English.
   const setLocale = useCallback((next: Locale) => {
-    localeRestore.touch();
-    void commitPreference(
-      () => SecureStore.setItemAsync(languageStorageKey, next),
-      () => setLocaleState(next),
-    );
-  }, []);
+    // commitChoice touches the restore guard only after the write
+    // succeeds (gate F6); a failed write leaves the in-flight
+    // restore able to apply the persisted locale.
+    void commitChoice({
+      guard: localeRestore,
+      write: () => SecureStore.setItemAsync(languageStorageKey, next),
+      commit: () => {
+        setLocaleState(next);
+        setLocaleSettled(true);
+      },
+    });
+  }, [localeRestore]);
 
   useEffect(() => {
     initI18n(locale);
     setZodLocale(locale);
     void i18next.changeLanguage(locale);
-    // I18nManager.forceRTL only applies after reload; set the flag
-    // so the next boot is RTL, and rely on logical layout meanwhile.
-    I18nManager.allowRTL(true);
-    if (I18nManager.isRTL !== (directionForLocale(locale) === "rtl")) {
-      I18nManager.forceRTL(directionForLocale(locale) === "rtl");
-    }
   }, [locale]);
+
+  // Direction from the settled locale only (gate F2): persist
+  // already happened in setLocale before this state committed, so
+  // forcing + requesting a reload here is persist-then-reload. On
+  // boot this also repairs a native flag that disagrees with the
+  // restored locale. reloadApp is the seam in app-reload.ts
+  // (expo-updates not yet a dependency: flag applies next boot
+  // until it is wired).
+  useEffect(() => {
+    const decision = decideNativeDirection({
+      restoreSettled: localeSettled,
+      locale,
+      nativeIsRtl: I18nManager.isRTL,
+    });
+    if (decision.action !== "force-rtl") return;
+    I18nManager.allowRTL(true);
+    I18nManager.forceRTL(decision.rtl);
+    if (decision.reload) void reloadApp();
+  }, [locale, localeSettled]);
 
   return (
     <LanguageContext.Provider value={{ locale, setLocale }}>
@@ -142,12 +169,12 @@ const ThemeProvider = ({ children }: { children: ReactNode }) => {
   }, [themeRestore]);
 
   const setMode = useCallback((next: ThemeMode) => {
-    themeRestore.touch();
-    void commitPreference(
-      () => SecureStore.setItemAsync(themeStorageKey, next),
-      () => setModeState(next),
-    );
-  }, []);
+    void commitChoice({
+      guard: themeRestore,
+      write: () => SecureStore.setItemAsync(themeStorageKey, next),
+      commit: () => setModeState(next),
+    });
+  }, [themeRestore]);
 
   useEffect(() => {
     Uniwind.setTheme(resolveTheme(mode, system === "dark"));

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { directionForLocale, nextLocale, resolveStoredLocale } from "./language";
+import {
+  decideLocaleSwitch,
+  decideNativeDirection,
+  directionForLocale,
+  nextLocale,
+  resolveStoredLocale,
+} from "./language";
 import {
   isThemeMode,
   nextThemeMode,
@@ -20,6 +26,46 @@ describe("language resolution", () => {
     expect(resolveStoredLocale("ar")).toBe("ar");
     expect(resolveStoredLocale("fr")).toBe("en");
     expect(resolveStoredLocale(undefined)).toBe("en");
+  });
+});
+
+describe("native direction bootstrap ordering (gate F2)", () => {
+  it("never forces direction from the unsettled default locale", () => {
+    // Persisted Arabic, native RTL, restore still in flight: the
+    // default-English render must not flip the flag to LTR.
+    expect(
+      decideNativeDirection({ restoreSettled: false, locale: "en", nativeIsRtl: true }),
+    ).toEqual({ action: "wait-for-restore" });
+    expect(
+      decideNativeDirection({ restoreSettled: false, locale: "ar", nativeIsRtl: false }),
+    ).toEqual({ action: "wait-for-restore" });
+  });
+  it("restart with persisted Arabic / English matching native: no-op", () => {
+    expect(
+      decideNativeDirection({ restoreSettled: true, locale: "ar", nativeIsRtl: true }),
+    ).toEqual({ action: "none" });
+    expect(
+      decideNativeDirection({ restoreSettled: true, locale: "en", nativeIsRtl: false }),
+    ).toEqual({ action: "none" });
+  });
+  it("settled mismatch forces direction and reloads, both ways", () => {
+    expect(
+      decideNativeDirection({ restoreSettled: true, locale: "ar", nativeIsRtl: false }),
+    ).toEqual({ action: "force-rtl", rtl: true, reload: true });
+    expect(
+      decideNativeDirection({ restoreSettled: true, locale: "en", nativeIsRtl: true }),
+    ).toEqual({ action: "force-rtl", rtl: false, reload: true });
+  });
+  it("EN->AR and AR->EN switches require reload; same direction does not", () => {
+    expect(decideLocaleSwitch({ current: "en", next: "ar", nativeIsRtl: false }))
+      .toEqual({ directionChanges: true, reloadRequired: true });
+    expect(decideLocaleSwitch({ current: "ar", next: "en", nativeIsRtl: true }))
+      .toEqual({ directionChanges: true, reloadRequired: true });
+    expect(decideLocaleSwitch({ current: "ar", next: "ar", nativeIsRtl: true }))
+      .toEqual({ directionChanges: false, reloadRequired: false });
+    // Native side already in the target direction: no reload owed.
+    expect(decideLocaleSwitch({ current: "en", next: "ar", nativeIsRtl: true }))
+      .toEqual({ directionChanges: true, reloadRequired: false });
   });
 });
 
