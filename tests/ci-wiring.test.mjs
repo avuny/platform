@@ -92,6 +92,31 @@ const stepFailsSoftly = (runCommand, text = workflow) =>
         !PROVEN_FALSE_CONTINUE_ON_ERROR.test(line),
     )
 
+// The enclosing job can disable every step at once: a job-level
+// `if:` not proven constantly true skips the whole verify job (a
+// skipped required job reports success), and a job-level
+// `continue-on-error:` not proven constantly false fails it soft.
+// Step-level checks cannot see either (gate 8284127546 F2). Job
+// properties sit at four-space indent in this workflow's proven
+// shape (verifyJob anchors on `  verify:`); quoted keys fail closed
+// because the proven-spelling patterns do not match them.
+const jobPropertyLines = (text = workflow) =>
+  verifyJob(text)
+    .split("\n")
+    .filter((line) => /^ {4}\S/.test(line) && !line.trimStart().startsWith("#"))
+
+const jobDisabled = (text = workflow) =>
+  jobPropertyLines(text).some(
+    (line) => /^ {4}["']?if["']?\s*:/.test(line) && !PROVEN_TRUE_IF.test(line),
+  )
+
+const jobFailsSoftly = (text = workflow) =>
+  jobPropertyLines(text).some(
+    (line) =>
+      /^ {4}["']?continue-on-error["']?\s*:/.test(line) &&
+      !PROVEN_FALSE_CONTINUE_ON_ERROR.test(line),
+  )
+
 describe("the route-convention guard is wired into CI", () => {
   it("the verify job runs the guard command", () => {
     assert.ok(
@@ -220,5 +245,56 @@ describe("the placeholder guard is wired into CI", () => {
         `${condition} must read as disabled`,
       )
     }
+  })
+
+  // Gate 8284127546 F2: the enclosing verify job itself must not
+  // be disabled or fail soft — step checks are blind to job-level
+  // `if:` / `continue-on-error:`, and a skipped required job
+  // reports success.
+  it("the verify job is not disabled or failing soft at job level", () => {
+    assert.ok(!jobDisabled(), "verify job must not carry an unproven job-level if:")
+    assert.ok(
+      !jobFailsSoftly(),
+      "verify job must not carry an unproven job-level continue-on-error:",
+    )
+    for (const condition of [
+      "if: false",
+      "if: ${{ false }}",
+      "if: 'false'",
+      "if: ${{ github.ref == 'refs/heads/main' }}",
+      '"if": false',
+    ]) {
+      const variant = workflow.replace(
+        "  verify:\n",
+        `  verify:\n    ${condition}\n`,
+      )
+      assert.notEqual(variant, workflow, "mutation must change the workflow")
+      assert.ok(jobDisabled(variant), `job-level ${condition} must read as disabled`)
+      assert.ok(
+        activeRuns(variant).includes("pnpm check-placeholders"),
+        "mutation keeps the run line, proving step checks alone are blind to it",
+      )
+    }
+    for (const value of ["true", "${{ true }}", "'true'", "${{ !false }}"]) {
+      const variant = workflow.replace(
+        "  verify:\n",
+        `  verify:\n    continue-on-error: ${value}\n`,
+      )
+      assert.notEqual(variant, workflow, "mutation must change the workflow")
+      assert.ok(
+        jobFailsSoftly(variant),
+        `job-level continue-on-error: ${value} must read as failing softly`,
+      )
+    }
+    // Job properties after the steps block are still job-level.
+    const trailing = `${workflow}\n    if: false\n`
+    assert.ok(jobDisabled(trailing), "trailing job-level if: false must read as disabled")
+    // Proven-constant spellings stay allowed.
+    const proven = workflow.replace(
+      "  verify:\n",
+      "  verify:\n    if: true\n    continue-on-error: false\n",
+    )
+    assert.ok(!jobDisabled(proven))
+    assert.ok(!jobFailsSoftly(proven))
   })
 })

@@ -1336,7 +1336,15 @@ const rubyShadow = (name) => new RegExp(
   `|\\b(?:eval|instance_eval|class_eval|module_eval|const_set|` +
   `remove_const|alias_method|define_method|send|__send__|` +
   `public_send)\\b` +
-  `|(?:^|\\n)=begin\\b|\\b__END__\\b|<<[-~]['"]?[A-Za-z_]`,
+  `|(?:^|\\n)=begin\\b|\\b__END__\\b|<<[-~]['"]?[A-Za-z_]` +
+  // Multiline literal forms the quote lexer cannot make opaque
+  // poison the runner (gate 8284127546 F1): percent literals,
+  // backtick strings, and slash regex literals spanning lines can
+  // each carry an inert interior `require` line that reads as a
+  // binding statement. Fail closed rather than lex Ruby fully.
+  `|%[qQwWiIrsx][^A-Za-z0-9\\s]|%[(\\[{<\\/|!#]` + "|`" +
+  String.raw`|(?:^|[(=,\[!&|?:;]|\b(?:return|if|while|unless|case|when|and|or|not))\s*\/(?:\\.|[^\/\\])*?\n(?:\\.|[^\/\\])*?\/`,
+  "m",
 );
 // A binding counts only as a real statement (gate 8283591890 F1):
 // the previous raw-source match trusted comment and string text,
@@ -1345,7 +1353,10 @@ const rubyShadow = (name) => new RegExp(
 // (the import target lives in a string), statements are split
 // string-aware, and the binding pattern is anchored at the
 // statement start — text inside a comment, a string, or an eval
-// argument can never bind a framework name.
+// argument can never bind a framework name. Quoted strings are
+// scanned across newlines (gate 8284127546 F1): Ruby/PHP strings
+// span lines, and stopping at the newline split an inert interior
+// `require` line out as a standalone binding statement.
 const stripCommentsKeepStrings = (raw, hashComments) => {
   let out = "";
   for (let i = 0; i < raw.length; i += 1) {
@@ -1353,7 +1364,7 @@ const stripCommentsKeepStrings = (raw, hashComments) => {
     if (ch === '"' || ch === "'") {
       out += ch;
       i += 1;
-      while (i < raw.length && raw[i] !== ch && raw[i] !== "\n") {
+      while (i < raw.length && raw[i] !== ch) {
         if (raw[i] === "\\") { out += raw.slice(i, i + 2); i += 2; continue; }
         out += raw[i];
         i += 1;
@@ -1380,7 +1391,7 @@ const bindingStatements = (text) => {
     if (ch === '"' || ch === "'") {
       current += ch;
       i += 1;
-      while (i < text.length && text[i] !== ch && text[i] !== "\n") {
+      while (i < text.length && text[i] !== ch) {
         if (text[i] === "\\") { current += text.slice(i, i + 2); i += 2; continue; }
         current += text[i];
         i += 1;
@@ -1425,7 +1436,7 @@ const FRAMEWORK_RUNNERS = [
   },
   {
     name: "PHPUnit",
-    shadow: /\bnamespace\s+PHPUnit\b|\bclass_alias\s*\(|\beval\s*\(|\bcreate_function\s*\(|<<<|\$\$|\b__halt_compiler\b/,
+    shadow: /\bnamespace\s+PHPUnit\b|\bclass_alias\s*\(|\beval\s*\(|\bcreate_function\s*\(|<<<|\$\$|\b__halt_compiler\b|`/,
     call: /PHPUnit\\TextUI\\Command::main\s*\(/,
     boundByRaw: (raw) => boundByStatement(raw, true,
       /^(?:require|include)(?:_once)?\s*\(?\s*(?:__DIR__\s*\.\s*|dirname\s*\(\s*__FILE__\s*\)\s*\.\s*)?['"][^'"]*autoload\.php['"]\s*\)?$/),
@@ -1443,7 +1454,9 @@ const FRAMEWORK_RUNNERS = [
 ];
 // Strip strings (incl. triple-quoted) and comments wherever they
 // sit — trailing inline comments included (gate 8277978668 F1:
-// `print("ok") # pytest.main()` runs no framework).
+// `print("ok") # pytest.main()` runs no framework). Quoted strings
+// scan across newlines (gate 8284127546 F1): a runner call spelled
+// inside a multiline Ruby/PHP string is inert text, not a call.
 const stripStringsAndComments = (raw) => {
   let out = "";
   for (let i = 0; i < raw.length; i += 1) {
@@ -1456,7 +1469,7 @@ const stripStringsAndComments = (raw) => {
     } else if (raw[i] === '"' || raw[i] === "'") {
       const quote = raw[i];
       i += 1;
-      while (i < raw.length && raw[i] !== quote && raw[i] !== "\n") {
+      while (i < raw.length && raw[i] !== quote) {
         if (raw[i] === "\\") i += 1;
         i += 1;
       }

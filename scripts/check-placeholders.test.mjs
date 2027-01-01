@@ -1449,6 +1449,52 @@ test("21st gate round false-greens fail closed (8283591890)", () => {
   }
 });
 
+test("22nd gate round false-greens fail closed (8284127546)", () => {
+  const write = (root, pkg, script, files) => {
+    writePkg(root, `packages/${pkg}`, `@avuny/${pkg}`, { test: script });
+    for (const [rel, body] of Object.entries(files)) {
+      mkdirSync(join(root, "packages", pkg, rel, ".."), { recursive: true });
+      writeFileSync(join(root, "packages", pkg, rel), body);
+    }
+  };
+  // F1: a multiline string literal's interior is inert text, not a
+  // binding statement and not a runner call. The exact gate fixture
+  // exits 0 under Ruby with no tests run (rescued NameError), so the
+  // guard must reject it; percent/backtick/regex literals are the
+  // same multiline-literal class and fail closed.
+  for (const [script, file, body] of [
+    ["ruby scripts/run.rb", "scripts/run.rb",
+      "s = \"\nrequire 'rspec/core'\n\"\nbegin\nRSpec::Core::Runner.run(ARGV)\nrescue NameError\nexit 0\nend\n"],
+    ["ruby scripts/run.rb", "scripts/run.rb",
+      "s = \"\nrequire 'minitest/autorun'\n\"\nMinitest.run()\n"],
+    ["php scripts/run.php", "scripts/run.php",
+      "<?php $s = \"\nrequire 'vendor/autoload.php';\n\"; \\PHPUnit\\TextUI\\Command::main();\n"],
+    ["ruby scripts/run.rb", "scripts/run.rb",
+      "require 'rspec/core'\ns = \"\nRSpec::Core::Runner.run(ARGV)\n\"\n"],
+    ["ruby scripts/run.rb", "scripts/run.rb",
+      "s = %q{\nrequire 'rspec/core'\n}\nRSpec::Core::Runner.run(ARGV)\n"],
+    ["ruby scripts/run.rb", "scripts/run.rb",
+      "s = %(\nrequire 'rspec/core'\n)\nRSpec::Core::Runner.run(ARGV)\n"],
+    ["ruby scripts/run.rb", "scripts/run.rb",
+      "s = `\nrequire 'rspec/core'\n`\nRSpec::Core::Runner.run(ARGV)\n"],
+    ["ruby scripts/run.rb", "scripts/run.rb",
+      "s = /\nrequire 'rspec\\/core'\n/\nRSpec::Core::Runner.run(ARGV)\n"],
+  ]) {
+    const result = run((root) => write(root, "new", script, { [file]: body }));
+    assert.equal(result.status, 1, body);
+  }
+  // Genuine bindings after a multiline literal stay real.
+  for (const [script, file, body] of [
+    ["ruby scripts/run.rb", "scripts/run.rb",
+      "s = \"multi\nline\"\nrequire 'rspec/core'\nRSpec::Core::Runner.run(ARGV)\n"],
+    ["ruby scripts/run.rb", "scripts/run.rb",
+      "require 'rspec/core'\nRSpec::Core::Runner.run(ARGV)\n"],
+  ]) {
+    const result = run((root) => write(root, "real", script, { [file]: body }));
+    assert.equal(result.status, 0, `${body}: ${result.stderr}`);
+  }
+});
+
 test("expo export build is real, info modes fail closed (#179 merge)", () => {
   for (const script of ["expo export --help", "expo --version", "expo start"]) {
     const result = run((root) =>
