@@ -158,10 +158,17 @@
 // directly executed file is inspected whatever its extension
 // (shebang chooses the analyser, an unrecognised executable fails
 // closed — invoke a named runner, not an opaque bin path).
-// Remaining limit, stated plainly: an unrecognised bare command
-// name (no path) is treated as real work, as it is indistinguishable
-// from a trivial one by name alone. This guard enforces the
-// enumerated false-green shapes; it is not a shell analyser.
+// Seventeenth gate round on #380 (8277978668, dual 025+005
+// concurring) closed the last two: another interpreter's entry
+// proves work only when a framework call sits on a top-level
+// (unindented, reachable) statement — a trailing comment, an
+// uncalled helper, or a false branch naming the framework proves
+// nothing; and an unrecognised bare command (`git diff --quiet`,
+// any unknown utility) fails closed — only a reviewed runner/
+// checker allowlist, a delegated manager script, an interpreter
+// entry judged by its file, or an inspected existing file proves
+// work. This guard enforces the enumerated false-green shapes; it
+// is not a shell analyser.
 import { existsSync, globSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 const root = process.cwd();
@@ -1296,10 +1303,75 @@ const shellEntryProvesNothing = (p) => {
 // (`pytest.main()`, `unittest.main()`, `done_testing()` kin).
 const FRAMEWORK_CALL =
   /\b(?:pytest|unittest|nose2?|rspec|minitest|phpunit|busted|ctest|googletest|gtest)\b\s*(?:\.\s*\w+\s*\(|\()|\bdone_testing\s*\(/;
-const frameworkInvoked = (raw) => FRAMEWORK_CALL.test(raw
-  .replace(/\/\*[\s\S]*?\*\//g, " ")
-  .replace(/^[ \t]*(?:#|\/\/)[^\n]*$/gm, " ")
-  .replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '""'));
+// Strip strings (incl. triple-quoted) and comments wherever they
+// sit — trailing inline comments included (gate 8277978668 F1:
+// `print("ok") # pytest.main()` runs no framework).
+const stripStringsAndComments = (raw) => {
+  let out = "";
+  for (let i = 0; i < raw.length; i += 1) {
+    const triple = raw.startsWith('"""', i) || raw.startsWith("'''", i)
+      ? raw.slice(i, i + 3) : null;
+    if (triple) {
+      const end = raw.indexOf(triple, i + 3);
+      i = end === -1 ? raw.length : end + 2;
+      out += '""';
+    } else if (raw[i] === '"' || raw[i] === "'") {
+      const quote = raw[i];
+      i += 1;
+      while (i < raw.length && raw[i] !== quote && raw[i] !== "\n") {
+        if (raw[i] === "\\") i += 1;
+        i += 1;
+      }
+      out += '""';
+    } else if (raw.startsWith("/*", i)) {
+      const end = raw.indexOf("*/", i + 2);
+      const stop = end === -1 ? raw.length : end + 2;
+      out += raw.slice(i, stop).replace(/[^\n]/g, " ");
+      i = stop - 1;
+    } else if (raw[i] === "#" || raw.startsWith("//", i)) {
+      while (i < raw.length && raw[i] !== "\n") i += 1;
+      i -= 1;
+    } else out += raw[i];
+  }
+  return out;
+};
+// A framework call proves work only on a reachable top-level
+// statement: unindented (or a continuation of an unindented
+// statement), not behind a conditional/definition/lambda, and not
+// in a conditional expression. An uncalled helper, a false branch
+// and a nested definition are indented or keyword-led and fail
+// closed (gate 8277978668 F1).
+const frameworkInvoked = (raw) => {
+  const lines = stripStringsAndComments(raw).split("\n");
+  let depth = 0;
+  let topLevel = false;
+  for (const line of lines) {
+    const indented = /^[ \t]/.test(line);
+    if (!indented && line.trim()) topLevel = true;
+    const reachable = topLevel && (!indented || depth > 0);
+    if (reachable && !/\blambda\b/.test(line)) {
+      for (const stmt of line.split(";")) {
+        const text = stmt.trim();
+        if (/^(?:if|elif|else|while|for|def|class|sub|function|with|try|except|finally)\b/.test(text))
+          continue;
+        const call = FRAMEWORK_CALL.exec(text);
+        if (!call) continue;
+        if (/\bif\b/.test(text.slice(call.index))) continue;
+        const before = text.slice(0, call.index);
+        if (/^(?:raise\s+)?(?:[\w.]+\s*\(\s*)*$/.test(before) ||
+            /^[\w.]+\s*=\s*(?:[\w.]+\s*\(\s*)*$/.test(before) ||
+            depth > 0)
+          return true;
+      }
+    }
+    for (const ch of line) {
+      if ("([{".includes(ch)) depth += 1;
+      else if (")]}".includes(ch)) depth = Math.max(0, depth - 1);
+    }
+    if (depth === 0 && !indented) topLevel = false;
+  }
+  return false;
+};
 const entryProvesNothing = (entry, pkgDir, kind) => {
   const p = join(pkgDir, entry);
   if (!existsSync(p) || !statSync(p).isFile()) return true;
@@ -1376,9 +1448,65 @@ const fileRunnerProvesNothing = (text, pkgDir) => {
   }
   return false;
 };
+// Reviewed bare-command allowlist (gate 8277978668 F2): an
+// unrecognised bare command (`git diff --quiet`, any unknown
+// utility) fails closed instead of reading as real work. Only
+// these runners/checkers prove work by name — some only with the
+// subcommand that actually runs checks — plus manager delegation
+// to another package's script (checked in its own manifest),
+// interpreter entries judged by their file above, and existing
+// files inspected by fileRunnerProvesNothing. Adding a name here
+// is a reviewed decision: it must be a tool whose success means
+// checks ran, not merely that a command existed.
+const RECOGNISED_BARE = new Map([
+  ["vitest", null], ["jest", null], ["mocha", null], ["ava", null],
+  ["tap", null], ["pytest", null], ["tsc", null], ["oxlint", null],
+  ["turbo", /^(?:run|build|lint|typecheck|test)(?:\s|$)/],
+  ["vite", /^build(?:\s|$)/],
+  ["eslint", /^\S/],
+  ["playwright", /^test(?:\s|$)/],
+  ["cypress", /^run(?:\s|$)/],
+  ["biome", /^(?:check|lint|ci)(?:\s|$)/],
+  ["make", /^(?:test|check)(?:\s|$)/],
+  ["cargo", /^test(?:\s|$)/],
+  ["go", /^test(?:\s|$)/],
+  ["dotnet", /^test(?:\s|$)/],
+  ["mvn", /^(?:test|verify)(?:\s|$)/],
+  ["gradle", /^(?:test|check)(?:\s|$)/],
+  ["rake", /^test(?:\s|$)/],
+]);
+const HANDLED_HEADS = new Set([
+  "node", "bun", "deno", "tsx", "ts-node", "sh", "bash", "dash",
+  "zsh", "ksh", "ash", "python", "python3", "perl", "ruby", "php",
+  "lua", "Rscript",
+]);
+const unknownBareProvesNothing = (text, pkgDir) => {
+  // Quoted assignment values (`FOO='a b' vitest run`) are not the
+  // command; drop them before the prefix grammar runs.
+  const cleaned = text
+    .replace(/(^|\s)[A-Za-z_]\w*=(?:'[^']*'|"[^"]*")(?=\s|$)/g, "$1")
+    .trim();
+  const m = new RegExp(String.raw`^${PREFIX}(\S+)(?:\s+([\s\S]*))?$`)
+    .exec(cleaned.replace(/(?:\s+\d*>>?\s*\S+)+$/, ""));
+  if (!m) return false;
+  const [, command, rest = ""] = m;
+  const name = command.split("/").pop();
+  if (HANDLED_HEADS.has(name)) return false;
+  if (["npm", "pnpm", "yarn", "bun"].includes(name))
+    return !/(?:--filter|--filter-prod|--prefix|--cwd|--dir|-C|-r|--recursive|--workspace(?:-root|s)?|-w|-F)(?:=|\s)/.test(rest) ||
+      !/(?:^|\s)(?:run|run-script)\s+\S/.test(rest);
+  if (command.includes("/")) {
+    const p = join(pkgDir, command);
+    if (existsSync(p) && statSync(p).isFile()) return false;
+  }
+  if (!RECOGNISED_BARE.has(name)) return true;
+  const sub = RECOGNISED_BARE.get(name);
+  return sub != null && !sub.test(rest.trim());
+};
 const isNoopSegment = (text, pkgDir) =>
   NOOP_SEGMENT.test(text) || nodeTestProvesNothing(text, pkgDir) ||
-  fileRunnerProvesNothing(text, pkgDir);
+  fileRunnerProvesNothing(text, pkgDir) ||
+  unknownBareProvesNothing(text, pkgDir);
 const isNoop = (parts, pkgDir) =>
   parts.length > 0 && parts.every((p) => isNoopSegment(p.text, pkgDir));
 // Subshell / command or parameter substitution is outside the

@@ -193,9 +193,8 @@ test("redirection is not backgrounding and stays allowed", () => {
     "echo start && vitest run",
     // A sole/final exec hands the shell to the runner: status kept.
     "exec vitest run",
-    // Whole-token anchoring: not the `true`/`echo` builtins.
-    "true-tests run",
-    "echo-foo --check",
+    // Whole-token anchoring is covered by the seventeenth gate
+    // round below: unrecognised names fail closed there.
   ]) {
     const result = run((root) =>
       writePkg(root, "packages/real", "@avuny/real", { test: script }),
@@ -292,7 +291,6 @@ test("fourth gate round info commands fail closed (8255670002)", () => {
   // after && only runs when the runner already succeeded.
   for (const script of [
     "vitest run --help",
-    "git diff --exit-code",
     "vitest run && pnpm --version",
   ]) {
     const result = run((root) =>
@@ -1144,6 +1142,75 @@ test("sixteenth gate round file-backed residuals fail closed (8276394822)", () =
       { "tools/run-tests": "#!/bin/sh\nset -e\nvitest run\n" }],
     ["./tools/run-tests", { "tools/run-tests":
       '#!/usr/bin/env node\nimport { test } from "node:test";\ntest("x", () => {});\n' }],
+  ]) {
+    const result = run((root) => write(root, "real", script, files));
+    assert.equal(result.status, 0, `${script}: ${result.stderr}`);
+  }
+});
+
+test("seventeenth gate round false-greens fail closed (8277978668)", () => {
+  const write = (root, pkg, script, files) => {
+    writePkg(root, `packages/${pkg}`, `@avuny/${pkg}`, { test: script });
+    for (const [rel, body] of Object.entries(files)) {
+      mkdirSync(join(root, "packages", pkg, rel, ".."), { recursive: true });
+      writeFileSync(join(root, "packages", pkg, rel), body);
+    }
+  };
+  // F1: framework text in a trailing comment, an uncalled helper,
+  // a false branch, a nested definition, a lambda, or a
+  // conditional expression runs nothing.
+  for (const body of [
+    'print("ok") # pytest.main()\n',
+    "def helper():\n    pytest.main()\nprint('ok')\n",
+    "if False:\n    pytest.main()\nprint('ok')\n",
+    "if False: pytest.main()\n",
+    "def outer():\n    def inner():\n        pytest.main()\n    return inner\n",
+    "run = lambda: pytest.main()\nprint('ok')\n",
+    "x = pytest.main() if False else 0\n",
+    '"""pytest.main()"""\nprint("ok")\n',
+  ]) {
+    const result = run((root) =>
+      write(root, "new", "python3 scripts/run.py", { "scripts/run.py": body }));
+    assert.equal(result.status, 1, body);
+  }
+  // F2: an unrecognised bare command proves nothing, whatever it
+  // is named; recognised names without their check subcommand too.
+  for (const script of [
+    "git diff --quiet",
+    "git diff --exit-code",
+    "true-tests run",
+    "echo-foo --check",
+    "some-unknown-tool --check",
+    "pnpm install",
+    "turbo --version",
+    "vite preview",
+    "eslint",
+    "playwright --version",
+    "make all",
+    "vitest run; git diff --quiet",
+  ]) {
+    const result = run((root) =>
+      writePkg(root, "packages/new", "@avuny/new", { test: script }));
+    assert.equal(result.status, 1, script);
+  }
+  // A real top-level framework invocation and recognised runners
+  // (with their check subcommands where required) stay real.
+  for (const [script, files] of [
+    ["python3 scripts/run.py",
+      { "scripts/run.py": "import pytest\nraise SystemExit(pytest.main())\n" }],
+    ["python3 scripts/run.py",
+      { "scripts/run.py": "import pytest\nresult = pytest.main()\n" }],
+    ["python3 scripts/run.py",
+      { "scripts/run.py": "import pytest\nraise SystemExit(\n    pytest.main()\n)\n" }],
+    ["vitest run", {}],
+    ["jest", {}],
+    ["turbo run test", {}],
+    ["vite build", {}],
+    ["eslint .", {}],
+    ["tsc --noEmit", {}],
+    ["playwright test", {}],
+    ["pnpm --filter @avuny/x run test", {}],
+    ["npx vitest run", {}],
   ]) {
     const result = run((root) => write(root, "real", script, files));
     assert.equal(result.status, 0, `${script}: ${result.stderr}`);
