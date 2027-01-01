@@ -396,6 +396,25 @@ describe("sign-in adapter (generated client behind auth-api.ts)", () => {
     expect(getAccessToken()).toBeNull();
   });
 
+  it("maps REQUEST_TIMEOUT to retryable networkError", async () => {
+    // Gate F1 on PR #355, adapter leg: a mutator deadline
+    // expiry during sign-in is ambiguous (the server may
+    // have replaced the cookie), so compensation runs; the
+    // surfaced key is the retryable network copy, not
+    // auth.signInFailed.
+    const fetchImpl = vi.fn(
+      async () => new Response("true", { status: 200 }),
+    );
+    vi.stubGlobal("fetch", fetchImpl);
+    request.mockRejectedValue(new ApiError({ code: "REQUEST_TIMEOUT" }));
+    await expect(signIn(values)).resolves.toEqual({
+      ok: false,
+      code: "auth.networkError",
+    });
+    expect(getAccessToken()).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
   it("renames wire field errors onto form fields", async () => {
     request.mockRejectedValue({
       code: "VALIDATION_ERROR",
