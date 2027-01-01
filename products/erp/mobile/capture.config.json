@@ -1,0 +1,55 @@
+{
+  "app": "@avuny/erp-mobile",
+  "appDir": "products/erp/mobile",
+  "packageName": "com.avuny.erp",
+  "apkPath": "products/erp/mobile/android/app/build/outputs/apk/release/app-release.apk",
+  "build": [
+    "pnpm --filter \"@avuny/erp-mobile^...\" build"
+  ],
+  "prebuild": [
+    "pnpm --filter @avuny/erp-mobile exec expo prebuild --platform android --no-install"
+  ],
+  "coldStartText": "Sign in",
+  "cells": [
+    {
+      "name": "en-light",
+      "locale": "en",
+      "scheme": "light",
+      "flow": "e2e-capture/en-light.yaml",
+      "expect": [
+        "Sign in",
+        "Theme: Light"
+      ]
+    },
+    {
+      "name": "en-dark",
+      "locale": "en",
+      "scheme": "dark",
+      "flow": "e2e-capture/en-dark.yaml",
+      "expect": [
+        "Sign in",
+        "Theme: Dark"
+      ]
+    },
+    {
+      "name": "ar-light",
+      "locale": "ar",
+      "scheme": "light",
+      "flow": "e2e-capture/ar-light.yaml",
+      "expect": [
+        "تسجيل الدخول",
+        "المظهر: فاتح"
+      ]
+    },
+    {
+      "name": "ar-dark",
+      "locale": "ar",
+      "scheme": "dark",
+      "flow": "e2e-capture/ar-dark.yaml",
+      "expect": [
+        "تسجيل الدخول",
+        "المظهر: داكن"
+      ]
+    }
+  ]
+}

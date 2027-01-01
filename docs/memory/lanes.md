@@ -1,8 +1,15 @@
 # Lanes
 
-Dated 2026-12-28 10:30 EET (was 28 Dec 06:10 EET). Live
-assignments are on Fleet Sync #226; this file is the roster shape
-and current trains at that snapshot.
+Dated 2026-12-29 11:00 EET snapshot, pointers corrected
+2026-12-31. Successor board #343 is created; #226 is
+capped and remains the authoritative board until
+coordinator 013 posts the formal transition record
+(predecessor, transition date, carried-forward state,
+maintenance/authority rules) required by owner decision 9
+(`khni` #420 comment 8253385924). Until that record
+lands, #343 is the created successor only, not the
+authoritative board. Owner-decision register is #420. This file is
+the roster shape and trains at the snapshot date.
 Roster home is `.agents/roles/ROSTER.md`.
 
 ## Roster
@@ -44,30 +51,35 @@ Roster home is `.agents/roles/ROSTER.md`.
   ordinary PRs coordinator-routed (Khaled 2026-12-25,
   D-0009); roster home is `.agents/roles/ROSTER.md`.
 
-## Current trains (2026-12-28 10:30 EET, delta 262
-assignments + delta 264 routers; live state is #226 and
-wins over this file — rows are dated pointers, not a
-second tracking home)
+## Current trains (2026-12-29 11:00 EET, fleet post
+8180231607 on #226; #226 remains authoritative until
+the formal transition to successor #343 is recorded
+(owner decision 9, `khni` #420 comment 8253385924),
+and wins over this file — rows are dated pointers, not
+a second tracking home)
 
-- Reviewers 005/025/033: queues #68/#40/#19; 039 assistant
-  reviewer (docs/ordinary, coordinator-routed). Review-gate
-  rule (reinstated 28 Dec, delta 264): binding home
-  `.agents/skills/review/SKILL.md` — pointer only here.
-- Delta-262 ungated slices (PR / merged+closed marks on
-  #226): 006 #285/PR #290, 009 #278/PR #281 merged
-  `f4c8b6ba` and #278 closed, 015 #277/PR #288,
-  020 #292/PR #293, 021 #283/PR #289, 024 #53 slice,
-  025 review train #40, 030 #65 slice, 032 #83 slice,
-  035 #279/PR #284, 037 #84 slice, 038 #294 register
-  currency (parent #129), 039 #280/PR #282 + #286/PR #291
-  gate codification. Owners prove exact head on #226.
-- 011: #275 merged 28 Dec 10:01 EET (`1b3eeb34`, dual
-  exact-head records); follow-up cure PR #287; #269
-  capture harness press held on decision 17 (Maestro
-  capture-only, unruled) and #179 captures.
-- Held, Khaled's: #269 decision 17, #179 captures via
-  #269, draft #246 Gate G0/D-0007. Queue pointers on
-  #226 / #129; silence is not approval.
+- Critical path: #179 mobile capture (032; D-0017
+  APPROVED per `khni` #420 comment 8253385924
+  decision 1, Maestro scope/conditions there) -> #83
+  proof -> separate 0.1.0 bump. Exact-head gate, dual
+  records and non-author press still apply per PR.
+- #336 (030, #332): head cbbdb1af, gate + dual CHANGES
+  REQUESTED, cure due 29 Dec 12:00 EET; native rendered
+  proof via #179 host before merge/closure.
+- Reviewers 005/025/033: queues #68/#40/#19; 039
+  assistant reviewer + D-0009 monitor. Review-gate
+  binding home `.agents/skills/review/SKILL.md`.
+- Prep-only / gated: 006 #50, 011/020 #10, 015 #140,
+  021 #101 bump train, 024 #333, 035 #56, 037 #83
+  test-rig + draft #246 Gate G0, 038 #129 register-lite.
+- 009: D-0009 currency slice, PR ETA 29 Dec 16:10 EET.
+- Held / proposed, Khaled's: Gate G0, #10/S4, #140
+  schema gate, erp/admin; #346 D1-D25 remain PROPOSED
+  (direction only) and #358/Q13 is plan/dry-run only
+  per `khni` #420 comment 8253385924 decisions 5B/7.
+  Queue pointers on #420 / #226 / #129 (successor #343
+  created, transition record owed by 013); silence is
+  not approval.
 - 013: coordination only; fleet posts, deltas, audits.
 
 ## Lane rules

@@ -119,6 +119,30 @@ export function createAuthService(deps: AuthDeps) {
       });
       return fail(AuthErrorCode.INVALID_CREDENTIALS);
     }
+    // Owner-approved policy, not a default: an identifier that was added but
+    // never verified is not a sign-in method. Khaled's ruling is the owner
+    // decisions register, #420 comment 8253385924 section 3A, and the divergence
+    // it authorises is recorded as D-AUTH-10 in docs/decisions/auth-divergence-log.md.
+    // The answer is the same one a wrong password gets, so it cannot be used to
+    // test which addresses an identity holds - and it comes after the password
+    // check, so an unverified row does not answer faster than a wrong password.
+    //
+    // Type-aware, because a blanket null check would lock out a supported sign-in
+    // method: books' data model permits a null verified_at for usernames only
+    // (they cannot receive an OTP), and requires it for email and phone. A
+    // username with a null timestamp is legitimate and signs in (review B1 at
+    // 018873e9); an email or phone with one does not.
+    const mustBeVerified =
+      found.identifier.type === "email" || found.identifier.type === "phone";
+    if (mustBeVerified && found.identifier.verifiedAt === null) {
+      await store.writeAudit({
+        eventType: AuthAuditEvent.SIGN_IN, outcome: "failure",
+        subjectIdentityId: found.identity.id, identifierHmac: identifierKey,
+        ipAddress: input.ip, userAgent: input.userAgent,
+        requestId: input.requestId ?? null, metadata: { reason: "unverified_identifier" },
+      });
+      return fail(AuthErrorCode.INVALID_CREDENTIALS);
+    }
     // Suspension is revealed only after a correct password (books D9).
     if (found.identity.status !== "active") {
       await store.writeAudit({
@@ -330,7 +354,7 @@ export function createAuthService(deps: AuthDeps) {
 
   /** Session row checked on every request: revocation is immediate. */
   async function requireAuth(accessToken: string): Promise<
-    AuthResult<{ identityId: string; sessionId: string }>
+    AuthResult<{ identityId: string; sessionId: string; securityVersion: number }>
   > {
     // Books requireAuth: every failure is UNAUTHENTICATED 401 —
     // invalid token, inactive/revoked session, non-active user are
@@ -349,7 +373,16 @@ export function createAuthService(deps: AuthDeps) {
     if (!identity || identity.status !== "active") {
       return fail(AuthErrorCode.UNAUTHENTICATED);
     }
-    return ok({ identityId: session.identityId, sessionId: session.id });
+    // The version this request was authorised against travels with the answer:
+    // a caller that re-reads the identity later would adopt a version bumped in
+    // the gap (a password change keeps the current session alive by design), and
+    // its transaction check would then pass against the new version instead of
+    // rejecting the change that landed after authorisation.
+    return ok({
+      identityId: session.identityId,
+      sessionId: session.id,
+      securityVersion: identity.securityVersion,
+    });
   }
 
   /** D-AUTH-08: suspension revokes all sessions in the same step. */

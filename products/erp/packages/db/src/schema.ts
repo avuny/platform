@@ -3,3 +3,4 @@
 // re-exports them, so the generated migration is derived from the same
 // source the runtime uses.
 export * from "@avuny/auth/drizzle";
+export * from "@avuny/jobs/drizzle";

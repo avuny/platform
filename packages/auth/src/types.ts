@@ -99,6 +99,10 @@ export const AuthAuditEvent = {
   // (037's originals, 8108701116), so this key is new in platform and is
   // recorded as a divergence rather than presented as a carry-over.
   IDENTIFIER_REMOVED: "auth.identifier_removed",
+  // S3 add (issue #12): books has no identifier-add route either, so this key
+  // is new in platform and recorded as a divergence, the same way
+  // IDENTIFIER_REMOVED above is.
+  IDENTIFIER_ADDED: "auth.identifier_added",
   // S3: books keys this one verbatim (`auth.password_changed`), so unlike
   // IDENTIFIER_REMOVED it is a carry-over rather than a new key.
   PASSWORD_CHANGED: "auth.password_changed",

@@ -5,6 +5,7 @@ import type { IdentifierService } from "../identifiers/service.js";
 import type { IssuanceService } from "../issuance/service.js";
 import type { ResetService } from "../reset/service.js";
 import { authPolicy } from "../rules.js";
+import { registerAddIdentifierRoute } from "./add-identifier.route.js";
 import { registerForgotPasswordRoute } from "./forgot-password.route.js";
 import { registerReAuthRoute } from "./re-auth.route.js";
 import { registerRemoveIdentifierRoute } from "./remove-identifier.route.js";
@@ -47,6 +48,7 @@ export function createAccountRoutes(
   registerForgotPasswordRoute(app, deps);
   registerResetPasswordRoute(app, deps);
   registerReAuthRoute(app, deps);
+  registerAddIdentifierRoute(app, deps);
   registerRemoveIdentifierRoute(app, deps);
   return app;
 }

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { uuidv7 } from "../ids.js";
 import type { OtpChallengeRecord } from "../otp/ports.js";
 import {
   AuthAuditEvent, type AuditEventInput, type Identity,
@@ -122,7 +123,10 @@ export function createMemorySignUpStore(deps: {
       };
       identities.set(identity.id, identity);
       identifiers.push({
-        id: randomUUID(), identityId: identity.id,
+        // Identifier ids come from the same generator production uses (uuidv7),
+        // so both memory twins answer the same id version - a version assertion
+        // written against one must not fail against the other.
+        id: uuidv7(), identityId: identity.id,
         type: account.identifierType,
         valueNormalised: account.identifierNormalised,
         isPrimary: true, verifiedAt: now,
