@@ -204,15 +204,28 @@ refused at startup.
 The three message modes mean different things:
 
 - **`console`** logs that an OTP was issued, without the code.
-- **`capture`** keeps messages in memory for tests, which can read them. Set
-  `MESSAGE_OUTBOX_FILE` and the capture sender also appends each message as
-  JSONL to that file for tests that run out of process. **That file holds the
-  whole message, including the OTP code in plain text.** It is a test
-  convenience, not harmless metadata. Point it at a gitignored path (for
-  example under `.wrangler/`), never at a tracked or shared one, and use it
-  only with a throwaway local database and no production credentials. The
-  Worker does not serve that file over HTTP, and the file is not a sign-up
-  path.
+- **`capture`** keeps messages in an in-memory store that tests in the same
+  process can read. Setting `MESSAGE_OUTBOX_FILE` also makes the capture
+  sender append one JSON line per message to that path, and **which runtime
+  you are in decides whether that line goes anywhere you can read it**:
+  - **In the Worker** (`wrangler dev` or deployed) `node:fs` is a
+    memory-based virtual filesystem, and its `/tmp` is "not persistent and
+    unique to each request"
+    ([Cloudflare's `node:fs` docs](https://developers.cloudflare.com/workers/runtime-apis/nodejs/fs/)),
+    so a line written while serving one request is not there for the next
+    request, for a concurrent one, or for another process. Capture in the
+    Worker is in-memory only; do not use the file as an out-of-process
+    handoff from it.
+  - **In the Node E2E adapter** (`node dist/e2e-server.js`, the plain
+    `node:http` process the Postgres persisted-session workflow starts) the
+    filesystem is the host's, and the adapter defaults `MESSAGE_OUTBOX_FILE`
+    to `products/erp/web/.e2e/outbox.jsonl`, which is gitignored and is where
+    the Playwright `waitForOtp` reader looks.
+  **Wherever the file is written, it holds the whole message, including the
+  OTP code in plain text.** It is a test convenience, not harmless metadata:
+  keep it on a gitignored path, never a tracked or shared one, and use it
+  only with a throwaway local database and no production credentials. Neither
+  runtime serves that file over HTTP, and it is not a sign-up path.
 - **`live`** delivers for real, through Resend for email.
 
 `console` and `capture` are refused outside `development`/`test`, so they
