@@ -29,5 +29,18 @@ in-memory labelled, no persisted-OTP or session claim. First run needs
 Authentication is **not** a stub: the sign-in and sign-up flows call the
 real API through the Vite `/api` proxy, and the dashboard reads the live
 identity from `GET /auth/me`. What is still a shell is the dashboard's
-content, not its auth. See `AGENTS.md` in this folder and
+content, not its auth.
+
+## Browser requirements
+
+Cookie-writing auth operations (sign-in, sign-up, session
+refresh) require the Web Locks API (`navigator.locks`) in a
+secure context — the modern-browser floor approved in owner
+decision 6 (31 Dec 2026). Where Web Locks is unavailable the
+operation fails closed: no request is sent, a clear retryable
+error is shown, and the existing session is left untouched.
+There is no fallback serialisation, and browsers without Web
+Locks are not supported for these operations.
+
+See `AGENTS.md` in this folder and
 `docs/frontend-standards.md`.

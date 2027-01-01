@@ -42,8 +42,11 @@ describe("discovery", () => {
     const files = discoverRouteFiles(root)
     // A guard that discovers nothing always passes; pin the real set.
     // The count grows with the tree; the debt count does not (11 above).
+    // 16 since #12 add: the add-identifier route is a new file, no allowlist
+    // entry, and the guard itself reports 0 violations on it (verify job
+    // 163661843412 at 8142309e failed on this pin alone, not on a violation).
     // 15 since #383: the forgot-password send and the re-auth issuance routes.
-    assert.equal(files.length, 15)
+    assert.equal(files.length, 16)
     assert.ok(files.includes("products/erp/api/src/modules/auth/hono-routes/get-me.route.ts"))
     assert.ok(files.includes("packages/auth/src/hono-routes/sign-in.route.ts"))
     // The two S3 account routes (#12): new files, no allowlist entry.

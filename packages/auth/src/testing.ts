@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { uuidv7 } from "./ids.js";
 import type { AuthStore } from "./ports.js";
 import type {
   AuditEventInput, Identity, IdentifierRecord, RefreshTokenRecord, SessionRecord,
@@ -267,6 +268,54 @@ export function createMemoryAuthStore(deps: {
       identifiers.splice(index, 1);
       return "removed";
     },
+    // S3: the in-memory twin of the guarded add. Synchronous, so the duplicate
+    // check and the insert cannot interleave; the drizzle twin gets the same
+    // guarantee from the partial unique index instead.
+    async addIdentifierGuarded({ identityId, sessionId, expectedSecurityVersion, type, valueNormalised, event, duplicateEvent, proof, now }) {
+      // The twin of the transactional authorisation re-check: the session must
+      // still be live for this identity and the identity still active at the
+      // version the caller was authorised against (review 1 at 978f720f).
+      const session = sessions.get(sessionId);
+      const identity = identities.get(identityId);
+      if (
+        !session || session.identityId !== identityId || session.revokedAt ||
+        session.idleExpiresAt <= now || session.absoluteExpiresAt <= now ||
+        !identity || identity.status !== "active" ||
+        identity.securityVersion !== expectedSecurityVersion
+      ) {
+        return { outcome: "session_dead" };
+      }
+      // Plan 4.5: at most four identifiers, checked before the proof is spent so
+      // the refusal changes nothing.
+      const live = identifiers.filter((i) => i.identityId === identityId);
+      if (live.length >= 4) return { outcome: "limit" };
+      // Spent before the write on both paths: a duplicate costs the caller its
+      // proof exactly as a success does (review P1).
+      if (!consumeProof(proof, now)) return { outcome: "proof_invalid" };
+      const clash = identifiers.find(
+        (i) => i.type === type && i.valueNormalised === valueNormalised,
+      );
+      // The audit row is where the duplicate is recorded, not the response.
+      if (clash) {
+        audit.push(duplicateEvent);
+        return { outcome: "duplicate" };
+      }
+      audit.push(event);
+      // Same generator as production (uuidv7): a decoy that must be
+      // indistinguishable from a real row cannot be distinguished by the
+      // memory store answering a different id version.
+      const id = uuidv7();
+      identifiers.push({
+        id,
+        identityId,
+        type,
+        valueNormalised,
+        isPrimary: false,
+        // Owner-approved policy, register #420 comment 8253385924 section 3B.
+        verifiedAt: null,
+      });
+      return { outcome: "added", identifierId: id };
+    },
     // S3: the in-memory twin of the password change. Synchronous, so the
     // version check, the password write and the revocations cannot
     // interleave; the race proof lives in the drizzle suite.
@@ -388,9 +437,9 @@ export function createMemoryAuthStore(deps: {
         lastSignInAt: null, lastActiveAt: null, deletedAt: null, ...input.identity,
       };
       identities.set(identity.id, identity);
-      identifiers.push({ id: randomUUID(), identityId: identity.id, ...input.identifier });
+      identifiers.push({ id: uuidv7(), identityId: identity.id, ...input.identifier });
       for (const extra of input.extraIdentifiers ?? []) {
-        identifiers.push({ id: randomUUID(), identityId: identity.id, ...extra });
+        identifiers.push({ id: uuidv7(), identityId: identity.id, ...extra });
       }
       if (input.passwordHash) passwords.set(identity.id, input.passwordHash);
       return identity;

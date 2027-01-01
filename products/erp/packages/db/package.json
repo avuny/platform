@@ -27,7 +27,8 @@
     "db:migrate": "drizzle-kit migrate"
   },
   "dependencies": {
-    "@avuny/auth": "workspace:*"
+    "@avuny/auth": "workspace:*",
+    "@avuny/jobs": "workspace:*"
   },
   "devDependencies": {
     "@avuny/tsconfig": "workspace:*",

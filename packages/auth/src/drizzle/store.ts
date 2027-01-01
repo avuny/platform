@@ -1,5 +1,5 @@
-import { randomBytes } from "node:crypto";
 import { sql } from "drizzle-orm";
+import { uuidv7 } from "../ids.js";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { AuthStore } from "../ports.js";
 import type { OtpChallengeRecord, OtpStore } from "../otp/ports.js";
@@ -21,19 +21,9 @@ import type {
 
 type Db = NodePgDatabase<Record<string, never>>;
 
-// L2: primary keys are app-generated UUIDv7, so the id is time-ordered
-// and no database default is needed (schema.ts has no defaultRandom()).
-export function uuidv7(): string {
-  const bytes = randomBytes(16);
-  const ts = BigInt(Date.now());
-  for (let i = 0; i < 6; i += 1) {
-    bytes[i] = Number((ts >> BigInt(8 * (5 - i))) & 0xffn);
-  }
-  bytes[6] = (bytes[6] & 0x0f) | 0x70;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = bytes.toString("hex");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
+// L2: primary keys are app-generated UUIDv7 - the generator lives in ../ids.ts
+// so the identifiers service can mint a decoy of the same version and format.
+export { uuidv7 };
 type Row = Record<string, unknown>;
 
 const date = (v: unknown): Date | null => (v == null ? null : v instanceof Date ? v : new Date(String(v)));
@@ -515,6 +505,109 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
       }
     },
 
+    // S3 criterion: adding a sign-in method is a sensitive action, so the
+    // re-auth proof is spent in the same transaction as the insert, after the
+    // duplicate refusal and before the write - the ordering the guarded
+    // removal uses, so a refusal leaves the proof usable.
+    //
+    // The insert is the duplicate check. The partial unique index on
+    // (type, value_normalised) is what decides it, so two concurrent adds of
+    // one value cannot both land, and "on conflict do nothing" turns the
+    // loser into "duplicate" instead of a raw unique violation surfacing as a
+    // 500. The index is partial on tombstoned_until, so an erased
+    // identifier's value is claimable again.
+    //
+    // The row is inserted unverified and never primary: owner-approved policy,
+    // the register at #420 comment 8253385924 section 3B. Nothing can sign in
+    // or reset through it until a verify step sets verified_at.
+    async addIdentifierGuarded({ identityId, sessionId, expectedSecurityVersion, type, valueNormalised, event, duplicateEvent, proof, now }) {
+      try {
+        return await db.transaction(async (tx) => {
+          await tx.execute(sql`
+            select pg_advisory_xact_lock(hashtextextended(${"identifier:" + identityId}, 0))`);
+          // Review 1 at 978f720f: authorisation happened before this
+          // transaction, so it is re-checked inside it. A sign-out-all, a reset,
+          // a password change or a suspension landing between the two makes this
+          // request write nothing - no row, no proof spend, no audit.
+          // The identity row first, then the session row, both FOR UPDATE: the
+          // same order the reset path takes them, so a concurrent sign-out-all,
+          // reset, password change or suspension is ordered against this
+          // transaction instead of slipping between the read and the write.
+          // Without the locks this was a plain SELECT, and a revocation that
+          // committed a moment later still let the add spend its proof and
+          // commit a new sign-in method (review F1 at 4e40b6ea). PostgreSQL
+          // re-evaluates the WHERE after the lock is granted, so a row revoked
+          // while this waited no longer matches.
+          const identityLocked = await tx.execute(sql`
+            select id from auth_identities
+            where id = ${identityId} and status = 'active'
+              and security_version = ${expectedSecurityVersion}
+            for update`);
+          if (identityLocked.rows.length === 0) throw new Refused("session_dead");
+          const sessionLocked = await tx.execute(sql`
+            select id from auth_sessions
+            where id = ${sessionId} and identity_id = ${identityId}
+              and revoked_at is null
+              and idle_expires_at > ${now.toISOString()}
+              and absolute_expires_at > ${now.toISOString()}
+            for update`);
+          if (sessionLocked.rows.length === 0) throw new Refused("session_dead");
+          // Plan 4.5: at most four identifiers per identity. Counted under the
+          // same lock as the insert and before the proof is spent, so the
+          // refusal changes nothing and two adds cannot race past it.
+          const live = await tx.execute(sql`
+            select count(*)::int as live from auth_identity_identifiers
+            where identity_id = ${identityId} and tombstoned_until is null`);
+          if (Number((live.rows[0] as Row).live ?? 0) >= 4) throw new Refused("limit");
+          // Plan 4.4: the proof is spent before the insert on every path that
+          // reaches the write, so a duplicate costs the caller its proof exactly
+          // as a success does. Leaving it unspent was itself the oracle: replay
+          // it on a free value and the 201 says the first value was taken
+          // (review P1 at 2daffd5d). No pre-read above this: the insert and the
+          // partial unique index decide a duplicate, not a lookup.
+          const consumed = await tx.execute(sql`
+            update auth_otp_challenges set consumed_at = ${now.toISOString()}
+            where id = ${proof.challengeId}
+              and verified_at is not null and consumed_at is null
+              and purpose = ${proof.purpose}
+              and identifier_hmac = ${proof.identifierHmac}
+            returning id`);
+          if (consumed.rows.length === 0) throw new Refused("proof_invalid");
+          // The id is app-generated (L2) and the column has no default, so
+          // omitting it fails on the real schema with 23502 - the add route could
+          // not insert at all. The memory twin generated one and hid it; the
+          // Postgres case in race.test.ts is what caught it (job 163759259267).
+          const inserted = await tx.execute(sql`
+            insert into auth_identity_identifiers
+              (id, identity_id, type, value_normalised, is_primary, verified_at, created_at)
+            values (${uuidv7()}, ${identityId}, ${type}, ${valueNormalised}, false, null, ${now.toISOString()})
+            on conflict do nothing
+            returning id`);
+          if (inserted.rows.length === 0) {
+            // No throw: the consume above and this audit must commit together,
+            // or the caller receives the decoy 201 while the record of why it
+            // was a duplicate vanishes with the rollback (review P2-b: two
+            // identities adding one value, whose locks are per identity).
+            await writeAudit(tx as never, duplicateEvent);
+            return { outcome: "duplicate" as const };
+          }
+          await writeAudit(tx as never, event);
+          return {
+            outcome: "added" as const,
+            identifierId: String((inserted.rows[0] as Row).id),
+          };
+        });
+      } catch (error) {
+        if (
+          error instanceof Refused &&
+          (error.outcome === "proof_invalid" || error.outcome === "limit" || error.outcome === "session_dead")
+        ) {
+          return { outcome: error.outcome };
+        }
+        throw error;
+      }
+    },
+
     // S3 criterion 1: the password write and the revocation of every
     // other session are one transaction, and the whole thing is
     // conditional on the security version the caller was authorised
@@ -789,14 +882,22 @@ export function createDrizzleOtpStore(db: Db): OtpStore {
         where id = ${id} and consumed_at is null`);
     },
 
-    // Binding is part of the statement, not a check before it.
+    // Binding is part of the statement, not a check before it (#412):
+    // identity_id must equal the presented identity, so an unbound or
+    // cross-identity spend matches no row, and session_id must match
+    // exactly (IS NOT DISTINCT FROM), so omitting the session cannot
+    // spend a session-bound challenge. Re-auth fails closed (plan
+    // 4.4): a REAUTHENTICATE row with no stored session matches no
+    // spend, not even a sessionless one - null/null is preserved
+    // only for purposes that permit no session binding.
     async consumeProof({ id, purpose, identityId, sessionId, now }) {
       const { rows } = await db.execute(sql`
         update auth_otp_challenges set consumed_at = ${now.toISOString()}
         where id = ${id} and verified_at is not null and consumed_at is null
           and purpose = ${purpose}
-          and (${identityId}::uuid is null or identity_id = ${identityId}::uuid)
-          and (${sessionId}::uuid is null or session_id = ${sessionId}::uuid)
+          and identity_id = ${identityId}::uuid
+          and session_id is not distinct from ${sessionId}::uuid
+          and (purpose <> 'REAUTHENTICATE' or session_id is not null)
         returning id`);
       return rows.length > 0;
     },
@@ -900,7 +1001,7 @@ class DuplicateIdentifier extends Error {}
  * database untouched, and the caller maps the sentinel to its outcome.
  */
 class Refused extends Error {
-  constructor(readonly outcome: "version_conflict" | "proof_invalid" | "missing") {
+  constructor(readonly outcome: "version_conflict" | "proof_invalid" | "missing" | "limit" | "session_dead") {
     super(outcome);
   }
 }
