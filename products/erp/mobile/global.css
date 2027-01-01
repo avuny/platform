@@ -6,6 +6,8 @@
    not auto-detected, and scanning the whole package would ship
    every primitive's classes. */
 @source "../../../packages/mobile-ui/src/blocks/sign-in.tsx";
+@source "../../../packages/mobile-ui/src/blocks/sign-up.tsx";
+@source "../../../packages/mobile-ui/src/blocks/otp.tsx";
 @source "../../../packages/mobile-ui/src/components/button.tsx";
 @source "../../../packages/mobile-ui/src/components/card.tsx";
 @source "../../../packages/mobile-ui/src/components/input.tsx";

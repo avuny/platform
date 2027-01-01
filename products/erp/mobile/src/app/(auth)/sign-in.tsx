@@ -5,5 +5,10 @@ import { SignInScreen } from "../../features/auth-module/sign-in-screen";
 // decides.
 export default function SignInRoute() {
   const router = useRouter();
-  return <SignInScreen onSignedIn={() => router.replace("/")} />;
+  return (
+    <SignInScreen
+      onSignedIn={() => router.replace("/")}
+      onSignUp={() => router.push("/sign-up")}
+    />
+  );
 }
