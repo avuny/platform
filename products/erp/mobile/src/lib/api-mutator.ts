@@ -16,4 +16,8 @@ export const getApiOrigin = (): string | null => {
 export const customInstance = createFetchMutator({
   baseUrl: getApiOrigin() ?? "",
   getAccessToken: getCachedAccessToken,
+  // The auth routes classify a request without this header as web
+  // and strip refreshToken from the JSON body (cookie shape); the
+  // mobile adapter needs both body tokens (gate F1, PR #179).
+  hostHeaders: { "x-client-platform": "mobile" },
 });

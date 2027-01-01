@@ -11,6 +11,14 @@ export interface FetchMutatorOptions {
   baseUrl: string;
   getAccessToken?: () => string | null | undefined;
   getLocale?: () => string | null | undefined;
+  /**
+   * Host identity headers sent on every request (e.g. mobile's
+   * `x-client-platform: mobile`, which the auth routes use to
+   * choose body tokens over the web cookie shape). Defaults only:
+   * a caller-supplied per-request header always wins and is never
+   * overridden by a host header.
+   */
+  hostHeaders?: Record<string, string>;
   fetchImpl?: typeof fetch;
 }
 
@@ -42,7 +50,10 @@ function withParams(url: string, params?: Record<string, unknown>): string {
 }
 
 export function createFetchMutator(options: FetchMutatorOptions) {
-  const fetchImpl = options.fetchImpl ?? fetch;
+  // Resolve the global fetch lazily so a host/test replacing
+  // globalThis.fetch after import is honoured.
+  const fetchImpl: typeof fetch =
+    options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
   return async function customInstance<T>(
     configOrUrl: MutatorRequestConfig | string,
     init: RequestInit = {},
@@ -53,6 +64,9 @@ export function createFetchMutator(options: FetchMutatorOptions) {
         : configOrUrl;
     const headers = new Headers(config.headers);
     for (const [k, v] of new Headers(init.headers)) headers.set(k, v);
+    for (const [k, v] of Object.entries(options.hostHeaders ?? {})) {
+      if (!headers.has(k)) headers.set(k, v);
+    }
     const token = options.getAccessToken?.();
     if (token && !headers.has("authorization")) {
       headers.set("authorization", `Bearer ${token}`);

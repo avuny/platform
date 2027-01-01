@@ -166,6 +166,30 @@ describe("createFetchMutator", () => {
     ).toBeUndefined();
   });
 
+  it("host headers ride every request; caller-supplied headers win", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({ ok: true }));
+    const mutator = createFetchMutator({
+      baseUrl: "/api",
+      hostHeaders: { "x-client-platform": "mobile" },
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    await mutator({ url: "/auth/sign-in", method: "POST", data: {} });
+    await mutator("/auth/sign-in", {
+      method: "POST",
+      headers: { "x-client-platform": "web" },
+      body: "{}",
+    });
+    const first = new Headers(
+      (fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].headers,
+    );
+    const second = new Headers(
+      (fetchImpl.mock.calls[1] as unknown as [string, RequestInit])[1].headers,
+    );
+    expect(first.get("x-client-platform")).toBe("mobile");
+    // The host default never overrides a caller-supplied header.
+    expect(second.get("x-client-platform")).toBe("web");
+  });
+
   it("network failure is NETWORK_ERROR; abort passes through; 204 is undefined", async () => {
     const down = createFetchMutator({
       baseUrl: "/api",
