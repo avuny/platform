@@ -191,6 +191,11 @@ export function createAuthService(deps: AuthDeps) {
     await store.releaseThrottle("ip", ipKey, ws);
     await store.clearThrottle("identifier", identifierKey);
     await store.touchLastSignIn(found.identity.id, at).catch(() => undefined);
+    // khni N3C (#441): sign-in/session creation is activity too, so
+    // last_active_at moves here as well as on refresh; ordinary
+    // authenticated requests never write it. Best-effort like
+    // last_sign_in_at: a failed touch never blocks sign-in.
+    await store.touchLastActive(found.identity.id, at).catch(() => undefined);
     await store.writeAudit({
       eventType: AuthAuditEvent.SIGN_IN, outcome: "success",
       subjectIdentityId: found.identity.id, sessionId: created.session.id,

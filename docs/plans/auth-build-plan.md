@@ -155,6 +155,10 @@ R2, your next use of R2 ends the session.
   refuses suspended identities (Khaled ruling D-AUTH-08, 2026-12-22;
   books measured not revoking).
 - Updating last_sign_in_at is best-effort and never blocks sign-in.
+  `last_sign_in_at` and `last_active_at` are distinct (khni N3C, #441):
+  the former moves only on sign-in/session creation; the latter moves
+  on sign-in/session creation and on refresh, and never on ordinary
+  authenticated requests (no per-request database write).
 
 ### 4.4 OTP and proofs
 

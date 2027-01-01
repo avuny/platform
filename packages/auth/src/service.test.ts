@@ -65,6 +65,39 @@ describe("sign-in", () => {
     expect(mem.audit).toContainEqual(expect.objectContaining({ eventType: "auth.sign_out", outcome: "success" }));
   });
 
+  it("sign-in moves last_active_at with last_sign_in_at; failure and requireAuth do not (khni N3C, #441)", async () => {
+    const mem = createMemoryAuthStore();
+    const old = new Date("2026-12-01T00:00:00.000Z");
+    const identity = mem.seedIdentity({
+      identity: { lastSignInAt: old, lastActiveAt: old },
+      identifier: {
+        type: "email", valueNormalised: "user@example.com",
+        isPrimary: true, verifiedAt: new Date(),
+      },
+      passwordHash: await hashPassword("correct-horse-9"),
+    });
+    let clock = new Date("2027-01-01T21:00:00.000Z");
+    const service = createAuthService({ store: mem.store, keys, now: () => clock });
+
+    expect((await signIn(service, "wrong-password")).ok).toBe(false);
+    expect(await mem.store.getIdentity(identity.id)).toMatchObject({
+      lastSignInAt: old, lastActiveAt: old,
+    });
+
+    const result = await signIn(service);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(await mem.store.getIdentity(identity.id)).toMatchObject({
+      lastSignInAt: clock, lastActiveAt: clock,
+    });
+
+    // Ordinary authenticated requests are not activity writes.
+    clock = new Date("2027-01-01T22:00:00.000Z");
+    expect((await service.requireAuth(result.data.accessToken)).ok).toBe(true);
+    expect((await mem.store.getIdentity(identity.id))?.lastActiveAt)
+      .toEqual(new Date("2027-01-01T21:00:00.000Z"));
+  });
+
   it("unknown identifier answers like wrong password (dummy verify)", async () => {
     const mem = createMemoryAuthStore();
     const service = createAuthService({ store: mem.store, keys });
