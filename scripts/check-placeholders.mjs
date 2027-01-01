@@ -101,7 +101,17 @@
 // exit starting its statement (`const x = process.exit(0)` kin,
 // member-access spellings included). A guarded conditional exit
 // (`if (false) process.exit(0)`) does not poison a later
-// registration. Remaining limit, stated plainly: an unrecognised command name is
+// registration.
+// Eleventh gate round on #380 (8268836634) closed two more: an
+// optional-chained early exit (`process?.exit(0);`, kin at the
+// property, computed and call boundaries) still exits before any
+// later registration, so the exit scan covers optional chaining;
+// and a leading shell redirection (`>/dev/null echo ok`,
+// `2>/dev/null echo ok`) is part of the command grammar, not a
+// different command — redirections interleaved with assignments
+// and wrappers are PREFIX, so the underlying command is what
+// classifies (a real runner behind a leading redirection stays
+// real). Remaining limit, stated plainly: an unrecognised command name is
 // treated as real work (a custom runner binary is indistinguishable
 // from a trivial one by name alone), and a file-based script's
 // contents are trusted as reviewable code. This guard enforces the
@@ -137,13 +147,18 @@ const errors = []; const seen = new Set();
 // `exit 0 2>&1`) do not make it real work. `&>file` is deliberately
 // absent: under POSIX sh it backgrounds the command (see header).
 const REDIRECT = String.raw`(?:\s+(?:\d*>>?|<<<?)\s*(?:&\d+|\S+))*`;
-const EXIT_SEGMENT = new RegExp(
-  String.raw`^(?:exit(?:\s+0)?|return\s+0)${REDIRECT}$`,
-);
 // Wrappers and prefixes that do not change what runs: assignments,
 // `env`, `command`/`builtin`/`exec`, `time`, `nice`, `timeout <dur>`,
 // `stdbuf`, `cross-env`, package-runner shims (`npx`, `pnpm exec`).
-const PREFIX = String.raw`(?:(?:[A-Za-z_]\w*=\S+|env(?:\s+(?:-\S+|\S+=\S+))*|command|builtin|exec|time|nice(?:\s+(?:-n\s+\S+|-\d+))?|timeout(?:\s+-\S+(?:\s+\S+)?)*\s+\S+|stdbuf(?:\s+-\S+)+|cross-env(?:\s+\S+=\S+)*|(?:npx|pnpx|bunx)(?:\s+-\S+)*|(?:pnpm|yarn|npm)\s+(?:exec|dlx|x))\s+)*`;
+// A redirection token anywhere in the prefix grammar — leading
+// (`>/dev/null echo ok`), interleaved with assignments, or between
+// a wrapper and its command (`command >/dev/null echo ok`) — does
+// not change what runs; the command after it classifies.
+const REDIRECT_TOKEN = String.raw`(?:\d*[<>]&[0-9-]+|\d*(?:>>?|<<<?|<>|<|>\|)\s*(?:"[^"]*"|'[^']*'|[^\s;&|]+))`;
+const PREFIX = String.raw`(?:(?:${REDIRECT_TOKEN}|[A-Za-z_]\w*=\S+|env(?:\s+(?:-\S+|\S+=\S+))*|command|builtin|exec|time|nice(?:\s+(?:-n\s+\S+|-\d+))?|timeout(?:\s+-\S+(?:\s+\S+)?)*\s+\S+|stdbuf(?:\s+-\S+)+|cross-env(?:\s+\S+=\S+)*|(?:npx|pnpx|bunx)(?:\s+-\S+)*|(?:pnpm|yarn|npm)\s+(?:exec|dlx|x))\s+)*`;
+const EXIT_SEGMENT = new RegExp(
+  String.raw`^${PREFIX}(?:exit(?:\s+0)?|return\s+0)${REDIRECT}$`,
+);
 // Optional path prefix (`/bin/true`, `./node_modules/.bin/true`); the
 // command name itself must be a whole token, so `true-tests` and
 // `echo-foo` are not the `true`/`echo` builtins.
@@ -211,7 +226,9 @@ const NOOP_SEGMENT = new RegExp(
 );
 // A non-final `exec` replaces the shell process: everything after it
 // never runs (`exec true; vitest run`).
-const EXEC_SEGMENT = new RegExp(String.raw`^(?:command\s+)?exec(?:\s|$)`);
+const EXEC_SEGMENT = new RegExp(
+  String.raw`^(?:(?:${REDIRECT_TOKEN}|[A-Za-z_]\w*=\S+|command|builtin)\s+)*exec(?:\s|$)`,
+);
 // Split on &&, ||, ;, & and newlines only outside quotes, keeping the
 // operator before each segment, so printed text such as
 // `echo "placeholder; done"` stays one segment (CodeRabbit on #380).
@@ -283,7 +300,7 @@ const VALUE_FLAGS = new Set([
 // and fail closed. A registered test's body stays trusted as
 // reviewable code (see header limit).
 const REGISTRATION =
-  /(?<![\w$.])(test|it|describe|suite)\s*(?:\.\s*(?:only|concurrent)\s*)?\(/g;
+  /(?<![\w$.])(test|it|describe|suite)\s*(?:(?:\?\.\s*|\.\s*)(?:only|concurrent)\s*)?(?:\?\.)?\s*\(/g;
 const REG_NAMES = new Set(["test", "it", "describe", "suite"]);
 // A registration proves something only where it actually runs when
 // the file loads: unguarded at top level. Nested (helper, branch,
@@ -302,7 +319,7 @@ const depthsAt = (src, idx) => {
   }
   return { brace, paren, bracket };
 };
-const GUARD = /\b(?:if|else|for|while|do|switch|catch|function)\b|=>|&&|\|\||\?/;
+const GUARD = /\b(?:if|else|for|while|do|switch|catch|function)\b|=>|&&|\|\||\?(?!\.)/;
 const fileProvesNothing = (p) => {
   try {
     const raw = readFileSync(p, "utf8");
@@ -384,7 +401,8 @@ const fileProvesNothing = (p) => {
     // `process.exit(0)\ntest(...)`), as do exits that do not start
     // their statement (`const x = process.exit(0)`) and member-access
     // spellings (`process . exit (0)`, `.call`/`.apply`, computed
-    // `process["exit"](0)` — strings are stripped above, so any
+    // `process["exit"](0)`, optional-chained `process?.exit(0)` /
+    // `process.exit?.(0)` / `process?.["exit"](0)` — strings are stripped above, so any
     // computed call on `process` fails closed). A guarded exit
     // (`if (...)`/`else`/`&&`/`||`/ternary/arrow immediately before
     // it) is conditional and does not poison a later registration.
@@ -407,7 +425,7 @@ const fileProvesNothing = (p) => {
     };
     let exitAt = Infinity;
     for (const m of src.matchAll(
-      /(?<![\w$.])(?:return\b|process\s*(?:\.\s*(?:exit|abort)(?:\s*\.\s*(?:call|apply))?|\[[^\]]*\])\s*\()/g)) {
+      /(?<![\w$.])(?:return\b|process\s*(?:(?:\?\.\s*|\.\s*)(?:exit|abort)|\s*(?:\?\.)?\s*\[[^\]]*\])(?:\s*(?:\?\.\s*|\.\s*)(?:call|apply))?\s*(?:\?\.)?\s*\()/g)) {
       if (depthsAt(src, m.index).brace !== 0) continue;
       if (exitGuarded(m.index)) continue;
       exitAt = Math.min(exitAt, m.index);
@@ -526,7 +544,7 @@ const maskingShape = (v, parts, pkgDir) => {
   // A bare expansion in command position (`$UNSET`, `"$@"`) expands
   // to nothing or to an unreviewable command name; fail closed.
   if (parts.some((p) =>
-    /^(?:(?:[A-Za-z_]\w*=\S+|command|builtin|exec|env|nice|time)\s+)*"?\$[A-Za-z_@*#?$!0-9-]/.test(p.text)))
+    new RegExp(String.raw`^(?:(?:${REDIRECT_TOKEN}|[A-Za-z_]\w*=\S+|command|builtin|exec|env|nice|time)\s+)*"?\$[A-Za-z_@*#?$!0-9-]`).test(p.text)))
     return "a shell expansion in command position is outside the supported grammar";
   if (parts.some((p) => p.operator === "||")) return "|| can skip or mask the real command";
   if (parts.some((p) => p.operator === "&")) return "& backgrounds the real command";
@@ -542,8 +560,9 @@ const maskingShape = (v, parts, pkgDir) => {
   // first token counts, so quoted text (`echo "if only"`) is safe.
   // `eval`/`trap` hide code in a string the same way inline
   // interpreters do, and a trap can rewrite the exit status.
-  const CONTROL =
-    /^(?:!|if|then|elif|else|fi|for|while|until|do|done|case|esac|select|function|coproc|eval|trap|\{|\}|\[\[)(?:\s|$)/;
+  const CONTROL = new RegExp(
+    String.raw`^(?:(?:${REDIRECT_TOKEN}|[A-Za-z_]\w*=\S+)\s+)*(?:!|if|then|elif|else|fi|for|while|until|do|done|case|esac|select|function|coproc|eval|trap|\{|\}|\[\[)(?:\s|$)`,
+  );
   if (parts.some((p) => CONTROL.test(p.text)))
     return "shell negation/control flow/eval/trap is outside the supported grammar and can skip or invert the real command";
   if (!isNoop(parts, pkgDir))

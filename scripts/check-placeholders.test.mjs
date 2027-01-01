@@ -641,3 +641,76 @@ test("tenth gate round semicolonless early exits prove nothing (8267294914)", ()
     assert.equal(result.status, 0, `${body}: ${result.stderr}`);
   }
 });
+
+test("eleventh gate round false-greens fail closed (8268836634)", () => {
+  // F2: a leading redirection is grammar, not a different command —
+  // the underlying no-op classifies, interleaved with assignments
+  // and wrappers, fd-duplication included. A leading redirection
+  // before a non-final exit/exec still skips the runner.
+  for (const script of [
+    ">/dev/null echo ok",
+    "2>/dev/null echo ok",
+    "> /dev/null echo ok",
+    ">>test.log true",
+    "</dev/null echo ok",
+    "2>&1 echo ok",
+    ">&2 echo ok",
+    "FOO=1 >/dev/null echo ok",
+    ">/dev/null FOO=1 echo ok",
+    "command >/dev/null echo ok",
+    ">/dev/null exit 0; vitest run",
+    ">/dev/null exec true; vitest run",
+    "vitest run; >/dev/null echo done",
+  ]) {
+    const result = run((root) =>
+      writePkg(root, "packages/new", "@avuny/new", { test: script }),
+    );
+    assert.equal(result.status, 1, script);
+  }
+  // A real runner behind a leading redirection stays real.
+  for (const script of [
+    ">/dev/null vitest run",
+    "2>test.log vitest run",
+    "FOO=1 >/dev/null vitest run",
+  ]) {
+    const result = run((root) =>
+      writePkg(root, "packages/real", "@avuny/real", { test: script }),
+    );
+    assert.equal(result.status, 0, `${script}: ${result.stderr}`);
+  }
+  // F1: optional chaining at the property, computed and call
+  // boundaries still exits before a later registration.
+  for (const body of [
+    'import { test } from "node:test";\nprocess?.exit(0);\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nprocess.exit?.(0);\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nprocess?.exit?.(0);\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nprocess?.["exit"](0);\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nprocess["exit"]?.(0);\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nprocess?.abort();\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nprocess?.exit.call(null, 0);\ntest("x", () => {});\n',
+    'import { test } from "node:test"\nprocess?.exit(0)\ntest("x", () => {})\n',
+  ]) {
+    const result = run((root) => {
+      writePkg(root, "packages/new", "@avuny/new", {
+        test: "node --test unit.test.mjs",
+      });
+      writeFileSync(join(root, "packages/new/unit.test.mjs"), body);
+    });
+    assert.equal(result.status, 1, body);
+  }
+  // Guarded optional-chained exits and optional-chained
+  // registrations stay real.
+  for (const body of [
+    'import { test } from "node:test";\nif (false) process?.exit(0);\ntest("x", () => {});\n',
+    'import { test } from "node:test";\ntest?.("x", () => {});\n',
+    'import { test } from "node:test";\ntest("x", () => {});\nprocess?.exit(0);\n',
+  ]) {
+    const result = run((root) => {
+      writePkg(root, "packages/real", "@avuny/real", {
+        test: "node --test unit.test.mjs",
+      });
+      writeFileSync(join(root, "packages/real/unit.test.mjs"), body);
+    });
+    assert.equal(result.status, 0, `${body}: ${result.stderr}`);
+  }
+});

@@ -36,6 +36,34 @@ const activeRuns = (text = workflow) =>
     .map((line) => line.match(/^\s*(?:-\s*)?run:\s*(.+?)\s*$/)?.[1])
     .filter(Boolean)
 
+
+// The step block carrying a `run:` command: from its `- ` line to
+// the next step at the same indent. A step can be present yet
+// disabled (`if: false`), which activeRuns alone cannot see
+// (gate 8268836634 finding 3).
+const stepBlock = (runCommand, text = workflow) => {
+  const lines = verifyJob(text).split("\n")
+  const runAt = lines.findIndex(
+    (line) => line.match(/^\s*(?:-\s*)?run:\s*(.+?)\s*$/)?.[1] === runCommand,
+  )
+  assert.ok(runAt !== -1, `no step runs ${runCommand}`)
+  let start = runAt
+  while (start > 0 && !/^\s*-\s/.test(lines[start])) start -= 1
+  const indent = lines[start].match(/^\s*/)[0].length
+  let end = runAt + 1
+  while (
+    end < lines.length &&
+    !(new RegExp(`^ {${indent}}-\\s`).test(lines[end]))
+  ) end += 1
+  return lines.slice(start, end).join("\n")
+}
+
+const ALWAYS_FALSE_IF =
+  /^\s*if:\s*(?:false|0|\$\{\{\s*(?:false|!\s*true)\s*\}\})\s*$/m
+
+const stepDisabled = (runCommand, text = workflow) =>
+  ALWAYS_FALSE_IF.test(stepBlock(runCommand, text))
+
 describe("the route-convention guard is wired into CI", () => {
   it("the verify job runs the guard command", () => {
     assert.ok(
@@ -91,6 +119,27 @@ describe("the placeholder guard is wired into CI", () => {
     assert.equal(
       pkg.scripts["check-placeholders"],
       "node scripts/check-placeholders.mjs && node --test scripts/check-placeholders.test.mjs",
+    )
+  })
+
+  it("the guard step is not disabled by an always-false condition", () => {
+    assert.ok(
+      !stepDisabled("pnpm check-placeholders"),
+      "placeholder guard step must not carry if: false",
+    )
+    assert.ok(!stepDisabled("pnpm check-route-conventions"))
+    assert.ok(!stepDisabled("node --test tests/ci-wiring.test.mjs"))
+    // Mutation: disabling the step while leaving run: intact must
+    // read as disabled, not wired.
+    const mutated = workflow.replace(
+      "run: pnpm check-placeholders",
+      "if: false\n        run: pnpm check-placeholders",
+    )
+    assert.notEqual(mutated, workflow, "mutation must change the workflow text")
+    assert.ok(stepDisabled("pnpm check-placeholders", mutated))
+    assert.ok(
+      activeRuns(mutated).includes("pnpm check-placeholders"),
+      "mutation keeps the run line, proving activeRuns alone is blind to it",
     )
   })
 })
