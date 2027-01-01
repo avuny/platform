@@ -113,6 +113,14 @@ describe("sign-in adapter (generated client behind auth-api.ts)", () => {
     expect(secureStore.size).toBe(0);
   });
 
+  it("maps REQUEST_TIMEOUT to the localised timeout key", async () => {
+    request.mockRejectedValue({ code: "REQUEST_TIMEOUT" });
+    await expect(signIn(values)).resolves.toEqual({
+      ok: false,
+      code: "auth.requestTimeout",
+    });
+  });
+
   it("renames wire field errors onto form fields", async () => {
     request.mockRejectedValue({
       code: "VALIDATION_ERROR",

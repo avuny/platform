@@ -29,6 +29,7 @@ const hostKeyByServerCode: Record<string, string> = {
   ACCOUNT_SUSPENDED: "auth.accountSuspended",
   TOO_MANY_ATTEMPTS: "auth.tooManyAttempts",
   NETWORK_ERROR: "auth.networkError",
+  REQUEST_TIMEOUT: "auth.requestTimeout",
 };
 
 // Wire field name -> form field name (email-only UI, D-AUTH-06).

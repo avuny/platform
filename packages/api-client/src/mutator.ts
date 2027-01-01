@@ -19,8 +19,18 @@ export interface FetchMutatorOptions {
    * overridden by a host header.
    */
   hostHeaders?: Record<string, string>;
+  /**
+   * Request deadline in ms, covering fetch + body read. A request
+   * that outlives it aborts and throws ApiError REQUEST_TIMEOUT
+   * (hosts map the code to localised copy, D-0004). Defaults to
+   * DEFAULT_REQUEST_TIMEOUT_MS; a non-positive value disables the
+   * deadline (named opt-out, never the default).
+   */
+  timeoutMs?: number;
   fetchImpl?: typeof fetch;
 }
+
+export const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 
 /** Orval passes either (url, RequestInit) or one config object. */
 export interface MutatorRequestConfig {
@@ -79,7 +89,26 @@ export function createFetchMutator(options: FetchMutatorOptions) {
     if (hasBody && !headers.has("content-type")) {
       headers.set("content-type", "application/json");
     }
+    // Bounded deadline (gate F7, PR #179): compose the caller's
+    // signal with a timeout signal so a hung request settles as
+    // REQUEST_TIMEOUT instead of pending forever. A caller abort
+    // still passes through as AbortError, never as a timeout.
+    const timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+    const callerSignal = config.signal ?? init.signal ?? undefined;
+    const deadline = new AbortController();
+    let timedOut = false;
+    const onCallerAbort = () => deadline.abort(callerSignal?.reason);
+    if (callerSignal?.aborted) onCallerAbort();
+    else callerSignal?.addEventListener("abort", onCallerAbort, { once: true });
+    const timer =
+      timeoutMs > 0
+        ? setTimeout(() => {
+            timedOut = true;
+            deadline.abort();
+          }, timeoutMs)
+        : undefined;
     let response: Response;
+    let text: string;
     try {
       response = await fetchImpl(
         withParams(joinUrl(options.baseUrl, config.url), config.params),
@@ -87,18 +116,22 @@ export function createFetchMutator(options: FetchMutatorOptions) {
           ...init,
           method: config.method ?? init.method ?? "GET",
           headers,
-          signal: config.signal ?? init.signal,
+          signal: deadline.signal,
           body:
             init.body ??
             (config.data === undefined ? undefined : JSON.stringify(config.data)),
         },
       );
+      text = response.status === 204 ? "" : await response.text();
     } catch (cause) {
+      if (timedOut) throw new ApiError({ code: "REQUEST_TIMEOUT" });
       if (cause instanceof Error && cause.name === "AbortError") throw cause;
       throw new ApiError({ code: "NETWORK_ERROR" });
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+      callerSignal?.removeEventListener("abort", onCallerAbort);
     }
     if (response.status === 204) return undefined as T;
-    const text = await response.text();
     let body: unknown;
     try {
       body = text ? JSON.parse(text) : undefined;
