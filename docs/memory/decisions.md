@@ -92,6 +92,19 @@ cannot be found does not count.
   no rule restated. Decision 17 stays unruled; silence
   is not approval.
 
+- 2026-12-31: owner register #420; `khni`
+  https://github.com/avuny/platform/issues/420#issuecomment-8253385924
+  decision 1: D-0017 APPROVED (not PROPOSED) — Maestro
+  standard mobile UI capture within its scope/conditions,
+  not exclusive mobile testing; canonical record
+  `docs/decisions/D-0017-maestro-mobile-capture.md`.
+  5A: register merges as factual pointers only; D-0017
+  reflects decision 1. 5B: #346 direction approved,
+  D1-D25 remain PROPOSED. 7: #358/Q13 plan/dry-run
+  only. 9: successor board #343 created; #226 capped
+  and remains authoritative until coordinator 013 posts
+  the formal transition record. Silence is not approval.
+
 ## Auth rulings D-AUTH-05..08 (2026-12-22)
 
 Full text and measurements: auth divergence log (PR #17).

@@ -4,6 +4,7 @@ packages:
   - 'packages/*'
 allowBuilds:
   esbuild: true
+  workerd: true
 catalog:
   '@hono/zod-openapi': ^1.6.4
   '@tailwindcss/vite': ^4.3.5
