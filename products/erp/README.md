@@ -340,13 +340,16 @@ cookie first-party.
 `GET /auth/me` through the same proxy, and a successful read is the proof
 that sign-up minted a session with the same key the API verifies with.
 
-**Do not use a page reload as the session test yet.** The web app keeps the
-access token in memory only (`products/erp/web/src/lib/session.ts`), nothing
-reads the refresh cookie on load, and the `/_authenticated` guard redirects
-to sign-in when no token is in memory (`src/routes/_authenticated.tsx`). So a
-hard reload currently lands on sign-in. That is a known limitation of the
-current build, not evidence that the session failed; restoring the session on
-load is separate work.
+**A reload keeps the session when the refresh cookie is valid.** The access
+token is memory-only (`products/erp/web/src/lib/session.ts`), so a reload or a
+deep link starts with no token in memory. The `/_authenticated` parent awaits
+`ensureSessionHydrated()` (`src/lib/session-bootstrap.ts`) before its guard
+decision: one refresh of the httpOnly cookie installs the token, and the guard
+then allows the navigation. With no valid cookie, or a revoked one, the guard
+redirects to sign-in and keeps the return path. A transient refresh failure
+also redirects for that navigation, and the next navigation retries, so a
+reload taken while the API is restarting can still land on sign-in once. That
+one-off redirect is not evidence that the session failed.
 
 ## 8. Current limitations
 
