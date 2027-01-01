@@ -73,6 +73,25 @@ const stepDisabled = (runCommand, text = workflow) =>
     .filter((line) => !line.trimStart().startsWith("#"))
     .some((line) => /^\s*if:/.test(line) && !PROVEN_TRUE_IF.test(line))
 
+// A guard step carrying any `continue-on-error:` that is not proven
+// constantly false fails softly: the literal-`true` regex this
+// replaces missed the expression form `continue-on-error:
+// ${{ true }}`, which GitHub Actions honours the same way
+// (gate 8283591890 F2). Fail closed on every other spelling,
+// exactly as stepDisabled does for `if:`.
+const PROVEN_FALSE_CONTINUE_ON_ERROR =
+  /^\s*continue-on-error:\s*(?:false|'false'|"false"|\$\{\{\s*(?:false|!\s*true|!!\s*false)\s*\}\})\s*(?:#.*)?$/
+
+const stepFailsSoftly = (runCommand, text = workflow) =>
+  stepBlock(runCommand, text)
+    .split("\n")
+    .filter((line) => !line.trimStart().startsWith("#"))
+    .some(
+      (line) =>
+        /^\s*continue-on-error:/.test(line) &&
+        !PROVEN_FALSE_CONTINUE_ON_ERROR.test(line),
+    )
+
 describe("the route-convention guard is wired into CI", () => {
   it("the verify job runs the guard command", () => {
     assert.ok(
@@ -83,9 +102,37 @@ describe("the route-convention guard is wired into CI", () => {
 
   it("the guard step cannot fail softly", () => {
     assert.ok(
-      !/continue-on-error:\s*true/.test(verifyJob().split("\n").filter((l) => !l.trimStart().startsWith("#")).join("\n")),
+      !stepFailsSoftly("pnpm check-route-conventions"),
       "the guard step must not be allowed to fail softly",
     )
+    assert.ok(!stepFailsSoftly("pnpm check-placeholders"))
+    assert.ok(!stepFailsSoftly("node --test tests/ci-wiring.test.mjs"))
+    // Mutation: every fail-soft spelling on the placeholder guard
+    // step must read as failing softly, literal and expression
+    // forms alike (gate 8283591890 F2).
+    for (const value of [
+      "true",
+      "${{ true }}",
+      "'true'",
+      "${{ !false }}",
+      "${{ github.ref == 'refs/heads/main' }}",
+    ]) {
+      const variant = workflow.replace(
+        "run: pnpm check-placeholders",
+        `continue-on-error: ${value}\n        run: pnpm check-placeholders`,
+      )
+      assert.notEqual(variant, workflow, "mutation must change the workflow")
+      assert.ok(
+        stepFailsSoftly("pnpm check-placeholders", variant),
+        `continue-on-error: ${value} must read as failing softly`,
+      )
+    }
+    // An explicit false is the one proven-safe spelling.
+    const explicitFalse = workflow.replace(
+      "run: pnpm check-placeholders",
+      "continue-on-error: false\n        run: pnpm check-placeholders",
+    )
+    assert.ok(!stepFailsSoftly("pnpm check-placeholders", explicitFalse))
   })
 
   it("this file is run by its own step, not by the step it asserts", () => {

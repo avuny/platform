@@ -1330,8 +1330,74 @@ const pythonShadow = (name) => new RegExp(
 const rubyShadow = (name) => new RegExp(
   `\\b(?:module|class)\\s+${name}\\b` +
   `|(?<![\\w:])${name}\\s*(?:::|\\.)?[\\w:.]*\\s*=(?![=~>])` +
-  `|\\b(?:const_set|remove_const)\\b`,
+  // Dynamic definition poisons the runner (gate 8283591890 F1):
+  // an eval-built fake `module RSpec` is invisible to the shadow
+  // patterns above once its string is stripped.
+  `|\\b(?:eval|instance_eval|class_eval|module_eval|const_set|` +
+  `remove_const|alias_method|define_method|send|__send__|` +
+  `public_send)\\b` +
+  `|(?:^|\\n)=begin\\b|\\b__END__\\b|<<[-~]['"]?[A-Za-z_]`,
 );
+// A binding counts only as a real statement (gate 8283591890 F1):
+// the previous raw-source match trusted comment and string text,
+// so `# require 'rspec/core'` plus an eval-built fake runner
+// passed. Comments are stripped with string literals preserved
+// (the import target lives in a string), statements are split
+// string-aware, and the binding pattern is anchored at the
+// statement start — text inside a comment, a string, or an eval
+// argument can never bind a framework name.
+const stripCommentsKeepStrings = (raw, hashComments) => {
+  let out = "";
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i];
+    if (ch === '"' || ch === "'") {
+      out += ch;
+      i += 1;
+      while (i < raw.length && raw[i] !== ch && raw[i] !== "\n") {
+        if (raw[i] === "\\") { out += raw.slice(i, i + 2); i += 2; continue; }
+        out += raw[i];
+        i += 1;
+      }
+      if (i < raw.length && raw[i] === ch) out += ch;
+      else i -= 1;
+    } else if (raw.startsWith("/*", i)) {
+      const end = raw.indexOf("*/", i + 2);
+      const stop = end === -1 ? raw.length : end + 2;
+      out += raw.slice(i, stop).replace(/[^\n]/g, " ");
+      i = stop - 1;
+    } else if (raw.startsWith("//", i) || (hashComments && ch === "#")) {
+      while (i < raw.length && raw[i] !== "\n") { out += " "; i += 1; }
+      i -= 1;
+    } else out += ch;
+  }
+  return out;
+};
+const bindingStatements = (text) => {
+  const parts = [];
+  let current = "";
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === '"' || ch === "'") {
+      current += ch;
+      i += 1;
+      while (i < text.length && text[i] !== ch && text[i] !== "\n") {
+        if (text[i] === "\\") { current += text.slice(i, i + 2); i += 2; continue; }
+        current += text[i];
+        i += 1;
+      }
+      if (i < text.length && text[i] === ch) current += ch;
+      else i -= 1;
+    } else if (ch === ";" || ch === "\n") {
+      parts.push(current);
+      current = "";
+    } else current += ch;
+  }
+  parts.push(current);
+  return parts;
+};
+const boundByStatement = (raw, hashComments, pattern) =>
+  bindingStatements(stripCommentsKeepStrings(raw, hashComments))
+    .some((stmt) => pattern.test(stmt.trim().replace(/^<\?php\s*/, "")));
 const FRAMEWORK_RUNNERS = [
   ...["pytest", "unittest"].map((name) => ({
     name, shadow: pythonShadow(name),
@@ -1348,27 +1414,31 @@ const FRAMEWORK_RUNNERS = [
   {
     name: "RSpec", shadow: rubyShadow("RSpec"),
     call: /(?<![\w:])RSpec::Core::Runner\.run\s*\(/,
-    boundByRaw: (raw) => /\brequire(?:_relative)?\s*\(?\s*['"]rspec(?:\/core)?['"]/.test(raw),
+    boundByRaw: (raw) => boundByStatement(raw, true,
+      /^require(?:_relative)?\s*\(?\s*['"]rspec(?:\/core)?['"]\s*\)?$/),
   },
   {
     name: "Minitest", shadow: rubyShadow("Minitest"),
     call: /(?<![\w.])Minitest\s*\.\s*run\s*\(/,
-    boundByRaw: (raw) => /\brequire(?:_relative)?\s*\(?\s*['"]minitest(?:\/autorun)?['"]/.test(raw),
+    boundByRaw: (raw) => boundByStatement(raw, true,
+      /^require(?:_relative)?\s*\(?\s*['"]minitest(?:\/autorun)?['"]\s*\)?$/),
   },
   {
     name: "PHPUnit",
-    shadow: /\bnamespace\s+PHPUnit\b|\bclass_alias\s*\(/,
+    shadow: /\bnamespace\s+PHPUnit\b|\bclass_alias\s*\(|\beval\s*\(|\bcreate_function\s*\(|<<<|\$\$|\b__halt_compiler\b/,
     call: /PHPUnit\\TextUI\\Command::main\s*\(/,
-    boundByRaw: (raw) => /\b(?:require|include)(?:_once)?\b[^;\n]*autoload\.php/.test(raw),
+    boundByRaw: (raw) => boundByStatement(raw, true,
+      /^(?:require|include)(?:_once)?\s*\(?\s*(?:__DIR__\s*\.\s*|dirname\s*\(\s*__FILE__\s*\)\s*\.\s*)?['"][^'"]*autoload\.php['"]\s*\)?$/),
   },
   {
     name: "RUN_ALL_TESTS",
     shadow: /(?<![\w.])RUN_ALL_TESTS\s*(?:=(?![=])|\([^)]*\)\s*\{)/,
     // Preprocessor lines read as comments to the stripper, so the
     // macro definition is checked against the raw text.
-    shadowRaw: /#\s*define\s+RUN_ALL_TESTS\b/,
+    shadowRaw: /#\s*define\s+RUN_ALL_TESTS\b|\bR"[^(\s]*\(/,
     call: /(?<![\w:])RUN_ALL_TESTS\s*\(/,
-    boundByRaw: (raw) => /#\s*include\s*[<"]gtest\/gtest\.h[>"]/.test(raw),
+    boundByRaw: (raw) => boundByStatement(raw, false,
+      /^#\s*include\s*[<"]gtest\/gtest\.h[>"]$/),
   },
 ];
 // Strip strings (incl. triple-quoted) and comments wherever they

@@ -1397,6 +1397,58 @@ test("twentieth gate round false-greens fail closed (8282437559)", () => {
   }
 });
 
+test("21st gate round false-greens fail closed (8283591890)", () => {
+  const write = (root, pkg, script, files) => {
+    writePkg(root, `packages/${pkg}`, `@avuny/${pkg}`, { test: script });
+    for (const [rel, body] of Object.entries(files)) {
+      mkdirSync(join(root, "packages", pkg, rel, ".."), { recursive: true });
+      writeFileSync(join(root, "packages", pkg, rel), body);
+    }
+  };
+  // F1: a binding spelled inside a comment or a string binds
+  // nothing, and eval-built framework names are dynamic fakes.
+  // The binding must be a real statement; eval poisons the runner.
+  for (const [script, file, body] of [
+    ["ruby scripts/run.rb", "scripts/run.rb",
+      "# require 'rspec/core'\neval(\"module RSpec; module Core; class Runner; def self.run(_); 0; end; end; end; end\")\nRSpec::Core::Runner.run(ARGV)\n"],
+    ["ruby scripts/run.rb", "scripts/run.rb",
+      "x = \"require 'rspec/core'\"\nRSpec::Core::Runner.run(ARGV)\n"],
+    ["ruby scripts/run.rb", "scripts/run.rb",
+      "eval(\"a; require 'rspec/core'\")\nRSpec::Core::Runner.run(ARGV)\n"],
+    ["ruby scripts/run.rb", "scripts/run.rb",
+      "require 'rspec/core'\neval(\"module RSpec; end\")\nRSpec::Core::Runner.run(ARGV)\n"],
+    ["ruby scripts/run.rb", "scripts/run.rb",
+      "# require 'minitest/autorun'\neval(\"class Minitest; def self.run; 0; end; end\")\nMinitest.run()\n"],
+    ["php scripts/run.php", "scripts/run.php",
+      "<?php // require 'vendor/autoload.php';\n\\PHPUnit\\TextUI\\Command::main();\n"],
+    ["php scripts/run.php", "scripts/run.php",
+      "<?php $x = \"require 'vendor/autoload.php';\"; \\PHPUnit\\TextUI\\Command::main();\n"],
+    ["php scripts/run.php", "scripts/run.php",
+      "<?php require 'vendor/autoload.php'; eval('class Fake {}'); \\PHPUnit\\TextUI\\Command::main();\n"],
+    ["python3 scripts/run.py", "scripts/run.py",
+      "// #include <gtest/gtest.h>\nRUN_ALL_TESTS();\n"],
+    ["python3 scripts/run.py", "scripts/run.py",
+      "/*\n#include <gtest/gtest.h>\n*/\nRUN_ALL_TESTS();\n"],
+    ["python3 scripts/run.py", "scripts/run.py",
+      "x = \"#include <gtest/gtest.h>\"\nRUN_ALL_TESTS();\n"],
+  ]) {
+    const result = run((root) => write(root, "new", script, { [file]: body }));
+    assert.equal(result.status, 1, body);
+  }
+  // Authentic binding statements stay real.
+  for (const [script, file, body] of [
+    ["ruby scripts/run.rb", "scripts/run.rb",
+      "require('rspec/core') # framework\nRSpec::Core::Runner.run(ARGV)\n"],
+    ["php scripts/run.php", "scripts/run.php",
+      "<?php require_once __DIR__ . '/vendor/autoload.php';\n\\PHPUnit\\TextUI\\Command::main();\n"],
+    ["python3 scripts/run.py", "scripts/run.py",
+      "# include <gtest/gtest.h>\nreturn RUN_ALL_TESTS();\n"],
+  ]) {
+    const result = run((root) => write(root, "real", script, { [file]: body }));
+    assert.equal(result.status, 0, `${body}: ${result.stderr}`);
+  }
+});
+
 test("expo export build is real, info modes fail closed (#179 merge)", () => {
   for (const script of ["expo export --help", "expo --version", "expo start"]) {
     const result = run((root) =>
