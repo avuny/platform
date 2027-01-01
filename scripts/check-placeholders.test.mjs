@@ -1293,3 +1293,41 @@ test("eighteenth gate round false-greens fail closed (8279236263)", () => {
     assert.equal(result.status, 0, `${script}: ${result.stderr}`);
   }
 });
+
+test("nineteenth gate round false-greens fail closed (8281176419)", () => {
+  const write = (root, pkg, script, files) => {
+    writePkg(root, `packages/${pkg}`, `@avuny/${pkg}`, { test: script });
+    for (const [rel, body] of Object.entries(files)) {
+      mkdirSync(join(root, "packages", pkg, rel, ".."), { recursive: true });
+      writeFileSync(join(root, "packages", pkg, rel), body);
+    }
+  };
+  // F1: a short-circuit or conditional expression around a framework
+  // call runs nothing, wherever the operator sits across the
+  // logical statement's continuation lines.
+  for (const body of [
+    "import pytest\nx = (\n    False and pytest.main()\n)\n",
+    "import pytest\nx = (\n    True or pytest.main()\n)\n",
+    "import pytest\nx = (False and\n    pytest.main())\n",
+    "import pytest\nx = False and pytest.main()\n",
+    "import pytest\nx = 0 if False else pytest.main()\n",
+    "import pytest\nx = (\n    0 if False else pytest.main()\n)\n",
+    "import pytest\nx = [pytest.main() for _ in []]\n",
+    "import pytest\nraise SystemExit(0)\npytest.main()\n",
+    "import pytest, sys\nsys.exit(0)\npytest.main()\n",
+  ]) {
+    const result = run((root) =>
+      write(root, "new", "python3 scripts/run.py", { "scripts/run.py": body }));
+    assert.equal(result.status, 1, body);
+  }
+  // Unconditional multiline framework invocations stay real.
+  for (const body of [
+    "import pytest\nresult = (\n    pytest.main()\n)\n",
+    "import pytest\nraise SystemExit(\n    pytest.main()\n)\n",
+    "import pytest\npytest.main()\n",
+  ]) {
+    const result = run((root) =>
+      write(root, "real", "python3 scripts/run.py", { "scripts/run.py": body }));
+    assert.equal(result.status, 0, `${body}: ${result.stderr}`);
+  }
+});

@@ -1345,40 +1345,55 @@ const stripStringsAndComments = (raw) => {
   }
   return out;
 };
-// A framework call proves work only on a reachable top-level
-// statement: unindented (or a continuation of an unindented
-// statement), not behind a conditional/definition/lambda, and not
-// in a conditional expression. An uncalled helper, a false branch
-// and a nested definition are indented or keyword-led and fail
-// closed (gate 8277978668 F1).
+// A framework call proves work only when its whole logical
+// statement proves unconditional execution: a top-level statement
+// (continuation lines joined while brackets are open) whose prefix
+// before the call is only raise/return, assignments, nested call or
+// grouping openings, and unary operators. Any short-circuit
+// (`False and ...`, `True or ...`, `&&`, `||`), conditional
+// expression (`... if ... else ...`), lambda, or comprehension
+// (`[... for x in []]`) in the statement fails closed, wherever the
+// operator sits across continuation lines (gate 8281176419 F1: the
+// previous depth > 0 continuation exception accepted
+// `x = (False and pytest.main())` split over lines). An earlier
+// unconditional top-level exit poisons later calls.
 const frameworkInvoked = (raw) => {
   const lines = stripStringsAndComments(raw).split("\n");
+  const statements = [];
+  let current = null;
   let depth = 0;
-  let topLevel = false;
   for (const line of lines) {
-    const indented = /^[ \t]/.test(line);
-    if (!indented && line.trim()) topLevel = true;
-    const reachable = topLevel && (!indented || depth > 0);
-    if (reachable && !/\blambda\b/.test(line)) {
-      for (const stmt of line.split(";")) {
-        const text = stmt.trim();
-        if (/^(?:if|elif|else|while|for|def|class|sub|function|with|try|except|finally)\b/.test(text))
-          continue;
-        const call = FRAMEWORK_CALL.exec(text);
-        if (!call) continue;
-        if (/\bif\b/.test(text.slice(call.index))) continue;
-        const before = text.slice(0, call.index);
-        if (/^(?:raise\s+|return\s+)?\\?(?:[\w.]+\s*\(\s*)*$/.test(before) ||
-            /^[\w.]+\s*=\s*\\?(?:[\w.]+\s*\(\s*)*$/.test(before) ||
-            depth > 0)
-          return true;
-      }
-    }
+    if (!current) {
+      if (!line.trim()) continue;
+      current = { indented: /^[ \t]/.test(line), text: line.trim() };
+    } else current.text += ` ${line.trim()}`;
     for (const ch of line) {
       if ("([{".includes(ch)) depth += 1;
       else if (")]}".includes(ch)) depth = Math.max(0, depth - 1);
     }
-    if (depth === 0 && !indented) topLevel = false;
+    if (depth === 0 && !/\\$/.test(line.trim())) {
+      statements.push(current);
+      current = null;
+    }
+  }
+  if (current) statements.push(current);
+  let exited = false;
+  for (const { indented, text } of statements) {
+    if (indented) continue;
+    for (const stmt of text.split(";")) {
+      const segment = stmt.trim().replace(/\\\s+/g, " ");
+      if (/^(?:if|elif|else|while|for|def|class|sub|function|with|try|except|finally)\b/.test(segment))
+        continue;
+      const call = FRAMEWORK_CALL.exec(segment);
+      if (call && !exited && !/\blambda\b/.test(segment) &&
+          !/\b(?:if|else|for)\b/.test(segment.slice(call.index))) {
+        const before = segment.slice(0, call.index);
+        if (/^\\?(?:raise\s+|return\s+)?(?:[\w.]+\s*=\s*)*(?:(?:[\w.]+\s*)?[([\{]\s*|not\s+|[-+~]\s*)*$/.test(before))
+          return true;
+      }
+      if (/^(?:raise\s+(?:SystemExit|KeyboardInterrupt)\b|(?:sys\.|os\.)?(?:exit|_exit|quit)\s*\(|return\b)/.test(segment))
+        exited = true;
+    }
   }
   return false;
 };
