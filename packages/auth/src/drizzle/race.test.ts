@@ -206,12 +206,16 @@ withDatabase("drizzle store races against Postgres", () => {
     })).toBe(false);
 
     // Identity-less challenge (sign-up shape): no presented identity can
-    // spend it through the generic operation.
+    // spend it through the generic operation. FORGET_PASSWORD permits no
+    // session binding, so only the identity predicate can refuse this
+    // row - the re-auth session guard cannot mask a missing identity
+    // guard here (gate F3).
     const unbound = await seedVerified({
       identityId: null, sessionId: null, hmac: "hmac-412-unbound",
+      purpose: "FORGET_PASSWORD",
     });
     expect(await otp.consumeProof({
-      id: unbound, purpose: "REAUTHENTICATE", identityId: owner, sessionId: null, now,
+      id: unbound, purpose: "FORGET_PASSWORD", identityId: owner, sessionId: null, now,
     })).toBe(false);
     expect(await consumedAt(unbound)).toBeNull();
   });
