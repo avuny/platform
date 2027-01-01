@@ -257,3 +257,393 @@ describe("createFetchMutator", () => {
     await expect(empty({ url: "/x", method: "DELETE" })).resolves.toBeUndefined();
   });
 });
+
+describe("createFetchMutator session refresh (#50)", () => {
+  const unauthenticated = () =>
+    jsonResponse(
+      { error: "UNAUTHENTICATED", messageKey: "auth:errors.UNAUTHENTICATED" },
+      401,
+    );
+
+  it("401 refreshes once and replays with the new token", async () => {
+    let token = "old";
+    const seen: (string | null)[] = [];
+    const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => {
+      seen.push(new Headers(init.headers).get("authorization"));
+      return seen.length === 1 ? unauthenticated() : jsonResponse({ id: "me" });
+    });
+    const refreshSession = vi.fn(async () => {
+      token = "new";
+      return true;
+    });
+    const mutator = createFetchMutator({
+      baseUrl: "/api",
+      getAccessToken: () => token,
+      refreshSession,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    await expect(mutator({ url: "/auth/me" })).resolves.toEqual({ id: "me" });
+    expect(refreshSession).toHaveBeenCalledTimes(1);
+    expect(seen).toEqual(["Bearer old", "Bearer new"]);
+  });
+
+  it("concurrent 401s share one refresh; failure expires once, original 401 throws", async () => {
+    const fetchImpl = vi.fn(async () => unauthenticated());
+    let release!: (ok: boolean) => void;
+    const refreshSession = vi.fn(
+      () => new Promise<boolean>((resolve) => { release = resolve; }),
+    );
+    const onSessionExpired = vi.fn();
+    const mutator = createFetchMutator({
+      baseUrl: "/api",
+      getAccessToken: () => "old",
+      refreshSession,
+      onSessionExpired,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    const first = mutator({ url: "/auth/me" });
+    const second = mutator({ url: "/auth/sessions" });
+    // Let both attempts land on 401 and join the single refresh.
+    await vi.waitFor(() => expect(refreshSession).toHaveBeenCalledTimes(1));
+    release(false);
+    await expect(first).rejects.toMatchObject({ code: "UNAUTHENTICATED", status: 401 });
+    await expect(second).rejects.toMatchObject({ code: "UNAUTHENTICATED", status: 401 });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(onSessionExpired).toHaveBeenCalledTimes(1);
+  });
+
+  it("never refreshes for credential endpoints or caller-authorised requests", async () => {
+    const refreshSession = vi.fn(async () => true);
+    const fetchImpl = vi.fn(async () => unauthenticated());
+    const mutator = createFetchMutator({
+      baseUrl: "/api",
+      getAccessToken: () => "old",
+      refreshSession,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    await expect(
+      mutator({ url: "/auth/sign-in", method: "POST", data: { email: "a@b.c" } }),
+    ).rejects.toMatchObject({ status: 401 });
+    await expect(
+      mutator({ url: "/auth/refresh", method: "POST" }),
+    ).rejects.toMatchObject({ status: 401 });
+    await expect(
+      mutator("/auth/me", { headers: { authorization: "Bearer caller" } }),
+    ).rejects.toMatchObject({ status: 401 });
+    expect(refreshSession).not.toHaveBeenCalled();
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+  });
+
+  it("a second 401 after replay does not refresh again and expires the session", async () => {
+    let token = "old";
+    const onSessionExpired = vi.fn(() => {
+      token = null as unknown as string;
+    });
+    const fetchImpl = vi.fn(async () => unauthenticated());
+    const refreshSession = vi.fn(async () => {
+      token = "new";
+      return true;
+    });
+    const mutator = createFetchMutator({
+      baseUrl: "/api",
+      getAccessToken: () => token,
+      refreshSession,
+      onSessionExpired,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    await expect(mutator({ url: "/auth/me" })).rejects.toMatchObject({ status: 401 });
+    expect(refreshSession).toHaveBeenCalledTimes(1);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(onSessionExpired).toHaveBeenCalledTimes(1);
+    expect(token).toBeNull();
+  });
+  it("passes the request's expected generation to the host refresh", async () => {
+    // Gate 8210527481 finding 2: the host queues behind a
+    // cross-tab cookie lock, so it needs the generation this
+    // request started in to re-check after lock acquisition —
+    // reading the generation only inside the lock would refresh
+    // a replacement identity queued ahead of it.
+    let token = "token-a";
+    let calls = 0;
+    const fetchImpl = vi.fn(async () => {
+      calls += 1;
+      return calls === 1 ? unauthenticated() : jsonResponse({ id: "me" });
+    });
+    const refreshSession = vi.fn(async () => {
+      token = "token-a-refreshed";
+      return "refreshed" as const;
+    });
+    const mutator = createFetchMutator({
+      baseUrl: "/api",
+      getAccessToken: () => token,
+      getSessionGeneration: () => 7,
+      refreshSession,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    await expect(mutator({ url: "/things" })).resolves.toEqual({ id: "me" });
+    expect(refreshSession).toHaveBeenCalledTimes(1);
+    expect(refreshSession).toHaveBeenCalledWith(7);
+  });
+
+  it("never replays under a different session generation (account switch)", async () => {
+    let token = "token-a";
+    let generation = 1;
+    let resolveFirst!: (r: Response) => void;
+    const fetchImpl = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveFirst = resolve;
+        }),
+    );
+    const refreshSession = vi.fn(async () => true);
+    const onSessionExpired = vi.fn();
+    const mutator = createFetchMutator({
+      baseUrl: "/api",
+      getAccessToken: () => token,
+      getSessionGeneration: () => generation,
+      refreshSession,
+      onSessionExpired,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    const pending = mutator({ url: "/things", method: "POST", data: { x: 1 } });
+    // Account switch while A's request is in flight, then A's 401 lands.
+    token = "token-b";
+    generation = 2;
+    resolveFirst(unauthenticated());
+    await expect(pending).rejects.toMatchObject({ status: 401 });
+    expect(refreshSession).not.toHaveBeenCalled();
+    expect(onSessionExpired).not.toHaveBeenCalled();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("snapshot binds token+generation atomically: stale tab never tags old token with replacement generation", async () => {
+    // Gate 8218407463 finding 1: separate getters would read
+    // Alice's token then Bob's generation (8 -> 9 in another
+    // tab, storage event not yet fired) and refresh/replay as
+    // Bob. The snapshot drops the stale token and stays tagged
+    // with the dead generation.
+    const fetchImpl = vi.fn(async () => unauthenticated());
+    const refreshSession = vi.fn(async () => true);
+    const onSessionExpired = vi.fn();
+    const mutator = createFetchMutator({
+      baseUrl: "/api",
+      getAccessToken: () => "token-alice",
+      getSessionGeneration: () => 9,
+      getSessionSnapshot: () => ({ token: null, generation: 8 }),
+      refreshSession,
+      onSessionExpired,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    await expect(mutator({ url: "/things" })).rejects.toMatchObject({
+      status: 401,
+    });
+    const sent = (fetchImpl.mock.calls[0] as unknown[])[1] as {
+      headers: Headers;
+    };
+    expect(sent.headers.has("authorization")).toBe(false);
+    expect(refreshSession).not.toHaveBeenCalled();
+    expect(onSessionExpired).not.toHaveBeenCalled();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("request captured before pending marker is fenced when marker appears", async () => {
+    // Advisory gate 8219500989 finding 1: snapshot generation
+    // moves numeric -> pending-* while the request is in
+    // flight; its 401 must not refresh with the replacement
+    // cookie even though the numeric generation never changed.
+    let snapshot = { token: "token-alice", generation: 8 as number | string };
+    let resolveFirst!: (r: Response) => void;
+    const fetchImpl = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveFirst = resolve;
+        }),
+    );
+    const refreshSession = vi.fn(async () => true);
+    const onSessionExpired = vi.fn();
+    const mutator = createFetchMutator({
+      baseUrl: "/api",
+      getAccessToken: () => snapshot.token,
+      getSessionGeneration: () => 8,
+      getSessionSnapshot: () => snapshot,
+      refreshSession,
+      onSessionExpired,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    const pending = mutator({ url: "/things" });
+    snapshot = { token: "token-alice", generation: "pending-999" };
+    resolveFirst(unauthenticated());
+    await expect(pending).rejects.toMatchObject({ status: 401 });
+    expect(refreshSession).not.toHaveBeenCalled();
+    expect(onSessionExpired).not.toHaveBeenCalled();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("refresh is code-gated: non-UNAUTHENTICATED 401 neither refreshes nor expires", async () => {
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse({ error: "REFRESH_TOKEN_REUSED" }, 401),
+    );
+    const refreshSession = vi.fn(async () => true);
+    const onSessionExpired = vi.fn();
+    const mutator = createFetchMutator({
+      baseUrl: "/api",
+      getAccessToken: () => "old",
+      refreshSession,
+      onSessionExpired,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    await expect(mutator({ url: "/things" })).rejects.toMatchObject({ status: 401 });
+    expect(refreshSession).not.toHaveBeenCalled();
+    expect(onSessionExpired).not.toHaveBeenCalled();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+  it("stale refresh completion neither overwrites nor expires the new session", async () => {
+    for (const refreshResult of [true, false]) {
+      let token = "token-a";
+      let generation = 1;
+      let resolveRefresh!: (v: boolean) => void;
+      const fetchImpl = vi.fn(async () => unauthenticated());
+      const refreshSession = vi.fn(
+        () =>
+          new Promise<boolean>((resolve) => {
+            resolveRefresh = resolve;
+          }),
+      );
+      const onSessionExpired = vi.fn(() => {
+        token = null as unknown as string;
+      });
+      const mutator = createFetchMutator({
+        baseUrl: "/api",
+        getAccessToken: () => token,
+        getSessionGeneration: () => generation,
+        refreshSession,
+        onSessionExpired,
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      });
+      const pending = mutator({ url: "/things" });
+      await vi.waitFor(() => expect(refreshSession).toHaveBeenCalledTimes(1));
+      // Switch to B while A's refresh is pending, then it completes.
+      token = "token-b";
+      generation = 2;
+      resolveRefresh(refreshResult);
+      await expect(pending).rejects.toMatchObject({ status: 401 });
+      expect(token).toBe("token-b");
+      expect(onSessionExpired).not.toHaveBeenCalled();
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("pre-write session check fails tokenless writes locally", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({ ok: true }));
+    const mutator = createFetchMutator({
+      baseUrl: "/api",
+      getAccessToken: () => null,
+      requireSessionForWrites: true,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    await expect(
+      mutator({ url: "/things", method: "POST", data: { x: 1 } }),
+    ).rejects.toMatchObject({ code: "UNAUTHENTICATED", status: 401 });
+    expect(fetchImpl).not.toHaveBeenCalled();
+    await expect(mutator({ url: "/things" })).resolves.toEqual({ ok: true });
+  });
+
+  it("terminal replay 401 with a non-canonical code does not expire the session", async () => {
+    let token = "old";
+    let calls = 0;
+    const fetchImpl = vi.fn(async () => {
+      calls += 1;
+      return calls === 1
+        ? unauthenticated()
+        : jsonResponse({ error: "REFRESH_TOKEN_REUSED" }, 401);
+    });
+    const refreshSession = vi.fn(async () => {
+      token = "new";
+      return true;
+    });
+    const onSessionExpired = vi.fn();
+    const mutator = createFetchMutator({
+      baseUrl: "/api",
+      getAccessToken: () => token,
+      refreshSession,
+      onSessionExpired,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    await expect(mutator({ url: "/things" })).rejects.toMatchObject({ status: 401 });
+    expect(onSessionExpired).not.toHaveBeenCalled();
+    expect(token).toBe("new");
+  });
+
+  it("transient refresh failure preserves the session, never replays, surfaces NETWORK_ERROR", async () => {
+    // Gate 8205178719 finding 1: refresh 503/403/network/timeout is
+    // infrastructure failure, not an expired session. The host
+    // reports "transient" (or throws); the mutator must not expire
+    // the session or replay, and must not surface the original 401
+    // (hosts read that as session-expired).
+    for (const refreshSession of [
+      vi.fn(async () => "transient" as const),
+      vi.fn(async () => {
+        throw new TypeError("fetch failed");
+      }),
+    ]) {
+      let token: string | null = "old";
+      const onSessionExpired = vi.fn(() => {
+        token = null;
+      });
+      const fetchImpl = vi.fn(async () => unauthenticated());
+      const mutator = createFetchMutator({
+        baseUrl: "/api",
+        getAccessToken: () => token,
+        refreshSession,
+        onSessionExpired,
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      });
+      await expect(mutator({ url: "/auth/me" })).rejects.toMatchObject({
+        code: "NETWORK_ERROR",
+      });
+      expect(onSessionExpired).not.toHaveBeenCalled();
+      expect(token).toBe("old");
+      // Original attempt only: no replay without a fresh token.
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("confirmed-expired refresh outcome expires once and keeps the original 401", async () => {
+    let token: string | null = "old";
+    const onSessionExpired = vi.fn(() => {
+      token = null;
+    });
+    const fetchImpl = vi.fn(async () => unauthenticated());
+    const mutator = createFetchMutator({
+      baseUrl: "/api",
+      getAccessToken: () => token,
+      refreshSession: vi.fn(async () => "expired" as const),
+      onSessionExpired,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    await expect(mutator({ url: "/auth/me" })).rejects.toMatchObject({
+      code: "UNAUTHENTICATED",
+      status: 401,
+    });
+    expect(onSessionExpired).toHaveBeenCalledTimes(1);
+    expect(token).toBeNull();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("mutations carry X-Requested-With, reads do not", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({ ok: true }));
+    const mutator = createFetchMutator({
+      baseUrl: "/api",
+      getAccessToken: () => "tok",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    await mutator({ url: "/things", method: "POST", data: { x: 1 } });
+    await mutator({ url: "/things" });
+    const [, writeInit] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    const [, readInit] = fetchImpl.mock.calls[1] as unknown as [string, RequestInit];
+    expect(new Headers(writeInit.headers).get("x-requested-with")).toBe(
+      "XMLHttpRequest",
+    );
+    expect(new Headers(readInit.headers).has("x-requested-with")).toBe(false);
+  });
+});
