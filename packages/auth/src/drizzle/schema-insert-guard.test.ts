@@ -255,6 +255,16 @@ function sourceFiles(dir: string, acc: string[] = []): string[] {
   return acc;
 }
 
+function countTsFiles(dir: string): number {
+  let total = 0;
+  for (const entry of readdirSync(dir)) {
+    const path = join(dir, entry);
+    if (statSync(path).isDirectory()) total += countTsFiles(path);
+    else if (path.endsWith(".ts")) total += 1;
+  }
+  return total;
+}
+
 // `insert into` built at runtime - a concatenation or an interpolated target or
 // column list - produces no literal site, so it has to be a finding of its own
 // rather than a line the regex quietly does not match.
@@ -559,9 +569,15 @@ describe("every insert matches the migrated schema", () => {
     // table wrongly is the same defect as a store that does.
     const sourceSites = sites.filter((site) => !site.file.endsWith(".test.ts"));
     const testSites = sites.filter((site) => site.file.endsWith(".test.ts"));
-    expect(files.length).toBeGreaterThan(20);
-    expect(sourceSites.length).toBe(15);
-    expect(testSites.length).toBe(30);
+    // Structural, not a magic number: every .ts file in the package except this
+    // one is scanned, so a partial inventory fails. The site counts are floors
+    // rather than equalities because the base branch grows under this PR - dev's
+    // own suites add sites, and a pin that moves with someone else's merge is a
+    // pin that fails for the wrong reason.
+    const allTsFiles = countTsFiles(packageSrc);
+    expect(files.length).toBe(allTsFiles - 1);
+    expect(sourceSites.length).toBeGreaterThanOrEqual(15);
+    expect(testSites.length).toBeGreaterThanOrEqual(30);
   });
 
   it("fails closed on an insert assembled in pieces, not only on a literal pattern", () => {
