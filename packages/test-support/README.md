@@ -156,8 +156,11 @@ evidence of a test run.
 - S4: `decideCiTier` gates the expensive integration/e2e jobs;
   advisory reporter from S2a becomes the gate, `verify` untiered.
 - S5: captures workflow — EN/AR × light/dark, exact-head
-  artifact, human-inspected, no pixel-diff; native captures stay
-  decision 4 (Maestro rejected, #134 fold).
+  artifact, human-inspected, no pixel-diff; native captures use
+  Maestro for capture/validation under D-0017 `accepted`
+  (`docs/decisions/D-0017-maestro-mobile-capture.md`, owner `khni` on
+  #420 comment 8253385924), superseding decision 4's Maestro rejection
+  for that scope only.
 - Books must-not-copy list stands in TAKE/FIX/ABANDON above;
   every later slice re-checks it before porting.
 

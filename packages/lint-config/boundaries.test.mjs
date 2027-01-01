@@ -297,6 +297,69 @@ test("erp/web config: host presets wired, cross-product ban survives", async () 
   );
 });
 
+// Gate F3 (PR #179): erp/mobile spreads appsFor + featuresFor
+// (prefix src/features) after the root config, mirroring erp/web
+// with the inverse platform ban. The generated client stays
+// confined to *-api.ts in the mobile host, the cross-product ban
+// survives the preset spread, and kit entries stay legal.
+test("erp/mobile config: host presets wired, generated client confined", async () => {
+  const eslint = new ESLint({
+    cwd: fileURLToPath(new URL("../../products/erp/mobile/", import.meta.url)),
+    overrideConfigFile: fileURLToPath(
+      new URL("../../products/erp/mobile/eslint.config.js", import.meta.url),
+    ),
+  });
+  const lint = async (rel, source) => {
+    const [result] = await eslint.lintText(source, {
+      filePath: fileURLToPath(
+        new URL(`../../products/erp/mobile/${rel}`, import.meta.url),
+      ),
+    });
+    return result.messages;
+  };
+  for (const [rel, bannedImport] of [
+    ["src/features/auth-module/probe-screen.tsx", "../../api/index.js"],
+    ["src/features/auth-module/probe.ts", "@avuny/workout-db"],
+    ["src/features/auth-module/probe.ts", "react-dom"],
+    ["src/features/auth-module/probe.ts", "@avuny/web-ui/blocks/sign-in"],
+    ["src/routes/probe.ts", "@avuny/workout-contracts"],
+    ["src/routes/probe.ts", "@avuny/mobile-ui/components/button"],
+  ]) {
+    const messages = await lint(rel, importOf(bannedImport));
+    assert.ok(
+      banned(messages, bannedImport),
+      `erp/mobile ${rel} must ban ${bannedImport}, got ${JSON.stringify(messages)}`,
+    );
+  }
+  for (const [rel, allowedImport] of [
+    ["src/features/auth-module/auth-api.ts", "../../api/index.js"],
+    ["src/features/auth-module/sign-in.test.ts", "../../api/index.js"],
+    ["src/features/auth-module/probe.tsx", "@avuny/api-client/errors"],
+    ["src/features/auth-module/probe.tsx", "@avuny/mobile-ui/blocks/sign-in"],
+    ["src/features/auth-module/probe.tsx", "react-native"],
+    ["src/lib/probe.ts", "@avuny/api-client/mutator"],
+  ]) {
+    const messages = await lint(rel, importOf(allowedImport));
+    assert.equal(
+      messages.filter(
+        (m) => m.ruleId === "@typescript-eslint/no-restricted-imports",
+      ).length,
+      0,
+      `erp/mobile ${rel} may import ${allowedImport}, got ${JSON.stringify(messages)}`,
+    );
+  }
+  const dynamic = await lint(
+    "src/features/auth-module/probe.ts",
+    'export const load = () => import("../../api/index.js");\n',
+  );
+  assert.ok(
+    dynamic.some(
+      (m) => m.ruleId === "no-restricted-syntax" && m.severity === 2,
+    ),
+    `erp/mobile dynamic generated-client import must fail, got ${JSON.stringify(dynamic)}`,
+  );
+});
+
 // Issue #164 root config: products are workspace-derived and
 // relative specifiers are resolved, so ../../../workout/... and
 // dynamic import() cannot slip past the specifier patterns.
