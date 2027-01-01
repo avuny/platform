@@ -1296,13 +1296,23 @@ const shellEntryProvesNothing = (p) => {
   try { return maskingShape(body, parts, dirname(p)) != null; }
   finally { shellSeen.delete(p); }
 };
-// Another interpreter's entry must invoke a framework, not merely
-// import or mention one (gate 8276394822 F3): `import pytest` and a
-// comment naming pytest both exit 0 having run nothing. Comments
-// and string literals are stripped, then an actual call is required
-// (`pytest.main()`, `unittest.main()`, `done_testing()` kin).
-const FRAMEWORK_CALL =
-  /\b(?:pytest|unittest|nose2?|rspec|minitest|phpunit|busted|ctest|googletest|gtest)\b\s*(?:\.\s*\w+\s*\(|\()|\bdone_testing\s*\(/;
+// Another interpreter's entry must invoke a framework runner, not
+// merely import, mention, or call any framework API (gates
+// 8276394822 F3, 8279236263 F1): `import pytest`, a comment naming
+// pytest, and `pytest.approx(1)` all exit 0 having run no tests.
+// Comments and string literals are stripped, then an explicit
+// documented runner entry point is required. The list is closed:
+// adding an entry point is a reviewed decision, and a framework
+// whose runner call is not listed fails closed rather than any
+// method on its name proving work.
+const FRAMEWORK_CALL = new RegExp(
+  "(?<![\\w.])(?:pytest|unittest)\\s*\\.\\s*main\\s*\\(" +
+  "|(?<![\\w.])nose\\s*\\.\\s*run\\s*\\(" +
+  "|(?<![\\w:])RSpec::Core::Runner\\.run\\s*\\(" +
+  "|(?<![\\w.])Minitest\\s*\\.\\s*run\\s*\\(" +
+  "|PHPUnit\\\\TextUI\\\\Command::main\\s*\\(" +
+  "|(?<![\\w:])RUN_ALL_TESTS\\s*\\(",
+);
 // Strip strings (incl. triple-quoted) and comments wherever they
 // sit — trailing inline comments included (gate 8277978668 F1:
 // `print("ok") # pytest.main()` runs no framework).
@@ -1358,8 +1368,8 @@ const frameworkInvoked = (raw) => {
         if (!call) continue;
         if (/\bif\b/.test(text.slice(call.index))) continue;
         const before = text.slice(0, call.index);
-        if (/^(?:raise\s+)?(?:[\w.]+\s*\(\s*)*$/.test(before) ||
-            /^[\w.]+\s*=\s*(?:[\w.]+\s*\(\s*)*$/.test(before) ||
+        if (/^(?:raise\s+|return\s+)?\\?(?:[\w.]+\s*\(\s*)*$/.test(before) ||
+            /^[\w.]+\s*=\s*\\?(?:[\w.]+\s*\(\s*)*$/.test(before) ||
             depth > 0)
           return true;
       }
@@ -1463,7 +1473,10 @@ const RECOGNISED_BARE = new Map([
   ["tap", null], ["pytest", null], ["tsc", null], ["oxlint", null],
   ["turbo", /^(?:run|build|lint|typecheck|test)(?:\s|$)/],
   ["vite", /^build(?:\s|$)/],
-  ["eslint", /^\S/],
+  // eslint is judged by target below, not by having any argument:
+  // `eslint --print-config src/index.js` prints configuration and
+  // lints nothing (gate 8279236263 F2).
+  ["eslint", null],
   ["playwright", /^test(?:\s|$)/],
   ["cypress", /^run(?:\s|$)/],
   ["biome", /^(?:check|lint|ci)(?:\s|$)/],
@@ -1480,6 +1493,52 @@ const HANDLED_HEADS = new Set([
   "zsh", "ksh", "ash", "python", "python3", "perl", "ruby", "php",
   "lua", "Rscript",
 ]);
+// A recognised name in an information, listing, collection, dry-run
+// or skip mode runs no check, however real the tool is (gate
+// 8279236263 F2 and its siblings: `tsc --showConfig`,
+// `pytest --collect-only`, `vitest --version`, `turbo run test
+// --dry-run`, `mvn test -DskipTests` all exit 0 checking nothing).
+const RECOGNISED_INFO_ONLY =
+  /(?:^|\s)(?:--print-config|--inspect-config|--show[Cc]onfig|--listFilesOnly|--collect-only|--co|--setup-plan|--fixtures|--markers|--cache-show|--list-tests|--listTests|--list|--dry-run|--dry|--graph|--no-run|--env-info|--init)(?:=|\s|$)/;
+const infoOnlyProvesNothing = (name, rest) => {
+  if (RECOGNISED_INFO_ONLY.test(rest)) return true;
+  const has = (re) => re.test(rest);
+  switch (name) {
+    case "eslint": return has(/(?:^|\s)-v(?:\s|$)/);
+    case "vitest": return has(/(?:^|\s)-v(?:\s|$)/);
+    case "pytest": case "mocha": case "oxlint":
+      return has(/(?:^|\s)-V(?:\s|$)/);
+    case "make":
+      return has(/(?:^|\s)(?:-n|-q|-t|--just-print|--question|--touch)(?:\s|$)/);
+    case "rake":
+      return has(/(?:^|\s)(?:-n|-T|--tasks|--where)(?:\s|$)/);
+    case "gradle":
+      return has(/(?:^|\s)(?:-m|--exclude-task(?:=|\s+)(?:test|check)\b|-x\s*(?:test|check)\b)/);
+    case "mvn":
+      return has(/-D(?:skipTests|skipITs|maven\.test\.skip)(?!=false\b)/);
+    case "go": return has(/(?:^|\s)-list(?:=|\s|$)/);
+    default: return false;
+  }
+};
+// ESLint proves work only with an actual lint target: flags and
+// their values alone (`--print-config x`, `--fix`, `--config x`,
+// `--stdin`) lint no file in the package.
+const ESLINT_VALUE_FLAGS = new Set([
+  "-c", "--config", "--ext", "-f", "--format", "--ignore-path",
+  "--ignore-pattern", "--max-warnings", "-o", "--output-file",
+  "--parser", "--plugin", "--resolve-plugins-relative-to", "--rule",
+  "--stdin-filename", "--cache-file", "--cache-location", "--flag",
+]);
+const eslintProvesNothing = (rest) => {
+  const tokens = shellTokens(rest);
+  for (let i = 0; i < tokens.length; i += 1) {
+    const t = tokens[i];
+    if (t === "--") return tokens[i + 1] == null;
+    if (!t.startsWith("-")) return false;
+    if (!t.includes("=") && ESLINT_VALUE_FLAGS.has(t)) i += 1;
+  }
+  return true;
+};
 const unknownBareProvesNothing = (text, pkgDir) => {
   // Quoted assignment values (`FOO='a b' vitest run`) are not the
   // command; drop them before the prefix grammar runs.
@@ -1500,6 +1559,8 @@ const unknownBareProvesNothing = (text, pkgDir) => {
     if (existsSync(p) && statSync(p).isFile()) return false;
   }
   if (!RECOGNISED_BARE.has(name)) return true;
+  if (infoOnlyProvesNothing(name, rest)) return true;
+  if (name === "eslint") return eslintProvesNothing(rest);
   const sub = RECOGNISED_BARE.get(name);
   return sub != null && !sub.test(rest.trim());
 };

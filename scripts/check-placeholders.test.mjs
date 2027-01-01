@@ -1216,3 +1216,80 @@ test("seventeenth gate round false-greens fail closed (8277978668)", () => {
     assert.equal(result.status, 0, `${script}: ${result.stderr}`);
   }
 });
+
+test("eighteenth gate round false-greens fail closed (8279236263)", () => {
+  const write = (root, pkg, script, files) => {
+    writePkg(root, `packages/${pkg}`, `@avuny/${pkg}`, { test: script });
+    for (const [rel, body] of Object.entries(files)) {
+      mkdirSync(join(root, "packages", pkg, rel, ".."), { recursive: true });
+      writeFileSync(join(root, "packages", pkg, rel), body);
+    }
+  };
+  // F1: a non-runner framework API call runs no tests; only an
+  // explicit runner entry point proves work.
+  for (const body of [
+    "import pytest\npytest.approx(1)\n",
+    "import pytest\nx = pytest.fixture()\n",
+    "import unittest\nunittest.mock.MagicMock()\n",
+    "import pytest\npytest.main.foo()\n",
+    "done_testing();\n",
+  ]) {
+    const result = run((root) =>
+      write(root, "new", "python3 scripts/run.py", { "scripts/run.py": body }));
+    assert.equal(result.status, 1, body);
+  }
+  // F2: information, listing, collection, dry-run and skip modes of
+  // recognised commands check nothing; eslint without a lint
+  // target lints nothing.
+  for (const script of [
+    "eslint --print-config src/index.js",
+    "eslint --version",
+    "eslint -v",
+    "eslint --fix",
+    "eslint --config eslint.config.js",
+    "eslint --stdin",
+    "tsc --showConfig",
+    "tsc --version",
+    "vitest --version",
+    "jest --listTests",
+    "pytest --collect-only",
+    "playwright test --list",
+    "turbo run test --dry-run",
+    "cargo test --no-run",
+    "dotnet test --list-tests",
+    "mvn test -DskipTests",
+    "gradle test --dry-run",
+    "make test -n",
+    "go test -list TestX",
+  ]) {
+    const result = run((root) =>
+      writePkg(root, "packages/new", "@avuny/new", { test: script }));
+    assert.equal(result.status, 1, script);
+  }
+  // Explicit runner entry points and real check invocations with
+  // targets stay real.
+  for (const [script, files] of [
+    ["python3 scripts/run.py",
+      { "scripts/run.py": "import pytest\nraise SystemExit(pytest.main())\n" }],
+    ["python3 scripts/run.py",
+      { "scripts/run.py": "import unittest\nunittest.main()\n" }],
+    ["python3 scripts/run.py",
+      { "scripts/run.py": "import nose\nnose.run()\n" }],
+    ["ruby scripts/run.rb",
+      { "scripts/run.rb": "RSpec::Core::Runner.run(ARGV)\n" }],
+    ["ruby scripts/run.rb",
+      { "scripts/run.rb": "Minitest.run()\n" }],
+    ["php scripts/run.php",
+      { "scripts/run.php": "\\PHPUnit\\TextUI\\Command::main();\n" }],
+    ["eslint .", {}],
+    ["eslint --fix src", {}],
+    ["eslint -c eslint.config.js src", {}],
+    ["vitest run", {}],
+    ["tsc --noEmit", {}],
+    ["pytest -q", {}],
+    ["mvn test -DskipTests=false", {}],
+  ]) {
+    const result = run((root) => write(root, "real", script, files));
+    assert.equal(result.status, 0, `${script}: ${result.stderr}`);
+  }
+});
