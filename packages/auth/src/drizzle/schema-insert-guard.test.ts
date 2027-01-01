@@ -285,9 +285,16 @@ function dynamicInsertFindings(text: string, label: string): string[] {
   }
   for (const match of text.matchAll(/\.(?:query|execute)\s*\(\s*([^)]{0,200})/gi)) {
     const argument = match[1].trim();
-    const literal = argument.startsWith("`") || argument.startsWith('"') || argument.startsWith("'");
-    if (!literal && /\bstatement\b|\bprefix\b|\bsqlText\b|\bqueryText\b/.test(argument)) {
-      findings.push(`${label}:${line(match.index ?? 0)} executes an assembled statement`);
+    // A literal here is a quoted string or a tagged template (`sql\`...\``), which
+    // is how the store writes every statement. Anything else - a variable, a
+    // concatenation, a call result - cannot be read, so it fails closed.
+    const literal =
+      argument.startsWith("`") ||
+      argument.startsWith('"') ||
+      argument.startsWith("'") ||
+      /^[A-Za-z_$][\w$]*\s*`/.test(argument);
+    if (!literal) {
+      findings.push(`${label}:${line(match.index ?? 0)} executes a statement that is not a literal`);
     }
   }
   return findings;
