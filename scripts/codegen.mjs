@@ -5,7 +5,7 @@
 // Steps run package binaries directly so the pipeline is identical
 // locally and in CI without nested package-manager invocations.
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -48,6 +48,18 @@ for (const pkg of [
   if (existsSync(join(root, pkg, "tsconfig.build.json"))) tscBuild(pkg);
 }
 run("node", ["scripts/write-openapi-snapshot.mjs"], join(root, "products/erp/api"));
+// Clean each generated tree before regenerating (#50): Orval
+// overwrites the files it emits but does not delete files it no
+// longer emits, so a stale orphan model survives every regen and
+// the drift step stays green over a tree generation cannot
+// reproduce (web carried five such orphans mobile never had).
+// Removing the whole generated dir first makes the committed
+// tree exactly what generation produces; anything hand-written
+// under src/api/ would be deleted, which is the point — only
+// *-api.ts wrappers outside it may import the generated client.
+for (const surface of ["products/erp/web", "products/erp/mobile"]) {
+  rmSync(join(root, surface, "src/api"), { recursive: true, force: true });
+}
 // Orval per surface (books `single` mode default).
 run(
   join(root, "products/erp/web/node_modules/.bin/orval"),
