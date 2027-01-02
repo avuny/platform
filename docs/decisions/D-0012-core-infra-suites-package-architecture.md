@@ -117,9 +117,38 @@ scoped, reviewed, and validated pilot work.
   decision on issue #420, 2026-12-31, confirmed in the ruling), with
   tenancy and RBAC kept as separate internal domains. Workspace/space/
   branch layers remain outside the tenant kernel, now owned by
-  Organizational Structure in Suites. The rest of D-0007 (reusable
-  logic, per-product seeds/config) stands, subject to the compatibility
-  clause below. `@avuny/tenant` implementation remains gated pre-G0.
+  Organizational Structure in Suites. `@avuny/tenant` implementation
+  remains gated pre-G0.
+  - **Billing package boundary superseded:** D-0007's single universal
+    `@avuny/billing` kernel (invoices, payments, provider events,
+    checkout, refunds, and webhook application in one package) does not
+    carry over as a restriction. Its responsibilities split per ruling
+    §8: provider adapters, webhook verification, event normalisation,
+    and idempotency/provider-operation handling go to Infra payments;
+    reusable entitlement evaluation (subscription access state,
+    feature/module access, limits, quotas) goes to Infra entitlements,
+    preserving D-0007's `@avuny/entitlements` direction there;
+    product-specific commercial workflows (invoice, checkout, refund,
+    and subscription/membership rules that differ per product) belong
+    to the owning business suite, consuming payments and entitlements
+    through ports. There is no universal billing engine and no single
+    billing package owning all three responsibilities.
+  - **What stands from D-0007:** the reusable-logic, per-product
+    seeds/config principle; the provider port with gateway adapters
+    behind it; product-supplied config (provider choice, owner-only
+    credentials, price references, legal/tax details), now supplied to
+    Infra payments and to suite billing respectively instead of one
+    kernel; and the seed semantics in the compatibility clause below.
+  - **Register-module preserved as the product-registration input:**
+    module identity, capabilities, dependencies, routes, permissions,
+    events, entitlement keys/limits, navigation, and i18n namespaces
+    are owned by module manifests; installed-module selection, product
+    roles/policies (including system roles), plans, prices, and
+    trial/grace and entitlement configuration are owned by product
+    registration. Permission, navigation, entitlement, and audit
+    catalogues are derived from manifests plus product registration;
+    there is no second handwritten registry. Registry labels remain
+    message keys, not inline locales.
 - [D-0004](D-0004-auth-contracts-subpath.md) **is superseded in one
   narrow part:** the catalogue home. Contracts purity stands
   unchanged (stable codes/keys only, never catalogues), and
