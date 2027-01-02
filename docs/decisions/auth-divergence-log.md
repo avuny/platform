@@ -55,6 +55,8 @@ provider choice, books code changes.
 
 ## Platform-only plaintext OTP sink constraint
 
+| D-AUTH-12 | Plaintext OTP file sink | Books honours `MESSAGE_OUTBOX_FILE` wherever the process points it, and `capture` alone is the only gate | Platform requires `MESSAGE_OUTBOX_OPT_IN=true`, refuses `capture` in production with or without it, and writes only to the one fixed gitignored `products/erp/web/.e2e/outbox.jsonl` — an inherited `MESSAGE_OUTBOX_FILE` is ignored rather than followed, and the mobile capture reader reads that same file | platform-only constraint |
+
 Platform keeps a plaintext OTP file sink for the Node E2E tier only, and it
 is narrower than the books one. Books honours `MESSAGE_OUTBOX_FILE` wherever
 the process points it; platform requires `MESSAGE_OUTBOX_OPT_IN=true`, refuses

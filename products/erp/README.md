@@ -1,8 +1,10 @@
 # erp
 
 ERP is the successor identity of books: web, admin, api and an Expo mobile
-base host, English/Arabic RTL from the first design step. The mobile app is a
-shell: sign-in exists, sign-up and the domain screens do not.
+base host, English/Arabic RTL from the first design step. The mobile app has
+sign-in and the email → code → password sign-up flow, and remains a shell:
+the ERP domain screens do not exist, and no mobile sign-up has been run
+against a live API, a Neon branch or a real sender.
 
 **This file is the single runbook home for running the ERP API and web
 locally and completing a sign-up.** The other ERP README files point here

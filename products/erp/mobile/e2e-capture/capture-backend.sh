@@ -30,7 +30,10 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../../../.." && pwd)"
 STATE="$HERE/.state"
-OUTBOX="$STATE/outbox.jsonl"
+# The outbox path is fixed by the e2e-server itself (it ignores an
+# inherited MESSAGE_OUTBOX_FILE), so the producer and this reader share
+# one gitignored file: products/erp/web/.e2e/outbox.jsonl.
+OUTBOX="$ROOT/products/erp/web/.e2e/outbox.jsonl"
 SERVER_LOG="$STATE/e2e-server.log"
 CONTAINER="erp-capture-postgres"
 DB_URL="postgres://avuny:avuny@127.0.0.1:5432/avuny_e2e"
@@ -39,6 +42,8 @@ API_ORIGIN="http://127.0.0.1:4100"
 cd "$ROOT"
 rm -rf "$STATE"
 mkdir -p "$STATE"
+mkdir -p "$(dirname "$OUTBOX")"
+rm -f "$OUTBOX"
 
 log() { printf '== capture-backend: %s\n' "$*"; }
 

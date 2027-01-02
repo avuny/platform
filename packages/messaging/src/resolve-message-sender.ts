@@ -58,21 +58,19 @@ function normalizeOutboxPath(outboxFile: string): string {
  * The plaintext OTP file sink is a test convenience that writes the
  * whole message, code included. An override must not be able to point
  * it at a tracked or shared path, so the path has to sit inside a
- * gitignored test directory (`.e2e`, `.state`) or the OS temp directory.
- * The product adapter additionally confines it to the exact ignored
- * subtrees it knows. Owner ruling:
+ * gitignored `.e2e` directory or the OS temp directory. Owner ruling:
  * khni, platform #420 comment 8309182237 (2 Jan 2027).
  */
 export function assertLocalOutboxPath(outboxFile: string): void {
   const normalized = normalizeOutboxPath(outboxFile)
   const segments = normalized.split("/")
-  const inE2e = segments.includes(".e2e") || segments.includes(".state")
+  const inE2e = segments.includes(".e2e")
   const inTemp =
     OUTBOX_TEMP_PREFIXES.some((prefix) => normalized.startsWith(prefix)) ||
     /^[A-Za-z]:\/[^/]*\/(Temp|tmp)\//.test(normalized)
   if (!inE2e && !inTemp) {
     throw new Error(
-      `MESSAGE_OUTBOX_FILE must stay inside a gitignored test directory (".e2e" or ".state") or the OS temp directory; refusing "${outboxFile}". The file holds plaintext OTP codes, so it is never allowed on a tracked or shared path`
+      `MESSAGE_OUTBOX_FILE must stay inside a gitignored ".e2e" directory or the OS temp directory; refusing "${outboxFile}". The file holds plaintext OTP codes, so it is never allowed on a tracked or shared path`
     )
   }
 }

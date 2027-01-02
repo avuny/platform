@@ -87,7 +87,7 @@ describe("buildE2eEnv", () => {
     expect(counter).toBe(4);
   });
 
-  it("respects provided origins and an outbox path inside an ignored test tree", () => {
+  it("respects provided origins and ignores an inherited outbox path", () => {
     const env = buildE2eEnv({
       TEST_DATABASE_URL: TEST_DB,
       ALLOWED_ORIGINS: "http://localhost:4173,http://127.0.0.1:4173",
@@ -96,42 +96,27 @@ describe("buildE2eEnv", () => {
     expect(env.ALLOWED_ORIGINS).toBe(
       "http://localhost:4173,http://127.0.0.1:4173",
     );
-    expect(env.MESSAGE_OUTBOX_FILE).toBe("/tmp/custom-outbox.jsonl");
+    // One fixed sink path: an inherited value is ignored, which leaves no
+    // caller-chosen path to traverse, symlink or share.
+    expect(env.MESSAGE_OUTBOX_FILE).not.toBe("/tmp/custom-outbox.jsonl");
+    expect(env.MESSAGE_OUTBOX_FILE).toMatch(/web[/\\]\.e2e[/\\]outbox\.jsonl$/);
   });
 
-  it("accepts the capture job's own ignored .state outbox", () => {
-    // Absolute, derived from this file, so the assertion does not depend on
-    // the test runner's working directory.
-    const requested = resolve(
+  it("uses the same fixed path the mobile capture reader reads", () => {
+    const env = buildE2eEnv({ TEST_DATABASE_URL: TEST_DB });
+    const readerPath = resolve(
       dirname(fileURLToPath(import.meta.url)),
       "..",
       "..",
       "mobile",
       "e2e-capture",
-      ".state",
+      "..",
+      "..",
+      "web",
+      ".e2e",
       "outbox.jsonl",
     );
-    const env = buildE2eEnv({
-      TEST_DATABASE_URL: TEST_DB,
-      MESSAGE_OUTBOX_FILE: requested,
-    });
-    expect(env.MESSAGE_OUTBOX_FILE).toBe(requested);
-  });
-
-  it("refuses an outbox path that resolves out of every ignored test tree", () => {
-    for (const requested of [
-      "/tmp/../etc/passwd",
-      "/repo/products/erp/web/.e2e/../../../api/.env.example",
-      "/etc/.e2e/outbox.jsonl",
-      "/repo/capture-artifacts/../../tracked.jsonl",
-    ]) {
-      expect(() =>
-        buildE2eEnv({
-          TEST_DATABASE_URL: TEST_DB,
-          MESSAGE_OUTBOX_FILE: requested,
-        })
-      ).toThrow(/plaintext OTP sink writes only inside/);
-    }
+    expect(env.MESSAGE_OUTBOX_FILE).toBe(readerPath);
   });
 
   it("refuses a non-local TEST_DATABASE_URL host, even with a test name or TEST_DB_ALLOW_REMOTE", () => {
