@@ -608,6 +608,77 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
       }
     },
 
+    // S3 set-primary (issue #12). One transaction, and the swap is two
+    // statements: the partial unique index on (identity_id) where is_primary
+    // allows one primary row, and PostgreSQL enforces it per statement, so the
+    // current primary has to be unset before the target is set.
+    //
+    // The advisory lock is the same key the add and the removal take, because
+    // all three mutate one identity's identifier set: a promotion racing an add
+    // or a removal is serialised against them rather than interleaved.
+    async setPrimaryIdentifierGuarded({ identityId, sessionId, expectedSecurityVersion, identifierId, event, proof, now }) {
+      try {
+        return await db.transaction(async (tx) => {
+          await tx.execute(sql`
+            select pg_advisory_xact_lock(hashtextextended(${"identifier:" + identityId}, 0))`);
+          const identityLocked = await tx.execute(sql`
+            select id from auth_identities
+            where id = ${identityId} and status = 'active'
+              and security_version = ${expectedSecurityVersion}
+            for update`);
+          if (identityLocked.rows.length === 0) throw new Refused("session_dead");
+          const sessionLocked = await tx.execute(sql`
+            select id from auth_sessions
+            where id = ${sessionId} and identity_id = ${identityId}
+              and revoked_at is null
+              and idle_expires_at > ${now.toISOString()}
+              and absolute_expires_at > ${now.toISOString()}
+            for update`);
+          if (sessionLocked.rows.length === 0) throw new Refused("session_dead");
+          const target = await tx.execute(sql`
+            select id, is_primary, verified_at from auth_identity_identifiers
+            where id = ${identifierId} and identity_id = ${identityId}
+              and tombstoned_until is null
+            limit 1`);
+          const row = target.rows[0] as Row | undefined;
+          if (!row) throw new Refused("missing");
+          if (row.verified_at === null) throw new Refused("unverified");
+          // Already primary: a success with no write, decided before the proof
+          // is spent so a no-op does not cost the caller a proof.
+          if (row.is_primary) return { outcome: "unchanged" as const };
+          const consumed = await tx.execute(sql`
+            update auth_otp_challenges set consumed_at = ${now.toISOString()}
+            where id = ${proof.challengeId}
+              and verified_at is not null and consumed_at is null
+              and purpose = ${proof.purpose}
+              and identifier_hmac = ${proof.identifierHmac}
+            returning id`);
+          if (consumed.rows.length === 0) throw new Refused("proof_invalid");
+          await tx.execute(sql`
+            update auth_identity_identifiers set is_primary = false
+            where identity_id = ${identityId} and is_primary
+              and tombstoned_until is null`);
+          const promoted = await tx.execute(sql`
+            update auth_identity_identifiers set is_primary = true
+            where id = ${identifierId} and identity_id = ${identityId}
+              and verified_at is not null and tombstoned_until is null
+            returning id`);
+          if (promoted.rows.length === 0) throw new Refused("missing");
+          await writeAudit(tx as never, event);
+          return { outcome: "promoted" as const };
+        });
+      } catch (error) {
+        if (
+          error instanceof Refused &&
+          (error.outcome === "missing" || error.outcome === "unverified" ||
+            error.outcome === "proof_invalid" || error.outcome === "session_dead")
+        ) {
+          return { outcome: error.outcome };
+        }
+        throw error;
+      }
+    },
+
     // S3 criterion 1: the password write and the revocation of every
     // other session are one transaction, and the whole thing is
     // conditional on the security version the caller was authorised
@@ -1001,7 +1072,7 @@ class DuplicateIdentifier extends Error {}
  * database untouched, and the caller maps the sentinel to its outcome.
  */
 class Refused extends Error {
-  constructor(readonly outcome: "version_conflict" | "proof_invalid" | "missing" | "limit" | "session_dead") {
+  constructor(readonly outcome: "version_conflict" | "proof_invalid" | "missing" | "limit" | "session_dead" | "unverified") {
     super(outcome);
   }
 }

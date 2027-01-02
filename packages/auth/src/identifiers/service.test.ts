@@ -28,8 +28,13 @@ const primary = "primary@example.com";
 const secondary = "secondary@example.com";
 const password = "correct-horse-9";
 const ip = "203.0.113.11";
+const unverified = "unverified@example.com";
 
-async function setup() {
+// `unverifiedIdentifier` seeds a third row that was never verified, for the
+// set-primary case: the schema forbids an unverified primary, so the service has
+// to refuse that target rather than let the write fail as a constraint error.
+// Off by default, so every existing case seeds exactly what it seeded before.
+async function setup(options: { unverifiedIdentifier?: boolean } = {}) {
   // Shared challenge map, same one-database argument as the reset suite: the
   // removal spends the re-auth proof's challenge (plan 4.4).
   const otpMem = createMemoryOtpStore();
@@ -40,6 +45,9 @@ async function setup() {
     },
     extraIdentifiers: [
       { type: "email", valueNormalised: secondary, isPrimary: false, verifiedAt: new Date() },
+      ...(options.unverifiedIdentifier
+        ? [{ type: "email" as const, valueNormalised: unverified, isPrimary: false, verifiedAt: null }]
+        : []),
     ],
     passwordHash: await hashPassword(password),
   });
@@ -252,5 +260,99 @@ describe("removal proof single use (plan 4.4)", () => {
     expect(second.ok).toBe(false);
     if (second.ok) return;
     expect(second.error).toBe("VERIFICATION_TOKEN_INVALID");
+  });
+});
+
+// S3 set-primary (issue #12). The criterion this slice answers is the one the
+// plan states for every sensitive action - fresh re-authentication, one proof
+// per action, and a refusal that changes nothing leaves the proof usable - plus
+// the schema's own rule that a primary has to be a verified row.
+//
+// The open owner decision is the promote rule for *removing* a primary. Nothing
+// here depends on it: promotion is explicit, and a future rule would call the
+// same guarded promotion from the removal path rather than changing this one.
+describe("set primary identifier (S3, fresh re-auth)", () => {
+  it("promotes a verified identifier and unsets the previous primary", async () => {
+    const { identifiers, signedIn, reauthProof, identifierIdOf, mem } = await setup();
+    const result = await identifiers.setPrimaryIdentifier({
+      accessToken: signedIn.accessToken,
+      identifierId: await identifierIdOf(secondary),
+      reauthProof: await reauthProof(),
+      ip, userAgent: "test",
+    });
+    expect(result.ok).toBe(true);
+    const promoted = await mem.store.findIdentifier("email", secondary);
+    const demoted = await mem.store.findIdentifier("email", primary);
+    expect(promoted?.identifier.isPrimary).toBe(true);
+    expect(demoted?.identifier.isPrimary).toBe(false);
+  });
+
+  it("refuses without a re-auth proof, and leaves the primary where it was", async () => {
+    const { identifiers, signedIn, identifierIdOf, mem } = await setup();
+    const result = await identifiers.setPrimaryIdentifier({
+      accessToken: signedIn.accessToken,
+      identifierId: await identifierIdOf(secondary),
+      reauthProof: null,
+      ip, userAgent: "test",
+    });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toBe("VERIFICATION_TOKEN_INVALID");
+    expect((await mem.store.findIdentifier("email", secondary))?.identifier.isPrimary).toBe(false);
+    expect((await mem.store.findIdentifier("email", primary))?.identifier.isPrimary).toBe(true);
+  });
+
+  it("refuses a proof earned for another session", async () => {
+    const { identifiers, signedIn, reauthProof, identifierIdOf } = await setup();
+    const result = await identifiers.setPrimaryIdentifier({
+      accessToken: signedIn.accessToken,
+      identifierId: await identifierIdOf(secondary),
+      reauthProof: await reauthProof(undefined, "00000000-0000-4000-8000-000000000000"),
+      ip, userAgent: "test",
+    });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toBe("VERIFICATION_TOKEN_INVALID");
+  });
+
+  it("refuses an unverified identifier, so a value that cannot sign in cannot be primary", async () => {
+    const { identifiers, signedIn, reauthProof, identifierIdOf, mem } = await setup({
+      unverifiedIdentifier: true,
+    });
+    const result = await identifiers.setPrimaryIdentifier({
+      accessToken: signedIn.accessToken,
+      identifierId: await identifierIdOf(unverified),
+      reauthProof: await reauthProof(),
+      ip, userAgent: "test",
+    });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toBe("VALIDATION_ERROR");
+    expect((await mem.store.findIdentifier("email", unverified))?.identifier.isPrimary).toBe(false);
+    expect((await mem.store.findIdentifier("email", primary))?.identifier.isPrimary).toBe(true);
+  });
+
+  it("answers a no-op as success when the identifier is already primary", async () => {
+    const { identifiers, signedIn, reauthProof, identifierIdOf } = await setup();
+    const result = await identifiers.setPrimaryIdentifier({
+      accessToken: signedIn.accessToken,
+      identifierId: await identifierIdOf(primary),
+      reauthProof: await reauthProof(),
+      ip, userAgent: "test",
+    });
+    expect(result.ok).toBe(true);
+  });
+
+  it("refuses an identifier that belongs to nobody as the same validation error", async () => {
+    const { identifiers, signedIn, reauthProof } = await setup();
+    const result = await identifiers.setPrimaryIdentifier({
+      accessToken: signedIn.accessToken,
+      identifierId: "00000000-0000-4000-8000-000000000000",
+      reauthProof: await reauthProof(),
+      ip, userAgent: "test",
+    });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toBe("VALIDATION_ERROR");
   });
 });

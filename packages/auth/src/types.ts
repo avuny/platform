@@ -103,6 +103,10 @@ export const AuthAuditEvent = {
   // is new in platform and recorded as a divergence, the same way
   // IDENTIFIER_REMOVED above is.
   IDENTIFIER_ADDED: "auth.identifier_added",
+  // S3 set-primary (issue #12): books has no set-primary route either, so this
+  // key is new in platform and recorded as a divergence, the same way
+  // IDENTIFIER_REMOVED and IDENTIFIER_ADDED above are.
+  IDENTIFIER_PRIMARY_SET: "auth.identifier_primary_set",
   // S3: books keys this one verbatim (`auth.password_changed`), so unlike
   // IDENTIFIER_REMOVED it is a carry-over rather than a new key.
   PASSWORD_CHANGED: "auth.password_changed",

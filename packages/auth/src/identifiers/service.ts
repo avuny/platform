@@ -45,6 +45,16 @@ export interface RemoveIdentifierInput {
   requestId?: string | null;
 }
 
+export interface SetPrimaryIdentifierInput {
+  accessToken: string;
+  identifierId: string;
+  /** The proof the caller earned from a REAUTHENTICATE challenge. */
+  reauthProof: string | null | undefined;
+  ip: string | null;
+  userAgent: string | null;
+  requestId?: string | null;
+}
+
 export interface AddIdentifierInput {
   accessToken: string;
   /** One raw value; the rules module classifies it, as sign-in and reset do. */
@@ -137,6 +147,72 @@ export function createIdentifierService(deps: {
     // Already spent: the same answer as a forged proof.
     if (outcome === "proof_invalid") return fail(AuthErrorCode.VERIFICATION_TOKEN_INVALID);
     return ok({ removed: true });
+  }
+
+  // S3 set-primary (issue #12). The owner decision that is still open is the
+  // promote rule for *removing* a primary identifier: today a primary cannot be
+  // removed at all (removeIdentifierGuarded answers "last"), so there is no
+  // moment at which another identifier would be promoted implicitly. This
+  // method is the explicit version of the same move, and the store notes that a
+  // future promote rule calls it rather than reimplementing the swap - so the
+  // rule can change without this slice being rewritten.
+  //
+  // Conservative where the rule is unset: only an already-verified identifier
+  // can be promoted, because a primary has to be a verified one (the schema's
+  // `not is_primary or verified_at is not null`) and because promoting an
+  // unverified identifier would make a value that cannot sign in the account's
+  // headline identifier. An unverified target answers the same validation error
+  // an unknown id does, so the caller learns nothing about other rows.
+  async function setPrimaryIdentifier(
+    input: SetPrimaryIdentifierInput,
+  ): Promise<AuthResult<{ primary: true }>> {
+    const caller = await auth.requireAuth(input.accessToken);
+    if (!caller.ok) return caller;
+
+    // Same shape check as the removal, for the same reason: a non-UUID cannot
+    // be a row, and letting it reach Postgres surfaces 22P02 as a 500.
+    if (!UUID_SHAPE.test(input.identifierId)) return fail(AuthErrorCode.VALIDATION_ERROR);
+
+    const at = now();
+    const proof = verifyReauthProof(input.reauthProof, caller.data, at);
+    if (!proof) return fail(AuthErrorCode.VERIFICATION_TOKEN_INVALID);
+
+    const outcome = await store.setPrimaryIdentifierGuarded({
+      identityId: caller.data.identityId,
+      sessionId: caller.data.sessionId,
+      // The version requireAuth authorised against, not a fresh read: a version
+      // bumped after authorisation must reject this request, not be adopted by
+      // it (the #403 gate's finding 1, applied here).
+      expectedSecurityVersion: caller.data.securityVersion,
+      identifierId: input.identifierId,
+      proof: {
+        challengeId: proof.jti,
+        purpose: "REAUTHENTICATE",
+        identifierHmac: proof.identifier,
+      },
+      now: at,
+      event: {
+        eventType: AuthAuditEvent.IDENTIFIER_PRIMARY_SET,
+        outcome: "success",
+        subjectIdentityId: caller.data.identityId,
+        ipAddress: input.ip,
+        userAgent: input.userAgent,
+        requestId: input.requestId ?? null,
+        keyVersion: keys.keyVersion,
+      },
+    });
+    if (outcome.outcome === "session_dead") return fail(AuthErrorCode.UNAUTHENTICATED);
+    // Unknown, somebody else's, and unverified all answer the validation error:
+    // one answer for every reason the target is not promotable, so the response
+    // is not an oracle for which identifiers an identity holds.
+    if (outcome.outcome === "missing" || outcome.outcome === "unverified") {
+      return fail(AuthErrorCode.VALIDATION_ERROR);
+    }
+    if (outcome.outcome === "proof_invalid") return fail(AuthErrorCode.VERIFICATION_TOKEN_INVALID);
+    // "promoted" and "unchanged" are the same answer: the requested state
+    // holds. An idempotent call does not need a distinct status, and a caller
+    // retrying after a timeout should not have to interpret one.
+    return ok({ primary: true });
   }
 
   // S3 criterion "sensitive actions refused without fresh re-auth", applied
@@ -249,6 +325,6 @@ export function createIdentifierService(deps: {
     });
   }
 
-  return { removeIdentifier, addIdentifier };
+  return { removeIdentifier, addIdentifier, setPrimaryIdentifier };
 }
 export type IdentifierService = ReturnType<typeof createIdentifierService>;

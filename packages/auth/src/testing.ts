@@ -240,6 +240,40 @@ export function createMemoryAuthStore(deps: {
       }
       return live.length;
     },
+    // S3 set-primary (issue #12): the in-memory twin of the guarded
+    // promotion. Synchronous, so the two writes and the proof spend cannot
+    // interleave; the drizzle twin gets the same guarantee from the
+    // transaction and the per-identity advisory lock.
+    async setPrimaryIdentifierGuarded({ identityId, sessionId, expectedSecurityVersion, identifierId, event, proof, now }) {
+      const session = sessions.get(sessionId);
+      const identity = identities.get(identityId);
+      if (
+        !session || session.identityId !== identityId || session.revokedAt ||
+        session.idleExpiresAt <= now || session.absoluteExpiresAt <= now ||
+        !identity || identity.status !== "active" ||
+        identity.securityVersion !== expectedSecurityVersion
+      ) {
+        return { outcome: "session_dead" };
+      }
+      const target = identifiers.find(
+        (i) => i.id === identifierId && i.identityId === identityId,
+      );
+      // Refusals that change nothing come before the proof spend, so they
+      // leave it usable - the ordering the guarded add and removal use.
+      if (!target) return { outcome: "missing" };
+      // The schema refuses an unverified primary (`not is_primary or
+      // verified_at is not null`), and the twin refuses it in the same place
+      // rather than letting the write fail as a constraint error.
+      if (!target.verifiedAt) return { outcome: "unverified" };
+      if (target.isPrimary) return { outcome: "unchanged" };
+      if (!consumeProof(proof, now)) return { outcome: "proof_invalid" };
+      for (const identifier of identifiers) {
+        if (identifier.identityId === identityId) identifier.isPrimary = false;
+      }
+      target.isPrimary = true;
+      audit.push(event);
+      return { outcome: "promoted" };
+    },
     // S3: the in-memory twin of the guarded removal. It is synchronous, so
     // the count and the delete cannot interleave and the parallel case the
     // race suite exercises cannot arise here - which is why the proof of

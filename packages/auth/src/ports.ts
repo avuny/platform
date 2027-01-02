@@ -230,6 +230,49 @@ export interface AuthStore {
     | { outcome: "session_dead" }
   >;
   /**
+   * S3 set-primary (issue #12): make one of the identity's own verified
+   * identifiers the primary one, behind a re-auth proof spent in the same
+   * transaction as the swap.
+   *
+   * The swap is two statements in one transaction - unset the current
+   * primary, then set the target - because the partial unique index on
+   * (identity_id) where is_primary permits at most one primary row, and
+   * PostgreSQL checks it per statement rather than per transaction.
+   *
+   * Refusals that change nothing ("missing", "unverified", "unchanged",
+   * "session_dead") are decided before the proof is spent, so a refusal
+   * leaves the proof usable - the same ordering the guarded add and removal
+   * use. "unchanged" is a success with no write: the caller asked for a state
+   * the row is already in, and spending a proof on a no-op would be a cost
+   * with no effect.
+   *
+   * This is the one place a primary moves. A promote rule for removing a
+   * primary - the open owner decision on #12 - belongs here when it is ruled:
+   * the removal path would call this same guarded promotion with its own
+   * audit event rather than reimplementing the swap, so the rule can change
+   * without touching the removal transaction.
+   */
+  setPrimaryIdentifierGuarded(input: {
+    identityId: string;
+    /** The session the caller was authorised against, re-checked inside the
+     * transaction so a promotion that raced a sign-out-all, a reset, a
+     * password change or a suspension writes nothing. */
+    sessionId: string;
+    /** The security version the caller was authorised against. */
+    expectedSecurityVersion: number;
+    identifierId: string;
+    event: Omit<AuditEventInput, "sessionId">;
+    proof: ProofConsume;
+    now: Date;
+  }): Promise<
+    | { outcome: "promoted" }
+    | { outcome: "unchanged" }
+    | { outcome: "missing" }
+    | { outcome: "unverified" }
+    | { outcome: "proof_invalid" }
+    | { outcome: "session_dead" }
+  >;
+  /**
    * S3 criterion 1: set a new password and revoke every other session of
    * the identity in one transaction, conditional on the security version
    * the caller was authorised against. A version that moved (a reset or a
