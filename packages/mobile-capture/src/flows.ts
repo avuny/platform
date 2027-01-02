@@ -141,46 +141,68 @@ export const assertionModifiers = (flowText: string): FlowModifier[] => {
  * image. Messages carry both line numbers so the fix is a line, not a
  * search.
  */
-export const flowProblems = (cell: CaptureCell, flowText: string): string[] => {
+export const flowProblems = (cell: CaptureCell, flowText: string): string[] =>
+  flowProblemsFor(cell.name, cell.flow, cell.expect, flowText);
+
+/**
+ * The same contract for one phase flow of a multi-phase cell. Only the
+ * entry phase carries the cell's locale/scheme `expect` strings (later
+ * phases continue a journey already proven to be in that state, and
+ * their screens need not repeat them); every phase must still capture
+ * something and obey the self-contained/no-loop/no-modifier rules, or a
+ * later phase could silently photograph nothing.
+ */
+export const phaseFlowProblems = (
+  cell: CaptureCell,
+  phaseFlow: string,
+  flowText: string,
+): string[] => flowProblemsFor(cell.name, phaseFlow, [], flowText);
+
+const flowProblemsFor = (
+  cellName: string,
+  flow: string,
+  expect: readonly string[],
+  flowText: string,
+): string[] => {
   const problems: string[] = [];
   const shots = takeScreenshotLines(flowText);
   const firstShot = shots[0];
 
   if (firstShot === undefined) {
-    problems.push(`${cell.name}: ${cell.flow} has no takeScreenshot step - the cell captures nothing`);
+    problems.push(`${cellName}: ${flow} has no takeScreenshot step - the cell captures nothing`);
   }
 
   const boundary = firstShot ?? Number.POSITIVE_INFINITY;
   const blocks = assertions(flowText);
 
-  for (const needle of cell.expect) {
+  for (const needle of expect) {
     const hits = blocks.filter((block) => block.text.includes(needle));
     if (hits.some((block) => block.line < boundary)) continue;
     const late = hits[0];
     problems.push(
       late === undefined
-        ? `${cell.name}: ${cell.flow} never asserts "${needle}" - the cell's locale/scheme claim is unproven`
-        : `${cell.name}: ${cell.flow} asserts "${needle}" at line ${late.line}, after the takeScreenshot at line ${boundary} - the image is taken before that assertion runs`,
+        ? `${cellName}: ${flow} never asserts "${needle}" - the cell's locale/scheme claim is unproven`
+        : `${cellName}: ${flow} asserts "${needle}" at line ${late.line}, after the takeScreenshot at line ${boundary} - the image is taken before that assertion runs`,
     );
   }
 
   for (const line of runFlowLines(flowText)) {
     problems.push(
-      `${cell.name}: ${cell.flow} uses runFlow at line ${line} - capture flows must be self-contained, because the checker does not resolve subflows and an assertion inside one would go unverified; inline the steps instead`,
+      `${cellName}: ${flow} uses runFlow at line ${line} - capture flows must be self-contained, because the checker does not resolve subflows and an assertion inside one would go unverified; inline the steps instead`,
     );
   }
 
   for (const { line, step } of loopSteps(flowText)) {
     problems.push(
-      `${cell.name}: ${cell.flow} uses ${step} at line ${line} - capture flows may not loop, because an assertion nested inside ${step} may never run and the checker does not parse its control flow; assert unconditionally instead`,
+      `${cellName}: ${flow} uses ${step} at line ${line} - capture flows may not loop, because an assertion nested inside ${step} may never run and the checker does not parse its control flow; assert unconditionally instead`,
     );
   }
 
   for (const { blockLine, line, modifier } of assertionModifiers(flowText)) {
     problems.push(
       modifier === "optional"
-        ? `${cell.name}: ${cell.flow} marks the assertVisible at line ${blockLine} optional at line ${line} - an optional assertion continues after it fails, so it proves nothing; drop \`optional\``
-        : `${cell.name}: ${cell.flow} guards the assertVisible at line ${blockLine} with \`when\` at line ${line} - a conditional assertion may never run, so it proves nothing; assert it unconditionally`,
+        ? `${cellName}: ${flow} marks the assertVisible at line ${blockLine} optional at line ${line} - an optional assertion continues after it fails, so it proves nothing; drop \`optional\``
+        : `${cellName}: ${flow} guards the assertVisible at line ${blockLine} with \`when\` at line ${line} - a conditional assertion may never run, so it proves nothing; assert it unconditionally`,
     );
   }
 

@@ -12,6 +12,26 @@ export const SCHEMES = ["light", "dark"] as const;
 export type CaptureLocale = (typeof LOCALES)[number];
 export type CaptureScheme = (typeof SCHEMES)[number];
 
+/**
+ * One leg of a multi-phase cell. A journey whose later steps depend on
+ * something produced mid-flow (a one-time code sent to a capture sink, a
+ * seeded record id) cannot be one Maestro flow: the driver has no way to
+ * read host state between steps. So a cell may split into phases run in
+ * order against the same installed app, with an optional host `hook`
+ * command before a phase. The hook runs at the repo root with CELL_NAME,
+ * CELL_LOCALE and CELL_SCHEME set; every `KEY=value` line it prints to
+ * stdout is passed to that phase's flow as Maestro env. Hook stdout is
+ * never echoed to the job log, because it may carry a secret (a code);
+ * hook stderr is the place for diagnostics, and a non-zero hook exit
+ * fails the cell rather than letting it capture a partial journey.
+ */
+export interface CapturePhase {
+  /** Maestro flow path, relative to the app directory. */
+  readonly flow: string;
+  /** Optional host command run before this phase (see above). */
+  readonly hook?: string;
+}
+
 export interface CaptureCell {
   /** Stable artifact directory and filename stem. kebab-case. */
   readonly name: string;
@@ -29,7 +49,31 @@ export interface CaptureCell {
    * the running app.
    */
   readonly expect: readonly string[];
+  /**
+   * Optional multi-phase split of this cell (see CapturePhase). When
+   * present, the first phase's flow must be `flow` itself, so the cell
+   * still names one entry flow and the phases cannot drift from it.
+   * Absent means the single `flow` is the whole cell.
+   */
+  readonly phases?: readonly CapturePhase[];
 }
+
+/** Every flow a cell runs, in order: its phases, or its single flow. */
+export const cellPhases = (cell: CaptureCell): readonly CapturePhase[] =>
+  cell.phases ?? [{ flow: cell.flow }];
+
+/**
+ * The `phases` CLI line for one phase: hook, tab, flow. A phase with no
+ * hook prints `-`, never an empty field: the runner reads the line with
+ * bash `IFS=$'\t' read`, and tab is IFS whitespace, so a leading empty
+ * field collapses — the flow lands in the hook variable, the flow
+ * variable stays empty, and the phase is silently skipped (every #447
+ * capture run to head 0db0a3e skipped phase 1 this way, so no cell ever
+ * submitted its email and the hook timed out on an empty outbox). The
+ * runner maps `-` back to no hook.
+ */
+export const phaseLine = (phase: CapturePhase): string =>
+  `${phase.hook ?? "-"}\t${phase.flow}`;
 
 export interface CaptureConfig {
   /** pnpm filter of the app, e.g. "@avuny/erp-mobile". */
@@ -182,6 +226,56 @@ export const parseCaptureConfig = (value: unknown): CaptureConfig => {
         );
       }
 
+      let phases: CapturePhase[] | undefined;
+      if (raw.phases !== undefined) {
+        if (!Array.isArray(raw.phases) || raw.phases.length === 0) {
+          problems.push(`${at}.phases: at least one phase is required when present`);
+        } else {
+          phases = [];
+          raw.phases.forEach((rawPhase, phaseIndex) => {
+            const phaseAt = `${at}.phases[${phaseIndex}]`;
+            if (!isRecord(rawPhase)) {
+              problems.push(`${phaseAt}: must be an object`);
+              return;
+            }
+            const phaseFlow = asString(rawPhase.flow);
+            if (phaseFlow === undefined) problems.push(`${phaseAt}.flow: required`);
+            else if (phaseFlow.startsWith("/") || phaseFlow.includes("..")) {
+              problems.push(`${phaseAt}.flow: must be relative to the app dir with no '..'`);
+            }
+            let hook: string | undefined;
+            if (rawPhase.hook !== undefined) {
+              hook = asString(rawPhase.hook);
+              if (hook === undefined) {
+                problems.push(`${phaseAt}.hook: must be a non-empty string when present`);
+              } else if (phaseIndex === 0) {
+                // A hook hands mid-flow state to a later phase; before
+                // the entry phase there is no state to hand over, and
+                // silently running it would mask a misplaced hook.
+                problems.push(`${phaseAt}.hook: not allowed on the first phase`);
+              } else if (/[\t\r\n]/.test(hook)) {
+                // The CLI hands phases to the runner as tab-separated
+                // lines; a tab or newline in the hook would corrupt
+                // that framing instead of failing at parse time.
+                problems.push(`${phaseAt}.hook: must not contain a tab or newline`);
+              }
+            }
+            if (phaseFlow !== undefined) {
+              phases?.push({ flow: phaseFlow, ...(hook === undefined ? {} : { hook }) });
+            }
+          });
+          // The entry flow is named twice (cell.flow and phases[0].flow)
+          // so existing single-flow readers keep working; the two must
+          // agree, or the index and the run would name different flows.
+          if (flow !== undefined && phases[0] !== undefined && phases[0].flow !== flow) {
+            problems.push(
+              `${at}.phases[0].flow: must equal ${at}.flow ("${flow}"), got "${phases[0].flow}"`,
+            );
+          }
+          if (phases.length !== raw.phases.length) phases = undefined;
+        }
+      }
+
       if (
         name !== undefined &&
         locale !== undefined &&
@@ -196,6 +290,7 @@ export const parseCaptureConfig = (value: unknown): CaptureConfig => {
           scheme: scheme as CaptureScheme,
           flow,
           expect: expectStrings,
+          ...(phases === undefined ? {} : { phases }),
         });
       }
     });

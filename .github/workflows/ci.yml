@@ -54,7 +54,16 @@ jobs:
       # is a no-op until then and covers mobile drift from merge on.
       - name: Codegen drift (OpenAPI snapshot + generated clients, #50)
         run: |
+          # Mutation probe (#50, gate F1 on PR #453): plant a stale
+          # orphan in each generated tree before codegen. The clean
+          # step in scripts/codegen.mjs must remove both; if it is
+          # deleted or broken, the probes survive regen and the
+          # untracked-file backstop below fails this step red.
+          echo "// stale-orphan probe, planted by CI" > products/erp/web/src/api/model/staleOrphanProbe.ts
+          echo "// stale-orphan probe, planted by CI" > products/erp/mobile/src/api/model/staleOrphanProbe.ts
           pnpm codegen
+          test ! -e products/erp/web/src/api/model/staleOrphanProbe.ts
+          test ! -e products/erp/mobile/src/api/model/staleOrphanProbe.ts
           git diff --exit-code -- products/erp/api/openapi.json products/erp/web/src/api products/erp/mobile/src/api || {
             echo "::error::Generated code drifted. Run 'pnpm codegen' and commit the result; never hand-edit generated files."
             exit 1
