@@ -29,15 +29,9 @@ description does not name this checklist is sent back by review.
 | Envelope switch (`successEnvelope`, `domainErrorEnvelope`) | `@avuny/hono` `src/response/envelope.ts` (PR-1) | the open envelope decision is switched here, never in a route file: today the success body is the bare route body, and whether it grows an envelope is the owner's call |
 | `getRequestId`, `createNotFound`, `createOnError`, `BEARER_AUTH` | `@avuny/hono` `src/handlers/app-handlers.ts` (PR-1) | app-level handlers and request identity are package concerns |
 | `globalErrorResponses`, `ServerErrorSchema` | `@avuny/utils` | books keeps them there; routes import them |
-| Middleware (`originGuard`, `requireAuth`) | **not built yet.** Today the Origin check is copied into each route file and the token check is `requireAuthFromHeader` in `packages/auth/src/hono-routes/route-deps.ts`. PR-4 adds `packages/auth/src/hono-routes/middleware.ts` with `createOriginGuard` and `createRequireAuth`, both built in `createAuthRouteDeps` | a route declares middleware from `deps`; it never constructs one |
+| Middleware (`originGuard`, `requireAuth`, `optionalAuth`) | `packages/auth/src/hono-routes/middleware.ts` (`createOriginGuard`, `createRequireAuth`, `createOptionalAuth`, built in `createAuthRouteDeps`/`createAccountRouteDeps`, #424) | a route declares middleware from `deps`; it never constructs one, and the handler reads identity from `c.get("user")` only |
 | Schemas | `../contracts.js` (or `@avuny/contracts/<module>`) | a wire change must be a contract diff, not an inline edit |
 
-Rows marked **PR-1** and **PR-4** name files that do not exist on `dev`
-yet: they are the route-migration PRs that create them (plan section
-2.3). Checked against `dev` when this list was written - the auth route
-directory holds no `middleware.ts`, so a reader looking for one there is
-looking at a file the plan has not landed. Everything else in the table
-is at its path today.
 
 ## The target shape
 
@@ -71,7 +65,8 @@ import {
 import { globalErrorResponses } from "@avuny/utils";
 import {
   AuthErrorCode,
-  changePasswordRequestSchema,
+  apiValidationErrorSchema,
+  changePasswordBodySchema,
   changePasswordResponseSchema,
 } from "../contracts.js";
 import type { AuthRouteDeps, AuthRouter } from "./route-deps.js";
@@ -86,11 +81,11 @@ export function registerChangePasswordRoute(app: AuthRouter, deps: AuthRouteDeps
     tags: ["auth"],
     summary: "Change the caller's password and revoke the other sessions",
     security: [{ [BEARER_AUTH]: [] }],
-    // Order is the contract: an Origin refusal is 403 before an
-    // authentication refusal is 401, which is what ships today.
+    // Tuple order is #424's acceptance only; no 403/401 precedence
+    // approval is claimed for it (khni #420 8309182237; D-AUTH-13 separate).
     middleware: [originGuard, requireAuth] as const,
     request: {
-      body: { content: { "application/json": { schema: changePasswordRequestSchema } } },
+      body: { content: { "application/json": { schema: changePasswordBodySchema } } },
     },
     responses: {
       200: jsonOk("Changed; other sessions revoked", changePasswordResponseSchema),
@@ -99,7 +94,7 @@ export function registerChangePasswordRoute(app: AuthRouter, deps: AuthRouteDeps
         AuthErrorCode.INVALID_CURRENT_PASSWORD,
         AuthErrorCode.INVALID_CREDENTIALS,
       ]),
-      422: jsonError("Weak password", [AuthErrorCode.WEAK_PASSWORD]),
+      422: jsonError("Weak password", [AuthErrorCode.WEAK_PASSWORD], apiValidationErrorSchema),
       429: jsonError("Too many attempts", [AuthErrorCode.TOO_MANY_ATTEMPTS]),
       ...globalErrorResponses,
     },
@@ -109,7 +104,7 @@ export function registerChangePasswordRoute(app: AuthRouter, deps: AuthRouteDeps
     const user = c.get("user"); // typed by AuthContextEnv on the router
     const body = c.req.valid("json");
     const result = await service.changePassword({
-      accessToken: (c.req.header("authorization") ?? "").replace(/^Bearer /, "").trim(),
+      caller: user,
       currentPassword: body.currentPassword,
       newPassword: body.newPassword,
       ip: clientIp(c),
@@ -133,8 +128,8 @@ The lines that matter, against today's file:
   route file importing it is a sign someone is about to copy books'
   double registration.
 - Request and response schemas come from `../contracts.js`, both of them:
-  `changePasswordRequestSchema` exists today and
-  `changePasswordResponseSchema` is the contract PR-5 adds. A route that
+  `changePasswordBodySchema` and `changePasswordResponseSchema` both
+  live in contracts today (#424). A route that
   cannot import its response schema yet stays on the guard's allowlist -
   it does not inline a `z.object`, because the guard rejects that and the
   example would then be a shape nobody could copy.
@@ -183,7 +178,9 @@ SHAPE
 
 MIDDLEWARE
 [ ] Protected route: middleware: [originGuard, requireAuth] as const, in that order.
-[ ] Origin-bearing writes: originGuard first. Order is behaviour, not style.
+    Named exception: sign-out declares [originGuard, optionalAuth] so the
+    refresh-cookie fallback still works without a bearer (#424).
+[ ] Origin-bearing writes declare originGuard in the pair above; no precedence approval is claimed for that order (khni #420 8309182237; D-AUTH-13 separate).
 [ ] Never app.use()/router.use() for per-route middleware on a shared app.
 [ ] Handler reads c.get("user"); it never parses the Authorization header for identity.
 
@@ -192,7 +189,8 @@ SCHEMAS
 [ ] Response schemas imported from contracts. There is no inline exception: the
     guard rejects `z.object(` anywhere in a route file, so a route whose contract
     does not exist yet stays on the guard allowlist until the contract lands.
-[ ] Path params that are ids are z.string().uuid().
+[ ] Path params that are ids are z.string().uuid(). Named exception:
+    revoke-session keeps the plain-string sessionId param (D-AUTH-12).
 
 RESPONSES
 [ ] Success declared with jsonOk(description, schema).
@@ -203,6 +201,8 @@ RESPONSES
 [ ] A 422 that can carry two bodies (validation hook + domain code) is declared as a union.
 [ ] No c.json({ ... }) success literal and no hand-built error body in a route file:
     success returns the service data, errors go through respondError.
+    Named exception: ERP GET /auth/me returns the context-derived
+    { identityId, sessionId } literal, the shape it always answered (#424).
 
 REQUEST IDENTITY
 [ ] requestId: getRequestId(c) passed to the service, never c.req.header("x-request-id") directly.
@@ -210,7 +210,8 @@ REQUEST IDENTITY
 
 TESTS
 [ ] One test per declared status, asserting status and body code.
-[ ] A test for the unauthenticated case, and one for the foreign-Origin case.
+[ ] A test for the unauthenticated case, and one for the foreign-Origin case
+    (authenticated, so no 403/401 precedence is pinned; D-AUTH-13 separate).
 [ ] OpenAPI: the route appears with the expected statuses (the product's document test covers it).
 
 HOUSEKEEPING

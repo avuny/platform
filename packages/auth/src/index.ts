@@ -2,7 +2,10 @@ export * from "./errors.js";
 export * from "./rules.js";
 export * from "./types.js";
 export type { AuthDeps, AuthKeys, AuthStore } from "./ports.js";
-export { createAuthService, type AuthService, type SessionTokens, type SignInInput } from "./service.js";
+export {
+  createAuthService, type AuthenticatedCaller, type AuthService,
+  type SessionTokens, type SignInInput,
+} from "./service.js";
 export {
   hashPassword,
   verifyPassword,
@@ -44,6 +47,7 @@ export {
 } from "./issuance/service.js";
 export {
   createIdentifierService,
+  type AddIdentifierInput,
   type IdentifierKeys,
   type IdentifierService,
   type RemoveIdentifierInput,

@@ -1,4 +1,5 @@
-import type { createOpenAPIRouter } from "@avuny/hono";
+import type { OpenAPIHono } from "@hono/zod-openapi";
+import type { MiddlewareHandler } from "hono";
 import type { Context } from "hono";
 import { getCookie } from "hono/cookie";
 import { authErrorSchema } from "../contracts.js";
@@ -19,12 +20,26 @@ import type { IssuanceService } from "../issuance/service.js";
 import type { ResetService } from "../reset/service.js";
 import type { AuthService } from "../service.js";
 import type { SessionPlatform } from "../types.js";
+import {
+  createOptionalAuth,
+  createOriginGuard,
+  createRequireAuth,
+  type AuthContextEnv,
+} from "./middleware.js";
+
+export { bearerToken } from "./middleware.js";
+export type { AuthenticatedUser, AuthContextEnv } from "./middleware.js";
 
 // Shared deps for the auth hono-routes (issue #174, books
 // module/hono-routes shape cleaned): types + factory wiring only,
 // no singletons. Each *.route.ts holds one createRoute + handler
 // and registers on the router the factory in ./index.ts builds.
-export type AuthRouter = ReturnType<typeof createOpenAPIRouter>;
+/**
+ * The router every auth route registers on, typed with the context
+ * variables the middleware publishes so `c.get("user")` is the proven
+ * identity, not the `{ id }` augmentation alone (#424).
+ */
+export type AuthRouter = OpenAPIHono<AuthContextEnv>;
 
 export const errorResponse = (
   description: string,
@@ -132,6 +147,11 @@ export interface AuthRouteDeps {
   clientIp: (c: Context) => string | null;
   originRefused: (c: Context) => boolean;
   platformFor: (c: Context) => SessionPlatform;
+  /** Declared by protected routes as `middleware: [originGuard, requireAuth] as const`. */
+  originGuard: MiddlewareHandler<AuthContextEnv>;
+  requireAuth: MiddlewareHandler<AuthContextEnv>;
+  /** Sign-out only: proves the caller when it can, never refuses (cookie fallback). */
+  optionalAuth: MiddlewareHandler<AuthContextEnv>;
 }
 
 /** The parts of the deps that depend only on the route options. */
@@ -199,14 +219,20 @@ export function createAuthRouteDeps(
     ...plumbing,
     setRefreshCookie,
     platformFor,
+    originGuard: createOriginGuard(plumbing),
+    requireAuth: createRequireAuth(service, plumbing),
+    optionalAuth: createOptionalAuth(service),
   };
 }
 
 /**
  * Deps for the S3 account routes. They answer the same refusals as the rest of
- * the auth surface, so they take the same plumbing, and they need no
- * AuthService of their own: the identifier service holds the one it was built
- * with, which is what makes a proof bound to a session checkable at all.
+ * the auth surface, so they take the same plumbing. The AuthService is here
+ * for the requireAuth middleware (#424): it used to sit here unread, because
+ * the identifier and issuance services verified the token themselves, and it
+ * was removed as dead wiring (dual 6559745801). Now the middleware is the one
+ * verifier and those services take the proven caller, so the dependency is
+ * real again and named where it is used.
  */
 export interface AccountRouteDeps extends AuthRoutePlumbing {
   reset: ResetService;
@@ -214,37 +240,27 @@ export interface AccountRouteDeps extends AuthRoutePlumbing {
   /** #383: proof issuance, so the account endpoints are reachable at all. */
   issuance: IssuanceService;
   options: AuthRoutesOptions;
+  originGuard: MiddlewareHandler<AuthContextEnv>;
+  requireAuth: MiddlewareHandler<AuthContextEnv>;
 }
 
-// `auth` used to sit here and nothing read it: the identifier service holds the
-// AuthService it was built with, and re-auth issuance proves the caller inside
-// the issuance service. Dead wiring is a lie about the dependencies, so it is
-// gone rather than kept for symmetry (dual 6559745801).
 export function createAccountRouteDeps(
+  auth: AuthService,
   reset: ResetService,
   identifiers: IdentifierService,
   issuance: IssuanceService,
   options: AuthRoutesOptions,
 ): AccountRouteDeps {
+  const plumbing = createRoutePlumbing(options);
   return {
     reset,
     identifiers,
     issuance,
     options,
-    ...createRoutePlumbing(options),
+    ...plumbing,
+    originGuard: createOriginGuard(plumbing),
+    requireAuth: createRequireAuth(auth, plumbing),
   };
-}
-
-/**
- * The bearer token a request presents, or "" when it presents none. One parser
- * for every authenticated route: removal and re-auth read this header
- * differently, and the looser copy accepted any seven characters in front of a
- * token (dual 6559745801, non-blocking).
- */
-export function bearerToken(header: string | undefined): string {
-  if (!header) return "";
-  const match = /^Bearer\s+(\S.*)$/i.exec(header.trim());
-  return match?.[1]?.trim() ?? "";
 }
 
 /**
@@ -271,12 +287,3 @@ export function executionContextScheduler(
   };
 }
 
-export async function requireAuthFromHeader(
-  service: AuthService,
-  authorization: string | undefined,
-) {
-  const token = authorization?.startsWith("Bearer ")
-    ? authorization.slice(7).trim()
-    : "";
-  return service.requireAuth(token);
-}

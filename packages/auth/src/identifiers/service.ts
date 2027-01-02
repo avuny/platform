@@ -3,7 +3,7 @@ import { AuthErrorCode, fail, ok, type AuthResult } from "../errors.js";
 import type { AuthStore } from "../ports.js";
 import { classifyIdentifier } from "../rules.js";
 import { AuthAuditEvent } from "../types.js";
-import type { AuthService } from "../service.js";
+import type { AuthenticatedCaller } from "../service.js";
 import { uuidv7 } from "../ids.js";
 
 // S3 identifier removal (issue #12). Two rules meet here and both are the
@@ -36,7 +36,7 @@ export interface IdentifierKeys {
 }
 
 export interface RemoveIdentifierInput {
-  accessToken: string;
+  caller: AuthenticatedCaller;
   identifierId: string;
   /** The proof the caller earned from a REAUTHENTICATE challenge. */
   reauthProof: string | null | undefined;
@@ -46,7 +46,7 @@ export interface RemoveIdentifierInput {
 }
 
 export interface AddIdentifierInput {
-  accessToken: string;
+  caller: AuthenticatedCaller;
   /** One raw value; the rules module classifies it, as sign-in and reset do. */
   identifier: string;
   /** The proof the caller earned from a REAUTHENTICATE challenge. */
@@ -61,12 +61,11 @@ const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 
 export function createIdentifierService(deps: {
   store: AuthStore;
-  auth: AuthService;
   keys: IdentifierKeys;
   now?: () => Date;
 }) {
   const now = deps.now ?? (() => new Date());
-  const { store, auth, keys } = deps;
+  const { store, keys } = deps;
 
   /**
    * One answer for absent, expired, mistyped, wrong-purpose and wrong-identity
@@ -94,9 +93,6 @@ export function createIdentifierService(deps: {
   async function removeIdentifier(
     input: RemoveIdentifierInput,
   ): Promise<AuthResult<{ removed: true }>> {
-    const caller = await auth.requireAuth(input.accessToken);
-    if (!caller.ok) return caller;
-
     // A non-UUID id cannot be a row. Left to the store it reaches Postgres as a
     // malformed uuid (22P02) and surfaces as a 500 instead of the route's
     // declared 422, so the shape is answered here as the same "missing"
@@ -107,11 +103,11 @@ export function createIdentifierService(deps: {
     if (!UUID_SHAPE.test(input.identifierId)) return fail(AuthErrorCode.VALIDATION_ERROR);
 
     const at = now();
-    const proof = verifyReauthProof(input.reauthProof, caller.data, at);
+    const proof = verifyReauthProof(input.reauthProof, input.caller, at);
     if (!proof) return fail(AuthErrorCode.VERIFICATION_TOKEN_INVALID);
 
     const outcome = await store.removeIdentifierGuarded({
-      identityId: caller.data.identityId,
+      identityId: input.caller.identityId,
       identifierId: input.identifierId,
       // Plan 4.4: one re-auth proof authorises one sensitive action. The store
       // spends it in the same transaction as the delete, after the missing and
@@ -125,7 +121,7 @@ export function createIdentifierService(deps: {
       event: {
         eventType: AuthAuditEvent.IDENTIFIER_REMOVED,
         outcome: "success",
-        subjectIdentityId: caller.data.identityId,
+        subjectIdentityId: input.caller.identityId,
         ipAddress: input.ip,
         userAgent: input.userAgent,
         requestId: input.requestId ?? null,
@@ -159,9 +155,6 @@ export function createIdentifierService(deps: {
   async function addIdentifier(
     input: AddIdentifierInput,
   ): Promise<AuthResult<{ id: string; type: string; verified: false }>> {
-    const caller = await auth.requireAuth(input.accessToken);
-    if (!caller.ok) return caller;
-
     // Refused before the proof is spent: the add path must not accept a value
     // sign-in would refuse, and a refusal changes nothing.
     const classified = classifyIdentifier(input.identifier);
@@ -175,7 +168,7 @@ export function createIdentifierService(deps: {
     if (classified.type === "username") return fail(AuthErrorCode.VALIDATION_ERROR);
 
     const at = now();
-    const proof = verifyReauthProof(input.reauthProof, caller.data, at);
+    const proof = verifyReauthProof(input.reauthProof, input.caller, at);
     if (!proof) return fail(AuthErrorCode.VERIFICATION_TOKEN_INVALID);
 
     // The version the caller was authorised against, taken from the requireAuth
@@ -183,9 +176,9 @@ export function createIdentifierService(deps: {
     // authorisation, so a password change landing in that gap passed the
     // transaction check instead of rejecting the add (gate finding 1 on #403).
     const outcome = await store.addIdentifierGuarded({
-      identityId: caller.data.identityId,
-      sessionId: caller.data.sessionId,
-      expectedSecurityVersion: caller.data.securityVersion,
+      identityId: input.caller.identityId,
+      sessionId: input.caller.sessionId,
+      expectedSecurityVersion: input.caller.securityVersion,
       type: classified.type,
       valueNormalised: classified.valueNormalised,
       proof: {
@@ -197,7 +190,7 @@ export function createIdentifierService(deps: {
       event: {
         eventType: AuthAuditEvent.IDENTIFIER_ADDED,
         outcome: "success",
-        subjectIdentityId: caller.data.identityId,
+        subjectIdentityId: input.caller.identityId,
         ipAddress: input.ip,
         userAgent: input.userAgent,
         requestId: input.requestId ?? null,
@@ -209,7 +202,7 @@ export function createIdentifierService(deps: {
       duplicateEvent: {
         eventType: AuthAuditEvent.IDENTIFIER_ADDED,
         outcome: "failure",
-        subjectIdentityId: caller.data.identityId,
+        subjectIdentityId: input.caller.identityId,
         ipAddress: input.ip,
         userAgent: input.userAgent,
         requestId: input.requestId ?? null,

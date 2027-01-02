@@ -63,12 +63,12 @@ async function setup(withSecondary = true) {
       return mem.store.removeIdentifierGuarded(input);
     },
   };
-  const identifiers = createIdentifierService({ store: countingStore, auth, keys, now });
+  const identifiers = createIdentifierService({ store: countingStore, keys, now });
   const issuance = createIssuanceService({
-    otp, auth, store: mem.store, delivery: sink.delivery,
+    otp, store: mem.store, delivery: sink.delivery,
     schedule: (task) => { pending.push(task); },
   });
-  const app = createAccountRoutes(reset, identifiers, issuance, {
+  const app = createAccountRoutes(auth, reset, identifiers, issuance, {
     allowedOrigins: [origin],
   });
 

@@ -12,19 +12,53 @@ import { join, relative } from "node:path"
 
 export const ALLOWLIST_PATH = "tests/route-conventions.allowlist.json"
 
+/**
+ * The protected routes, by path, with the auth middleware each must declare
+ * (#424). This inventory is independent of the declarations it checks: a
+ * route recognised as protected only by its own middleware/security lines
+ * stops being recognised the moment both lines are deleted, so the guard
+ * passed exactly the mutation it exists to catch. A new protected route is
+ * added here in the same change that declares it; removing an entry is a
+ * reviewer-visible decision, never a way to silence the guard.
+ */
+export const PROTECTED_ROUTES = {
+  "packages/auth/src/hono-routes/add-identifier.route.ts": "requireAuth",
+  "packages/auth/src/hono-routes/change-password.route.ts": "requireAuth",
+  "packages/auth/src/hono-routes/list-sessions.route.ts": "requireAuth",
+  "packages/auth/src/hono-routes/re-auth.route.ts": "requireAuth",
+  "packages/auth/src/hono-routes/remove-identifier.route.ts": "requireAuth",
+  "packages/auth/src/hono-routes/revoke-session.route.ts": "requireAuth",
+  "packages/auth/src/hono-routes/sign-out-all.route.ts": "requireAuth",
+  // Sign-out alone is optionalAuth: the refresh-cookie fallback must still
+  // work when the bearer token is expired or absent.
+  "packages/auth/src/hono-routes/sign-out.route.ts": "optionalAuth",
+  // The one protected route outside the package (#424 cure): GET /auth/me
+  // was protected at runtime by app.use while declaring no security, so it
+  // sat outside this inventory until the advisory gate named it.
+  "products/erp/api/src/modules/auth/hono-routes/get-me.route.ts":
+    "requireAuth",
+}
+
+/** Every inventoried protected route must still exist in the discovered set. */
+export function checkProtectedInventory(files) {
+  const normalized = files.map((f) => f.split("\\").join("/"))
+  return Object.keys(PROTECTED_ROUTES)
+    .filter((file) => !normalized.includes(file))
+    .map((file) => ({
+      rule: "bearer-security",
+      file,
+      detail:
+        "inventoried protected route no longer exists; restore it or remove its PROTECTED_ROUTES entry in a reviewed change",
+    }))
+}
+
 /** The routes that predate the convention, by path. This list only shrinks. */
 export const EXPECTED_DEBT = [
-  "packages/auth/src/hono-routes/change-password.route.ts",
-  "packages/auth/src/hono-routes/list-sessions.route.ts",
   "packages/auth/src/hono-routes/refresh.route.ts",
-  "packages/auth/src/hono-routes/revoke-session.route.ts",
   "packages/auth/src/hono-routes/send-otp.route.ts",
   "packages/auth/src/hono-routes/sign-in.route.ts",
-  "packages/auth/src/hono-routes/sign-out-all.route.ts",
-  "packages/auth/src/hono-routes/sign-out.route.ts",
   "packages/auth/src/hono-routes/sign-up.route.ts",
   "packages/auth/src/hono-routes/verify-otp.route.ts",
-  "products/erp/api/src/modules/auth/hono-routes/get-me.route.ts",
 ]
 
 /**
@@ -582,6 +616,170 @@ export function zodLocalNames(code, lookup) {
   return names
 }
 
+/**
+ * A protected route declares its authentication boundary twice, and the two
+ * declarations must agree (#424): `middleware: [originGuard, requireAuth]`
+ * (sign-out's optionalAuth form included) is what enforces it, and
+ * `security: [{ [BEARER_AUTH]: [] }]` is what the OpenAPI document and the
+ * generated client describe. Either one alone is a contract that lies -
+ * middleware without security hides the boundary from the document, and
+ * security without middleware declares a check nothing runs. The tuple
+ * order is #424's acceptance only; no 403/401 precedence approval is
+ * claimed for it (khni #420 8309182237; D-AUTH-13 separate).
+ */
+export function checkProtectedDeclaration(source, expectedAuth = null) {
+  // Normalise Unicode-escaped identifier spellings before every rule
+  // below: `argu\u006dents` and `d\u0065ps` are the same identifiers as
+  // `arguments` and `deps` to the runtime, so a literal-token scan that
+  // does not decode them certifies a route whose middleware was replaced
+  // through the escaped spelling (the advisory gate's P1 at 2f82e0f3).
+  // Only escapes decoding to an identifier character are rewritten; an
+  // escaped spelling inside a string literal decodes too and fails
+  // closed, which no protected route needs.
+  source = source.replace(/\\u\{([0-9a-fA-F]+)\}|\\u([0-9a-fA-F]{4})/g, (whole, braced, plain) => {
+    const char = String.fromCodePoint(Number.parseInt(braced ?? plain, 16))
+    return /[\w$]/.test(char) ? char : whole
+  })
+  const violations = []
+  const createRouteCalls = callOpenParens(source, "createRoute")
+  if (expectedAuth && createRouteCalls.length !== 1) {
+    // The inventory names the file, so the file must still declare its
+    // route: zero createRoute calls (a direct Hono registration, say)
+    // leaves nothing for the declaration checks below to inspect, and
+    // more than one breaks the one-endpoint-per-file shape.
+    violations.push({
+      rule: "bearer-security",
+      detail: `an inventoried protected route must contain exactly one createRoute declaration; found ${createRouteCalls.length}, so its middleware/security boundary is not declared where the guard can prove it`,
+    })
+  }
+  // The names in the literal array must be the deps bindings themselves:
+  // exactly one plain destructuring from `deps` carrying both names (no
+  // rename, default or rest), and no other declaration or assignment of
+  // either name anywhere in the file. A name that merely appears in the
+  // middleware expression proves nothing - `requireAuth ? originGuard :
+  // requireAuth` keeps the token while dropping auth at runtime (the
+  // advisory gate's P1 at c08c42d9), so the array itself is proved
+  // literal below and its identifiers are proved bound here.
+  const depsBindings = (auth) => {
+    const destructures = [
+      ...source.matchAll(/\bconst\s*\{([^}]*)\}\s*=\s*deps\s*(?:;|\n|$)/g),
+    ]
+    const carrying = destructures.filter((m) => {
+      const entries = m[1].split(",").map((e) => e.trim()).filter(Boolean)
+      return entries.includes("originGuard") || entries.includes(auth)
+    })
+    if (carrying.length !== 1) return false
+    const entries = carrying[0][1].split(",").map((e) => e.trim()).filter(Boolean)
+    if (!entries.includes("originGuard") || !entries.includes(auth)) return false
+    if (entries.some((e) => e.startsWith("..."))) return false
+    // The destructured names are only the factory middleware if nothing
+    // rewrote `deps` first: `Object.assign(deps, { requireAuth:
+    // deps.originGuard })` before the destructure keeps the literal array
+    // and both bindings while authentication never runs (the advisory
+    // gate's P1 at 04cc1634). Enumerating mutation spellings loses: a
+    // parenthesised alias (`const alias = (deps)`) evaded every pattern
+    // the first cure listed (the gate's P1 at c9bc1532). So this fails
+    // closed instead - the only `deps` occurrences a protected route may
+    // contain are its parameter annotation, the one carrying destructure
+    // above, and reads of non-middleware members (`deps.clientIp(c)`).
+    // Every other occurrence - alias in any expression form (`(deps)`,
+    // `deps as T`, `deps satisfies T`, wrapper object, spread, hand-off
+    // to a call, bracket access, a direct read of a middleware member) -
+    // voids the binding proof, as do assignment to or deletion of a
+    // member and reaching the object through `arguments`.
+    if (/\barguments\b/.test(source)) return false
+    if (/\bdelete\s+deps\b/.test(source)) return false
+    if (
+      /\bdeps\s*\.\s*[\w$]+\s*(?:\+\+|--|(?:\?\?|&&|\|\||[-+*/%&|^])?=(?![=>]))/.test(source)
+    ) {
+      return false
+    }
+    const carryingSpan = [carrying[0].index, carrying[0].index + carrying[0][0].length]
+    const residue = (
+      source.slice(0, carryingSpan[0]) + " ".repeat(carryingSpan[1] - carryingSpan[0]) + source.slice(carryingSpan[1])
+    )
+      .replace(/(^|[(,]\s*)deps\s*:/g, "$1 ")
+      .replace(/\bdeps\s*\.\s*(?!originGuard\b|requireAuth\b|optionalAuth\b)[\w$]+/g, " ")
+    if (/\bdeps\b/.test(residue)) return false
+    // Lexical shadowing voids the proof just as a second declaration
+    // does: a nested parameter named `requireAuth` receiving
+    // `originGuard` keeps the literal array's spelling while the
+    // identifier resolves to the wrong middleware (the advisory gate's
+    // P1 at 016dd108). Enumerating binding forms loses the same way
+    // enumerating deps mutations did, so this fails closed by residue,
+    // as the coordinator ruled at the 11:00 fleet post: the only
+    // occurrences of either name a protected route may contain are the
+    // carrying destructure above, the literal middleware array, and
+    // string literals (a `Pick<Deps, "requireAuth">` member name).
+    // Every other occurrence - parameter, catch, import, class,
+    // assignment, plain reference - voids the binding proof, because
+    // a name the guard cannot prove resolves to the deps binding is
+    // not proved at all.
+    const nameResidue = (
+      source.slice(0, carryingSpan[0]) + " ".repeat(carryingSpan[1] - carryingSpan[0]) + source.slice(carryingSpan[1])
+    )
+      .replace(/\[\s*originGuard\s*,\s*(?:requireAuth|optionalAuth)\s*\]\s+as\s+const/g, " ")
+      .replace(/"[^"\n]*"|'[^'\n]*'/g, " ")
+    if (/\b(?:originGuard|requireAuth|optionalAuth)\b/.test(nameResidue)) return false
+    for (const name of ["originGuard", auth]) {
+      if (new RegExp(`\\b(?:const|let|var|function)\\s+${name}\\b`).test(source)) return false
+      if (new RegExp(`\\b${name}\\s*=(?![=>])`).test(source)) return false
+      // A second destructuring binding the name (rename or plain) shadows it.
+      const bindings = [...source.matchAll(/\b(?:const|let|var)\s*\{([^}]*)\}\s*=/g)].filter((m) =>
+        m[1].split(",").some((e) => new RegExp(`(^|:)\\s*${name}\\s*$`).test(e.trim()) || e.trim() === name),
+      )
+      if (bindings.length !== 1) return false
+    }
+    return true
+  }
+  for (const open of createRouteCalls) {
+    const args = callArguments(source, open)
+    if (args === null) continue
+    const objectText = optionsObject(args)
+    if (objectText === null) continue
+    const properties = topLevelProperties(objectText)
+    const middleware = (properties.find((entry) => entry.key === "middleware")?.value ?? "").trim()
+    const security = (properties.find((entry) => entry.key === "security")?.value ?? "").trim()
+    const literal = /^\[\s*originGuard\s*,\s*(requireAuth|optionalAuth)\s*\]\s+as\s+const$/.exec(middleware)
+    const authMiddleware = literal?.[1] ?? null
+    const mentionsAuth = /\b(requireAuth|optionalAuth)\b/.test(middleware)
+    const declaresSecurity = /^\[\s*\{\s*\[BEARER_AUTH\]\s*:\s*\[\]\s*\}\s*\]$/.test(security)
+    const auth = expectedAuth ?? authMiddleware
+    if ((expectedAuth || mentionsAuth || declaresSecurity) && !literal) {
+      violations.push({
+        rule: "bearer-security",
+        detail: `protected middleware must be the literal [originGuard, ${auth ?? "requireAuth"}] as const with exactly those identifiers in that order; an expression, conditional, alias, no-op or extra element can keep the name while dropping the check at runtime`,
+      })
+    }
+    if (expectedAuth && authMiddleware && authMiddleware !== expectedAuth) {
+      violations.push({
+        rule: "bearer-security",
+        detail: `this inventoried protected route must declare ${expectedAuth} middleware, not ${authMiddleware}`,
+      })
+    }
+    if ((authMiddleware || expectedAuth) && !declaresSecurity) {
+      violations.push({
+        rule: "bearer-security",
+        detail: `a protected route must declare security: [{ [BEARER_AUTH]: [] }] exactly so the OpenAPI document names the boundary its middleware enforces`,
+      })
+    }
+    if (auth && literal && !depsBindings(auth)) {
+      violations.push({
+        rule: "bearer-security",
+        detail: `originGuard and ${auth} must be bound once by plain destructuring from deps, with no rename, default, second binding or reassignment, so the literal array names the deps middleware itself`,
+      })
+    }
+  }
+  if (expectedAuth && /["']authorization["']/i.test(source)) {
+    violations.push({
+      rule: "bearer-security",
+      detail:
+        "a protected route reads identity from the middleware context only; it must not read the Authorization header itself",
+    })
+  }
+  return violations
+}
+
 const RULES = [
   {
     id: "inline-schema",
@@ -752,6 +950,9 @@ export function checkRouteConventions({
     for (const violation of checkResponses(withStrings)) {
       violations.push({ ...violation, file })
     }
+    for (const violation of checkProtectedDeclaration(withStrings, PROTECTED_ROUTES[file] ?? null)) {
+      violations.push({ ...violation, file })
+    }
   }
 
   return { ok: violations.length === 0, violations, debt }
@@ -767,6 +968,8 @@ if (isMain) {
     allowlist,
     read: (file) => readFileSync(join(root, file), "utf8"),
   })
+  check.violations.push(...checkProtectedInventory(files))
+  check.ok = check.violations.length === 0
   for (const file of check.debt) console.log(`allowlisted-debt: ${file}`)
   for (const v of check.violations) {
     console.error(`::error::route-convention ${v.rule}: ${v.file} - ${v.detail}`)

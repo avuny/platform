@@ -1,7 +1,14 @@
 {
   "components": {
     "parameters": {},
-    "schemas": {}
+    "schemas": {},
+    "securitySchemes": {
+      "bearerAuth": {
+        "bearerFormat": "JWT",
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
   },
   "info": {
     "title": "Avuny ERP API",
@@ -326,6 +333,11 @@
             "description": "Internal server error"
           }
         },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "summary": "Add a sign-in method, stored unverified, behind a fresh re-authentication proof",
         "tags": [
           "auth"
@@ -603,6 +615,11 @@
             "description": "Internal server error"
           }
         },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "summary": "Remove a sign-in method, behind a fresh re-authentication proof",
         "tags": [
           "auth"
@@ -642,24 +659,7 @@
                   "properties": {
                     "error": {
                       "enum": [
-                        "INVALID_CREDENTIALS",
-                        "ACCOUNT_SUSPENDED",
-                        "TOO_MANY_ATTEMPTS",
-                        "REFRESH_TOKEN_INVALID",
-                        "REFRESH_TOKEN_REUSED",
-                        "SESSION_NOT_FOUND",
-                        "INVALID_CURRENT_PASSWORD",
-                        "WEAK_PASSWORD",
-                        "OTP_INVALID",
-                        "OTP_EXPIRED",
-                        "OTP_ATTEMPTS_EXCEEDED",
-                        "OTP_RESEND_TOO_SOON",
-                        "OTP_RATE_LIMITED",
-                        "OTP_DELIVERY_FAILED",
-                        "VERIFICATION_TOKEN_INVALID",
-                        "LAST_IDENTIFIER",
-                        "UNAUTHENTICATED",
-                        "VALIDATION_ERROR"
+                        "UNAUTHENTICATED"
                       ],
                       "type": "string"
                     },
@@ -680,8 +680,81 @@
               }
             },
             "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "INVALID_CREDENTIALS"
+                      ],
+                      "type": "string"
+                    },
+                    "messageKey": {
+                      "type": "string"
+                    },
+                    "msg": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "messageKey",
+                    "msg"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Origin not allowed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "SERVER_ERROR"
+                      ],
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "type": {
+                      "enum": [
+                        "server"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "type",
+                    "code",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Internal server error"
           }
         },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "summary": "Get current signed-in identity",
         "tags": [
           "auth"
@@ -738,24 +811,7 @@
                   "properties": {
                     "error": {
                       "enum": [
-                        "INVALID_CREDENTIALS",
-                        "ACCOUNT_SUSPENDED",
-                        "TOO_MANY_ATTEMPTS",
-                        "REFRESH_TOKEN_INVALID",
-                        "REFRESH_TOKEN_REUSED",
-                        "SESSION_NOT_FOUND",
-                        "INVALID_CURRENT_PASSWORD",
-                        "WEAK_PASSWORD",
-                        "OTP_INVALID",
-                        "OTP_EXPIRED",
-                        "OTP_ATTEMPTS_EXCEEDED",
-                        "OTP_RESEND_TOO_SOON",
-                        "OTP_RATE_LIMITED",
-                        "OTP_DELIVERY_FAILED",
-                        "VERIFICATION_TOKEN_INVALID",
-                        "LAST_IDENTIFIER",
-                        "UNAUTHENTICATED",
-                        "VALIDATION_ERROR"
+                        "UNAUTHENTICATED"
                       ],
                       "type": "string"
                     },
@@ -784,24 +840,8 @@
                   "properties": {
                     "error": {
                       "enum": [
-                        "INVALID_CREDENTIALS",
-                        "ACCOUNT_SUSPENDED",
-                        "TOO_MANY_ATTEMPTS",
-                        "REFRESH_TOKEN_INVALID",
-                        "REFRESH_TOKEN_REUSED",
-                        "SESSION_NOT_FOUND",
                         "INVALID_CURRENT_PASSWORD",
-                        "WEAK_PASSWORD",
-                        "OTP_INVALID",
-                        "OTP_EXPIRED",
-                        "OTP_ATTEMPTS_EXCEEDED",
-                        "OTP_RESEND_TOO_SOON",
-                        "OTP_RATE_LIMITED",
-                        "OTP_DELIVERY_FAILED",
-                        "VERIFICATION_TOKEN_INVALID",
-                        "LAST_IDENTIFIER",
-                        "UNAUTHENTICATED",
-                        "VALIDATION_ERROR"
+                        "INVALID_CREDENTIALS"
                       ],
                       "type": "string"
                     },
@@ -827,43 +867,95 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "error": {
-                      "enum": [
-                        "INVALID_CREDENTIALS",
-                        "ACCOUNT_SUSPENDED",
-                        "TOO_MANY_ATTEMPTS",
-                        "REFRESH_TOKEN_INVALID",
-                        "REFRESH_TOKEN_REUSED",
-                        "SESSION_NOT_FOUND",
-                        "INVALID_CURRENT_PASSWORD",
-                        "WEAK_PASSWORD",
-                        "OTP_INVALID",
-                        "OTP_EXPIRED",
-                        "OTP_ATTEMPTS_EXCEEDED",
-                        "OTP_RESEND_TOO_SOON",
-                        "OTP_RATE_LIMITED",
-                        "OTP_DELIVERY_FAILED",
-                        "VERIFICATION_TOKEN_INVALID",
-                        "LAST_IDENTIFIER",
-                        "UNAUTHENTICATED",
-                        "VALIDATION_ERROR"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "error": {
+                          "enum": [
+                            "WEAK_PASSWORD"
+                          ],
+                          "type": "string"
+                        },
+                        "messageKey": {
+                          "type": "string"
+                        },
+                        "msg": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "messageKey",
+                        "msg"
                       ],
-                      "type": "string"
+                      "type": "object"
                     },
-                    "messageKey": {
-                      "type": "string"
-                    },
-                    "msg": {
-                      "type": "string"
+                    {
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "VALIDATION_ERROR"
+                          ],
+                          "type": "string"
+                        },
+                        "errors": {
+                          "items": {
+                            "properties": {
+                              "code": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              },
+                              "path": {
+                                "items": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "number"
+                                    }
+                                  ]
+                                },
+                                "type": "array"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "code",
+                              "message"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "success": {
+                          "enum": [
+                            false
+                          ],
+                          "type": "boolean"
+                        },
+                        "type": {
+                          "enum": [
+                            "validation"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "success",
+                        "type",
+                        "code",
+                        "message",
+                        "errors"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "error",
-                    "messageKey",
-                    "msg"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
@@ -876,24 +968,7 @@
                   "properties": {
                     "error": {
                       "enum": [
-                        "INVALID_CREDENTIALS",
-                        "ACCOUNT_SUSPENDED",
-                        "TOO_MANY_ATTEMPTS",
-                        "REFRESH_TOKEN_INVALID",
-                        "REFRESH_TOKEN_REUSED",
-                        "SESSION_NOT_FOUND",
-                        "INVALID_CURRENT_PASSWORD",
-                        "WEAK_PASSWORD",
-                        "OTP_INVALID",
-                        "OTP_EXPIRED",
-                        "OTP_ATTEMPTS_EXCEEDED",
-                        "OTP_RESEND_TOO_SOON",
-                        "OTP_RATE_LIMITED",
-                        "OTP_DELIVERY_FAILED",
-                        "VERIFICATION_TOKEN_INVALID",
-                        "LAST_IDENTIFIER",
-                        "UNAUTHENTICATED",
-                        "VALIDATION_ERROR"
+                        "TOO_MANY_ATTEMPTS"
                       ],
                       "type": "string"
                     },
@@ -914,8 +989,52 @@
               }
             },
             "description": "Too many attempts"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "SERVER_ERROR"
+                      ],
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "type": {
+                      "enum": [
+                        "server"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "type",
+                    "code",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Internal server error"
           }
         },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "summary": "Change the caller's password and revoke the other sessions",
         "tags": [
           "auth"
@@ -1702,6 +1821,11 @@
             "description": "Internal server error"
           }
         },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "summary": "Send a re-authentication code for the caller's own identifier",
         "tags": [
           "auth"
@@ -2177,24 +2301,7 @@
                   "properties": {
                     "error": {
                       "enum": [
-                        "INVALID_CREDENTIALS",
-                        "ACCOUNT_SUSPENDED",
-                        "TOO_MANY_ATTEMPTS",
-                        "REFRESH_TOKEN_INVALID",
-                        "REFRESH_TOKEN_REUSED",
-                        "SESSION_NOT_FOUND",
-                        "INVALID_CURRENT_PASSWORD",
-                        "WEAK_PASSWORD",
-                        "OTP_INVALID",
-                        "OTP_EXPIRED",
-                        "OTP_ATTEMPTS_EXCEEDED",
-                        "OTP_RESEND_TOO_SOON",
-                        "OTP_RATE_LIMITED",
-                        "OTP_DELIVERY_FAILED",
-                        "VERIFICATION_TOKEN_INVALID",
-                        "LAST_IDENTIFIER",
-                        "UNAUTHENTICATED",
-                        "VALIDATION_ERROR"
+                        "UNAUTHENTICATED"
                       ],
                       "type": "string"
                     },
@@ -2215,8 +2322,81 @@
               }
             },
             "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "INVALID_CREDENTIALS"
+                      ],
+                      "type": "string"
+                    },
+                    "messageKey": {
+                      "type": "string"
+                    },
+                    "msg": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "messageKey",
+                    "msg"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Origin not allowed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "SERVER_ERROR"
+                      ],
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "type": {
+                      "enum": [
+                        "server"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "type",
+                    "code",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Internal server error"
           }
         },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "summary": "List the caller's sessions, live ones first",
         "tags": [
           "auth"
@@ -2252,24 +2432,7 @@
                   "properties": {
                     "error": {
                       "enum": [
-                        "INVALID_CREDENTIALS",
-                        "ACCOUNT_SUSPENDED",
-                        "TOO_MANY_ATTEMPTS",
-                        "REFRESH_TOKEN_INVALID",
-                        "REFRESH_TOKEN_REUSED",
-                        "SESSION_NOT_FOUND",
-                        "INVALID_CURRENT_PASSWORD",
-                        "WEAK_PASSWORD",
-                        "OTP_INVALID",
-                        "OTP_EXPIRED",
-                        "OTP_ATTEMPTS_EXCEEDED",
-                        "OTP_RESEND_TOO_SOON",
-                        "OTP_RATE_LIMITED",
-                        "OTP_DELIVERY_FAILED",
-                        "VERIFICATION_TOKEN_INVALID",
-                        "LAST_IDENTIFIER",
-                        "UNAUTHENTICATED",
-                        "VALIDATION_ERROR"
+                        "UNAUTHENTICATED"
                       ],
                       "type": "string"
                     },
@@ -2298,24 +2461,7 @@
                   "properties": {
                     "error": {
                       "enum": [
-                        "INVALID_CREDENTIALS",
-                        "ACCOUNT_SUSPENDED",
-                        "TOO_MANY_ATTEMPTS",
-                        "REFRESH_TOKEN_INVALID",
-                        "REFRESH_TOKEN_REUSED",
-                        "SESSION_NOT_FOUND",
-                        "INVALID_CURRENT_PASSWORD",
-                        "WEAK_PASSWORD",
-                        "OTP_INVALID",
-                        "OTP_EXPIRED",
-                        "OTP_ATTEMPTS_EXCEEDED",
-                        "OTP_RESEND_TOO_SOON",
-                        "OTP_RATE_LIMITED",
-                        "OTP_DELIVERY_FAILED",
-                        "VERIFICATION_TOKEN_INVALID",
-                        "LAST_IDENTIFIER",
-                        "UNAUTHENTICATED",
-                        "VALIDATION_ERROR"
+                        "INVALID_CREDENTIALS"
                       ],
                       "type": "string"
                     },
@@ -2336,8 +2482,52 @@
               }
             },
             "description": "Origin not allowed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "SERVER_ERROR"
+                      ],
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "type": {
+                      "enum": [
+                        "server"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "type",
+                    "code",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Internal server error"
           }
         },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "summary": "Revoke every session of the caller, including this one",
         "tags": [
           "auth"
@@ -2375,24 +2565,7 @@
                   "properties": {
                     "error": {
                       "enum": [
-                        "INVALID_CREDENTIALS",
-                        "ACCOUNT_SUSPENDED",
-                        "TOO_MANY_ATTEMPTS",
-                        "REFRESH_TOKEN_INVALID",
-                        "REFRESH_TOKEN_REUSED",
-                        "SESSION_NOT_FOUND",
-                        "INVALID_CURRENT_PASSWORD",
-                        "WEAK_PASSWORD",
-                        "OTP_INVALID",
-                        "OTP_EXPIRED",
-                        "OTP_ATTEMPTS_EXCEEDED",
-                        "OTP_RESEND_TOO_SOON",
-                        "OTP_RATE_LIMITED",
-                        "OTP_DELIVERY_FAILED",
-                        "VERIFICATION_TOKEN_INVALID",
-                        "LAST_IDENTIFIER",
-                        "UNAUTHENTICATED",
-                        "VALIDATION_ERROR"
+                        "UNAUTHENTICATED"
                       ],
                       "type": "string"
                     },
@@ -2421,24 +2594,7 @@
                   "properties": {
                     "error": {
                       "enum": [
-                        "INVALID_CREDENTIALS",
-                        "ACCOUNT_SUSPENDED",
-                        "TOO_MANY_ATTEMPTS",
-                        "REFRESH_TOKEN_INVALID",
-                        "REFRESH_TOKEN_REUSED",
-                        "SESSION_NOT_FOUND",
-                        "INVALID_CURRENT_PASSWORD",
-                        "WEAK_PASSWORD",
-                        "OTP_INVALID",
-                        "OTP_EXPIRED",
-                        "OTP_ATTEMPTS_EXCEEDED",
-                        "OTP_RESEND_TOO_SOON",
-                        "OTP_RATE_LIMITED",
-                        "OTP_DELIVERY_FAILED",
-                        "VERIFICATION_TOKEN_INVALID",
-                        "LAST_IDENTIFIER",
-                        "UNAUTHENTICATED",
-                        "VALIDATION_ERROR"
+                        "INVALID_CREDENTIALS"
                       ],
                       "type": "string"
                     },
@@ -2459,8 +2615,52 @@
               }
             },
             "description": "Origin not allowed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "SERVER_ERROR"
+                      ],
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "type": {
+                      "enum": [
+                        "server"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "type",
+                    "code",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Internal server error"
           }
         },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "summary": "Revoke one of the caller's sessions",
         "tags": [
           "auth"
@@ -2765,24 +2965,7 @@
                   "properties": {
                     "error": {
                       "enum": [
-                        "INVALID_CREDENTIALS",
-                        "ACCOUNT_SUSPENDED",
-                        "TOO_MANY_ATTEMPTS",
-                        "REFRESH_TOKEN_INVALID",
-                        "REFRESH_TOKEN_REUSED",
-                        "SESSION_NOT_FOUND",
-                        "INVALID_CURRENT_PASSWORD",
-                        "WEAK_PASSWORD",
-                        "OTP_INVALID",
-                        "OTP_EXPIRED",
-                        "OTP_ATTEMPTS_EXCEEDED",
-                        "OTP_RESEND_TOO_SOON",
-                        "OTP_RATE_LIMITED",
-                        "OTP_DELIVERY_FAILED",
-                        "VERIFICATION_TOKEN_INVALID",
-                        "LAST_IDENTIFIER",
-                        "UNAUTHENTICATED",
-                        "VALIDATION_ERROR"
+                        "UNAUTHENTICATED"
                       ],
                       "type": "string"
                     },
@@ -2811,24 +2994,7 @@
                   "properties": {
                     "error": {
                       "enum": [
-                        "INVALID_CREDENTIALS",
-                        "ACCOUNT_SUSPENDED",
-                        "TOO_MANY_ATTEMPTS",
-                        "REFRESH_TOKEN_INVALID",
-                        "REFRESH_TOKEN_REUSED",
-                        "SESSION_NOT_FOUND",
-                        "INVALID_CURRENT_PASSWORD",
-                        "WEAK_PASSWORD",
-                        "OTP_INVALID",
-                        "OTP_EXPIRED",
-                        "OTP_ATTEMPTS_EXCEEDED",
-                        "OTP_RESEND_TOO_SOON",
-                        "OTP_RATE_LIMITED",
-                        "OTP_DELIVERY_FAILED",
-                        "VERIFICATION_TOKEN_INVALID",
-                        "LAST_IDENTIFIER",
-                        "UNAUTHENTICATED",
-                        "VALIDATION_ERROR"
+                        "INVALID_CREDENTIALS"
                       ],
                       "type": "string"
                     },
@@ -2849,8 +3015,52 @@
               }
             },
             "description": "Origin not allowed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "SERVER_ERROR"
+                      ],
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "type": {
+                      "enum": [
+                        "server"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "type",
+                    "code",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Internal server error"
           }
         },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "summary": "Sign out and revoke the current session",
         "tags": [
           "auth"

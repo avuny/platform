@@ -43,6 +43,8 @@ D-AUTH-10 owner ruling: Khaled, in the owner decisions register, comment `825338
 Why this divergence exists: the two products enforce the same rule in different places. Books makes an unverified email or phone unstorable, which is a strong guarantee for every write that goes through its schema. ERP additionally refuses such a row at sign-in, which covers rows written before the constraint existed and any path that does not go through it. The owner's ruling (above) requires the refusal at sign-in; it does not say books is broken, and this record does not claim a live books hole. Books is untouched here under the plan's port-don't-share rule (`docs/plans/auth-build-plan.md` section 3), and whether books should also refuse at sign-in is a books decision, not this one.
 
 
+| D-AUTH-12 | Live-wire session/revoke/password contract schemas (#424) | Books shapes: `changePasswordRequestSchema` (strength minimum in the schema), `sessionItemSchema` session-list row, `sessionId` parameter shape | ERP keeps the shapes its live wire already returns, now named in contracts: `changePasswordBodySchema` (plain strings, so a short new password answers `WEAK_PASSWORD`, not the validation envelope - D-AUTH-05), `listSessionsResponseSchema`/`sessionSummarySchema` describing the row this API returns, and `revokeSessionRouteParamsSchema` with `sessionId` a plain string so a malformed id answers the same 401 as an unknown one, not a 422. Recorded as deliberate, not accidental: adopting the books shapes is a wire change needing its own ruling, and nobody "corrects" these silently | divergence - recorded, adoption not ruled |
+
 ## Scope
 
 In scope for characterisation: sign-up, sign-in, identifiers, password,

@@ -79,6 +79,33 @@ describe("erp/api auth integration", () => {
     expect(meAfter.status).toBe(401);
   });
 
+  it("/auth/me refuses unauthenticated 401 and foreign Origin 403 (#424)", async () => {
+    const { app } = await setup();
+    const unauthenticated = await app.request("/auth/me");
+    expect(unauthenticated.status).toBe(401);
+    expect(await unauthenticated.json()).toMatchObject({
+      error: "UNAUTHENTICATED",
+      messageKey: "auth:errors.UNAUTHENTICATED",
+    });
+    // Authenticated foreign-Origin case: pins no 403/401 precedence
+    // (D-AUTH-13 separate, khni #420 8309182237).
+    const signIn = await app.request("/auth/sign-in", json({
+      identifier: "user@example.com", password: "correct-horse-9",
+    }));
+    expect(signIn.status).toBe(200);
+    const { accessToken } = await signIn.json() as { accessToken: string };
+    const foreignOrigin = await app.request("/auth/me", {
+      headers: {
+        origin: "https://evil.example",
+        authorization: `Bearer ${accessToken}`,
+      },
+    });
+    expect(foreignOrigin.status).toBe(403);
+    expect(await foreignOrigin.json()).toMatchObject({
+      error: "INVALID_CREDENTIALS",
+    });
+  });
+
   it("wrong password and unknown identifier both 401 INVALID_CREDENTIALS; validation 422", async () => {
     const { app } = await setup();
     for (const identifier of ["user@example.com", "ghost@example.com"]) {
@@ -118,12 +145,35 @@ describe("erp/api auth integration", () => {
     expect(doc.status).toBe(200);
     const body = (await doc.json()) as {
       openapi: string;
-      paths: Record<string, unknown>;
+      paths: Record<
+        string,
+        Record<string, { security?: unknown }>
+      >;
+      components?: { securitySchemes?: Record<string, unknown> };
     };
     expect(body.openapi).toBe("3.1.0");
     expect(Object.keys(body.paths)).toEqual(
       expect.arrayContaining(["/auth/sign-in", "/auth/refresh", "/auth/me"]),
     );
+    // #424: the document names the bearer boundary the middleware enforces.
+    expect(body.components?.securitySchemes?.bearerAuth).toEqual({
+      type: "http",
+      scheme: "bearer",
+      bearerFormat: "JWT",
+    });
+    for (const [path, method] of [
+      ["/auth/me", "get"],
+      ["/auth/password", "patch"],
+      ["/auth/sessions", "get"],
+      ["/auth/sessions/{sessionId}", "delete"],
+      ["/auth/sessions/sign-out-all", "post"],
+      ["/auth/sign-out", "post"],
+    ] as const) {
+      expect(body.paths[path]?.[method]?.security).toEqual([
+        { bearerAuth: [] },
+      ]);
+    }
+    expect(body.paths["/auth/sign-in"]?.post?.security).toBeUndefined();
     const docs = await app.request("/docs");
     expect(docs.status).toBe(200);
   });

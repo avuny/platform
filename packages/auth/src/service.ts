@@ -32,6 +32,18 @@ export interface SignInInput {
   userAgent: string | null;
   requestId?: string | null;
 }
+/**
+ * The caller requireAuth proved: identity, session, and the security
+ * version the request was authorised against. Protected services take
+ * this, never an access token (#424): the token is verified once, in
+ * route middleware, and the identity travels in the request context.
+ */
+export interface AuthenticatedCaller {
+  identityId: string;
+  sessionId: string;
+  securityVersion: number;
+}
+
 export interface SessionTokens {
   identityId: string;
   sessionId: string;
@@ -358,9 +370,9 @@ export function createAuthService(deps: AuthDeps) {
   }
 
   /** Session row checked on every request: revocation is immediate. */
-  async function requireAuth(accessToken: string): Promise<
-    AuthResult<{ identityId: string; sessionId: string; securityVersion: number }>
-  > {
+  async function requireAuth(
+    accessToken: string,
+  ): Promise<AuthResult<AuthenticatedCaller>> {
     // Books requireAuth: every failure is UNAUTHENTICATED 401 —
     // invalid token, inactive/revoked session, non-active user are
     // indistinguishable to the caller.
@@ -409,14 +421,12 @@ export function createAuthService(deps: AuthDeps) {
    * resolved to, never on a parameter.
    */
   async function listSessions(
-    accessToken: string,
+    caller: AuthenticatedCaller,
     limit = 20,
   ): Promise<AuthResult<SessionList>> {
-    const auth = await requireAuth(accessToken);
-    if (!auth.ok) return auth;
     const page = await store.listSessions({
-      identityId: auth.data.identityId,
-      currentSessionId: auth.data.sessionId,
+      identityId: caller.identityId,
+      currentSessionId: caller.sessionId,
       now: now(),
       limit,
     });
@@ -428,7 +438,7 @@ export function createAuthService(deps: AuthDeps) {
         idleExpiresAt: session.idleExpiresAt,
         absoluteExpiresAt: session.absoluteExpiresAt,
         revokedAt: session.revokedAt,
-        current: session.id === auth.data.sessionId,
+        current: session.id === caller.sessionId,
       })),
       truncated: page.truncated,
     });
@@ -448,23 +458,21 @@ export function createAuthService(deps: AuthDeps) {
    * audit is written only for the call that actually changed the row.
    */
   async function revokeSession(input: {
-    accessToken: string;
+    caller: AuthenticatedCaller;
     sessionId: string;
     ip: string | null;
     userAgent: string | null;
     requestId?: string | null;
   }): Promise<AuthResult<true>> {
-    const auth = await requireAuth(input.accessToken);
-    if (!auth.ok) return auth;
     if (!UUID_PATTERN.test(input.sessionId)) return fail(AuthErrorCode.UNAUTHENTICATED);
     const outcome = await store.revokeSessionAudited({
-      identityId: auth.data.identityId,
+      identityId: input.caller.identityId,
       sessionId: input.sessionId,
       reason: "revoked_by_user",
       now: now(),
       event: {
         eventType: AuthAuditEvent.SIGN_OUT, outcome: "success",
-        subjectIdentityId: auth.data.identityId, sessionId: input.sessionId,
+        subjectIdentityId: input.caller.identityId, sessionId: input.sessionId,
         ipAddress: input.ip, userAgent: input.userAgent,
         requestId: input.requestId ?? null, metadata: { scope: "one" },
       },
@@ -485,20 +493,18 @@ export function createAuthService(deps: AuthDeps) {
    * identity has.
    */
   async function signOutAllSessions(input: {
-    accessToken: string;
+    caller: AuthenticatedCaller;
     ip: string | null;
     userAgent: string | null;
     requestId?: string | null;
   }): Promise<AuthResult<{ revoked: number }>> {
-    const auth = await requireAuth(input.accessToken);
-    if (!auth.ok) return auth;
     const revoked = await store.revokeAllSessionsAudited({
-      identityId: auth.data.identityId,
+      identityId: input.caller.identityId,
       reason: "sign_out_all",
       now: now(),
       event: {
         eventType: AuthAuditEvent.SIGN_OUT, outcome: "success",
-        subjectIdentityId: auth.data.identityId,
+        subjectIdentityId: input.caller.identityId,
         ipAddress: input.ip, userAgent: input.userAgent,
         requestId: input.requestId ?? null, metadata: { scope: "all" },
       },
@@ -520,15 +526,13 @@ export function createAuthService(deps: AuthDeps) {
    * change that raced a reset loses instead of overwriting it.
    */
   async function changePassword(input: {
-    accessToken: string;
+    caller: AuthenticatedCaller;
     currentPassword: string;
     newPassword: string;
     ip: string | null;
     userAgent: string | null;
     requestId?: string | null;
   }): Promise<AuthResult<{ revoked: number }>> {
-    const auth = await requireAuth(input.accessToken);
-    if (!auth.ok) return auth;
     const at = now();
     // The weak-password refusal comes first and costs nothing (D-AUTH-05):
     // a weak new password is 422 whatever else is wrong, and it is not a
@@ -541,7 +545,7 @@ export function createAuthService(deps: AuthDeps) {
     if (!weak.ok) {
       await store.writeAudit({
         eventType: AuthAuditEvent.PASSWORD_CHANGED, outcome: "failure",
-        subjectIdentityId: auth.data.identityId, sessionId: auth.data.sessionId,
+        subjectIdentityId: input.caller.identityId, sessionId: input.caller.sessionId,
         ipAddress: input.ip, userAgent: input.userAgent,
         requestId: input.requestId ?? null, metadata: { reason: "weak_password" },
       });
@@ -554,7 +558,7 @@ export function createAuthService(deps: AuthDeps) {
     // account password. Without this a session holder had an unlimited,
     // unlogged oracle at one scrypt each.
     const ws = windowStart(at);
-    const identityKey = hmacHex(keys.identifierHmacKey, `change-password:${auth.data.identityId}`);
+    const identityKey = hmacHex(keys.identifierHmacKey, `change-password:${input.caller.identityId}`);
     const allowed = await store.reserveThrottle(
       "identifier", identityKey, ws, authPolicy.throttle.identifierCap,
     );
@@ -570,7 +574,7 @@ export function createAuthService(deps: AuthDeps) {
       // cannot sit behind the throttle.
       await store.writeAudit({
         eventType: AuthAuditEvent.PASSWORD_CHANGED, outcome: "failure",
-        subjectIdentityId: auth.data.identityId, sessionId: auth.data.sessionId,
+        subjectIdentityId: input.caller.identityId, sessionId: input.caller.sessionId,
         ipAddress: input.ip, userAgent: input.userAgent,
         requestId: input.requestId ?? null, metadata: { reason: "throttled" },
       });
@@ -581,16 +585,16 @@ export function createAuthService(deps: AuthDeps) {
     // read before the check. Reading it afterwards would let a reset that
     // lands mid-request be adopted as this request's own version, and then
     // overwritten by it.
-    const identity = await store.getIdentity(auth.data.identityId);
+    const identity = await store.getIdentity(input.caller.identityId);
     if (!identity) return fail(AuthErrorCode.UNAUTHENTICATED);
-    const stored = await store.getPasswordHash(auth.data.identityId);
+    const stored = await store.getPasswordHash(input.caller.identityId);
     const isMatch = stored
       ? await verify(input.currentPassword, stored)
       : await verifyDummyPassword(input.currentPassword);
     if (!stored || !isMatch) {
       await store.writeAudit({
         eventType: AuthAuditEvent.PASSWORD_CHANGED, outcome: "failure",
-        subjectIdentityId: auth.data.identityId, sessionId: auth.data.sessionId,
+        subjectIdentityId: input.caller.identityId, sessionId: input.caller.sessionId,
         ipAddress: input.ip, userAgent: input.userAgent,
         requestId: input.requestId ?? null,
         metadata: { reason: stored ? "wrong_current_password" : "no_password" },
@@ -598,14 +602,14 @@ export function createAuthService(deps: AuthDeps) {
       return fail(AuthErrorCode.INVALID_CURRENT_PASSWORD);
     }
     const outcome = await store.changePasswordRevokingOthers({
-      identityId: auth.data.identityId,
+      identityId: input.caller.identityId,
       expectedSecurityVersion: identity.securityVersion,
       hash: await hashPassword(input.newPassword),
-      keepSessionId: auth.data.sessionId,
+      keepSessionId: input.caller.sessionId,
       now: at,
       event: {
         eventType: AuthAuditEvent.PASSWORD_CHANGED, outcome: "success",
-        subjectIdentityId: auth.data.identityId,
+        subjectIdentityId: input.caller.identityId,
         ipAddress: input.ip, userAgent: input.userAgent,
         requestId: input.requestId ?? null,
       },
@@ -618,7 +622,7 @@ export function createAuthService(deps: AuthDeps) {
     if (outcome === "session_dead" || outcome === "version_conflict") {
       await store.writeAudit({
         eventType: AuthAuditEvent.PASSWORD_CHANGED, outcome: "failure",
-        subjectIdentityId: auth.data.identityId, sessionId: auth.data.sessionId,
+        subjectIdentityId: input.caller.identityId, sessionId: input.caller.sessionId,
         ipAddress: input.ip, userAgent: input.userAgent,
         requestId: input.requestId ?? null,
         metadata: {

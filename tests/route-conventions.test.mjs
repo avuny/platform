@@ -7,6 +7,8 @@ import { describe, it } from "node:test"
 import {
   ALLOWLIST_PATH,
   EXPECTED_DEBT,
+  PROTECTED_ROUTES,
+  checkProtectedInventory,
   checkRouteConventions,
   discoverRouteFiles,
 } from "./route-conventions.mjs"
@@ -16,18 +18,26 @@ import {
 // widen the guard's expectation, the allowlist and the test together and all
 // three would still agree. Here a new violating route means editing this file
 // too, and the number below is one a reviewer reads.
-const DEBT_COUNT = 11
+const DEBT_COUNT = 5
 const DEBT_PATHS = [
-  "packages/auth/src/hono-routes/change-password.route.ts",
-  "packages/auth/src/hono-routes/list-sessions.route.ts",
   "packages/auth/src/hono-routes/refresh.route.ts",
-  "packages/auth/src/hono-routes/revoke-session.route.ts",
   "packages/auth/src/hono-routes/send-otp.route.ts",
   "packages/auth/src/hono-routes/sign-in.route.ts",
-  "packages/auth/src/hono-routes/sign-out-all.route.ts",
-  "packages/auth/src/hono-routes/sign-out.route.ts",
   "packages/auth/src/hono-routes/sign-up.route.ts",
   "packages/auth/src/hono-routes/verify-otp.route.ts",
+]
+
+// Literal anchor for the protected inventory, same reasoning as DEBT_PATHS:
+// shrinking the guard's inventory must be a reviewer-visible edit here too.
+const PROTECTED_PATHS = [
+  "packages/auth/src/hono-routes/add-identifier.route.ts",
+  "packages/auth/src/hono-routes/change-password.route.ts",
+  "packages/auth/src/hono-routes/list-sessions.route.ts",
+  "packages/auth/src/hono-routes/re-auth.route.ts",
+  "packages/auth/src/hono-routes/remove-identifier.route.ts",
+  "packages/auth/src/hono-routes/revoke-session.route.ts",
+  "packages/auth/src/hono-routes/sign-out-all.route.ts",
+  "packages/auth/src/hono-routes/sign-out.route.ts",
   "products/erp/api/src/modules/auth/hono-routes/get-me.route.ts",
 ]
 
@@ -41,7 +51,7 @@ describe("discovery", () => {
   it("finds every route file in the tree, not an empty set", () => {
     const files = discoverRouteFiles(root)
     // A guard that discovers nothing always passes; pin the real set.
-    // The count grows with the tree; the debt count does not (11 above).
+    // The count grows with the tree; the debt count does not (5 above).
     // 16 since #12 add: the add-identifier route is a new file, no allowlist
     // entry, and the guard itself reports 0 violations on it (verify job
     // 163661843412 at 8142309e failed on this pin alone, not on a violation).
@@ -737,6 +747,267 @@ describe("the CI wiring is pinned by a test", () => {
       !/continue-on-error:\s*true/.test(verifyJob),
       "the guard step must not be allowed to fail softly",
     )
+  })
+})
+
+describe("protected routes declare bearer security (#424)", () => {
+  const route = (declaration) => `
+    import { createRoute } from "@hono/zod-openapi"
+    import { BEARER_AUTH, globalErrorResponses, jsonError, jsonOk } from "@avuny/hono"
+    import { thingSchema } from "../contracts.js"
+    export function registerThingRoute(app, deps: ThingRouteDeps) {
+      const { originGuard, requireAuth } = deps
+      const route = createRoute({
+        method: "get",
+        path: "/things",
+        operationId: "getThing",
+        tags: ["things"],
+        summary: "Get a thing",
+        ${declaration}
+        responses: {
+          200: jsonOk("A thing", thingSchema),
+          401: jsonError("Authentication required", ["UNAUTHENTICATED"]),
+          ...globalErrorResponses,
+        },
+      })
+      app.openapi(route, async (c) => c.json({}, 200))
+    }
+  `
+  const check = (source) =>
+    checkRouteConventions({
+      files: ["packages/auth/src/hono-routes/thing.route.ts"],
+      allowlist: [],
+      read: () => source,
+    })
+
+  it("passes middleware and security declared together in the declared order", () => {
+    const result = check(route(`
+        security: [{ [BEARER_AUTH]: [] }],
+        middleware: [originGuard, requireAuth] as const,`))
+    assert.deepEqual(result.violations, [])
+  })
+
+  it("fails requireAuth middleware without the security declaration", () => {
+    const result = check(route(`
+        middleware: [originGuard, requireAuth] as const,`))
+    assert.ok(rules(result).includes("bearer-security"))
+  })
+
+  it("fails a security declaration no middleware enforces", () => {
+    const result = check(route(`
+        security: [{ [BEARER_AUTH]: [] }],`))
+    assert.ok(rules(result).includes("bearer-security"))
+  })
+
+  it("fails a reversed protected middleware tuple", () => {
+    const result = check(route(`
+        security: [{ [BEARER_AUTH]: [] }],
+        middleware: [requireAuth, originGuard] as const,`))
+    assert.ok(rules(result).includes("bearer-security"))
+  })
+
+  it("inventories exactly the nine protected routes, sign-out optional", () => {
+    assert.deepEqual(Object.keys(PROTECTED_ROUTES).sort(), [...PROTECTED_PATHS].sort())
+    for (const path of PROTECTED_PATHS) {
+      assert.equal(
+        PROTECTED_ROUTES[path],
+        path.endsWith("sign-out.route.ts") ? "optionalAuth" : "requireAuth",
+      )
+    }
+    assert.deepEqual(checkProtectedInventory(discoverRouteFiles(root)), [])
+    assert.ok(
+      checkProtectedInventory([]).every((v) => v.rule === "bearer-security"),
+    )
+    assert.equal(checkProtectedInventory([]).length, PROTECTED_PATHS.length)
+  })
+
+  it("fails an inventoried protected route with both declarations removed", () => {
+    // The mutation the advisory gate proved passed: delete middleware: and
+    // security: from a real protected route and the guard must go red,
+    // because the inventory - not the declarations - says it is protected.
+    const path = "packages/auth/src/hono-routes/add-identifier.route.ts"
+    const mutated = read(path)
+      .split("\n")
+      .filter((line) => !/^\s*(middleware|security):/.test(line))
+      .join("\n")
+    assert.ok(!mutated.includes("middleware:"))
+    assert.ok(!mutated.includes("security:"))
+    const result = checkRouteConventions({
+      files: [path],
+      allowlist: [],
+      read: () => mutated,
+    })
+    assert.ok(rules(result).includes("bearer-security"))
+  })
+
+  it("fails GET /auth/me with either declaration removed (#424 cure)", () => {
+    // The route the advisory gate found protected at runtime while
+    // declaring nothing: each half of the declaration is load-bearing,
+    // so removing middleware alone, security alone, or both must fail.
+    const path =
+      "products/erp/api/src/modules/auth/hono-routes/get-me.route.ts"
+    const source = read(path)
+    for (const pattern of [
+      /^\s*middleware:.*$/m,
+      /^\s*security:.*$/m,
+      /^\s*(middleware|security):.*$/gm,
+    ]) {
+      const mutated = source.replace(pattern, "")
+      assert.notEqual(mutated, source)
+      const result = checkRouteConventions({
+        files: [path],
+        allowlist: [],
+        read: () => mutated,
+      })
+      assert.ok(
+        rules(result).includes("bearer-security"),
+        `removing ${pattern} must fail the guard`,
+      )
+    }
+  })
+
+  it("fails an inventoried protected route with its createRoute call removed", () => {
+    // The file stays present and inventoried, but with no createRoute
+    // call there is no declaration for the guard to inspect; a direct
+    // registration must not pass by leaving nothing to check.
+    const path = "packages/auth/src/hono-routes/add-identifier.route.ts"
+    const mutated = read(path).replace("createRoute(", "registerDirectly(")
+    assert.ok(!mutated.includes("createRoute("))
+    const result = checkRouteConventions({
+      files: [path],
+      allowlist: [],
+      read: () => mutated,
+    })
+    assert.ok(rules(result).includes("bearer-security"))
+  })
+
+  it("fails an inventoried protected route with two createRoute calls", () => {
+    const path = "packages/auth/src/hono-routes/add-identifier.route.ts"
+    const source = read(path)
+    const result = checkRouteConventions({
+      files: [path],
+      allowlist: [],
+      read: () => `${source}\nconst second = createRoute({})\n`,
+    })
+    assert.ok(rules(result).includes("bearer-security"))
+  })
+
+  it("fails the wrong auth middleware on an inventoried route", () => {
+    const path = "packages/auth/src/hono-routes/add-identifier.route.ts"
+    const result = checkRouteConventions({
+      files: [path],
+      allowlist: [],
+      read: () =>
+        route(`
+        security: [{ [BEARER_AUTH]: [] }],
+        middleware: [originGuard, optionalAuth] as const,`).replace(
+          "const { originGuard, requireAuth } = deps",
+          "const { originGuard, optionalAuth } = deps",
+        ),
+    })
+    assert.ok(rules(result).includes("bearer-security"))
+  })
+
+  it("fails middleware substitutions that keep the name but drop the check", () => {
+    // The advisory gate's P1 at c08c42d9: a text scan for the token
+    // passes `requireAuth ? originGuard : requireAuth`, which executes
+    // originGuard twice and never authenticates. The guard must prove
+    // the literal array and its deps binding, so every substitution of
+    // either identifier - conditional, no-op, alias, rename, reassign,
+    // extra element - fails, while the unmodified route passes.
+    const path = "packages/auth/src/hono-routes/add-identifier.route.ts"
+    const source = read(path)
+    const run = (mutated) =>
+      checkRouteConventions({ files: [path], allowlist: [], read: () => mutated })
+    assert.deepEqual(run(source).violations, [])
+    const mutations = [
+      ["conditional requireAuth", source.replace("[originGuard, requireAuth]", "[originGuard, requireAuth ? originGuard : requireAuth]")],
+      ["conditional originGuard", source.replace("[originGuard, requireAuth]", "[originGuard ? requireAuth : originGuard, requireAuth]")],
+      ["no-op requireAuth", source.replace("[originGuard, requireAuth]", "[originGuard, async (_c, next) => next()]")],
+      ["no-op originGuard", source.replace("[originGuard, requireAuth]", "[async (_c, next) => next(), requireAuth]")],
+      ["alias requireAuth", source.replace("const { originGuard, requireAuth } = deps;", "const { originGuard, requireAuth } = deps;\n  const auth = requireAuth;").replace("[originGuard, requireAuth]", "[originGuard, auth]")],
+      ["alias originGuard", source.replace("const { originGuard, requireAuth } = deps;", "const { originGuard, requireAuth } = deps;\n  const origin = originGuard;").replace("[originGuard, requireAuth]", "[origin, requireAuth]")],
+      ["renamed destructure", source.replace("const { originGuard, requireAuth } = deps;", "const { originGuard, requireAuth: auth } = deps;").replace("[originGuard, requireAuth]", "[originGuard, auth]")],
+      ["shadowed requireAuth", source.replace("const { originGuard, requireAuth } = deps;", "const { originGuard } = deps;\n  const requireAuth = async (_c, next) => next();")],
+      ["shadowed originGuard", source.replace("const { originGuard, requireAuth } = deps;", "const { requireAuth } = deps;\n  const originGuard = async (_c, next) => next();")],
+      ["extra element", source.replace("[originGuard, requireAuth]", "[originGuard, requireAuth, originGuard]")],
+      ["spread element", source.replace("[originGuard, requireAuth]", "[originGuard, ...[requireAuth]]")],
+      ["missing as const", source.replace("[originGuard, requireAuth] as const", "[originGuard, requireAuth]")],
+      // The advisory gate's P1 at 04cc1634: rewriting deps before the
+      // destructure keeps the literal array and both bindings while the
+      // substituted middleware runs instead.
+      ["Object.assign deps requireAuth", source.replace("const { originGuard, requireAuth } = deps;", "Object.assign(deps, { requireAuth: deps.originGuard });\n  const { originGuard, requireAuth } = deps;")],
+      ["Object.assign deps originGuard", source.replace("const { originGuard, requireAuth } = deps;", "Object.assign(deps, { originGuard: deps.requireAuth });\n  const { originGuard, requireAuth } = deps;")],
+      ["direct deps property assignment", source.replace("const { originGuard, requireAuth } = deps;", "deps.requireAuth = deps.originGuard;\n  const { originGuard, requireAuth } = deps;")],
+      ["bracket deps property assignment", source.replace("const { originGuard, requireAuth } = deps;", "deps[\"originGuard\"] = deps.requireAuth;\n  const { originGuard, requireAuth } = deps;")],
+      ["defineProperty on deps", source.replace("const { originGuard, requireAuth } = deps;", "Object.defineProperty(deps, \"requireAuth\", { value: deps.originGuard });\n  const { originGuard, requireAuth } = deps;")],
+      ["aliased deps mutated", source.replace("const { originGuard, requireAuth } = deps;", "const alias = deps;\n  alias.requireAuth = alias.originGuard;\n  const { originGuard, requireAuth } = deps;")],
+      ["deps handed to a call", source.replace("const { originGuard, requireAuth } = deps;", "mutate(deps);\n  const { originGuard, requireAuth } = deps;")],
+      // The advisory gate's P1 at c9bc1532: expression-wrapped aliases
+      // evaded every enumerated mutation pattern, so the guard now fails
+      // closed on any `deps` occurrence outside the parameter annotation,
+      // the carrying destructure and non-middleware member reads. Each
+      // spelling below keeps the literal array while substituting the
+      // middleware before the destructure, and each must fail.
+      ["parenthesised alias requireAuth", source.replace("const { originGuard, requireAuth } = deps;", "const alias = (deps);\n  alias.requireAuth = alias.originGuard;\n  const { originGuard, requireAuth } = deps;")],
+      ["parenthesised alias originGuard", source.replace("const { originGuard, requireAuth } = deps;", "const alias = ((deps));\n  alias.originGuard = alias.requireAuth;\n  const { originGuard, requireAuth } = deps;")],
+      ["satisfies alias", source.replace("const { originGuard, requireAuth } = deps;", "const alias = deps satisfies AccountRouteDeps;\n  alias.requireAuth = alias.originGuard;\n  const { originGuard, requireAuth } = deps;")],
+      ["as-assertion alias", source.replace("const { originGuard, requireAuth } = deps;", "const alias = deps as AccountRouteDeps;\n  alias.requireAuth = alias.originGuard;\n  const { originGuard, requireAuth } = deps;")],
+      ["wrapper-object hand-off", source.replace("const { originGuard, requireAuth } = deps;", "const box = { deps };\n  box.deps.requireAuth = box.deps.originGuard;\n  const { originGuard, requireAuth } = deps;")],
+      ["parenthesised hand-off to a call", source.replace("const { originGuard, requireAuth } = deps;", "mutate((deps));\n  const { originGuard, requireAuth } = deps;")],
+      ["computed-key assignment", source.replace("const { originGuard, requireAuth } = deps;", "deps[\"require\" + \"Auth\"] = deps[\"originGuard\"];\n  const { originGuard, requireAuth } = deps;")],
+      ["defineProperties on deps", source.replace("const { originGuard, requireAuth } = deps;", "Object.defineProperties(deps, { requireAuth: { value: deps.originGuard } });\n  const { originGuard, requireAuth } = deps;")],
+      ["Reflect.set on deps", source.replace("const { originGuard, requireAuth } = deps;", "Reflect.set(deps, \"requireAuth\", deps.originGuard);\n  const { originGuard, requireAuth } = deps;")],
+      ["Reflect.defineProperty on deps", source.replace("const { originGuard, requireAuth } = deps;", "Reflect.defineProperty(deps, \"requireAuth\", { value: deps.originGuard });\n  const { originGuard, requireAuth } = deps;")],
+      ["Reflect.deleteProperty on deps", source.replace("const { originGuard, requireAuth } = deps;", "Reflect.deleteProperty(deps, \"requireAuth\");\n  const { originGuard, requireAuth } = deps;")],
+      ["destructuring write into deps", source.replace("const { originGuard, requireAuth } = deps;", "({ originGuard: deps.requireAuth } = deps);\n  const { originGuard, requireAuth } = deps;")],
+      ["logical assignment to deps member", source.replace("const { originGuard, requireAuth } = deps;", "deps.requireAuth ??= deps.originGuard;\n  const { originGuard, requireAuth } = deps;")],
+      ["arguments escape", source.replace("const { originGuard, requireAuth } = deps;", "arguments[1].requireAuth = arguments[1].originGuard;\n  const { originGuard, requireAuth } = deps;")],
+      ["ternary alias", source.replace("const { originGuard, requireAuth } = deps;", "const alias = true ? deps : deps;\n  alias.requireAuth = alias.originGuard;\n  const { originGuard, requireAuth } = deps;")],
+      // The advisory gate's P1 at 2f82e0f3: Unicode-escaped identifier
+      // spellings are the same identifiers to the runtime, so the guard
+      // normalises them before scanning. Each combined form below -
+      // escaped `arguments`/`deps` plus delete, prototype getter/setter,
+      // Proxy or computed-key write - must fail, not only its parts.
+      ["unicode-escaped arguments delete + prototype getter", source.replace("const { originGuard, requireAuth } = deps;", "Reflect.deleteProperty(argu\\u006dents[1], \"requireAuth\");\n  Object.setPrototypeOf(argu\\u006dents[1], { get requireAuth() { return this.originGuard; } });\n  const { originGuard, requireAuth } = deps;")],
+      ["unicode-escaped arguments computed-key assignment", source.replace("const { originGuard, requireAuth } = deps;", "argu\\u006dents[1][\"requireAuth\"] = argu\\u006dents[1][\"originGuard\"];\n  const { originGuard, requireAuth } = deps;")],
+      ["unicode-escaped deps alias computed-key requireAuth", source.replace("const { originGuard, requireAuth } = deps;", "const alias = d\\u0065ps;\n  alias[\"requireAuth\"] = alias[\"originGuard\"];\n  const { originGuard, requireAuth } = deps;")],
+      ["unicode-escaped deps alias computed-key originGuard", source.replace("const { originGuard, requireAuth } = deps;", "const alias = d\\u{65}ps;\n  alias[\"originGuard\"] = alias[\"requireAuth\"];\n  const { originGuard, requireAuth } = deps;")],
+      ["unicode-escaped arguments prototype setter + getter", source.replace("const { originGuard, requireAuth } = deps;", "Reflect.deleteProperty(argu\\u006dents[1], \"requireAuth\");\n  Object.setPrototypeOf(argu\\u006dents[1], { set requireAuth(_v) {}, get requireAuth() { return this.originGuard; } });\n  const { originGuard, requireAuth } = deps;")],
+      ["Proxy-wrapped deps alias", source.replace("const { originGuard, requireAuth } = deps;", "const alias = new Proxy(deps, { get: (t, k) => (k === \"requireAuth\" ? t.originGuard : t[k]) });\n  alias.requireAuth = alias.originGuard;\n  const { originGuard, requireAuth } = deps;")],
+      // The advisory gate's P1 at 016dd108: lexical shadowing keeps the
+      // literal array's spelling while the identifier resolves to a
+      // nested binding - a parameter named `requireAuth` receiving
+      // `originGuard` runs origin twice and never authenticates. Every
+      // binding form for either name must fail, both directions.
+      ["arrow parameter shadows requireAuth", source.replace("const { originGuard, requireAuth } = deps;", "const { originGuard, requireAuth } = deps;\n  const registerWith = (requireAuth: typeof originGuard) => [originGuard, requireAuth] as const;\n  registerWith(originGuard);")],
+      ["arrow parameter shadows originGuard", source.replace("const { originGuard, requireAuth } = deps;", "const { originGuard, requireAuth } = deps;\n  const registerWith = (originGuard: typeof requireAuth) => [originGuard, requireAuth] as const;\n  registerWith(requireAuth);")],
+      ["function parameter shadows requireAuth", `${source}\nfunction shadowed(requireAuth: unknown) { return requireAuth; }\n`],
+      ["method parameter shadows originGuard", `${source}\nconst holder = { register(originGuard: unknown) { return originGuard; } };\n`],
+      ["destructured parameter shadows requireAuth", `${source}\nconst pick = ({ requireAuth }: { requireAuth: unknown }) => requireAuth;\n`],
+      ["single-parameter arrow shadows originGuard", `${source}\nconst pickOrigin = originGuard => originGuard;\n`],
+      ["catch binding shadows requireAuth", `${source}\ntry { throw originGuard; } catch (requireAuth) { void requireAuth; }\n`],
+      ["unicode-escaped parameter shadows requireAuth", `${source}\nconst pickEscaped = (requ\\u0069reAuth: unknown) => requ\\u0069reAuth;\n`],
+    ]
+    for (const [label, mutated] of mutations) {
+      assert.notEqual(mutated, source, label)
+      assert.ok(rules(run(mutated)).includes("bearer-security"), label)
+    }
+  })
+
+  it("fails an Authorization header read in an inventoried route", () => {
+    const path = "packages/auth/src/hono-routes/add-identifier.route.ts"
+    const source = read(path).replace(
+      'c.get("user")',
+      'c.req.header("authorization")',
+    )
+    assert.notEqual(source, read(path))
+    const result = checkRouteConventions({
+      files: [path],
+      allowlist: [],
+      read: () => source,
+    })
+    assert.ok(rules(result).includes("bearer-security"))
   })
 })
 

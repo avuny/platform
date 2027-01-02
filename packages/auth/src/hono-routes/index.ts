@@ -9,6 +9,7 @@ import { registerRefreshRoute } from "./refresh.route.js";
 import { registerRevokeSessionRoute } from "./revoke-session.route.js";
 import {
   createAuthRouteDeps,
+  type AuthContextEnv,
   type AuthRoutesOptions,
 } from "./route-deps.js";
 import { registerSignInRoute } from "./sign-in.route.js";
@@ -16,12 +17,15 @@ import { registerSignOutRoute } from "./sign-out.route.js";
 import { registerSignOutAllRoute } from "./sign-out-all.route.js";
 
 export {
+  createAuthRouteDeps,
   getClientIp,
   getClientPlatform,
   isIpLiteral,
-  requireAuthFromHeader,
   resolveClientPlatform,
   UNKNOWN_CLIENT_ADDRESS,
+  type AuthContextEnv,
+  type AuthenticatedUser,
+  type AuthRouteDeps,
   type AuthRoutesOptions,
 } from "./route-deps.js";
 export {
@@ -46,7 +50,7 @@ export function createAuthRoutes(
   options: AuthRoutesOptions = {},
 ) {
   const deps = createAuthRouteDeps(service, options);
-  const app = createOpenAPIRouter();
+  const app = createOpenAPIRouter<AuthContextEnv>();
   // Input limit (6B): an auth body is a few short fields, so anything
   // larger is refused before it is parsed. No new error code is invented
   // for this - the code set is books-verbatim - so the status carries the

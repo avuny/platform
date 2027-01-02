@@ -123,12 +123,14 @@ export const signUpRequestSchema = z.object({
 });
 export type SignUpRequest = z.infer<typeof signUpRequestSchema>;
 
-// S3 account management (plan slice S3). Shapes taken from books
-// packages/contracts/src/user/schemas.ts verbatim: the change-password
-// body, the session row, the sessions list, and the revoke path param.
-// No routes and no store live here; these are the shapes the gated
-// route layer will validate against, and the ones a client can code
-// against today.
+// S3 account management (plan slice S3). The schemas immediately below
+// are the books shapes from packages/contracts/src/user/schemas.ts,
+// retained verbatim as the provenance record. They are NOT the live
+// wire shapes: the route layer validates against the named live-wire
+// schemas further down (changePasswordBodySchema,
+// listSessionsResponseSchema, revokeSessionRouteParamsSchema), and
+// D-AUTH-12 in docs/decisions/auth-divergence-log.md records why the
+// two differ and that adopting the books shapes needs its own ruling.
 //
 // Change email is deliberately absent: books has no change-email or
 // identifier-management route (its PATCH /users/me updates name only),
@@ -249,3 +251,68 @@ export const addIdentifierResponseSchema = z.object({
   verified: z.literal(false),
 });
 export type AddIdentifierResponse = z.infer<typeof addIdentifierResponseSchema>;
+
+// #424: the live wire shapes of the converted protected routes, moved here
+// verbatim from the route files so the route-convention guard can pass them
+// without a wire change. They deliberately do not reuse the books shapes
+// above where those differ from what ships: changePasswordRequestSchema's
+// minimum would answer a short new password with the validation envelope
+// instead of WEAK_PASSWORD (D-AUTH-05 keeps strength a service rule, as
+// resetPasswordRequestSchema already does), sessionItemSchema is not the
+// session-list row this API returns, and revokeSessionParamsSchema names the
+// param `id` and pins it to a uuid where the live route answers a malformed
+// sessionId with the same 401 as an unknown one.
+export const changePasswordBodySchema = z.object({
+  currentPassword: z.string(),
+  newPassword: z.string(),
+});
+export type ChangePasswordBody = z.infer<typeof changePasswordBodySchema>;
+
+export const changePasswordResponseSchema = z.object({
+  revoked: z.number(),
+});
+export type ChangePasswordResponse = z.infer<typeof changePasswordResponseSchema>;
+
+export const sessionSummarySchema = z.object({
+  id: z.string(),
+  platform: z.string(),
+  createdAt: z.string(),
+  idleExpiresAt: z.string(),
+  absoluteExpiresAt: z.string(),
+  revokedAt: z.string().nullable(),
+  current: z.boolean(),
+});
+export type SessionSummary = z.infer<typeof sessionSummarySchema>;
+
+export const listSessionsResponseSchema = z.object({
+  sessions: z.array(sessionSummarySchema),
+  truncated: z.boolean(),
+});
+export type ListSessionsResponse = z.infer<typeof listSessionsResponseSchema>;
+
+export const revokeSessionRouteParamsSchema = z.object({
+  sessionId: z.string(),
+});
+export type RevokeSessionRouteParams = z.infer<
+  typeof revokeSessionRouteParamsSchema
+>;
+
+/** Sign-out and revoke answer a bare boolean, as they always have. */
+export const authBooleanResponseSchema = z.boolean();
+
+export const signOutAllResponseSchema = z.object({
+  revoked: z.number().int(),
+});
+export type SignOutAllResponse = z.infer<typeof signOutAllResponseSchema>;
+
+// GET /auth/me (#424 cure): the live-wire identity the route has always
+// answered, named in contracts so the route file declares it instead of
+// inlining a z.object the guard rejects. Identity and session only: the
+// security version requireAuth authorised against is not a response field.
+export const currentIdentityResponseSchema = z.object({
+  identityId: z.string(),
+  sessionId: z.string(),
+});
+export type CurrentIdentityResponse = z.infer<
+  typeof currentIdentityResponseSchema
+>;

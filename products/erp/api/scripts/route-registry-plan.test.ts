@@ -213,6 +213,18 @@ describe("route-registry plan (dry-run only)", () => {
       /spread/,
     ],
     [
+      "global error spread at route top level",
+      (root) => mutate(root, "src/modules/auth/hono-routes/get-me.route.ts",
+        (src) => src.replace('operationId: "getMe"', 'operationId: "getMe", ...globalErrorResponses')),
+      /spread/,
+    ],
+    [
+      "other spread inside responses",
+      (root) => mutate(root, "src/modules/auth/hono-routes/get-me.route.ts",
+        (src) => src.replace('operationId: "getMe" }', 'operationId: "getMe", responses: { ...overrides } }')),
+      /spread/,
+    ],
+    [
       "duplicate route field",
       (root) => mutate(root, "src/modules/auth/hono-routes/get-me.route.ts",
         (src) => src.replace('path: "/auth/me"', 'path: "/auth/me", path: "/admin"')),

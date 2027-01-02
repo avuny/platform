@@ -66,12 +66,12 @@ async function setup() {
   const otp = createOtpService({ store: otpMem.store, keys, now });
   const auth = createAuthService({ store: mem.store, keys, now });
   const reset = createResetService({ store: mem.store, keys, now });
-  const identifiers = createIdentifierService({ store: mem.store, auth, keys, now });
+  const identifiers = createIdentifierService({ store: mem.store, keys, now });
   const issuance = createIssuanceService({
-    otp, auth, store: mem.store, delivery: sink.delivery,
+    otp, store: mem.store, delivery: sink.delivery,
     schedule: (task) => { pending.push(task); },
   });
-  const app = createAccountRoutes(reset, identifiers, issuance, {
+  const app = createAccountRoutes(auth, reset, identifiers, issuance, {
     allowedOrigins: [origin],
   });
 

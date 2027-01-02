@@ -67,13 +67,13 @@ async function setup(extraCount = 1, options: { failAdd?: boolean } = {}) {
   };
   const identifiers = createIdentifierService({
     store: options.failAdd ? failingStore : mem.store,
-    auth, keys, now,
+    keys, now,
   });
   const issuance = createIssuanceService({
-    otp, auth, store: mem.store, delivery: sink.delivery,
+    otp, store: mem.store, delivery: sink.delivery,
     schedule: (task) => { pending.push(task); },
   });
-  const app = createAccountRoutes(reset, identifiers, issuance, {
+  const app = createAccountRoutes(auth, reset, identifiers, issuance, {
     allowedOrigins: [origin],
   });
 
@@ -505,10 +505,12 @@ describe("POST /auth/identifiers", () => {
       },
     };
     const racing = createIdentifierService({
-      store: racingStore, auth, keys, now: () => clock.at,
+      store: racingStore, keys, now: () => clock.at,
     });
+    const proved = await auth.requireAuth(session.accessToken);
+    if (!proved.ok) throw new Error(`requireAuth failed: ${proved.error}`);
     const result = await racing.addIdentifier({
-      accessToken: session.accessToken,
+      caller: proved.data,
       identifier: fresh,
       reauthProof: proof,
       ip: null,

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { hashPassword } from "./crypto/password.js";
 import { AuthErrorCode } from "./errors.js";
 import { createAuthRoutes } from "./hono.js";
-import { createAuthService } from "./service.js";
+import { createAuthService, type AuthService } from "./service.js";
 import { createMemoryAuthStore } from "./testing.js";
 
 // S3 account management, first slice: session list, revoke one, sign out
@@ -44,13 +44,25 @@ async function setup() {
 
 const bearer = (token: string) => ({ headers: { authorization: `Bearer ${token}` } });
 
+
+// #424: protected services take the proven caller, not a token. Tests prove
+// the caller the way route middleware does, through requireAuth.
+async function callerOf(
+  service: Pick<AuthService, "requireAuth">,
+  accessToken: string,
+) {
+  const result = await service.requireAuth(accessToken);
+  if (!result.ok) throw new Error(`requireAuth failed: ${result.error}`);
+  return result.data;
+}
+
 describe("session list (S3)", () => {
   it("lists the caller's sessions newest first and marks the current one", async () => {
     const { service, signIn } = await setup();
     const first = await signIn("web");
     const second = await signIn("mobile");
 
-    const listed = await service.listSessions(second.accessToken);
+    const listed = await service.listSessions(await callerOf(service, second.accessToken));
     expect(listed.ok).toBe(true);
     if (!listed.ok) return;
     const rows = listed.data.sessions;
@@ -79,7 +91,7 @@ describe("session list (S3)", () => {
     });
     const theirs = await signIn("web", "other@example.com");
 
-    const listed = await service.listSessions(mine.accessToken);
+    const listed = await service.listSessions(await callerOf(service, mine.accessToken));
     expect(listed.ok).toBe(true);
     if (!listed.ok) return;
     expect(listed.data.sessions.map((s) => s.id)).not.toContain(theirs.sessionId);
@@ -87,11 +99,15 @@ describe("session list (S3)", () => {
   });
 
   it("refuses a list with no valid token", async () => {
-    const { service } = await setup();
-    const listed = await service.listSessions("not-a-token");
-    expect(listed.ok).toBe(false);
-    if (listed.ok) return;
-    expect(listed.error).toBe(AuthErrorCode.UNAUTHENTICATED);
+    // #424: the refusal lives in requireAuth, which route middleware runs
+    // before the handler; the service only ever sees a proven caller.
+    const { service, app } = await setup();
+    const proved = await service.requireAuth("not-a-token");
+    expect(proved.ok).toBe(false);
+    if (proved.ok) return;
+    expect(proved.error).toBe(AuthErrorCode.UNAUTHENTICATED);
+    const listed = await app.request("/auth/sessions", bearer("not-a-token"));
+    expect(listed.status).toBe(401);
   });
 
   it("keeps the caller's own live session on the page when newer dead rows fill the cap", async () => {
@@ -106,13 +122,13 @@ describe("session list (S3)", () => {
     for (let i = 0; i < 4; i += 1) {
       const doomed = await signIn("mobile");
       const revoked = await service.revokeSession({
-        accessToken: mine.accessToken, sessionId: doomed.sessionId,
+        caller: await callerOf(service, mine.accessToken), sessionId: doomed.sessionId,
         ip: null, userAgent: null,
       });
       expect(revoked.ok).toBe(true);
     }
 
-    const listed = await service.listSessions(mine.accessToken, 3);
+    const listed = await service.listSessions(await callerOf(service, mine.accessToken), 3);
     expect(listed.ok).toBe(true);
     if (!listed.ok) return;
     expect(listed.data.sessions).toHaveLength(3);
@@ -127,12 +143,12 @@ describe("session list (S3)", () => {
     const live = await signIn("web");
     const dead = await signIn("mobile");
     const revoked = await service.revokeSession({
-      accessToken: live.accessToken, sessionId: dead.sessionId,
+      caller: await callerOf(service, live.accessToken), sessionId: dead.sessionId,
       ip: null, userAgent: null,
     });
     expect(revoked.ok).toBe(true);
 
-    const listed = await service.listSessions(live.accessToken);
+    const listed = await service.listSessions(await callerOf(service, live.accessToken));
     if (!listed.ok) throw new Error(`list failed: ${listed.error}`);
     expect(listed.data.sessions.map((s) => s.id)).toEqual([live.sessionId, dead.sessionId]);
     expect(listed.data.sessions[1]?.revokedAt).not.toBeNull();
@@ -147,7 +163,7 @@ describe("revoke one session (S3)", () => {
     const drop = await signIn("mobile");
 
     const revoked = await service.revokeSession({
-      accessToken: keep.accessToken,
+      caller: await callerOf(service, keep.accessToken),
       sessionId: drop.sessionId,
       ip: null, userAgent: null,
     });
@@ -171,12 +187,12 @@ describe("revoke one session (S3)", () => {
     const theirs = await signIn("web", "other@example.com");
 
     const foreign = await service.revokeSession({
-      accessToken: mine.accessToken,
+      caller: await callerOf(service, mine.accessToken),
       sessionId: theirs.sessionId,
       ip: null, userAgent: null,
     });
     const unknown = await service.revokeSession({
-      accessToken: mine.accessToken,
+      caller: await callerOf(service, mine.accessToken),
       sessionId: "00000000-0000-7000-8000-000000000000",
       ip: null, userAgent: null,
     });
@@ -199,7 +215,7 @@ describe("sign out everywhere (S3)", () => {
     const c = await signIn("web");
 
     const result = await service.signOutAllSessions({
-      accessToken: a.accessToken, ip: null, userAgent: null,
+      caller: await callerOf(service, a.accessToken), ip: null, userAgent: null,
     });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -229,7 +245,7 @@ describe("sign out everywhere (S3)", () => {
     const theirs = await signIn("web", "other@example.com");
 
     const result = await service.signOutAllSessions({
-      accessToken: mine.accessToken, ip: null, userAgent: null,
+      caller: await callerOf(service, mine.accessToken), ip: null, userAgent: null,
     });
     expect(result.ok).toBe(true);
     expect((await service.requireAuth(theirs.accessToken)).ok).toBe(true);
@@ -259,7 +275,7 @@ describe("revocation audit (S3, external review 8106998266)", () => {
     }
 
     const result = await service.signOutAllSessions({
-      accessToken: caller.accessToken, ip: null, userAgent: null,
+      caller: await callerOf(service, caller.accessToken), ip: null, userAgent: null,
     });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -282,11 +298,11 @@ describe("revocation audit (S3, external review 8106998266)", () => {
 
     const [a, b] = await Promise.all([
       service.revokeSession({
-        accessToken: caller.accessToken, sessionId: target.sessionId,
+        caller: await callerOf(service, caller.accessToken), sessionId: target.sessionId,
         ip: null, userAgent: null,
       }),
       service.revokeSession({
-        accessToken: caller.accessToken, sessionId: target.sessionId,
+        caller: await callerOf(service, caller.accessToken), sessionId: target.sessionId,
         ip: null, userAgent: null,
       }),
     ]);

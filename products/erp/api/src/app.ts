@@ -10,7 +10,12 @@ import type {
 } from "@avuny/auth/hono";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { swaggerUI } from "@hono/swagger-ui";
-import { createOpenAPIRouter, requestLogger } from "@avuny/hono";
+import {
+  BEARER_AUTH,
+  bearerAuthScheme,
+  createOpenAPIRouter,
+  requestLogger,
+} from "@avuny/hono";
 import type { Logger } from "@avuny/logger";
 import { assertNoMountOverrides, moduleMounts } from "./modules/index.js";
 
@@ -88,6 +93,14 @@ export function createErpApiApp(
 ): ErpApiApp {
   const auth = createAuthService(authDeps);
   const app = createOpenAPIRouter();
+  // The bearer scheme the protected routes declare (#424), registered once
+  // by the composition root so the document names the authentication
+  // boundary the runtime enforces.
+  app.openAPIRegistry.registerComponent(
+    "securitySchemes",
+    BEARER_AUTH,
+    bearerAuthScheme(),
+  );
   // Mounted unconditionally (#310). The guard that used to sit here
   // (`if (options.logger)`) meant a host that passed no logger got no
   // requestLogger at all: no `x-request-id`, no `c.set("logger", …)`,
@@ -135,7 +148,6 @@ export function createErpApiApp(
     // REAUTHENTICATE proof a removal requires.
     issuance = createIssuanceService({
       otp,
-      auth,
       store: authDeps.store,
       delivery: otpSignUpDeps.delivery,
       ...(otpSignUpDeps.scheduleAfterResponse
@@ -144,7 +156,6 @@ export function createErpApiApp(
     });
     identifiers = createIdentifierService({
       store: authDeps.store,
-      auth,
       keys: {
         keyVersion: otpSignUpDeps.keys.keyVersion,
         proofSecret: otpSignUpDeps.keys.proofSecret,

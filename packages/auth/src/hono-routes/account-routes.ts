@@ -10,8 +10,10 @@ import { registerForgotPasswordRoute } from "./forgot-password.route.js";
 import { registerReAuthRoute } from "./re-auth.route.js";
 import { registerRemoveIdentifierRoute } from "./remove-identifier.route.js";
 import { registerResetPasswordRoute } from "./reset-password.route.js";
+import type { AuthService } from "../service.js";
 import {
   createAccountRouteDeps,
+  type AuthContextEnv,
   type AuthRoutesOptions,
 } from "./route-deps.js";
 
@@ -21,13 +23,14 @@ import {
 // factory takes the two services the composition root built; it constructs
 // nothing and reads no configuration of its own.
 export function createAccountRoutes(
+  auth: AuthService,
   reset: ResetService,
   identifiers: IdentifierService,
   issuance: IssuanceService,
   options: AuthRoutesOptions = {},
 ) {
-  const deps = createAccountRouteDeps(reset, identifiers, issuance, options);
-  const app = createOpenAPIRouter();
+  const deps = createAccountRouteDeps(auth, reset, identifiers, issuance, options);
+  const app = createOpenAPIRouter<AuthContextEnv>();
   // Same input limit as the sign-in family (6B): both bodies are a few short
   // fields, so anything larger is refused before it is parsed. No new error
   // code is invented for it - the code set is books-verbatim - so the status
