@@ -236,7 +236,12 @@ const globToRegExp = (glob) => new RegExp(`^${expandBraces(glob).map(translateFr
 // identifier value and a nested object all read as present-but-unreadable, and an
 // unreadable config fails the selection. A config this reader does not accept fails
 // loudly instead of being assumed harmless.
-const quotedScalar = /^(?:"[^"]*"|'[^']*'|`[^`]*`)$/
+// Only quote characters are literals here. A backtick is a template: the reader
+// cannot evaluate `${...}`, and accepting the raw text let `exclude:
+// [`${excludedDir}/**`]` read as a glob that matches nothing while Vitest
+// evaluated it to `src/drizzle/**` and excluded the suite (dual review
+// 6589985250, reproduced by run). Templates fail closed.
+const quotedScalar = /^(?:"[^"]*"|'[^']*')$/
 const plainScalar = /^(?:-?\d+(?:\.\d+)?|true|false|null)$/
 
 // A literal value is a quoted string, a number, a boolean, null, or an array whose
@@ -342,9 +347,15 @@ const testProperties = (config) => {
   const body = balancedBody(config, open)
   if (body === null) return { readable: false, entries: [] }
   const entries = []
+  const seen = new Set()
   for (const part of splitEntries(withoutLineComments(body))) {
     const entry = literalEntry.exec(part)
     if (!entry || !literalValue(entry[2])) return { readable: false, entries: [] }
+    // A repeated property is not a config this reader can answer for: JavaScript
+    // keeps the last value, and reading the first certified the wrong one
+    // (dual review 6589985250, reproduced by run).
+    if (seen.has(entry[1])) return { readable: false, entries: [] }
+    seen.add(entry[1])
     entries.push({ name: entry[1], value: entry[2] })
   }
   return { readable: true, entries }
@@ -969,6 +980,35 @@ describe("the workflow reader", () => {
       guardSelected(SIGNIN_RELATIVE, { present: false, globs: null }, globsNamed("exclude", excluding), true),
       false,
       "a readable config that excludes the suite must fail the selection",
+    )
+  })
+
+  it("fails closed on an interpolated template and on a repeated property", () => {
+    // Two more ways a search for a literal missed an exclusion, both reproduced by
+    // run at 79be32b (dual review 6589985250): a template whose `${...}` evaluates
+    // to the suite's directory, and a property repeated so the last value wins
+    // while a reader that takes the first certifies the wrong one.
+    for (const config of [
+      'const excludedDir = "src/drizzle"\nexport default defineConfig({ test: { exclude: [`${excludedDir}/**`] } })',
+      'export default defineConfig({ test: { exclude: ["src/other/**"], exclude: ["src/drizzle/**"] } })',
+      'export default defineConfig({ test: { exclude: ["src/other/**"], include: ["src/**/*.test.ts"], exclude: ["src/drizzle/**"] } })',
+    ]) {
+      const excludeKey = globsNamed("exclude", config)
+      assert.equal(excludeKey.present, true, `must read as present-but-unreadable: ${config}`)
+      assert.equal(excludeKey.globs, null, `must fail closed: ${config}`)
+      assert.equal(
+        guardSelected(SIGNIN_RELATIVE, { present: false, globs: null }, excludeKey, true),
+        false,
+        `the selection must fail closed: ${config}`,
+      )
+    }
+    // The control: an ordinary quoted literal still reads, and a harmless exclude
+    // still selects the suite - so these cases cannot pass by refusing everything.
+    const harmless = 'export default defineConfig({ test: { exclude: ["src/other/**"] } })'
+    assert.deepEqual(globsNamed("exclude", harmless).globs, ["src/other/**"])
+    assert.equal(
+      guardSelected(SIGNIN_RELATIVE, { present: false, globs: null }, globsNamed("exclude", harmless), true),
+      true,
     )
   })
 
