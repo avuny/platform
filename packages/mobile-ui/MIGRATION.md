@@ -52,6 +52,13 @@ Named divergences from registry source:
 - Theme: role names only (`bg-primary`, `text-foreground`, ...), no
   values; host `global.css` owns values (40-theme), Storybook board
   first. No NativeWind variants anywhere (inventory test enforces).
+- Disabled `Button` (issue #450, #447 criterion 4): muted surface +
+  `text-muted-foreground` label instead of whole-button
+  `opacity-50`. Books web `button` carries `disabled:opacity-50` —
+  the same washed-out-label defect seen in the #440 captures — so
+  this is a named divergence fixing a known gap, not a copy. Guard:
+  `src/components/button-disabled-contrast.test.ts`; the token pair
+  is AA-held by `src/board/board-contrast.test.ts`.
 
 Export divergences (issue #168, enforced by
 `src/components/export-parity.test.ts`): mirrored primitives export
