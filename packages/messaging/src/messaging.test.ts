@@ -98,6 +98,75 @@ describe("resolveMessageSender", () => {
     )
   })
 
+  it("keeps the plaintext outbox off without an explicit local/test opt-in", () => {
+    expect(() =>
+      resolveMessageSender({
+        mode: "capture",
+        nodeEnv: "test",
+        outboxFile: "/tmp/outbox.jsonl",
+      })
+    ).toThrow(/MESSAGE_OUTBOX_OPT_IN/)
+  })
+
+  it("refuses an outbox path that is neither a gitignored .e2e directory nor a temp path", () => {
+    expect(() =>
+      resolveMessageSender({
+        mode: "capture",
+        nodeEnv: "test",
+        outboxFile: "/repo/products/erp/outbox.jsonl",
+        outboxOptIn: true,
+      })
+    ).toThrow(/gitignored "\.e2e" directory or the OS temp directory/)
+  })
+
+  it("refuses traversal that only looks like a temp or .e2e path", () => {
+    for (const outboxFile of [
+      "/tmp/../repo/products/erp/api/.env.example",
+      "/repo/products/erp/web/.e2e/../../api/.env.example",
+      "/repo/products/erp/web/.e2e/../../../tracked.jsonl",
+      "..\\..\\repo\\outbox.jsonl",
+    ]) {
+      expect(() =>
+        resolveMessageSender({
+          mode: "capture",
+          nodeEnv: "test",
+          outboxFile,
+          outboxOptIn: true,
+        })
+      ).toThrow(
+        /gitignored "\.e2e" directory or the OS temp directory|must be an absolute path/
+      )
+    }
+  })
+
+  it("refuses the outbox in production even with the opt-in", () => {
+    expect(() =>
+      resolveMessageSender({
+        mode: "capture",
+        nodeEnv: "production",
+        outboxFile: "/tmp/outbox.jsonl",
+        outboxOptIn: true,
+      })
+    ).toThrow(/refused in production/)
+  })
+
+  it("writes the outbox only with the opt-in and a safe path", () => {
+    const inE2e = resolveMessageSender({
+      mode: "capture",
+      nodeEnv: "test",
+      outboxFile: "/repo/products/erp/web/.e2e/outbox.jsonl",
+      outboxOptIn: true,
+    })
+    expect(asCaptureOutbox(inE2e)).toBeInstanceOf(CaptureMessageSender)
+    const inTemp = resolveMessageSender({
+      mode: "capture",
+      nodeEnv: "development",
+      outboxFile: "/tmp/outbox.jsonl",
+      outboxOptIn: true,
+    })
+    expect(asCaptureOutbox(inTemp)).toBeInstanceOf(CaptureMessageSender)
+  })
+
   it("capture outside production, unknown mode and live-without-adapters throw", () => {
     const sender = resolveMessageSender({ mode: "capture", nodeEnv: "test" })
     expect(asCaptureOutbox(sender)).toBeInstanceOf(CaptureMessageSender)
@@ -108,6 +177,63 @@ describe("resolveMessageSender", () => {
     expect(() =>
       asCaptureOutbox(resolveMessageSender({ mode: "console" }))
     ).toThrow(/MESSAGE_SENDER_MODE=capture/)
+  })
+})
+
+describe("capture outbox symlink safety", () => {
+  it("refuses a symlinked parent directory and writes nothing outside", async () => {
+    const { mkdtemp, mkdir, symlink, readdir } = await import("node:fs/promises")
+    const { tmpdir } = await import("node:os")
+    const { join } = await import("node:path")
+    const base = await mkdtemp(join(tmpdir(), "outbox-symlink-"))
+    const ignored = join(base, ".e2e")
+    const outside = join(base, "outside")
+    await mkdir(outside, { recursive: true })
+    await symlink(outside, ignored)
+    const sender = resolveMessageSender({
+      mode: "capture",
+      nodeEnv: "test",
+      outboxFile: join(ignored, "outbox.jsonl"),
+      outboxOptIn: true,
+    })
+    await expect(
+      sender.sendOtp({
+        to: "capture@example.test",
+        type: "email",
+        code: "123456",
+        purpose: "SIGN_UP",
+      })
+    ).rejects.toThrow(/symbolic link/)
+    expect(await readdir(outside)).toEqual([])
+  })
+
+  it("refuses a symlinked outbox file", async () => {
+    const { mkdtemp, mkdir, symlink, writeFile, readFile } = await import(
+      "node:fs/promises"
+    )
+    const { tmpdir } = await import("node:os")
+    const { join } = await import("node:path")
+    const base = await mkdtemp(join(tmpdir(), "outbox-file-link-"))
+    const dir = join(base, ".e2e")
+    await mkdir(dir, { recursive: true })
+    const real = join(base, "tracked.jsonl")
+    await writeFile(real, "")
+    await symlink(real, join(dir, "outbox.jsonl"))
+    const sender = resolveMessageSender({
+      mode: "capture",
+      nodeEnv: "test",
+      outboxFile: join(dir, "outbox.jsonl"),
+      outboxOptIn: true,
+    })
+    await expect(
+      sender.sendOtp({
+        to: "capture@example.test",
+        type: "email",
+        code: "123456",
+        purpose: "SIGN_UP",
+      })
+    ).rejects.toThrow(/ELOOP|symbolic link/)
+    expect(await readFile(real, "utf8")).toBe("")
   })
 })
 

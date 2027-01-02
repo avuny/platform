@@ -167,16 +167,24 @@ export function buildE2eEnv(
     // (playwright.config.ts); the api origin check must allow it.
     ALLOWED_ORIGINS: env.ALLOWED_ORIGINS ?? "http://localhost:4173",
     MESSAGE_SENDER_MODE: "capture",
-    MESSAGE_OUTBOX_FILE:
-      env.MESSAGE_OUTBOX_FILE ??
-      join(
-        dirname(fileURLToPath(import.meta.url)),
-        "..",
-        "..",
-        "web",
-        ".e2e",
-        "outbox.jsonl",
-      ),
+    // One fixed path, never caller-chosen. The plaintext OTP sink writes
+    // only to the gitignored products/erp/web/.e2e/outbox.jsonl; an
+    // inherited MESSAGE_OUTBOX_FILE is ignored, so there is no path for a
+    // caller to point at a tracked, shared or symlinked target (khni,
+    // platform #420 comment 8309182237). The mobile capture job reads the
+    // same file, so producer and reader cannot drift apart.
+    MESSAGE_OUTBOX_FILE: join(
+      dirname(fileURLToPath(import.meta.url)),
+      "..",
+      "..",
+      "web",
+      ".e2e",
+      "outbox.jsonl",
+    ),
+    // The plaintext sink is off without an explicit opt-in (khni,
+    // platform #420 comment 8309182237). This entry is test-only, so
+    // it opts in for itself; the path rule still applies.
+    MESSAGE_OUTBOX_OPT_IN: "true",
     LOG_LEVEL: env.LOG_LEVEL ?? "warn",
   };
 }

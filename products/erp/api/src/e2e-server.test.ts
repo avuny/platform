@@ -1,3 +1,5 @@
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createServer, type Server } from "node:http";
 import { afterAll, describe, expect, it } from "vitest";
 import {
@@ -85,7 +87,7 @@ describe("buildE2eEnv", () => {
     expect(counter).toBe(4);
   });
 
-  it("respects provided origins and outbox path", () => {
+  it("respects provided origins and ignores an inherited outbox path", () => {
     const env = buildE2eEnv({
       TEST_DATABASE_URL: TEST_DB,
       ALLOWED_ORIGINS: "http://localhost:4173,http://127.0.0.1:4173",
@@ -94,7 +96,27 @@ describe("buildE2eEnv", () => {
     expect(env.ALLOWED_ORIGINS).toBe(
       "http://localhost:4173,http://127.0.0.1:4173",
     );
-    expect(env.MESSAGE_OUTBOX_FILE).toBe("/tmp/custom-outbox.jsonl");
+    // One fixed sink path: an inherited value is ignored, which leaves no
+    // caller-chosen path to traverse, symlink or share.
+    expect(env.MESSAGE_OUTBOX_FILE).not.toBe("/tmp/custom-outbox.jsonl");
+    expect(env.MESSAGE_OUTBOX_FILE).toMatch(/web[/\\]\.e2e[/\\]outbox\.jsonl$/);
+  });
+
+  it("uses the same fixed path the mobile capture reader reads", () => {
+    const env = buildE2eEnv({ TEST_DATABASE_URL: TEST_DB });
+    const readerPath = resolve(
+      dirname(fileURLToPath(import.meta.url)),
+      "..",
+      "..",
+      "mobile",
+      "e2e-capture",
+      "..",
+      "..",
+      "web",
+      ".e2e",
+      "outbox.jsonl",
+    );
+    expect(env.MESSAGE_OUTBOX_FILE).toBe(readerPath);
   });
 
   it("refuses a non-local TEST_DATABASE_URL host, even with a test name or TEST_DB_ALLOW_REMOTE", () => {

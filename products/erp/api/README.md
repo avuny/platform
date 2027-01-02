@@ -14,8 +14,9 @@ specific to the API surface.
   TypeScript build watcher. To serve locally, run
   `npx wrangler dev --port 8787` from this directory — Wrangler is a
   `devDependency` of this package, so `npx` uses the installed copy. The Worker starts and
-  `/health` answers `{"ok":true}` at `1088af50b20eacc05921b55b0c32ecd6e5715d86`; the runbook's step 6 records
-  that proof and states what it does not cover.
+  `/health` answers `{"ok":true}`; the runbook's step 6 records the commit the
+  proof was run at, where it sits relative to `dev`, and what the proof does
+  not cover.
 - **Environment:** `.env.example` lists every variable with a comment.
   Required values and the four distinct purpose secrets are covered in the
   runbook, step 4.

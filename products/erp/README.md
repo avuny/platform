@@ -1,7 +1,10 @@
 # erp
 
-ERP is the successor identity of books: web, admin and api, English/Arabic
-RTL from the first design step, no mobile surface yet.
+ERP is the successor identity of books: web, admin, api and an Expo mobile
+base host, English/Arabic RTL from the first design step. The mobile app has
+sign-in and the email → code → password sign-up flow, and remains a shell:
+the ERP domain screens do not exist, and no mobile sign-up has been run
+against a live API, a Neon branch or a real sender.
 
 **This file is the single runbook home for running the ERP API and web
 locally and completing a sign-up.** The other ERP README files point here
@@ -52,8 +55,11 @@ check below is what tells you whether it holds.
 1. In the Neon Console, open the project and choose **Branches → New
    branch**.
 2. Set the **parent branch** to `production`.
-3. Select **Schema only**. Neon documents schema-only branches as
-   **Beta**, so expect the wording to move.
+3. Select **Schema only**. Neon marks schema-only branching itself **Beta**
+   ([Schema-only branches](https://neon.com/docs/guides/branching-schema-only),
+   last updated 8 Dec 2026), and the API section of that page separately says
+   the API is in beta and subject to change. Expect the label and the wording
+   to move: follow the Console label in front of you.
 4. Set **automatically delete branch** to **never**, so the branch does
    not disappear between sessions.
 5. Copy the branch's connection string and append `sslmode=require` if it
@@ -163,7 +169,19 @@ cd products/erp/api
 cp .env.example .dev.vars
 ```
 
-`.dev.vars` is in the repository `.gitignore`, so the file you are about to put credentials in cannot be committed by accident. Then edit `.dev.vars`. Required values:
+`.dev.vars` is in the repository `.gitignore`, so the file you are about to put credentials in cannot be committed by accident. Then edit `.dev.vars`.
+
+**Quote `DATABASE_URL` in the file.** Sections 2 and 3 load this file with
+`set -a; . products/erp/api/.dev.vars; set +a`, which is the shell's `source`.
+Neon's connection strings typically carry `?sslmode=require&channel_binding=require`,
+and an unquoted `&` ends the assignment and starts a new command: the URL is
+truncated and the rest of the string runs as a command. Write it quoted:
+
+```text
+DATABASE_URL='postgresql://user:password@host.example/dbname?sslmode=require&channel_binding=require'
+```
+
+Required values:
 
 | Variable | What it is |
 | --- | --- |
@@ -188,8 +206,37 @@ refused at startup.
 The three message modes mean different things:
 
 - **`console`** logs that an OTP was issued, without the code.
-- **`capture`** keeps messages in memory for tests, which can read them;
-  nothing leaves the process.
+- **`capture`** keeps messages in an in-memory store that tests in the same
+  process can read. Setting `MESSAGE_OUTBOX_FILE` also makes the capture
+  sender append one JSON line per message to that path, and **which runtime
+  you are in decides whether that line goes anywhere you can read it**:
+  - **In the Worker** (`wrangler dev` or deployed) `node:fs` is a
+    memory-based virtual filesystem, and its `/tmp` is "not persistent and
+    unique to each request"
+    ([Cloudflare's `node:fs` docs](https://developers.cloudflare.com/workers/runtime-apis/nodejs/fs/)),
+    so a line written while serving one request is not there for the next
+    request, for a concurrent one, or for another process. Capture in the
+    Worker is in-memory only; do not use the file as an out-of-process
+    handoff from it.
+  - **In the Node E2E adapter** (`node dist/e2e-server.js`, the plain
+    `node:http` process the Postgres persisted-session workflow starts) the
+    filesystem is the host's, and the adapter defaults `MESSAGE_OUTBOX_FILE`
+    to `products/erp/web/.e2e/outbox.jsonl`, which is gitignored and is where
+    the Playwright `waitForOtp` reader looks.
+  **The file sink is off unless you opt in explicitly.** It writes the whole
+  message, including the OTP code in plain text, so it needs
+  `MESSAGE_OUTBOX_OPT_IN=true` as well as `MESSAGE_OUTBOX_FILE`. Without the
+  flag the capture sender keeps messages in memory and refuses the file; in
+  production both `capture` and the file sink are refused outright. **The
+  path is fixed, not caller-chosen:** the Node adapter always writes
+  `products/erp/web/.e2e/outbox.jsonl` and ignores an inherited
+  `MESSAGE_OUTBOX_FILE`, so no override can point the sink at a tracked or
+  shared path. Use it only with a throwaway local database and no production
+  credentials.
+  Neither runtime serves that file over HTTP, and it is not a sign-up path.
+  This constrained sink is the exception the owner approved in
+  [`khni`'s ruling of 2 January](https://github.com/avuny/platform/issues/420#issuecomment-8309182237):
+  local/test opt-in, documented, never the default and never production.
 - **`live`** delivers for real, through Resend for email.
 
 `console` and `capture` are refused outside `development`/`test`, so they
@@ -261,7 +308,7 @@ curl http://localhost:8787/health
 ```
 
 **Verified at this commit: the Worker starts.** Run in a clean checkout at
-`1088af50b20eacc05921b55b0c32ecd6e5715d86`: `pnpm install --frozen-lockfile`, then
+`a2e0796617aec5cdc89abb6954e6f8ce36c05ef5`: `pnpm install --frozen-lockfile`, then
 `pnpm --filter "@avuny/erp-api..." build`, a `.dev.vars` with the values in
 step 4, then `npx wrangler dev --port 8787` on Wrangler 4.177.0. The first
 request answered:
@@ -274,13 +321,25 @@ Content-Type: application/json
 {"ok":true}
 ```
 
+**Where the proof sits relative to `dev`.** The boot proof above was run at
+`a2e07966`, a commit on PR #390's branch, and that commit is not an ancestor
+of `dev`. PR #390 was squash-merged, so its content reached `dev` as
+`a906c6c6360246a23760d35f81a10344647961dd`, which is an ancestor of `dev`.
+The runbook and the API entry are identical at those two commits - `git diff
+a2e07966 a906c6c6` is empty for both files - so reading `a906c6c6` on `dev`
+shows exactly what was proven. `git merge-base --is-ancestor a2e07966 dev`
+returns non-zero, and that is expected squash provenance, not a failed proof.
+
 Earlier commits failed here. Until the entry was fixed,
 `products/erp/api/src/index.ts` re-exported values that are not handlers and
 the Workers runtime rejected the first of them (`Incorrect type for map
 entry 'DISPATCHER_CRON'`), so `/health` never answered. The entry now
 exports `createErpApiApp`, `createErpDispatcher`, `parseEnv` and their
 types, plus `export default`; `DISPATCHER_INVOKE_PATH` is imported rather
-than re-exported.
+than re-exported. Since #391 the entry also exports the Worker composition
+itself: `createTrackedExecutionContext`, `createWorkerApp`,
+`createWorkerComposition` and the `WorkerComposition` type, so a caller can
+build the app, dispatcher and logger on one pool and close that pool.
 
 **What that proof does not cover, and where this page stops.** `/health`
 touches no database, so a 200 says the Worker is serving and `parseEnv`
@@ -328,13 +387,16 @@ cookie first-party.
 `GET /auth/me` through the same proxy, and a successful read is the proof
 that sign-up minted a session with the same key the API verifies with.
 
-**Do not use a page reload as the session test yet.** The web app keeps the
-access token in memory only (`products/erp/web/src/lib/session.ts`), nothing
-reads the refresh cookie on load, and the `/_authenticated` guard redirects
-to sign-in when no token is in memory (`src/routes/_authenticated.tsx`). So a
-hard reload currently lands on sign-in. That is a known limitation of the
-current build, not evidence that the session failed; restoring the session on
-load is separate work.
+**A reload keeps the session when the refresh cookie is valid.** The access
+token is memory-only (`products/erp/web/src/lib/session.ts`), so a reload or a
+deep link starts with no token in memory. The `/_authenticated` parent awaits
+`ensureSessionHydrated()` (`src/lib/session-bootstrap.ts`) before its guard
+decision: one refresh of the httpOnly cookie installs the token, and the guard
+then allows the navigation. With no valid cookie, or a revoked one, the guard
+redirects to sign-in and keeps the return path. A transient refresh failure
+also redirects for that navigation, and the next navigation retries, so a
+reload taken while the API is restarting can still land on sign-in once. That
+one-off redirect is not evidence that the session failed.
 
 ## 8. Current limitations
 
@@ -343,10 +405,27 @@ State these plainly rather than discovering them:
 - **The dashboard is a shell.** Authentication is real — OTP, sign-up,
   session and `/auth/me` are implemented and tested — but the ERP domain
   screens are not built.
-- **Not built yet:** ERP domain screens, the organisation shell, the books
-  web port, native mobile, a Docker Compose file, and a seed command.
+- **The authenticated shell exists and is thin.** `AppProviders`
+  (`src/providers/index.tsx`, mounted by `src/main.tsx`) wraps the router with
+  the language and theme providers, the UI labels bridge and the selected-org
+  context, which holds an id only. `_authenticated` renders
+  `AuthenticatedLayout`, the org sidebar block (#324), with `/dashboard` as
+  the only authenticated route. There is no org switcher until membership
+  data exists, and no admin area.
+- **Mobile has a sign-up flow, not a product.** `products/erp/mobile` is an
+  Expo Router shell with EN/AR RTL, theme roles, an email sign-in screen and
+  the email → code → password sign-up flow (`src/app/(auth)/sign-up.tsx`,
+  `src/features/auth-module/sign-up-screen.tsx` and `sign-up-flow.ts`, with the
+  OTP-hook phases in `capture.config.json`). The flow is unit-tested and
+  captured; it has **not** been run against a live API, a Neon branch or a real
+  sender, which is the same gap AC1 names. Forgot-password still surfaces
+  `auth.notConfigured` until that route lands, and the domain screens and the
+  app-shell proof are not built.
+- **Not built yet:** ERP domain screens, org membership and the org
+  switcher, the books web port, a Docker Compose file, and a seed command.
 - **The API runs locally but is not a deployed service.** It starts under
-  `wrangler dev` and answers `/health` (verified at `1088af50b20eacc05921b55b0c32ecd6e5715d86`, step 6);
+  `wrangler dev` and answers `/health` (verified at `a2e07966`, step 6; that
+  commit is a PR head, not a `dev` commit, see step 6 on squash provenance);
   deployment, Hyperdrive/Neon client decisions and the jobs dispatcher's
   production prerequisites are separate work again.
 - **Proof status.** Nothing here claims that issue #83 is complete or that

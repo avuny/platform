@@ -62,6 +62,9 @@ What it does, step by step:
    `OTP_RESEND_COOLDOWN=60s` (production default; test-env default is 1s):
    - `:4100` normal, `MESSAGE_OUTBOX_FILE=$RIG_DIR/outbox.jsonl`
    - `:4101` failed-send, `MESSAGE_OUTBOX_FILE=$RIG_DIR/blocker/outbox.jsonl`
+
+   Books reads `MESSAGE_OUTBOX_FILE` and nothing else; `MESSAGE_OUTBOX_OPT_IN`
+   is a platform-only requirement and does not apply to these books commands.
      where `blocker` is a regular file, so the capture append fails fast.
      (Never an unwritable `/proc/...` path: Node mkdir-recursive hangs.)
    Health: `GET http://127.0.0.1:4100/api/health` → `{"status":"ok",...}`.
