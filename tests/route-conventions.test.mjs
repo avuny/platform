@@ -755,7 +755,7 @@ describe("protected routes declare bearer security (#424)", () => {
     import { createRoute } from "@hono/zod-openapi"
     import { BEARER_AUTH, globalErrorResponses, jsonError, jsonOk } from "@avuny/hono"
     import { thingSchema } from "../contracts.js"
-    export function registerThingRoute(app, deps) {
+    export function registerThingRoute(app, deps: ThingRouteDeps) {
       const { originGuard, requireAuth } = deps
       const route = createRoute({
         method: "get",
@@ -943,6 +943,27 @@ describe("protected routes declare bearer security (#424)", () => {
       ["defineProperty on deps", source.replace("const { originGuard, requireAuth } = deps;", "Object.defineProperty(deps, \"requireAuth\", { value: deps.originGuard });\n  const { originGuard, requireAuth } = deps;")],
       ["aliased deps mutated", source.replace("const { originGuard, requireAuth } = deps;", "const alias = deps;\n  alias.requireAuth = alias.originGuard;\n  const { originGuard, requireAuth } = deps;")],
       ["deps handed to a call", source.replace("const { originGuard, requireAuth } = deps;", "mutate(deps);\n  const { originGuard, requireAuth } = deps;")],
+      // The advisory gate's P1 at c9bc1532: expression-wrapped aliases
+      // evaded every enumerated mutation pattern, so the guard now fails
+      // closed on any `deps` occurrence outside the parameter annotation,
+      // the carrying destructure and non-middleware member reads. Each
+      // spelling below keeps the literal array while substituting the
+      // middleware before the destructure, and each must fail.
+      ["parenthesised alias requireAuth", source.replace("const { originGuard, requireAuth } = deps;", "const alias = (deps);\n  alias.requireAuth = alias.originGuard;\n  const { originGuard, requireAuth } = deps;")],
+      ["parenthesised alias originGuard", source.replace("const { originGuard, requireAuth } = deps;", "const alias = ((deps));\n  alias.originGuard = alias.requireAuth;\n  const { originGuard, requireAuth } = deps;")],
+      ["satisfies alias", source.replace("const { originGuard, requireAuth } = deps;", "const alias = deps satisfies AccountRouteDeps;\n  alias.requireAuth = alias.originGuard;\n  const { originGuard, requireAuth } = deps;")],
+      ["as-assertion alias", source.replace("const { originGuard, requireAuth } = deps;", "const alias = deps as AccountRouteDeps;\n  alias.requireAuth = alias.originGuard;\n  const { originGuard, requireAuth } = deps;")],
+      ["wrapper-object hand-off", source.replace("const { originGuard, requireAuth } = deps;", "const box = { deps };\n  box.deps.requireAuth = box.deps.originGuard;\n  const { originGuard, requireAuth } = deps;")],
+      ["parenthesised hand-off to a call", source.replace("const { originGuard, requireAuth } = deps;", "mutate((deps));\n  const { originGuard, requireAuth } = deps;")],
+      ["computed-key assignment", source.replace("const { originGuard, requireAuth } = deps;", "deps[\"require\" + \"Auth\"] = deps[\"originGuard\"];\n  const { originGuard, requireAuth } = deps;")],
+      ["defineProperties on deps", source.replace("const { originGuard, requireAuth } = deps;", "Object.defineProperties(deps, { requireAuth: { value: deps.originGuard } });\n  const { originGuard, requireAuth } = deps;")],
+      ["Reflect.set on deps", source.replace("const { originGuard, requireAuth } = deps;", "Reflect.set(deps, \"requireAuth\", deps.originGuard);\n  const { originGuard, requireAuth } = deps;")],
+      ["Reflect.defineProperty on deps", source.replace("const { originGuard, requireAuth } = deps;", "Reflect.defineProperty(deps, \"requireAuth\", { value: deps.originGuard });\n  const { originGuard, requireAuth } = deps;")],
+      ["Reflect.deleteProperty on deps", source.replace("const { originGuard, requireAuth } = deps;", "Reflect.deleteProperty(deps, \"requireAuth\");\n  const { originGuard, requireAuth } = deps;")],
+      ["destructuring write into deps", source.replace("const { originGuard, requireAuth } = deps;", "({ originGuard: deps.requireAuth } = deps);\n  const { originGuard, requireAuth } = deps;")],
+      ["logical assignment to deps member", source.replace("const { originGuard, requireAuth } = deps;", "deps.requireAuth ??= deps.originGuard;\n  const { originGuard, requireAuth } = deps;")],
+      ["arguments escape", source.replace("const { originGuard, requireAuth } = deps;", "arguments[1].requireAuth = arguments[1].originGuard;\n  const { originGuard, requireAuth } = deps;")],
+      ["ternary alias", source.replace("const { originGuard, requireAuth } = deps;", "const alias = true ? deps : deps;\n  alias.requireAuth = alias.originGuard;\n  const { originGuard, requireAuth } = deps;")],
     ]
     for (const [label, mutated] of mutations) {
       assert.notEqual(mutated, source, label)

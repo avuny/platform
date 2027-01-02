@@ -663,23 +663,31 @@ export function checkProtectedDeclaration(source, expectedAuth = null) {
     // rewrote `deps` first: `Object.assign(deps, { requireAuth:
     // deps.originGuard })` before the destructure keeps the literal array
     // and both bindings while authentication never runs (the advisory
-    // gate's P1 at 04cc1634). A protected route never mutates its deps,
-    // aliases the object, or hands it to a call that could, so any of
-    // those anywhere in the file voids the binding proof.
-    const depsMutations = [
-      /\bdeps\s*(?:\.\s*[\w$]+|\[[^\]]*\])\s*(?:\+\+|--|[-+*/%&|^]?=(?![=>]))/,
-      /\bdeps\s*=(?![=>])/,
-      /\b(?:\+\+|--)\s*deps\b/,
-      /\bdeps\s*(?:\+\+|--)/,
-      /\bdelete\s+deps\b/,
-      /\bObject\s*\.\s*(?:assign|defineProperty|defineProperties)\s*\(\s*deps\b/,
-      /\bReflect\s*\.\s*(?:set|defineProperty|deleteProperty)\s*\(\s*deps\b/,
-      /\b(?:const|let|var)\s+[\w$]+\s*=\s*deps\s*(?:;|\n|$)/,
-      /[\w$]+\s*=\s*deps\s*(?:;|\n|$)/,
-      /\b[\w$]+\s*\(\s*deps\s*[,)]/,
-      /\breturn\s+deps\s*(?:;|\n|$)/,
-    ]
-    if (depsMutations.some((pattern) => pattern.test(source))) return false
+    // gate's P1 at 04cc1634). Enumerating mutation spellings loses: a
+    // parenthesised alias (`const alias = (deps)`) evaded every pattern
+    // the first cure listed (the gate's P1 at c9bc1532). So this fails
+    // closed instead - the only `deps` occurrences a protected route may
+    // contain are its parameter annotation, the one carrying destructure
+    // above, and reads of non-middleware members (`deps.clientIp(c)`).
+    // Every other occurrence - alias in any expression form (`(deps)`,
+    // `deps as T`, `deps satisfies T`, wrapper object, spread, hand-off
+    // to a call, bracket access, a direct read of a middleware member) -
+    // voids the binding proof, as do assignment to or deletion of a
+    // member and reaching the object through `arguments`.
+    if (/\barguments\b/.test(source)) return false
+    if (/\bdelete\s+deps\b/.test(source)) return false
+    if (
+      /\bdeps\s*\.\s*[\w$]+\s*(?:\+\+|--|(?:\?\?|&&|\|\||[-+*/%&|^])?=(?![=>]))/.test(source)
+    ) {
+      return false
+    }
+    const carryingSpan = [carrying[0].index, carrying[0].index + carrying[0][0].length]
+    const residue = (
+      source.slice(0, carryingSpan[0]) + " ".repeat(carryingSpan[1] - carryingSpan[0]) + source.slice(carryingSpan[1])
+    )
+      .replace(/(^|[(,]\s*)deps\s*:/g, "$1 ")
+      .replace(/\bdeps\s*\.\s*(?!originGuard\b|requireAuth\b|optionalAuth\b)[\w$]+/g, " ")
+    if (/\bdeps\b/.test(residue)) return false
     for (const name of ["originGuard", auth]) {
       if (new RegExp(`\\b(?:const|let|var|function)\\s+${name}\\b`).test(source)) return false
       if (new RegExp(`\\b${name}\\s*=(?![=>])`).test(source)) return false
