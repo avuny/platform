@@ -37,6 +37,12 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 // - It does not prove a method was ever exercised; that is the coverage half.
 // - It reads column lists from `drizzle/store.ts` by scanning the statement
 //   text, so a list built at runtime is outside it.
+// - Two auth tables have a required column and no raw-SQL insert site in
+//   `store.ts`: `auth_provider_links` (seeded directly by a test file, no
+//   production writer in this package) and `auth_provider_revocations` (declared
+//   in the schema, no writer anywhere in this repo). They are listed by name in
+//   the floor test rather than filtered out silently, so a third one cannot
+//   appear without a decision.
 // - It reads one file. The guard this replaces walked every `.ts` file in the
 //   package and counted insert sites in the test files too; that static half is
 //   gone rather than moved, and nothing reads those files now. A wrong column
@@ -134,11 +140,28 @@ withDatabase("required columns come from the database, not from a spelling list"
           and is_nullable = 'NO'
           and column_default is null`,
     );
+    // Every auth table with a required column must have a raw-SQL insert site in
+    // `store.ts`, except the ones listed here with a reason. The list is pinned in
+    // both directions: a table that drops out of the sites and is not listed fails,
+    // and a listed table that gains a site fails too, so the list cannot rot.
+    const NO_RAW_SQL_SITE: Record<string, string> = {
+      auth_provider_links:
+        "no production writer in this package at this head; the table is seeded directly by drizzle/provider-links.test.ts",
+      auth_provider_revocations:
+        "declared in schema.ts with no writer anywhere in this repo at this head",
+    };
     const targeted = new Set(sites.map((site) => site.table));
     const untargeted = rows
       .map((row) => row.table_name)
-      .filter((table) => !targeted.has(table));
-    expect(untargeted, "every auth table with a required column must have an insert site").toEqual([]);
+      .filter((table) => !targeted.has(table))
+      .sort();
+    expect(
+      untargeted,
+      "a table with a required column and no insert site is a finding; add the site, or add it here with a reason",
+    ).toEqual(Object.keys(NO_RAW_SQL_SITE).sort());
+    for (const table of untargeted) {
+      expect(NO_RAW_SQL_SITE[table], `${table} is listed without a reason`).toBeTruthy();
+    }
   });
 
   it("every insert site supplies every required column", async () => {
