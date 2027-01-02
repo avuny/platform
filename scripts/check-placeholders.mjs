@@ -1003,6 +1003,10 @@ const fileProvesNothing = (p) => {
     // `const o = { check() { ... } }` / `check: () => ...`.
     // Returns the handler text, or null when unprovable.
     const objectMethod = (base, leaf) => {
+      // A rebound or member-mutated base no longer holds the
+      // literal method below (gate 8305160981 sibling class).
+      if (writtenName(base) || memberMutated(base) || paramBound(base))
+        return null;
       const m = src.match(new RegExp(
         String.raw`\b(?:const|let|var)\s+${base}\s*=\s*\{`));
       if (!m) return null;
@@ -1149,9 +1153,50 @@ const fileProvesNothing = (p) => {
     };
     const boundInFile = (name) =>
       importedNames.has(name) || shadowedName(name);
+    // A write to a name after its binding (gate 8305160981 P1):
+    // `let { ok } = assert; ok = () => {}` and the member-alias
+    // form keep the alias shape but not the assertion, so an
+    // alias/definition counts only when nothing writes the name
+    // again — plain, compound or logical assignment, update,
+    // destructuring assignment, or a for-of/in rebinding. The
+    // declaration initializer itself is not a write. Member
+    // mutation (`assert.ok = () => {}`, `helpers.check = ...`)
+    // is the same class one hop over and fails closed likewise.
+    const ASSIGN_OP = String.raw`(?:\|\||&&|\?\?|\*\*|<<|>>>|>>|\+|-|\*|\/|%|&|\||\^)?=(?![=>])`;
+    const writtenName = (name) => {
+      for (const m of shadowSrc.matchAll(new RegExp(
+        String.raw`(?<![\w$.])${name}\s*(?:\+\+|--|${ASSIGN_OP})`,
+        "g")))
+        if (!/\b(?:const|let|var)\s+$/.test(shadowSrc.slice(0, m.index)))
+          return true;
+      if (new RegExp(
+        String.raw`(?<![\w$])(?:\+\+|--)\s*${name}\b`).test(shadowSrc))
+        return true;
+      if (new RegExp(
+        String.raw`\(\s*[\[{][^\]}]*\b${name}\b[^\]}]*[\]}]\s*${ASSIGN_OP}` +
+        String.raw`|(?:^|[;{}\n])\s*\[[^\]]*\b${name}\b[^\]]*\]\s*${ASSIGN_OP}`,
+      ).test(shadowSrc))
+        return true;
+      for (const m of shadowSrc.matchAll(
+        /\bfor\s*\(\s*(?:await\s+)?([^)]*?)\s+(?:of|in)\b/g))
+        if (bindingPosition(m[1], name) ||
+            new RegExp(String.raw`^\s*(?:const|let|var)?\s*${name}\s*$`)
+              .test(m[1]))
+          return true;
+      return false;
+    };
+    const memberMutated = (name) => new RegExp(
+      String.raw`(?<![\w$.])${name}\s*(?:\?\.)?\s*` +
+      String.raw`(?:\.\s*[A-Za-z_$][\w$]*|\[[^\]]*\])\s*` +
+      String.raw`(?:\+\+|--|${ASSIGN_OP})` +
+      String.raw`|\bdelete\s+${name}\s*(?:\.|\[)` +
+      String.raw`|\bObject\s*\.\s*(?:assign|defineProperty|` +
+      String.raw`defineProperties|setPrototypeOf)\s*\(\s*${name}\b`,
+    ).test(shadowSrc);
     const trustedMemberBase = (name) =>
-      (trustedAssert.has(name) && !shadowedName(name)) ||
-      (name === "assert" && !boundInFile(name));
+      !memberMutated(name) &&
+      ((trustedAssert.has(name) && !shadowedName(name)) ||
+        (name === "assert" && !boundInFile(name)));
     const trustedBareCall = (name) =>
       ((trustedBare.has(name) || trustedAssert.has(name)) &&
         !shadowedName(name)) ||
@@ -1343,6 +1388,10 @@ const fileProvesNothing = (p) => {
       // that assertion. Anything else (an import, a parameter,
       // a call result) is not provable here.
       if (/^[A-Za-z_$][\w$]*$/.test(h)) {
+        // Written after binding, the name may no longer hold the
+        // definition/alias resolved below (gate 8305160981 P1);
+        // a parameter of the same name shadows it likewise.
+        if (writtenName(h) || paramBound(h)) return false;
         const def = definitionText(h);
         if (def) return handlerMeaningful(def, depth + 1);
         const memberAlias = src.match(new RegExp(

@@ -1687,3 +1687,51 @@ test("twentieth gate round trusted external calls prove nothing (8303343225)", (
     assert.equal(result.status, 0, `${body}: ${result.stderr}`);
   }
 });
+
+test("twenty-first gate round reassigned assertion aliases prove nothing (8305160981)", () => {
+  // P1: a destructured/member alias of a genuine assertion method
+  // that is written again before the call invokes the replacement,
+  // not the assertion. Sibling writes (destructuring assignment,
+  // for-of rebinding, a reassigned definition/bare alias, a mutated
+  // assertion or helper member) fail closed the same way; unchanged
+  // genuine aliases stay real.
+  for (const body of [
+    'import { test } from "node:test";\nimport assert from "node:assert/strict";\nlet { ok } = assert;\nok = () => {};\ntest("x", () => ok(true));\n',
+    'import { test } from "node:test";\nimport assert from "node:assert/strict";\nlet check = assert.ok;\ncheck = () => {};\ntest("x", () => check(true));\n',
+    'import { test } from "node:test";\nimport assert from "node:assert/strict";\nlet { ok: check } = assert;\ncheck = () => {};\ntest("x", check);\n',
+    'import { test } from "node:test";\nimport assert from "node:assert/strict";\nlet { ok } = assert;\n({ ok } = { ok() {} });\ntest("x", () => ok(true));\n',
+    'import { test } from "node:test";\nimport assert from "node:assert/strict";\nlet { ok } = assert;\n[ok] = [() => {}];\ntest("x", () => ok(true));\n',
+    'import { test } from "node:test";\nimport assert from "node:assert/strict";\nlet { ok } = assert;\nfor (ok of [() => {}]) {}\ntest("x", () => ok(true));\n',
+    'import { test } from "node:test";\nlet check = () => assert.ok(true);\ncheck = () => {};\ntest("x", check);\n',
+    'import { test } from "node:test";\nfunction check() { assert.ok(true); }\ncheck = () => {};\ntest("x", () => check());\n',
+    'import { test } from "node:test";\nfunction check() { assert.ok(true); }\nlet c = check;\nc = () => {};\ntest("x", () => c());\n',
+    'import { test } from "node:test";\nconst helpers = { check() { assert.ok(true); } };\nhelpers.check = () => {};\ntest("x", () => helpers.check());\n',
+    'import { test } from "node:test";\nlet helpers = { check() { assert.ok(true); } };\nhelpers = { check() {} };\ntest("x", () => helpers.check());\n',
+    'import { test } from "node:test";\nimport assert from "node:assert/strict";\nassert.ok = () => {};\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nimport assert from "node:assert/strict";\nassert.ok = () => {};\nconst { ok } = assert;\ntest("x", () => ok(true));\n',
+  ]) {
+    const result = run((root) => {
+      writePkg(root, "packages/new", "@avuny/new", {
+        test: "node --test unit.test.mjs",
+      });
+      writeFileSync(join(root, "packages/new/unit.test.mjs"), body);
+    });
+    assert.equal(result.status, 1, body);
+  }
+  for (const body of [
+    'import { test } from "node:test";\nimport assert from "node:assert/strict";\nconst { ok } = assert;\ntest("x", () => ok(true));\n',
+    'import { test } from "node:test";\nimport assert from "node:assert/strict";\nconst check = assert.ok;\ntest("x", () => check(true));\n',
+    'import { test } from "node:test";\nimport assert from "node:assert/strict";\nconst { ok: check } = assert;\ntest("x", check);\n',
+    'import { test } from "node:test";\nimport assert from "node:assert/strict";\nconst check = assert.ok;\ntest("x", check);\n',
+    'import { test } from "node:test";\nfunction check() { assert.ok(true); }\nconst c = check;\ntest("x", () => c());\n',
+    'import { test } from "node:test";\nconst helpers = { check() { assert.ok(true); } };\ntest("x", () => helpers.check());\n',
+  ]) {
+    const result = run((root) => {
+      writePkg(root, "packages/real", "@avuny/real", {
+        test: "node --test unit.test.mjs",
+      });
+      writeFileSync(join(root, "packages/real/unit.test.mjs"), body);
+    });
+    assert.equal(result.status, 0, `${body}: ${result.stderr}`);
+  }
+});
