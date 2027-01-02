@@ -72,8 +72,12 @@ for (;;) {
   if (Date.now() >= deadline) {
     // Census, never codes: what the outbox actually held (kind /
     // purpose / recipient) is the difference between "delivery never
-    // ran", "wrong recipient" and "wrong purpose", and the artifact
-    // log is not always readable where the check annotation is.
+    // ran", "wrong recipient" and "wrong purpose". The whole failure
+    // line is kept short and front-loaded: the runner cuts hook
+    // stderr at 300 chars and the check annotation truncates again,
+    // so the deciding facts must land in the first ~200 chars (the
+    // log-tail version at 5459445 truncated mid-JSON and named
+    // nothing).
     const census = raw
       .split("\n")
       .filter(Boolean)
@@ -85,43 +89,93 @@ for (;;) {
           return "unparseable";
         }
       })
-      .slice(-8)
+      .slice(-4)
       .join(",");
-    // Server liveness + last log line, digits masked: distinguishes
-    // "server died after seed" and "delivery error logged" from
-    // "request never arrived", without ever printing a code (the
-    // capture sender never logs codes; masking is belt-and-braces).
-    let serverNote = "server pid unknown";
+    // Server liveness from the seed pid file.
+    let serverNote = "server=?";
     try {
       const pid = Number(
         await readFile(join(here, ".state", "e2e-server.pid"), "utf8"),
       );
       try {
         process.kill(pid, 0);
-        serverNote = `server pid ${pid} alive`;
+        serverNote = "server=alive";
       } catch {
-        serverNote = `server pid ${pid} NOT alive`;
+        serverNote = "server=DEAD";
       }
     } catch {
       // pid file missing: seed never ran or state was wiped.
     }
-    let logTail = "";
+    // Request-log summary, parsed not tailed: how many send-otp
+    // requests the server actually saw, their statuses, and the last
+    // delivery error if one was logged. This separates "app request
+    // never arrived" from "arrived, delivery threw" (the route
+    // voids the challenge and logs OTP delivery failed).
+    let sendNote = "send-otp=?";
+    let deliveryErr = "none";
     try {
       const log = await readFile(join(here, ".state", "e2e-server.log"), "utf8");
-      // Last two lines, each bounded: joining then slicing from the
-      // start let the long listening line crowd out the line that
-      // actually names the failure (run at c0e90d9).
-      logTail = log
-        .trim()
-        .split("\n")
-        .slice(-2)
-        .map((line) => line.replace(/[0-9]{4,}/g, "<digits>").slice(-160))
-        .join(" / ");
+      const statuses = [];
+      for (const line of log.split("\n")) {
+        let entry;
+        try {
+          entry = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        const path = entry.path ?? entry.url ?? "";
+        if (entry.method === "POST" && String(path).includes("/auth/send-otp")) {
+          statuses.push(entry.status ?? entry.statusCode ?? "?");
+        }
+        if (String(entry.msg ?? "").includes("OTP delivery failed")) {
+          deliveryErr = String(entry.err ?? entry.error ?? "logged")
+            .replace(/[0-9]{4,}/g, "<digits>")
+            .slice(0, 80);
+        }
+      }
+      sendNote = `send-otp=[${statuses.join(",")}]`;
     } catch {
-      logTail = "no server log";
+      sendNote = "send-otp=nolog";
+    }
+    // Failure-time self-probe: POST send-otp from the host right now
+    // and watch for its outbox row. Seed probes passed at 5459445
+    // yet every cell hook saw an empty census, so delivery must be
+    // re-proven at cell time, not seed time: probe=202+row with an
+    // empty census means delivery works and the app's own request
+    // is the missing leg; probe=202+norow means delivery decayed
+    // after seed. The probe code is never printed; its row stays in
+    // the outbox (census names it, matching is by exact recipient).
+    let probeNote = "probe=skipped";
+    if (process.env.CAPTURE_OTP_PROBE !== "0") {
+      const origin = process.env.CAPTURE_API_ORIGIN ?? "http://127.0.0.1:4100";
+      const probeEmail = `capture-hook-probe-${cellName}@example.test`;
+      try {
+        const response = await fetch(`${origin}/auth/send-otp`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-client-platform": "mobile",
+          },
+          body: JSON.stringify({ identifier: probeEmail }),
+          signal: AbortSignal.timeout(10_000),
+        });
+        let row = false;
+        const probeDeadline = Date.now() + 10_000;
+        while (Date.now() < probeDeadline && !row) {
+          try {
+            row = (await readFile(outboxFile, "utf8")).includes(probeEmail);
+          } catch {
+            row = false;
+          }
+          if (!row) await new Promise((resolve) => setTimeout(resolve, 250));
+        }
+        probeNote = `probe=${response.status}+${row ? "row" : "norow"}`;
+      } catch (error) {
+        probeNote = `probe=err:${String(error?.cause?.code ?? error?.name ?? "fetch").slice(0, 40)}`;
+      }
     }
     console.error(
-      `otp-hook: no SIGN_UP code for ${email} in ${outboxFile} within ${timeoutMs}ms (outbox census: ${census || "empty"}; ${serverNote}; server log tail: ${logTail}); failing the cell rather than capturing the email step only`,
+      `otp-hook: no SIGN_UP code for ${email}; outbox census: ${census || "empty"}; ${probeNote}; ${sendNote}; deliveryErr=${deliveryErr}; ${serverNote}; failing the cell rather than capturing the email step only`,
     );
     process.exit(1);
   }
