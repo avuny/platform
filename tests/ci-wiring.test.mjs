@@ -230,6 +230,17 @@ const globsNamed = (key, config = authVitestConfig) => {
   // A config that spreads an imported object can carry include/exclude the reader
   // never sees: `...base` is a different config file's answer, not this file's. The
   // same goes for a quoted key. Both fail closed rather than assume selection.
+  // A config whose default export is not an object literal is not this file's answer.
+  // `export default defineConfig(base)` hands the decision to another file, so an
+  // inherited `exclude` can drop this suite while the reader sees no exclude key at
+  // all and assumes none exists (advisory review 8305579947). The same goes for a
+  // `test:` whose value is an identifier rather than a mapping. Both read as
+  // present-but-unreadable, which is the answer that fails the selection.
+  if (!/export\s+default\s+(?:defineConfig\s*\(\s*)?\{/.test(config)) return { present: true, globs: null }
+  const testAt = config.indexOf("test:")
+  if (testAt !== -1 && !/^\s*\{/.test(config.slice(testAt + "test:".length))) {
+    return { present: true, globs: null }
+  }
   const withoutStrings = config.replace(/["'`][^"'`]*["'`]/g, '""')
   if (/\.\.\./.test(withoutStrings)) return { present: true, globs: null }
   const quotedKey = new RegExp(`["'\`]${key}["'\`]\\s*:`)
@@ -794,6 +805,28 @@ describe("the workflow reader", () => {
     }
   })
 
+  it("fails closed when the config delegates to an imported one", () => {
+    // The spread case is one spelling of "another file's answer"; delegation is the
+    // other. `export default defineConfig(base)` and `export default base` carry an
+    // imported exclude this reader never sees, and a config exported by reference is
+    // exactly as invisible as a spread one.
+    for (const config of [
+      "import base from '../../vitest.shared'\nexport default defineConfig(base)",
+      "import base from '../../vitest.shared'\nexport default base",
+      "import { base } from '../../vitest.shared'\nexport { base as default }",
+      "import shared from '../../vitest.shared'\nexport default defineConfig({ test: shared })",
+    ]) {
+      const excludeKey = globsNamed("exclude", config)
+      assert.equal(excludeKey.present, true, `the delegation must read as unreadable: ${config}`)
+      assert.equal(excludeKey.globs, null, `must fail closed: ${config}`)
+      assert.equal(
+        guardSelected(SIGNIN_RELATIVE, { present: false, globs: null }, excludeKey, true),
+        false,
+        `the selection must fail closed on a delegated config: ${config}`,
+      )
+    }
+  })
+
   it("fails closed on a vitest config form it cannot read", () => {
     // A quoted key or a spread is a form this reader cannot evaluate, and assuming
     // "no exclusions" from it is how a filter slipped past.
@@ -803,6 +836,38 @@ describe("the workflow reader", () => {
     ]) {
       assert.equal(globsNamed("exclude", config).globs, null, `must fail closed: ${config}`)
     }
+  })
+
+  it("keeps a __proto__ key as a key instead of letting it become the prototype", () => {
+    // Assignment runs the __proto__ setter: a mapping could put steps and env on the
+    // prototype of a job, and the assertion reading `job.steps` would find steps the
+    // document never wrote - the guard passing while the real job has none
+    // (advisory review 8305579947). The key is stored as a key, so it stays visible
+    // and stays inert.
+    const hidden = [
+      "on:",
+      "  pull_request:",
+      "jobs:",
+      "  postgres:",
+      "    __proto__:",
+      "      steps:",
+      "        - run: pnpm --filter @avuny/auth test",
+      "      env:",
+      "        DATABASE_URL: postgres://a/b",
+    ].join("\n")
+    const job = parseWorkflow(hidden).jobs.postgres
+    assert.equal(Object.hasOwn(job, "__proto__"), true, "the key must be kept as an own key")
+    assert.equal(job.steps, undefined, "steps must not leak out of the __proto__ key")
+    assert.equal(
+      Object.getPrototypeOf(job),
+      Object.prototype,
+      "the mapping's prototype must not be replaced by a document key",
+    )
+    assert.throws(
+      () => assertSigninWiring(hidden),
+      /exactly one step command/,
+      "a job whose steps hide behind __proto__ is not wired",
+    )
   })
 
   it("refuses a duplicate key inside a flow mapping too", () => {

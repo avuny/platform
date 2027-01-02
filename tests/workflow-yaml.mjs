@@ -82,6 +82,17 @@ const unquote = (text, number) => {
   return trimmed
 }
 
+// Every mapping key is defined as an own property rather than assigned. Assignment
+// invokes the setter a key names: `__proto__: {...}` would set the mapping's
+// prototype instead of storing a key, and a consumer reading `job.steps` would then
+// find the steps the document never put there - a workflow the guard reads as wired
+// while the real one has nothing (advisory review 8305579947). The key is kept as a
+// key, which is what YAML says it is.
+const put = (mapping, key, value) => {
+  Object.defineProperty(mapping, key, { value, enumerable: true, writable: true, configurable: true })
+  return mapping
+}
+
 const KEY_PATTERN = /^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s:#][^:#]*?)\s*:(?:\s+(.*))?$/
 
 const parseKey = (content, number) => {
@@ -157,7 +168,7 @@ const parseFlow = (value, number) => {
     if (!entry) throw new YamlSubsetError("a flow mapping entry without a key", number)
     if (Object.hasOwn(out, entry.key)) throw new YamlSubsetError(`a duplicate key ${entry.key}`, number)
     refuse(entry.rest, number)
-    out[entry.key] = entry.rest === "" ? null : parseScalar(entry.rest, number)
+    put(out, entry.key, entry.rest === "" ? null : parseScalar(entry.rest, number))
   }
   return out
 }
@@ -226,18 +237,18 @@ export const parseWorkflow = (text) => {
         skip()
         if (index < raw.length) {
           const next = currentLine()
-          out[entry.key] = next.indent > indent ? parseBlock(next.indent) : null
+          put(out, entry.key, next.indent > indent ? parseBlock(next.indent) : null)
         } else {
-          out[entry.key] = null
+          put(out, entry.key, null)
         }
         continue
       }
       const indicator = BLOCK_INDICATOR.exec(entry.rest)
       if (indicator) {
-        out[entry.key] = collectBlockScalar(indent, entry.rest, line.number)
+        put(out, entry.key, collectBlockScalar(indent, entry.rest, line.number))
         continue
       }
-      out[entry.key] = parseScalar(entry.rest, line.number)
+      put(out, entry.key, parseScalar(entry.rest, line.number))
     }
   }
 
