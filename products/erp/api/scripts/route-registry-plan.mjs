@@ -1685,11 +1685,33 @@ function parseRoutes(source, label, moduleName, overrides) {
     const [from, to] = balancedSlice(masked, open, label);
     const objectMasked = masked.slice(from, to);
     const object = source.slice(from, to);
-    if (objectMasked.includes("...")) {
-      refuse(
-        `unparseable route identity refused: ${label} createRoute #${i + 1} ` +
-          "uses a spread, so its identity is not statically provable",
-      );
+    // One spread is admitted, by name and place only: the route
+    // convention requires `...globalErrorResponses` last inside
+    // `responses:` so 500 cannot be forgotten (tests/route-conventions
+    // .mjs), and that spread sits inside the responses map, where it
+    // cannot override the route identity fields this plan proves.
+    // Every other spread - including that name at the top level, or
+    // any other name inside responses - still refuses fail-closed.
+    const responsesAt = objectMasked.search(/\bresponses\s*:\s*\{/);
+    let responsesRange = null;
+    if (responsesAt !== -1) {
+      const openBrace = objectMasked.indexOf("{", responsesAt);
+      responsesRange = balancedSlice(objectMasked, openBrace, label);
+    }
+    for (const spread of objectMasked.matchAll(/\.\.\./g)) {
+      const admitted =
+        responsesRange !== null &&
+        spread.index > responsesRange[0] &&
+        spread.index < responsesRange[1] &&
+        /^\.\.\.globalErrorResponses(?![\w$])/.test(
+          objectMasked.slice(spread.index),
+        );
+      if (!admitted) {
+        refuse(
+          `unparseable route identity refused: ${label} createRoute #${i + 1} ` +
+            "uses a spread, so its identity is not statically provable",
+        );
+      }
     }
     const field = (name) => {
       const tokens = [

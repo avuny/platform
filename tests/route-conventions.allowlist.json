@@ -3,6 +3,5 @@
   "packages/auth/src/hono-routes/send-otp.route.ts",
   "packages/auth/src/hono-routes/sign-in.route.ts",
   "packages/auth/src/hono-routes/sign-up.route.ts",
-  "packages/auth/src/hono-routes/verify-otp.route.ts",
-  "products/erp/api/src/modules/auth/hono-routes/get-me.route.ts"
+  "packages/auth/src/hono-routes/verify-otp.route.ts"
 ]

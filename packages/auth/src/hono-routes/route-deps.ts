@@ -287,12 +287,3 @@ export function executionContextScheduler(
   };
 }
 
-export async function requireAuthFromHeader(
-  service: AuthService,
-  authorization: string | undefined,
-) {
-  const token = authorization?.startsWith("Bearer ")
-    ? authorization.slice(7).trim()
-    : "";
-  return service.requireAuth(token);
-}

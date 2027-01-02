@@ -18,14 +18,13 @@ import {
 // widen the guard's expectation, the allowlist and the test together and all
 // three would still agree. Here a new violating route means editing this file
 // too, and the number below is one a reviewer reads.
-const DEBT_COUNT = 6
+const DEBT_COUNT = 5
 const DEBT_PATHS = [
   "packages/auth/src/hono-routes/refresh.route.ts",
   "packages/auth/src/hono-routes/send-otp.route.ts",
   "packages/auth/src/hono-routes/sign-in.route.ts",
   "packages/auth/src/hono-routes/sign-up.route.ts",
   "packages/auth/src/hono-routes/verify-otp.route.ts",
-  "products/erp/api/src/modules/auth/hono-routes/get-me.route.ts",
 ]
 
 // Literal anchor for the protected inventory, same reasoning as DEBT_PATHS:
@@ -39,6 +38,7 @@ const PROTECTED_PATHS = [
   "packages/auth/src/hono-routes/revoke-session.route.ts",
   "packages/auth/src/hono-routes/sign-out-all.route.ts",
   "packages/auth/src/hono-routes/sign-out.route.ts",
+  "products/erp/api/src/modules/auth/hono-routes/get-me.route.ts",
 ]
 
 const root = process.cwd()
@@ -51,7 +51,7 @@ describe("discovery", () => {
   it("finds every route file in the tree, not an empty set", () => {
     const files = discoverRouteFiles(root)
     // A guard that discovers nothing always passes; pin the real set.
-    // The count grows with the tree; the debt count does not (6 above).
+    // The count grows with the tree; the debt count does not (5 above).
     // 16 since #12 add: the add-identifier route is a new file, no allowlist
     // entry, and the guard itself reports 0 violations on it (verify job
     // 163661843412 at 8142309e failed on this pin alone, not on a violation).
@@ -806,7 +806,7 @@ describe("protected routes declare bearer security (#424)", () => {
     assert.ok(rules(result).includes("bearer-security"))
   })
 
-  it("inventories exactly the eight protected routes, sign-out optional", () => {
+  it("inventories exactly the nine protected routes, sign-out optional", () => {
     assert.deepEqual(Object.keys(PROTECTED_ROUTES).sort(), [...PROTECTED_PATHS].sort())
     for (const path of PROTECTED_PATHS) {
       assert.equal(
@@ -838,6 +838,32 @@ describe("protected routes declare bearer security (#424)", () => {
       read: () => mutated,
     })
     assert.ok(rules(result).includes("bearer-security"))
+  })
+
+  it("fails GET /auth/me with either declaration removed (#424 cure)", () => {
+    // The route the advisory gate found protected at runtime while
+    // declaring nothing: each half of the declaration is load-bearing,
+    // so removing middleware alone, security alone, or both must fail.
+    const path =
+      "products/erp/api/src/modules/auth/hono-routes/get-me.route.ts"
+    const source = read(path)
+    for (const pattern of [
+      /^\s*middleware:.*$/m,
+      /^\s*security:.*$/m,
+      /^\s*(middleware|security):.*$/gm,
+    ]) {
+      const mutated = source.replace(pattern, "")
+      assert.notEqual(mutated, source)
+      const result = checkRouteConventions({
+        files: [path],
+        allowlist: [],
+        read: () => mutated,
+      })
+      assert.ok(
+        rules(result).includes("bearer-security"),
+        `removing ${pattern} must fail the guard`,
+      )
+    }
   })
 
   it("fails an inventoried protected route with its createRoute call removed", () => {

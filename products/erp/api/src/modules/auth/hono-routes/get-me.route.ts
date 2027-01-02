@@ -1,48 +1,63 @@
-import { authErrorSchema } from "@avuny/auth/contracts";
+import {
+  AuthErrorCode,
+  currentIdentityResponseSchema,
+} from "@avuny/auth/contracts";
+import type { AuthContextEnv, AuthRouteDeps } from "@avuny/auth/hono";
+import {
+  BEARER_AUTH,
+  globalErrorResponses,
+  jsonError,
+  jsonOk,
+} from "@avuny/hono";
 import { createRoute, type OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
-import { z } from "@avuny/zod";
-import type { AuthModuleDeps } from "../deps.js";
-import {
-  createRequireAuth,
-  type AuthContextEnv,
-} from "../require-auth.middleware.js";
 
 // One createRoute + handler per file (issue #174, books
-// hono-routes shape cleaned). Behaviour unchanged from the former
-// inline mount in src/app.ts: same path, operationId, schemas and
-// error envelope, so the OpenAPI snapshot stays byte-identical.
-const meRoute = createRoute({
-  method: "get",
-  path: "/auth/me",
-  operationId: "getMe",
-  tags: ["auth"],
-  summary: "Get current signed-in identity",
-  responses: {
-    200: {
-      description: "Current identity",
-      content: {
-        "application/json": {
-          schema: z.object({ identityId: z.string(), sessionId: z.string() }),
-        },
-      },
-    },
-    401: {
-      description: "Authentication required",
-      content: { "application/json": { schema: authErrorSchema } },
-    },
-  },
-});
-
+// hono-routes shape cleaned). Protected like the package auth routes
+// (#424): the middleware pair is built by the package deps factory in
+// the mount (./index.ts) and declared here, so the OpenAPI document
+// names the bearer boundary the runtime enforces. Before the cure this
+// route attached requireAuth with app.use and declared no security,
+// which hid it from the document and from the route guard's protected
+// inventory. The Origin guard is new here, as it was for list-sessions:
+// a foreign-Origin read now answers 403 before any 401, and a
+// non-browser client sending no Origin is unaffected.
 export function registerGetMeRoute(
   app: OpenAPIHono,
-  deps: Pick<AuthModuleDeps, "auth">,
+  deps: Pick<AuthRouteDeps, "originGuard" | "requireAuth">,
 ): void {
-  // Auth is checked once, in route middleware (#174); the handler
-  // only reads the typed context user the middleware proved.
-  app.use("/auth/me", createRequireAuth(deps));
-  app.openapi(meRoute, async (c) => {
+  const { originGuard, requireAuth } = deps;
+  const route = createRoute({
+    method: "get",
+    path: "/auth/me",
+    operationId: "getMe",
+    tags: ["auth"],
+    summary: "Get current signed-in identity",
+    security: [{ [BEARER_AUTH]: [] }],
+    middleware: [originGuard, requireAuth] as const,
+    responses: {
+      200: jsonOk("Current identity", currentIdentityResponseSchema),
+      401: jsonError("Authentication required", [
+        AuthErrorCode.UNAUTHENTICATED,
+      ]),
+      403: jsonError("Origin not allowed", [
+        AuthErrorCode.INVALID_CREDENTIALS,
+      ]),
+      ...globalErrorResponses,
+    },
+  });
+
+  app.openapi(route, async (c) => {
+    // Identity and session only: requireAuth also proves the security
+    // version it authorised against, which is for the service that
+    // needs it, not for a response body. /auth/me answers the shape it
+    // always answered.
+    // The shared app is untyped, so the context is narrowed to the
+    // env the middleware publishes, as before the cure.
     const user = (c as Context<AuthContextEnv>).get("user");
-    return c.json(user, 200);
+    return c.json(
+      { identityId: user.identityId, sessionId: user.sessionId },
+      200,
+    );
   });
 }

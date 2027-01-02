@@ -1,5 +1,6 @@
 import {
   createAccountRoutes,
+  createAuthRouteDeps,
   createAuthRoutes,
   createOtpRoutes,
   createSignUpRoutes,
@@ -55,5 +56,13 @@ export function mountAuthModuleRoutes(
       }),
     );
   }
-  registerGetMeRoute(app, deps);
+  // GET /auth/me is a protected route like the package eight (#424): its
+  // middleware pair is built by the package deps factory from the same
+  // options the auth routes mount with, and the route file only declares
+  // it.
+  const { originGuard, requireAuth } = createAuthRouteDeps(deps.auth, {
+    translateError: translateAuthError,
+    ...deps.routeOptions,
+  });
+  registerGetMeRoute(app, { originGuard, requireAuth });
 }

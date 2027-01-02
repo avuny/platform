@@ -32,6 +32,11 @@ export const PROTECTED_ROUTES = {
   // Sign-out alone is optionalAuth: the refresh-cookie fallback must still
   // work when the bearer token is expired or absent.
   "packages/auth/src/hono-routes/sign-out.route.ts": "optionalAuth",
+  // The one protected route outside the package (#424 cure): GET /auth/me
+  // was protected at runtime by app.use while declaring no security, so it
+  // sat outside this inventory until the advisory gate named it.
+  "products/erp/api/src/modules/auth/hono-routes/get-me.route.ts":
+    "requireAuth",
 }
 
 /** Every inventoried protected route must still exist in the discovered set. */
@@ -54,7 +59,6 @@ export const EXPECTED_DEBT = [
   "packages/auth/src/hono-routes/sign-in.route.ts",
   "packages/auth/src/hono-routes/sign-up.route.ts",
   "packages/auth/src/hono-routes/verify-otp.route.ts",
-  "products/erp/api/src/modules/auth/hono-routes/get-me.route.ts",
 ]
 
 /**

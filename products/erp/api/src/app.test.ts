@@ -79,6 +79,23 @@ describe("erp/api auth integration", () => {
     expect(meAfter.status).toBe(401);
   });
 
+  it("/auth/me refuses unauthenticated 401 and foreign Origin 403 before 401 (#424)", async () => {
+    const { app } = await setup();
+    const unauthenticated = await app.request("/auth/me");
+    expect(unauthenticated.status).toBe(401);
+    expect(await unauthenticated.json()).toMatchObject({
+      error: "UNAUTHENTICATED",
+      messageKey: "auth:errors.UNAUTHENTICATED",
+    });
+    const foreignOrigin = await app.request("/auth/me", {
+      headers: { origin: "https://evil.example" },
+    });
+    expect(foreignOrigin.status).toBe(403);
+    expect(await foreignOrigin.json()).toMatchObject({
+      error: "INVALID_CREDENTIALS",
+    });
+  });
+
   it("wrong password and unknown identifier both 401 INVALID_CREDENTIALS; validation 422", async () => {
     const { app } = await setup();
     for (const identifier of ["user@example.com", "ghost@example.com"]) {
@@ -135,6 +152,7 @@ describe("erp/api auth integration", () => {
       bearerFormat: "JWT",
     });
     for (const [path, method] of [
+      ["/auth/me", "get"],
       ["/auth/password", "patch"],
       ["/auth/sessions", "get"],
       ["/auth/sessions/{sessionId}", "delete"],

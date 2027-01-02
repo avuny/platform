@@ -17,14 +17,15 @@ import { registerSignOutRoute } from "./sign-out.route.js";
 import { registerSignOutAllRoute } from "./sign-out-all.route.js";
 
 export {
+  createAuthRouteDeps,
   getClientIp,
   getClientPlatform,
   isIpLiteral,
-  requireAuthFromHeader,
   resolveClientPlatform,
   UNKNOWN_CLIENT_ADDRESS,
   type AuthContextEnv,
   type AuthenticatedUser,
+  type AuthRouteDeps,
   type AuthRoutesOptions,
 } from "./route-deps.js";
 export {

@@ -47,6 +47,8 @@ import type {
   ForgotPasswordBody,
   GetMe200,
   GetMe401,
+  GetMe403,
+  GetMe500,
   ListSessions200,
   ListSessions401,
   ListSessions403,
@@ -385,10 +387,20 @@ export type getMeResponse401 = {
   status: 401
 }
 
+export type getMeResponse403 = {
+  data: GetMe403
+  status: 403
+}
+
+export type getMeResponse500 = {
+  data: GetMe500
+  status: 500
+}
+
 export type getMeResponseSuccess = (getMeResponse200) & {
   headers: Headers;
 };
-export type getMeResponseError = (getMeResponse401) & {
+export type getMeResponseError = (getMeResponse401 | getMeResponse403 | getMeResponse500) & {
   headers: Headers;
 };
 
@@ -424,11 +436,11 @@ export const getGetMeQueryKey = () => {
     const queryKey = [
     `/auth/me`
     ] as const;
-    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getMe>>, GetMe401>;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getMe>>, GetMe401 | GetMe403 | GetMe500>;
     }
 
 
-export const getGetMeQueryOptions = <TData = Awaited<ReturnType<typeof getMe>>, TError = GetMe401>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMe>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+export const getGetMeQueryOptions = <TData = Awaited<ReturnType<typeof getMe>>, TError = GetMe401 | GetMe403 | GetMe500>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMe>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -447,11 +459,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetMeQueryResult = NonNullable<Awaited<ReturnType<typeof getMe>>>
-export type GetMeQueryError = GetMe401
+export type GetMeQueryError = GetMe401 | GetMe403 | GetMe500
 
 
 /** @summary Get current signed-in identity */
-export function useGetMe<TData = Awaited<ReturnType<typeof getMe>>, TError = GetMe401>(
+export function useGetMe<TData = Awaited<ReturnType<typeof getMe>>, TError = GetMe401 | GetMe403 | GetMe500>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMe>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getMe>>,
@@ -462,7 +474,7 @@ export function useGetMe<TData = Awaited<ReturnType<typeof getMe>>, TError = Get
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMe>>, TError> }
 /** @summary Get current signed-in identity */
-export function useGetMe<TData = Awaited<ReturnType<typeof getMe>>, TError = GetMe401>(
+export function useGetMe<TData = Awaited<ReturnType<typeof getMe>>, TError = GetMe401 | GetMe403 | GetMe500>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMe>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getMe>>,
@@ -473,12 +485,12 @@ export function useGetMe<TData = Awaited<ReturnType<typeof getMe>>, TError = Get
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMe>>, TError> }
 /** @summary Get current signed-in identity */
-export function useGetMe<TData = Awaited<ReturnType<typeof getMe>>, TError = GetMe401>(
+export function useGetMe<TData = Awaited<ReturnType<typeof getMe>>, TError = GetMe401 | GetMe403 | GetMe500>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMe>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMe>>, TError> }
 /** @summary Get current signed-in identity */
-export function useGetMe<TData = Awaited<ReturnType<typeof getMe>>, TError = GetMe401>(
+export function useGetMe<TData = Awaited<ReturnType<typeof getMe>>, TError = GetMe401 | GetMe403 | GetMe500>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMe>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMe>>, TError> } {

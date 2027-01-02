@@ -302,3 +302,15 @@ export const signOutAllResponseSchema = z.object({
   revoked: z.number().int(),
 });
 export type SignOutAllResponse = z.infer<typeof signOutAllResponseSchema>;
+
+// GET /auth/me (#424 cure): the live-wire identity the route has always
+// answered, named in contracts so the route file declares it instead of
+// inlining a z.object the guard rejects. Identity and session only: the
+// security version requireAuth authorised against is not a response field.
+export const currentIdentityResponseSchema = z.object({
+  identityId: z.string(),
+  sessionId: z.string(),
+});
+export type CurrentIdentityResponse = z.infer<
+  typeof currentIdentityResponseSchema
+>;
