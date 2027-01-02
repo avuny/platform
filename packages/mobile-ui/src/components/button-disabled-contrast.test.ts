@@ -34,4 +34,22 @@ describe("disabled button contrast (#450)", () => {
     // a disabled link is muted text only.
     expect(src).toMatch(/variant !== "link"/);
   });
+
+  it("sign-up/sign-in submit labels inherit the Button text context", () => {
+    // Gate cure at fb657a95 (comment 8297830689): an explicit
+    // text-primary-foreground on the submit label Text wins over the
+    // Button's disabled text-muted-foreground context (Text merges
+    // its className after the context), leaving ~1.1:1 on the muted
+    // surface. The label colour must come from the context alone:
+    // primary-foreground enabled, muted-foreground disabled.
+    for (const block of ["sign-up.tsx", "sign-in.tsx"]) {
+      const blockSrc = readFileSync(
+        join(__dirname, "..", "blocks", block),
+        "utf8"
+      )
+        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .replace(/\/\/.*$/gm, "");
+      expect(blockSrc, block).not.toContain("text-primary-foreground");
+    }
+  });
 });

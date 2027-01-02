@@ -170,7 +170,7 @@ export function SignUpBlock({
           </View>
         ) : null}
         <Button className="w-full" disabled={!canSubmit} onPress={onSubmit}>
-          <Text className="text-primary-foreground text-sm font-medium">
+          <Text className="text-sm font-medium">
             {isPending ? stepCopy.submittingLabel : stepCopy.submitLabel}
           </Text>
         </Button>
