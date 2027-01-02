@@ -1248,6 +1248,20 @@ describe("an independent job watches the verify job", () => {
     assert.ok(!triggerUnfiltered(filtered))
   })
 
+  // Gate 8296615363 F1: disabling all three executors together
+  // leaves no copy of this file running, so the checks cannot be
+  // self-protecting against that mutation. The cure is honesty,
+  // not a fourth mutable executor: docs/quality-gates.md must
+  // name the limit and point at the T3 process that is the
+  // actual protection, so the claim cannot silently return.
+  it("the all-three-disabled limit is named, not claimed away", () => {
+    const gates = readFileSync(join(root, "docs", "quality-gates.md"), "utf8")
+    assert.match(gates, /not\s+self-protecting/)
+    assert.match(gates, /disables all three executors/)
+    assert.match(gates, /actual protection/)
+    assert.match(gates, /every\s+workflow path is T3/)
+  })
+
   it("disabling verify leaves the independent job running and red", () => {
     const variant = workflow.replace(
       "  verify:\n",

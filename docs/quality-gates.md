@@ -20,7 +20,18 @@ required job reports success, so the wiring assertions that prove
 own workflow file, so disabling both `ci.yml` jobs together is
 still caught. Disabling all three, or the workflows in repository
 settings, is the settings layer below — no in-repo check can
-prove its own execution.
+prove its own execution. The three checks are therefore **not
+self-protecting** against a PR that disables all three executors
+together: no copy of the wiring assertions would run, and a
+skipped required job reports success. The actual protection
+against that mutation is process, not these checks: every
+workflow path is T3 (owner approval plus two independent
+exact-head records; sole home
+[`.agents/skills/review/SKILL.md`](../.agents/skills/review/SKILL.md)
+§9), so a workflow-disabling PR cannot merge on CI evidence
+alone, and the settings below are the mechanical layer once
+applied and API-verified. Until then this limit is named, not
+assumed away.
 
 | Required check | Workflow | Proves |
 |---|---|---|
