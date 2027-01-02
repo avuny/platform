@@ -1,13 +1,12 @@
 # Boundaries
 
-- Dependency arrows point one way: products -> packages.
-- Never product -> product, never package -> product, never surface
-  -> another product's surface. Shared need: extract to `packages/`.
+- Dependency arrows point one way: products -> packages. Never
+  product -> product, package -> product, or surface -> another
+  product's surface. Shared need: extract to `packages/`.
 - Surfaces of one product communicate through that product's own
   contracts package (`products/<product>/packages/contracts`).
 - Enforced by `packages/lint-config`, not convention.
-  CODEOWNERS-required review is deferred to 2027-02-01 by
-  `docs/decisions/D-0009-production-sequencing-and-reviewer-seat.md`
+  CODEOWNERS-required review is deferred to 2027-02-01 by D-0009
   and is not a gate.
 
 ## Universal vs product-specific packages
@@ -92,9 +91,12 @@
   is named with justification and approved (plan section, owner
   ruling, or decision record). A plan that never checked books
   does not approve a divergence.
-- Migration PRs additionally: only books-used exports migrate,
-  unused code is abandoned as a named divergence, filenames are
-  universal kebab-case (`get-enum.ts`, never `getEnum.ts`).
+- Migration PRs additionally: only books-used exports migrate, unused
+  code is abandoned as a named divergence, filenames universal kebab-case (`get-enum.ts`).
+- D-0012 target architecture (approved 2027-01-01): ownership,
+  schema-only vs runtime deps, composition, stable IDs, gates —
+  `docs/architecture/core-infra-suites.md`; no generator writes or
+  broad refactoring without owner approval.
 - Reviewers reject unnamed divergences from books and ask for the
   books source that was analysed.
 

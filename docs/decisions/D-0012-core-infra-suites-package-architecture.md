@@ -1,126 +1,218 @@
 # D-0012 — Core / Infra / Suites package architecture
 
-- **Status:** PROPOSED (pending Khaled's ruling; binds nothing)
+- **Status:** direction **approved with required document revisions**;
+  this record and PR #426 are **not approved for merge** until the
+  revisions and validation evidence are complete and reviewed. PR #426
+  stays draft.
 - **Author and architecture originator:** Khaled
-- **Recorded by:** avuny-agent-039, at Khaled's direction, 2026-12-31
-- **Ruler:** Khaled (reserved matter: architecture pattern)
+- **Recorded by:** avuny-agent-039, at Khaled's direction, 2026-12-31;
+  revised against the owner ruling below.
+- **Ruler:** Khaled (`khni`, reserved matter: architecture pattern)
+- **Ruling:** owner ruling on issue #420, 2027-01-01,
+  https://github.com/avuny/platform/issues/420#issuecomment-8289482469
+  and PR review
+  https://github.com/avuny/platform/pull/426#issuecomment-8289501954
 - **Date proposed:** 2026-12-31
-- **Expiry / review trigger:** pilot gate result (migration plan §2), or
-  2027-03-31, whichever comes first. An expired proposed record stays
-  undecided; silence is not approval.
-- **Supersedes:** partially supersedes
-  [D-0007](D-0007-saas-kernels-seeds.md) — the separate tenancy/RBAC
-  kernel split is replaced by one `@avuny/tenant` package owning
-  tenancy and RBAC, per Khaled's owner decision on issue #420
-  (2026-12-31). The rest of D-0007 stands. Implementation of
-  `@avuny/tenant` remains gated pre-G0; this record defines ports and
-  boundaries only.
+- **Expiry / review trigger:** pilot gate result (migration plan), or
+  2027-03-31, whichever comes first.
 - **Specification:** [Core / Infra / Suites specification](../architecture/core-infra-suites.md)
 - **Plan:** [Core / Infra / Suites migration plan](../plans/core-infra-suites-migration-plan.md)
 
 ## Question
 
 How are shared packages grouped, and how do optional business modules
-migrated from `avuny/books` become reusable across different products
-(ERP, Gym, Retail) that each own their own database?
+migrated from `avuny/books` become reusable across independently composed
+products that each own their own database?
 
-## Khaled's architecture
+## Ruling
 
-Khaled's design groups packages by layer and composes each product
-from the subset it needs:
+Khaled's Core / Infra / Suites / Products architecture is approved as
+Avuny's target architecture, subject to the document revisions in the
+ruling. Core holds framework-independent technical building blocks;
+Infra holds universal platform capabilities; Suites hold reusable
+business capabilities; Products are independent applications composing
+what they need, each owning its composition, database, migrations,
+configuration, policies, and deployment. The central rule is: reuse
+business capabilities, not entire applications. The existing `ui/` and
+`tooling/` categories remain separate. Behaviour is defined in the
+specification; sequencing, pilot, and cutover gates are in the migration
+plan. This record states the decisions and links to both; it does not
+restate them.
 
-- `packages/core/` — universal building blocks used by all apps
-  (for example `zod`, `i18n`, `logger`, `utils`): no database, no
-  routes, no React, no business nouns.
-- `packages/infra/` — like core, but platform services that own table
-  definitions and routes (for example `auth`, `tenant`,
-  `entitlements`, `audit`, `party`). Infra depends on core only.
-- `packages/ui/` and `packages/tooling/` — design-system/client
-  packages and build tooling, which fit neither core nor infra.
-- `packages/suites/<suite>/<module>/` — optional business modules
-  migrated from `avuny/books` `apps/server/src/api/modules` (for
-  example `suites/hr/employees`, `suites/hr/attendance`,
-  `suites/accounting/ledger`, `suites/retail/pos-sale`). ERP installs
-  all suites; a Gym app installs some HR modules and accounting; a
-  Retail app installs POS and inventory. Each module is split as
-  `contracts`, `server`, `headless`, `ui-web`, and `ui-mobile` when a
-  mobile host exists, so the user interface is reusable across
-  products and platforms.
-- `products/<product>/` — composition roots. Each product is a
-  different app with its own database. Packages export schema
-  definitions, routes, contracts, and UI; the product owns the
-  database, the connection, and the migrations. This generalises the
-  existing auth pattern (D-0006): `@avuny/auth/drizzle` exports table
-  definitions and `products/erp/packages/db` re-exports them and
-  generates ERP's own migrations.
+This approval does **not** authorise: merging PR #426 as-is, broad
+package refactoring, full implementation of the architecture, tenant
+implementation before G0 verification, generator writes or repository
+mutations without approval, changes to existing stable identifiers
+without compatibility planning, or migration/cutover without the required
+data and recovery plan. Implementation proceeds only through separately
+scoped, reviewed, and validated pilot work.
 
-The full behaviour is defined in the specification. The sequencing,
-pilot, cutover gates, and open owner decisions are in the migration
-plan. This record does not restate either document.
+## Package ownership decisions
+
+- **Tenant and authorization — Infra.** `@avuny/tenant` is the shared
+  tenant and authorization boundary: tenant identity and isolation,
+  organizations and tenant membership, user-to-organization membership,
+  roles and permission assignments, tenant-level authorization contracts
+  and enforcement, tenant-scoped context and access evaluation. Tenancy
+  and RBAC remain separate internal domains inside the one package
+  boundary.
+- **Party — Suites.** `@avuny/party` owns canonical business identities
+  (Person, Organization as business party, lifecycle, common attributes,
+  genuinely common contact/address, stable identifiers and
+  identity-resolution contracts). Customer (Sales/CRM), Supplier
+  (Purchasing), Employee (HR), and Gym Member (membership) remain
+  separate concepts referencing Party. One company can be one Party with
+  separate Customer and Supplier records. Employee/Customer is not
+  automatically an authenticated User. A Books Party audit precedes
+  extraction.
+- **Branches and organizational structure — Suites.** The Organizational
+  Structure module owns branches, business locations, hierarchy, and
+  branch lifecycle/configuration. Tenant owns organization membership;
+  integration is through explicit user-to-branch assignment and
+  branch-access contracts. `branchId` is requested scope, not proof of
+  authorization. No oversized Organizational Structure platform before a
+  justified reuse requirement.
+- **Warehouse — Inventory.** Warehouse is an inventory storage entity,
+  distinct from branch; no universal Location model.
+- **Other suites** (HR, Inventory, Sales, Purchasing, Accounting, CRM)
+  are optional capabilities, never mandatory dependencies. A product
+  installs only the modules it requires, with explicit, validated
+  dependency closure.
+- **Payments / entitlements / billing are separated:** payment
+  infrastructure in Infra, entitlement evaluation in Infra,
+  product-specific billing in business suites. No universal billing
+  engine. Provider operations are not atomic with local transactions
+  (reserve/confirm/idempotency/reconciliation); quotas are
+  concurrency-safe and transactional; entitlement gates classify
+  business effects, not HTTP methods.
+- **Composition:** module manifests plus product registration are the one
+  authoritative registration and composition model; no competing
+  registries. Shared headless modules define typed API ports; each
+  product generates its client from its composed OpenAPI and injects an
+  adapter; `@avuny/api-client` stays independent infrastructure.
+
+## Reconciliation with existing decisions
+
+- [D-0001](D-0001-monorepo-shape.md) **stands**: approved products are
+  Workout and ERP only. Gym and Retail are future directions/examples,
+  never approved roots by architecture example. Workout is the real
+  second-product composition test.
+- [D-0005](D-0005-analyse-books-dont-invent.md) **stands, Books-first
+  binding:** inspect Books implementation, decisions, tests, comments,
+  consumers, and operational behaviour before extracting or redesigning;
+  preserve existing behaviour unless a change is explicitly justified
+  and approved.
+- [D-0006](D-0006-shared-package-schema.md) **is extended, not
+  superseded:** shared packages own table definitions, products compose
+  them into their own databases. D-0012 generalises this from universal
+  packages to suite modules, and adds the schema/runtime/composition
+  dependency distinction: schema-only dependencies go through canonical
+  `./drizzle` exports, are included in the validated closure, and never
+  permit importing repositories, services, server/headless, or UI code.
+  Sharing schema definitions never implies sharing data or migration
+  ownership.
+- [D-0007](D-0007-saas-kernels-seeds.md) **is partially superseded:**
+  the separate `@avuny/tenancy` and `@avuny/rbac` package boundaries are
+  reconciled into the one `@avuny/tenant` boundary (per Khaled's owner
+  decision on issue #420, 2026-12-31, confirmed in the ruling), with
+  tenancy and RBAC kept as separate internal domains. Workspace/space/
+  branch layers remain outside the tenant kernel, now owned by
+  Organizational Structure in Suites. The rest of D-0007 (reusable
+  logic, per-product seeds/config) stands, subject to the compatibility
+  clause below. `@avuny/tenant` implementation remains gated pre-G0.
+- [D-0009](D-0009-production-sequencing-and-reviewer-seat.md) **stands:**
+  production sequencing and the App-Shell-first direction are unchanged;
+  issue #346 is not blanket approval for every proposed generator or
+  implementation detail. The existing route-registry work remains
+  authoritative and its generator stays plan/dry-run only; no generator
+  writes without separate approval.
+
+No other decision is superseded by this record. D-0010 remains reserved
+by its open PR and D-0017 is untouched; neither is overwritten or
+removed by PR #426.
+
+## Compatibility clause
+
+Existing Books behaviour and stable identifiers are preserved.
+Permission, route, and OpenAPI operation identifiers are potentially
+external contracts: they are not renamed or prefixed solely for a new
+naming convention, and any identifier change requires a documented
+compatibility and migration plan. Existing data relationships and
+migration requirements are preserved. Seed and synchronization semantics
+stay as established in Books: system-role permission statements
+synchronize per the authoritative definitions; existing role records,
+including custom roles, are never deleted; stale permission statements
+are removed per existing Books behaviour (not silently additive-only);
+entitlement catalogue synchronization does not overwrite operator-managed
+display data; starter plans remain insert-only; navigation derives from
+the authoritative registration model. No new generic synchronization
+strategy replaces these without an explicit decision and migration plan.
+
+## Pilot-first and security gate
+
+Implementation is pilot-first: `unit`, then `employee`, proving
+independent product composition (ERP plus Workout where capabilities
+exist; fixtures alone do not prove composition), canonical schemas with
+independent product migrations, validated dependency closure, routes/
+permissions/entitlements, optional-module absence, headless/UI
+boundaries, tenant isolation, global/tenant/branch-scoped reference-data
+behaviour, representative Books data loading and reconciliation, and a
+migration/cutover rehearsal with rollback or explicitly approved
+forward recovery. Only infrastructure the pilots justify is built;
+generators, registries, snapshots, drift detection, and CI enforcement
+arrive incrementally.
+
+No tenant implementation begins before G0 security and database
+verification: tenant-context initialization/cleanup, transaction-local
+behaviour, connection pooling, missing/invalid context fail-closed,
+cross-tenant attempts, branch-level authorization, and background-job
+paths. RLS is defence-in-depth, not a substitute for application
+authorization.
 
 ## Options considered
 
-1. **Khaled's core / infra / suites architecture (proposed).**
-   Optional inclusion per product: a product that does not install a
-   suite does not bundle, deploy, migrate, or expose it. Dependency
-   direction is one-way and machine-enforced. Module boundaries become
-   package boundaries. Cost: new enforcement machinery (manifest
-   registry, composition code generation, suite generator, boundary
-   lint, fixture compositions) and a multi-quarter migration bounded
-   by admission, a work-in-progress limit, and a pilot gate.
-2. **Flat `packages/*` with layer tags only.** Zero folder churn and
-   enforcement where it matters, but suite grouping stays invisible,
-   navigation degrades as module count grows, and optional business
-   modules have no structural home distinct from universal packages.
-3. **Business modules stay inside ERP; copy or extract later.**
-   Fastest to a first visible slice, but a second product copies code
-   or forces a late extraction against hardened ERP assumptions. Reuse
-   never happens by itself.
-4. **One package per module with subpath exports**
-   (`./contracts`, `./server`, `./ui-web`). Fewer packages, but the
-   package dependency list is the union of server, UI, and database
-   dependencies, so isolation depends on bundling discipline instead
-   of the package graph. Rejected in favour of separate packages
-   stamped by a generator, created only when a module is admitted.
-5. **Do nothing.** Books modules remain in books; platform keeps flat
-   universal packages and product-specific packages. Gym and Retail
-   have no composition model, and every future product re-decides
-   where business modules live.
+1. **Khaled's core / infra / suites architecture (approved direction).**
+   Optional inclusion per product; one-way dependency direction;
+   module boundaries become package boundaries. Cost: enforcement
+   machinery and a multi-quarter migration, bounded by admission, a
+   work-in-progress limit, and the pilot gate.
+2. **Flat `packages/*` with layer tags only.** Zero folder churn, but
+   suite grouping stays invisible and optional business modules have no
+   structural home distinct from universal packages.
+3. **Business modules stay inside ERP; copy or extract later.** Fastest
+   to a first slice, but a second product copies code or forces late
+   extraction against hardened ERP assumptions.
+4. **One package per module with subpath exports.** Fewer packages, but
+   the dependency list is the union of server, UI, and database
+   dependencies, so isolation depends on bundling discipline instead of
+   the package graph.
+5. **Do nothing.** Books modules remain in Books; every future product
+   re-decides where business modules live.
 
-## Proposed ruling
+## Unresolved decisions
 
-Adopt Khaled's core / infra / suites architecture as specified, with
-these binding conditions:
+Open, not decided by this record or by implementation; each resolves
+through a focused decision when its design is ready:
 
-1. Admission, extraction tiers, work-in-progress limit, and the
-   90-day zero-consumer sunset in specification §12. No module is
-   extracted without a named consumer or an owner ruling.
-2. Pilot first (`unit`, then `employee` composed into ERP and a
-   Gym-like subset shell) against the measurable gate in migration
-   plan §2, before migration waves or re-foldering existing packages
-   at scale. The mechanical re-folder of existing packages, with
-   package names frozen, happens in one pull request together with
-   layer enforcement, never as folder moves alone.
-3. Tenant branch scope and party-in-infra are ruled before suite
-   schemas are written (migration plan §3).
-4. Rules `.agents/rules/30-boundaries.md` and
-   `.agents/rules/70-frontend.md` are amended only after this record
-   is accepted, with short rule text pointing at the specification.
-   Until then, existing rules govern and this record authorises no
-   code, no folder moves, and no rule changes.
-5. `@avuny/tenant` implementation remains gated pre-G0. The pilot
-   consumes tenant and permission ports through a product adapter.
+| Open decision | Owner / approval point |
+|---|---|
+| Exact branch membership and branch-level authorization policy | `khni`, when Organizational Structure design is ready |
+| Final Party extraction scope and Books migration details | Books Party audit first, then `khni` |
+| Final global reference-data ownership and synchronization rules | Unit pilot design, then `khni` |
+| Exact RLS driver integration and G0 verification | G0 evidence, then `khni` before tenant implementation |
+| Subscription lifecycle and entitlement policy details | Entitlements design, then `khni` |
+| Audit retention and privacy requirements | Audit design, then `khni` |
+| Pilot timebox, reviewers, and stop criteria | Coordinator routing + `khni` before pilot start |
+| Payment-operation recovery and reconciliation policy | Payment-infra design, then `khni` |
+| Approval of any forward-fix-only migration | `khni`, explicitly, before affected cutover |
 
-## Consequences if accepted
+## Consequences
 
-- New suite modules are born shared only under the admission rule;
-  aggregators (reports, dashboard, sync, data-exchange) remain
-  product composition.
-- A suite schema change obliges a generated migration in every
-  consuming product, named in the pull request that changes the
-  definition (extending D-0006).
-- Suite application programming interfaces are provisional until a
-  second real product ships on a suite.
-- The migration programme stops at core/infra plus HR if the pilot
-  gate fails; the stop conditions in migration plan §2 are part of
-  this ruling, not advice.
+- New suite modules are born shared only under the admission rule
+  (specification §12); aggregators remain product composition.
+- A suite schema change obliges a generated migration in every consuming
+  product, named in the pull request that changes the definition.
+- Suite APIs are provisional until a second real product ships on a
+  suite.
+- The migration programme stops at core/infra plus HR if the pilot gate
+  fails; the plan's stop conditions are part of this ruling.
