@@ -227,6 +227,11 @@ const globsNamed = (key, config = authVitestConfig) => {
   // spread, an identifier or any expression is a form this reader cannot evaluate,
   // and assuming "no exclusions" from a form it cannot read is how a filter slips
   // past: `'exclude': [...]` was invisible, and `exclude: [...skip]` looked empty.
+  // A config that spreads an imported object can carry include/exclude the reader
+  // never sees: `...base` is a different config file's answer, not this file's. The
+  // same goes for a quoted key. Both fail closed rather than assume selection.
+  const withoutStrings = config.replace(/["'`][^"'`]*["'`]/g, '""')
+  if (/\.\.\./.test(withoutStrings)) return { present: true, globs: null }
   const quotedKey = new RegExp(`["'\`]${key}["'\`]\\s*:`)
   if (quotedKey.test(config)) return { present: true, globs: null }
   const keyAt = config.indexOf(`${key}:`)
@@ -767,6 +772,17 @@ describe("the workflow reader", () => {
       const invalid = postgresWorkflowText.replace(/(\n  pull_request:\n)/, `\n  pull_request: ${shape}\n`)
       assert.notEqual(invalid, postgresWorkflowText, `the fixture must have matched the trigger: ${shape}`)
       assert.throws(() => assertSigninWiring(invalid), /pull_request/)
+    }
+  })
+
+  it("fails closed when the vitest config spreads an imported object", () => {
+    // `...base` is another file's answer: a shared config can exclude this suite
+    // and this reader would see nothing at all.
+    for (const config of [
+      "import base from '../../vitest.config'\nexport default { ...base }",
+      "export default { test: { ...base.test } }",
+    ]) {
+      assert.equal(globsNamed("exclude", config).globs, null, `must fail closed: ${config}`)
     }
   })
 
