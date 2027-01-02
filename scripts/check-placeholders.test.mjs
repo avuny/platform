@@ -1785,3 +1785,57 @@ test("twenty-second gate round alias-mediated assertion mutation proves nothing 
     assert.equal(result.status, 0, `${body}: ${result.stderr}`);
   }
 });
+
+test("twenty-third gate round bare expect and compound global writes prove nothing (8309421527)", () => {
+  // P1 x2: invoking `expect` without a matcher asserts nothing,
+  // and a compound/logical assignment to `globalThis.assert`
+  // installs the fake the unbound name resolves to. Sibling
+  // shapes (expect alias, matcher referenced not run, toString,
+  // computed-quoted and mutator-API global installs, global
+  // alias, global expect install) fail closed the same way;
+  // matcher chains and a genuine imported assert stay real.
+  for (const body of [
+    'import { test } from "node:test";\nimport { expect } from "vitest";\ntest("x", () => expect(1));\n',
+    'import { test } from "node:test";\ntest("x", () => expect(1));\n',
+    'import { test } from "node:test";\nimport { expect } from "vitest";\nconst e = expect;\ntest("x", () => e(1));\n',
+    'import { test } from "node:test";\nimport { expect } from "vitest";\ntest("x", () => expect(1).toBe);\n',
+    'import { test } from "node:test";\nimport { expect } from "vitest";\ntest("x", () => expect(1).not);\n',
+    'import { test } from "node:test";\nimport { expect } from "vitest";\ntest("x", () => expect(1).toString());\n',
+    'import { test } from "node:test";\nglobalThis.assert ??= { ok() {} };\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nglobal.assert ||= { ok() {} };\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nglobalThis.assert &&= { ok() {} };\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nglobalThis["assert"] ??= { ok() {} };\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nObject.defineProperty(globalThis, "assert", { value: { ok() {} } });\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nReflect.set(globalThis, "assert", { ok() {} });\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nObject.assign(globalThis, { assert: { ok() {} } });\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nObject.defineProperties(globalThis, { assert: { value: { ok() {} } } });\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nconst g = globalThis;\ng.assert ??= { ok() {} };\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nglobalThis.expect ??= () => ({ toBe() {} });\ntest("x", () => expect(1).toBe(1));\n',
+    'import { test } from "node:test";\nglobalThis.assert = { ok() {} };\ntest("x", () => assert(true));\n',
+  ]) {
+    const result = run((root) => {
+      writePkg(root, "packages/new", "@avuny/new", {
+        test: "node --test unit.test.mjs",
+      });
+      writeFileSync(join(root, "packages/new/unit.test.mjs"), body);
+    });
+    assert.equal(result.status, 1, body);
+  }
+  for (const body of [
+    'import { test } from "node:test";\nimport { expect } from "vitest";\ntest("x", () => expect(1).toBe(1));\n',
+    'import { test } from "node:test";\nimport { expect } from "vitest";\ntest("x", () => expect(1).not.toBe(2));\n',
+    'import { test } from "node:test";\ntest("x", async () => { await expect(run()).resolves.toBe(1); });\n',
+    'import { test } from "node:test";\nimport { expect } from "chai";\ntest("x", () => expect(1).to.equal(1));\n',
+    'import { test } from "node:test";\nimport { expect } from "vitest";\nconst e = expect;\ntest("x", () => e(1).toBe(1));\n',
+    'import { test } from "node:test";\nimport assert from "node:assert/strict";\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nimport assert from "node:assert/strict";\ntest("x", () => assert(true));\n',
+  ]) {
+    const result = run((root) => {
+      writePkg(root, "packages/real", "@avuny/real", {
+        test: "node --test unit.test.mjs",
+      });
+      writeFileSync(join(root, "packages/real/unit.test.mjs"), body);
+    });
+    assert.equal(result.status, 0, `${body}: ${result.stderr}`);
+  }
+});

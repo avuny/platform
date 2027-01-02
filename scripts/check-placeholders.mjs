@@ -1052,6 +1052,10 @@ const fileProvesNothing = (p) => {
     ]);
     const trustedAssert = new Set(); // member-call bases
     const trustedBare = new Set(); // bare-call assertion names
+    // `expect` names (gate 8309421527 P1): invoking expect only
+    // builds an expectation; it asserts nothing until a matcher
+    // runs on the returned chain, so these are never trustedBare.
+    const expectNames = new Set();
     const importedNames = new Set();
     const noteImport = (imported, bound, source) => {
       if (!bound) return;
@@ -1065,7 +1069,7 @@ const fileProvesNothing = (p) => {
           trustedBare.add(bound);
         } else trustedBare.add(bound); // named: ok(), strictEqual()
       } else if (EXPECT_SOURCES.has(source) && imported === "expect")
-        trustedBare.add(bound);
+        expectNames.add(bound);
       else if ((source === "chai" || source === "vitest") &&
           imported === "assert")
         trustedAssert.add(bound);
@@ -1141,16 +1145,58 @@ const fileProvesNothing = (p) => {
         if (bindingPosition(m[1], name)) return true;
       return false;
     };
+    const ASSIGN_OP = String.raw`(?:\|\||&&|\?\?|\*\*|<<|>>>|>>|\+|-|\*|\/|%|&|\||\^)?=(?![=>])`;
+    const escName = (name) => name.replace(/\$/g, "\\$");
     const shadowCache = new Map();
+    // A write that installs/replaces `name` on the global object
+    // (gate 8309421527 P1): every assignment operator, not only
+    // `=` — `globalThis.assert ??= { ok() {} }` installs the fake
+    // the unbound name then resolves to. Dotted, computed-quoted
+    // (raw source: strings are stripped from `src`), member-chain
+    // mutation, delete, the Object/Reflect mutator APIs, and the
+    // same writes through an alias of the global object all fail
+    // closed. aliasClosure is defined below; it is only called
+    // after every definition here has initialised.
+    const globalWrite = (name) => {
+      const n = escName(name);
+      const targets = new Set([
+        ...aliasClosure("globalThis"), ...aliasClosure("global"),
+      ]);
+      for (const t of targets) {
+        const g = escName(t);
+        if (new RegExp(
+            String.raw`(?<![\w$.])${g}\s*(?:\?\.)?\s*` +
+            String.raw`(?:\.\s*${n}\b|\[[^\]]*\])` +
+            String.raw`(?:\s*(?:\.\s*[A-Za-z_$][\w$]*|\[[^\]]*\]))*` +
+            String.raw`\s*(?:\+\+|--|${ASSIGN_OP})` +
+            String.raw`|\bdelete\s+${g}\s*(?:\.|\[)`).test(shadowSrc))
+          return true;
+        if (new RegExp(
+            String.raw`(?<![\w$.])${g}\s*\[\s*["'\`]${n}["'\`]\s*\]` +
+            String.raw`(?:\s*(?:\.\s*[A-Za-z_$][\w$]*|\[[^\]]*\]))*` +
+            String.raw`\s*(?:\+\+|--|${ASSIGN_OP})`).test(raw))
+          return true;
+        if (new RegExp(
+            String.raw`\b(?:Object|Reflect)\s*\.\s*` +
+            String.raw`(?:defineProperty|set)\s*\(\s*${g}\b\s*,\s*` +
+            String.raw`["'\`]${n}["'\`]` +
+            String.raw`|\bObject\s*\.\s*(?:assign|defineProperties)` +
+            String.raw`\s*\(\s*${g}\b\s*,\s*\{(?:\s*|[^}]*?,\s*)` +
+            String.raw`(?:${n}\s*[:}]|["'\`]${n}["'\`]\s*:)` +
+            String.raw`|\bReflect\s*\.\s*deleteProperty\s*\(\s*${g}\b` +
+            String.raw`\s*,\s*["'\`]${n}["'\`]`, "m").test(raw))
+          return true;
+      }
+      return false;
+    };
     const shadowedName = (name) => {
       if (!shadowCache.has(name))
         shadowCache.set(name,
           new RegExp(
             String.raw`\b(?:function|class)\s*\*?\s*${name}\b` +
             String.raw`|\b(?:const|let|var)\s+${name}\b` +
-            String.raw`|(?<![\w$.])${name}\s*=(?![=>])` +
-            String.raw`|\b(?:globalThis|global)\s*(?:\.\s*${name}|\[[^\]]*\])\s*=(?![=>])`,
-          ).test(shadowSrc) ||
+            String.raw`|(?<![\w$.])${name}\s*=(?![=>])`,
+          ).test(shadowSrc) || globalWrite(name) ||
           destructuredBound(name) || paramBound(name));
       return shadowCache.get(name);
     };
@@ -1165,7 +1211,6 @@ const fileProvesNothing = (p) => {
     // declaration initializer itself is not a write. Member
     // mutation (`assert.ok = () => {}`, `helpers.check = ...`)
     // is the same class one hop over and fails closed likewise.
-    const ASSIGN_OP = String.raw`(?:\|\||&&|\?\?|\*\*|<<|>>>|>>|\+|-|\*|\/|%|&|\||\^)?=(?![=>])`;
     const writtenName = (name) => {
       for (const m of shadowSrc.matchAll(new RegExp(
         String.raw`(?<![\w$.])${name}\s*(?:\+\+|--|${ASSIGN_OP})`,
@@ -1188,7 +1233,6 @@ const fileProvesNothing = (p) => {
           return true;
       return false;
     };
-    const escName = (name) => name.replace(/\$/g, "\\$");
     const memberMutated = (name) => new RegExp(
       String.raw`(?<![\w$.])${escName(name)}\s*(?:\?\.)?\s*` +
       String.raw`(?:(?:\.\s*[A-Za-z_$][\w$]*|\[[^\]]*\])\s*)+` +
@@ -1302,14 +1346,47 @@ const fileProvesNothing = (p) => {
     const trustedBareCall = (name) => {
       if (((trustedBare.has(name) || trustedAssert.has(name)) &&
             !shadowedName(name)) ||
-          ((name === "assert" || name === "expect") &&
-            !boundInFile(name)))
+          (name === "assert" && !boundInFile(name)))
         return true;
       // A bare call through an unchanged alias of a genuine
       // assertion object (`const a = assert; a(true)`).
       const root = trustedRoot(name);
       return root !== null && root !== name && !baseCompromised(root);
     };
+    // An expect name: imported genuine, the unbound global
+    // `expect`, or an unchanged alias of either. It proves a
+    // test only when a matcher actually runs on the chain
+    // (gate 8309421527 P1): modifiers (`not`, `resolves`,
+    // `rejects`, chai chain words) then a matcher invocation —
+    // a `toXxx(...)` matcher (custom matchers included, except
+    // the Object.prototype lookalikes `toString`/`toLocaleString`)
+    // or a chai matcher call. Bare `expect(1)`, a matcher merely
+    // referenced (`expect(1).toBe`), and `expect(1).toString()`
+    // assert nothing.
+    const isExpectName = (name) => {
+      if (expectNames.has(name) && !shadowedName(name)) return true;
+      if (name === "expect" && !boundInFile(name)) return true;
+      const roots = [...expectNames];
+      if (!boundInFile("expect")) roots.push("expect");
+      return roots.some((root) => root !== name &&
+        aliasClosure(root).has(name) &&
+        !writtenName(name) && !paramBound(name));
+    };
+    const CHAI_MATCHERS = [
+      "equal", "eql", "deepEqual", "include", "property",
+      "lengthOf", "match", "string", "keys", "throw", "respondTo",
+      "satisfy", "closeTo", "members", "oneOf", "change",
+      "increase", "decrease", "extensible", "sealed", "frozen",
+      "finite", "exist",
+    ].join("|");
+    const matcherRuns = (after) => new RegExp(
+      String.raw`^\s*(?:\?\.)?\s*(?:\.\s*(?:not|resolves|rejects|` +
+      String.raw`to|be|been|is|and|has|have|with|that|which|at|of|` +
+      String.raw`same|but|does|still|also|deep|nested|own|ordered|` +
+      String.raw`any|all)\b\s*)*\.\s*(?:` +
+      String.raw`to(?!(?:String|LocaleString)\b)[A-Z][\w$]*|` +
+      String.raw`(?:${CHAI_MATCHERS})\b)\s*(?:\?\.)?\s*\(`,
+    ).test(after);
     // Does a function text invoke one of its own parameters?
     // `invoke(fn) { fn(); }` runs whatever callback it is handed,
     // so a meaningful callback argument proves the call; an
@@ -1449,6 +1526,15 @@ const fileProvesNothing = (p) => {
             (arg) => handlerMeaningful(arg.trim(), depth + 1));
         };
         if (parts.length === 1) {
+          // Expectation builder: counts only with a matcher run
+          // on its chain (gate 8309421527 P1).
+          if (isExpectName(callee)) {
+            const open = m.index + m[0].length - 1;
+            const close = matchingClose(surface, open);
+            if (close !== -1 && matcherRuns(surface.slice(close + 1)))
+              return true;
+            continue;
+          }
           // Genuine assertion API only (see provenance above).
           if (trustedBareCall(callee)) return true;
           // Bound name (in-file, parameter, destructured,
