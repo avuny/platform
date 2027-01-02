@@ -273,7 +273,10 @@ const jobEnvBlock = (jobLines) => {
 // key and mean the same thing to the runner, so a guard that matched raw text
 // would be walked around by a quote or a space.
 const mappingKey = (line) => {
-  const match = /^\s*(["']?)([A-Za-z0-9_-]+)\1\s*:/.exec(line)
+  // A step's own dash line can carry a key inline - `- if: ${{ false }}` - and the
+  // runner reads it as that step's key, so the dash is spelling, not structure.
+  const stripped = line.replace(/^(\s*)-\s+/, "$1")
+  const match = /^\s*(["']?)([A-Za-z0-9_-]+)\1\s*:/.exec(stripped)
   return match ? match[2] : null
 }
 
@@ -292,7 +295,15 @@ const jobControlLines = (jobLines) => controlKeyLines(jobLines.filter((line) => 
 // follow: `<<: *skip` copies a condition in from elsewhere in the file. Refuse
 // them rather than guess - a workflow that needs them needs the parsed
 // assertion, and a guard that fails loudly beats one that passes wrongly.
-const unresolvableYaml = (lines) => lines.filter((line) => /(^|\s)[&*][A-Za-z0-9_-]|^\s*<<\s*:/.test(line))
+const unresolvableYaml = (lines) =>
+  lines.filter(
+    (line) =>
+      // an anchor or alias where a value starts, at a key or a list item
+      /^\s*(?:-\s+)?["\']?[A-Za-z0-9_-]+["\']?\s*:\s*[&*][A-Za-z0-9_-]/.test(line) ||
+      /^\s*-\s*[&*][A-Za-z0-9_-]/.test(line) ||
+      // a merge key
+      /^\s*<<\s*:/.test(line),
+  )
 
 // The step that runs the auth tests, sliced the way the runner reads it: from its
 // `- ` marker to the next one at the same indent.
@@ -471,6 +482,32 @@ describe("the sign-in Postgres suite cannot be silently skipped", () => {
       )
       assert.throws(() => assertSigninWiring(stepLevel), /the auth step must not be allowed to fail softly/)
     }
+  })
+
+  it("the assertion fails when a condition sits inline on the step's own dash line", () => {
+    // `- if: false` is the step's key to the runner, but the dash came first for a
+    // reader that looked for the key immediately after the whitespace.
+    for (const spelled of ["if: false", "continue-on-error: true"]) {
+      const inline = postgresWorkflowText.replace(
+        /(\n\s*)- name: Auth store races against the migrated database/,
+        `$1- ${spelled}\n$1  name: Auth store races against the migrated database`,
+      )
+      assert.notEqual(inline, postgresWorkflowText, "the fixture must have matched the auth step")
+      assert.throws(
+        () => assertSigninWiring(inline),
+        /the auth step must (be unconditional|not be allowed to fail softly)/,
+      )
+    }
+  })
+
+  it("a shell glob in a run string is not mistaken for an anchor or alias", () => {
+    // The refusal is for YAML the reader cannot resolve, not for any line with an
+    // asterisk on it: a glob is text the runner passes to a shell.
+    const glob = postgresWorkflowText.replace(
+      /(\n\s*run: pnpm --filter @avuny\/auth test)/,
+      "\n        run: rm -f *tmp$1",
+    )
+    assertSigninWiring(glob)
   })
 
   it("the assertion fails on YAML it cannot follow, rather than passing it", () => {
