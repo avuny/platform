@@ -108,6 +108,11 @@ const insertSites = (): Site[] => {
 
 const AUTH_TABLE = /^auth_/;
 
+// The single insert site with no column list at this head: a positional insert,
+// which supplies every column in order. Pinned by name so a second one - which
+// could be a list built at run time - cannot appear without a decision.
+const NO_COLUMN_LIST = new Set(["drizzle/timing-oracle.test.ts"]);
+
 let client: Client;
 
 beforeAll(async () => {
@@ -157,10 +162,9 @@ withDatabase("required columns come from the database, not from a spelling list"
     // every column in order and so cannot omit a required one. It is pinned by
     // name so a second one cannot appear without a decision - a list built at run
     // time looks the same to this reader and is not safe in the same way.
-    const NO_COLUMN_LIST = new Set(["drizzle/timing-oracle.test.ts"]);
-    const noColumnList = sites.filter((site) => site.columns === null).map((site) => site.file);
+    const pinned = sites.filter((site) => site.columns === null).map((site) => site.file);
     expect(
-      [...new Set(noColumnList)].sort(),
+      [...new Set(pinned)].sort(),
       "a site with no column list is pinned by file; a runtime-built list looks the same and is not safe",
     ).toEqual([...NO_COLUMN_LIST].sort());
 
@@ -178,9 +182,10 @@ withDatabase("required columns come from the database, not from a spelling list"
     // `store.ts`, except the ones listed here with a reason. The list is pinned in
     // both directions: a table that drops out of the sites and is not listed fails,
     // and a listed table that gains a site fails too, so the list cannot rot.
+    // `auth_provider_links` was on this list until the inventory widened to the
+    // package: its writer is a test-file seed, and reading one file could not see
+    // it. That is the finding the wider inventory was supposed to make.
     const NO_RAW_SQL_SITE: Record<string, string> = {
-      auth_provider_links:
-        "no production writer in this package at this head; the table is seeded directly by drizzle/provider-links.test.ts",
       auth_provider_revocations:
         "declared in schema.ts with no writer anywhere in this repo at this head",
     };
@@ -219,6 +224,9 @@ withDatabase("required columns come from the database, not from a spelling list"
     for (const site of insertSites()) {
       if (!AUTH_TABLE.test(site.table)) continue;
       if (site.columns === null) {
+        // The positional insert is pinned by name in the floor test above; it
+        // supplies every column in order, so it cannot omit a required one.
+        if (NO_COLUMN_LIST.has(site.file)) continue;
         findings.push(`${site.file}:${site.line} inserts into ${site.table} with no column list`);
         continue;
       }
