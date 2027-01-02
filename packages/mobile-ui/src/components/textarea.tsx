@@ -1,8 +1,9 @@
 import { cn } from '@avuny/mobile-ui/lib/utils';
-import { Platform, TextInput } from 'react-native';
+import { I18nManager, Platform, TextInput } from 'react-native';
 
 function Textarea({
   className,
+  style,
   multiline = true,
   numberOfLines = Platform.select({ web: 2, native: 8 }), // On web, numberOfLines also determines initial height. On native, it determines the maximum height.
   placeholderTextColorClassName,
@@ -18,6 +19,9 @@ function Textarea({
         props.editable === false && 'opacity-50',
         className
       )}
+      // Inline-start alignment follows the app direction (I18nManager,
+      // set by the product providers); caller style wins (#457).
+      style={[{ textAlign: I18nManager.isRTL ? 'right' : 'left' }, style]}
       placeholderTextColorClassName={cn('accent-muted-foreground', placeholderTextColorClassName)}
       multiline={multiline}
       numberOfLines={numberOfLines}

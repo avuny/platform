@@ -1,8 +1,9 @@
 import { cn } from '@avuny/mobile-ui/lib/utils';
-import { Platform, TextInput } from 'react-native';
+import { I18nManager, Platform, TextInput } from 'react-native';
 
 function Input({
   className,
+  style,
   placeholderTextColorClassName,
   ...props
 }: React.ComponentProps<typeof TextInput> & React.RefAttributes<TextInput>) {
@@ -25,6 +26,9 @@ function Input({
         }),
         className
       )}
+      // Inline-start alignment follows the app direction (I18nManager,
+      // set by the product providers); caller style wins (#457).
+      style={[{ textAlign: I18nManager.isRTL ? 'right' : 'left' }, style]}
       placeholderTextColorClassName={cn('accent-muted-foreground', placeholderTextColorClassName)}
       {...props}
     />
