@@ -11,5 +11,6 @@ Generated — do not hand-edit.
 - [D-0007 — SaaS kernels: reusable logic, per-product seeds](D-0007-saas-kernels-seeds.md)
 - [D-0008 — One test-support home, not per-product copies](D-0008-test-support-home.md)
 - [D-0009 — Production sequencing, settings first, 039 reviewer seat](D-0009-production-sequencing-and-reviewer-seat.md)
+- [D-0010 — Seed sync vs admin configuration](D-0010-seed-vs-admin-configuration.md)
 - [D-0011 — Agentic operating system](D-0011-agentic-operating-system.md)
 - [D-0017 — Maestro mobile capture](D-0017-maestro-mobile-capture.md)
