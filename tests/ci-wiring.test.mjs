@@ -11,6 +11,7 @@ import assert from "node:assert/strict"
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, it } from "node:test"
+import { YamlSubsetError, parseWorkflow } from "./workflow-yaml.mjs"
 
 const root = process.cwd()
 const workflowPath = process.env.CI_WORKFLOW_PATH ?? join(".github", "workflows", "ci.yml")
@@ -187,6 +188,7 @@ const guardSelected = (relativePath, includeKey, excludeKey, configPresent = tru
 }
 
 const GUARD_RELATIVE = "src/drizzle/schema-insert-guard.test.ts"
+const SIGNIN_RELATIVE = "src/drizzle/signin-unverified.pg.test.ts"
 
 describe("no glob can drop the guard from the run", () => {
   it("the vitest config's own globs select the guard", () => {
@@ -224,5 +226,318 @@ describe("no glob can drop the guard from the run", () => {
     assert.equal(guardSelected(GUARD_RELATIVE, none, none, false), false, "absent config must fail")
     assert.equal(guardSelected(GUARD_RELATIVE, unreadable, none), false, "unreadable include must fail")
     assert.equal(guardSelected(GUARD_RELATIVE, none, unreadable), false, "unreadable exclude must fail")
+  })
+})
+
+// The sign-in Postgres suite is `describe.skipIf(!DATABASE_URL)`: deleting the
+// env block, or renaming the step, turns every case into a skip while the job
+// stays green, and the suite cannot report that about itself. This asserts the
+// wiring the suite depends on, from outside it.
+const postgresWorkflowText = readFileSync(join(root, ".github", "workflows", "postgres.yml"), "utf8")
+const signinSuite = readFileSync(join(root, "packages", "auth", "src", "drizzle", "signin-unverified.pg.test.ts"), "utf8")
+
+const AUTH_COMMAND = "pnpm --filter @avuny/auth test"
+
+// The workflow as a tree, not as lines. Every bypass the line reader lost to was a
+// place where a line is not a node: a quoted key, a space before a colon, a
+// condition inline on a dash line, a nested `env.run` that reads like a step
+// command, an empty block scalar that looks like a value. tests/workflow-yaml.mjs
+// parses the subset these workflows use and refuses the rest.
+const nonEmpty = (value) => typeof value === "string" && value.trim().length > 0
+
+const postgresJob = (workflowText) => {
+  const doc = parseWorkflow(workflowText)
+  const jobs = doc?.jobs
+  assert.ok(jobs && typeof jobs === "object", "the workflow must have a jobs mapping")
+  const matching = Object.keys(jobs).filter((key) => key === "postgres")
+  assert.equal(matching.length, 1, "the workflow must have exactly one postgres job")
+  return jobs.postgres
+}
+
+// Factored so a mutation can be handed to it and expected to throw, which is what
+// makes the mutation cases prove the assertion rather than re-run its regex.
+const assertSigninWiring = (workflowText) => {
+  const job = postgresJob(workflowText)
+  const steps = Array.isArray(job?.steps) ? job.steps : []
+  // A step is identified by its own `run` property, not by a line that looks like
+  // one: a step may legally carry an environment variable called `run`, and that
+  // is a different node.
+  const authSteps = steps.filter((step) => step && typeof step.run === "string" && step.run.trim() === AUTH_COMMAND)
+  assert.equal(authSteps.length, 1, "the postgres job must run the auth tests as exactly one step command")
+  const step = authSteps[0]
+  assert.ok(
+    nonEmpty(job?.env?.DATABASE_URL) || nonEmpty(step?.env?.DATABASE_URL),
+    "the auth test step must inherit a non-empty DATABASE_URL from the job env or set it on the step",
+  )
+  // A key that is absent is absent, whatever spelling it would have had: the
+  // parser resolves quotes, spacing and the dash line, and refuses the syntax it
+  // cannot resolve.
+  assert.ok(!Object.hasOwn(step, "if"), "the auth step must be unconditional")
+  assert.ok(!Object.hasOwn(step, "continue-on-error"), "the auth step must not be allowed to fail softly")
+  assert.ok(!Object.hasOwn(job, "if"), "the postgres job itself must not be conditional")
+  assert.ok(!Object.hasOwn(job, "continue-on-error"), "the postgres job itself must not be allowed to fail softly")
+}
+
+describe("the sign-in Postgres suite cannot be silently skipped", () => {
+  it("the suite skips only on a missing DATABASE_URL", () => {
+    assert.ok(
+      /const url = process\.env\.DATABASE_URL;\s*\nconst withDatabase = url \? describe : describe\.skip;/.test(signinSuite),
+      "the suite must be guarded on DATABASE_URL and nothing else",
+    )
+  })
+
+  it("the auth step sees a non-empty DATABASE_URL and is not disabled", () => {
+    assertSigninWiring(postgresWorkflowText)
+  })
+
+  it("vitest selects this file", () => {
+    assert.ok(
+      guardSelected(SIGNIN_RELATIVE, globsNamed("include"), globsNamed("exclude"), true),
+      "the vitest include/exclude globs must select the sign-in suite",
+    )
+  })
+
+  it("the assertion fails on a workflow whose postgres job has no env block", () => {
+    const withoutEnv = postgresWorkflowText.replace(/\n\s*DATABASE_URL:[^\n]*/, "\n")
+    assert.throws(() => assertSigninWiring(withoutEnv), /non-empty DATABASE_URL/)
+  })
+
+  it("the assertion fails on an empty DATABASE_URL, which still skips the suite", () => {
+    const empty = postgresWorkflowText.replace(/(\n\s*DATABASE_URL:)\s*[^\n]*/, "$1\n")
+    assert.throws(() => assertSigninWiring(empty), /non-empty DATABASE_URL/)
+  })
+
+  it("the assertion fails when the env belongs to another job", () => {
+    const moved = postgresWorkflowText
+      .replace(/\n\s*DATABASE_URL:[^\n]*/, "")
+      .replace(/^jobs:\s*$/m, "jobs:\n  other:\n    runs-on: ubuntu-latest\n    env:\n      DATABASE_URL: postgres://example/ci")
+    assert.throws(() => assertSigninWiring(moved), /non-empty DATABASE_URL/)
+  })
+
+  it("the assertion fails when the auth step is conditional, in any spelling", () => {
+    for (const condition of ["if: false", "if: ${{ false }}"]) {
+      const disabled = postgresWorkflowText.replace(/(\n\s*run: pnpm --filter @avuny\/auth test)/, `\n        ${condition}$1`)
+      assert.throws(() => assertSigninWiring(disabled), /must be unconditional/)
+    }
+  })
+
+  it("the assertion fails when the auth step is allowed to fail softly, in any spelling", () => {
+    for (const flag of ["continue-on-error: true", "continue-on-error: ${{ true }}"]) {
+      const soft = postgresWorkflowText.replace(/(\n\s*run: pnpm --filter @avuny\/auth test)/, `\n        ${flag}$1`)
+      assert.throws(() => assertSigninWiring(soft), /fail softly/)
+    }
+  })
+
+  it("the assertion fails when the postgres job itself is conditional, in any spelling", () => {
+    // Outside the auth step, where a step-only check cannot see it: a job-level
+    // `if:` skips the job, and a skipped required check reports success.
+    for (const condition of ["if: false", "if: ${{ false }}"]) {
+      const disabled = postgresWorkflowText.replace(/(\n  postgres:\n)/, `$1    ${condition}\n`)
+      assert.throws(() => assertSigninWiring(disabled), /the postgres job itself must not be conditional/)
+    }
+  })
+
+  it("the assertion fails when the postgres job itself may fail softly, in any spelling", () => {
+    for (const flag of ["continue-on-error: true", "continue-on-error: ${{ true }}"]) {
+      const soft = postgresWorkflowText.replace(/(\n  postgres:\n)/, `$1    ${flag}\n`)
+      assert.throws(() => assertSigninWiring(soft), /the postgres job itself must not be allowed to fail softly/)
+    }
+  })
+
+  it("the assertion fails when a control key is written with quotes, at either level", () => {
+    // YAML resolves `"if": false` to the same key as `if: false` and the runner
+    // applies the same semantics, so a guard that reads only the bare spelling
+    // has a one-character bypass. Quoting is a spelling, not a new scope.
+    const quotedJob = postgresWorkflowText.replace(/(\n  postgres:\n)/, '$1    "if": false\n')
+    assert.throws(() => assertSigninWiring(quotedJob), /the postgres job itself must not be conditional/)
+    const quotedJobSoft = postgresWorkflowText.replace(/(\n  postgres:\n)/, "$1    'continue-on-error': true\n")
+    assert.throws(() => assertSigninWiring(quotedJobSoft), /the postgres job itself must not be allowed to fail softly/)
+    const quotedStep = postgresWorkflowText.replace(
+      /(\n\s*run: pnpm --filter @avuny\/auth test)/,
+      '\n        "if": false$1',
+    )
+    assert.throws(() => assertSigninWiring(quotedStep), /the auth step must be unconditional/)
+    const quotedStepSoft = postgresWorkflowText.replace(
+      /(\n\s*run: pnpm --filter @avuny\/auth test)/,
+      "\n        'continue-on-error': true$1",
+    )
+    assert.throws(() => assertSigninWiring(quotedStepSoft), /the auth step must not be allowed to fail softly/)
+  })
+
+  it("the assertion fails when a control key is spelled with space before the colon, at either level", () => {
+    // `if : false` and `"if" : false` are the same mapping key to a YAML reader
+    // and the same condition to the runner. A regex that demands the colon
+    // straight after the key reads neither of them.
+    for (const spelled of ["if : false", '"if" : false']) {
+      const jobLevel = postgresWorkflowText.replace(/(\n  postgres:\n)/, `$1    ${spelled}\n`)
+      assert.throws(() => assertSigninWiring(jobLevel), /the postgres job itself must not be conditional/)
+      const stepLevel = postgresWorkflowText.replace(
+        /(\n\s*run: pnpm --filter @avuny\/auth test)/,
+        `\n        ${spelled}$1`,
+      )
+      assert.throws(() => assertSigninWiring(stepLevel), /the auth step must be unconditional/)
+    }
+    for (const spelled of ["continue-on-error : true", "'continue-on-error' : true"]) {
+      const jobLevel = postgresWorkflowText.replace(/(\n  postgres:\n)/, `$1    ${spelled}\n`)
+      assert.throws(() => assertSigninWiring(jobLevel), /the postgres job itself must not be allowed to fail softly/)
+      const stepLevel = postgresWorkflowText.replace(
+        /(\n\s*run: pnpm --filter @avuny\/auth test)/,
+        `\n        ${spelled}$1`,
+      )
+      assert.throws(() => assertSigninWiring(stepLevel), /the auth step must not be allowed to fail softly/)
+    }
+  })
+
+  it("the assertion fails when a condition sits inline on the step's own dash line", () => {
+    // `- if: false` is the step's key to the runner, but the dash came first for a
+    // reader that looked for the key immediately after the whitespace.
+    for (const spelled of ["if: false", "continue-on-error: true"]) {
+      const inline = postgresWorkflowText.replace(
+        /(\n\s*)- name: Auth store races against the migrated database/,
+        `$1- ${spelled}\n$1  name: Auth store races against the migrated database`,
+      )
+      assert.notEqual(inline, postgresWorkflowText, "the fixture must have matched the auth step")
+      assert.throws(
+        () => assertSigninWiring(inline),
+        /the auth step must (be unconditional|not be allowed to fail softly)/,
+      )
+    }
+  })
+
+  it("a shell glob in a run string is not mistaken for an anchor or alias", () => {
+    // The refusal is for YAML the reader cannot resolve, not for any line with an
+    // asterisk on it: a glob is text the runner passes to a shell.
+    const glob = postgresWorkflowText.replace(
+      /(\n      - name: Auth store races against the migrated database)/,
+      "\n      - name: cleanup\n        run: rm -f *tmp$1",
+    )
+    assert.notEqual(glob, postgresWorkflowText, "the fixture must have matched a step")
+    assertSigninWiring(glob)
+  })
+
+  it("the assertion fails on YAML it cannot follow, rather than passing it", () => {
+    // `<<: *skip` copies a condition in from elsewhere in the file, where a line
+    // reader never looks. Failing loudly is the only honest answer: the parsed
+    // assertion owns this syntax, and a silent pass is the one outcome that
+    // cannot be recovered from.
+    const merged = postgresWorkflowText.replace(/(\n  postgres:\n)/, "$1    <<: *skip\n")
+    assert.throws(() => assertSigninWiring(merged), /a merge key/)
+  })
+
+  it("the assertion fails when DATABASE_URL sits on a sibling step above the auth step", () => {
+    // Above, not below: a file-order check would see a key before the run line and
+    // pass, while the scoped check correctly throws. Below the auth step the old
+    // reader fails the fixture too, so the case would not separate them.
+    const lines = postgresWorkflowText.split("\n")
+    const runAt = lines.findIndex((line) => /^\s*run:\s*pnpm --filter @avuny\/auth test\s*$/.test(line))
+    let markerAt = runAt
+    while (markerAt > 0 && !/^\s*- /.test(lines[markerAt])) markerAt -= 1
+    const withSibling = [
+      ...lines.slice(0, markerAt),
+      "      - name: unrelated",
+      "        env:",
+      "          DATABASE_URL: postgres://example/ci",
+      "        run: echo hi",
+      ...lines.slice(markerAt),
+    ].join("\n")
+    const withoutJobEnv = withSibling.replace(/\n\s*DATABASE_URL:[^\n]*/, "")
+    assert.throws(() => assertSigninWiring(withoutJobEnv), /inherit a non-empty DATABASE_URL/)
+  })
+
+  it("a commented copy of the command beside the real one changes nothing", () => {
+    const commented = postgresWorkflowText.replace(
+      /(\n\s*run: pnpm --filter @avuny\/auth test)/,
+      "\n        # run: pnpm --filter @avuny/auth test$1",
+    )
+    assertSigninWiring(commented)
+  })
+
+  it("the assertion fails when the real run line is replaced by a comment", () => {
+    // The discriminating direction: with only a commented copy left, a reader that
+    // matched the command as a substring would still find it and pass.
+    const commentOnly = postgresWorkflowText.replace(
+      /(\n\s*)run: pnpm --filter @avuny\/auth test/,
+      "$1# run: pnpm --filter @avuny/auth test",
+    )
+    assert.throws(() => assertSigninWiring(commentOnly), /must run the auth tests/)
+  })
+
+  it("a quoted empty DATABASE_URL counts as unset", () => {
+    for (const empty of ['""', "''"]) {
+      const quoted = postgresWorkflowText.replace(/(\n\s*DATABASE_URL:)\s*[^\n]*/, `$1 ${empty}`)
+      assert.throws(() => assertSigninWiring(quoted), /non-empty DATABASE_URL/)
+    }
+  })
+
+  it("the assertion fails on a duplicated postgres job key", () => {
+    const duplicated = postgresWorkflowText.replace(/^jobs:\s*$/m, "jobs:\n  postgres:\n    runs-on: ubuntu-latest")
+    assert.throws(() => assertSigninWiring(duplicated), /a duplicate key postgres/)
+  })
+
+  it("the selection check rejects a vitest exclusion of this file", () => {
+    assert.equal(guardSelected(SIGNIN_RELATIVE, { present: false, globs: null }, { present: true, globs: ["src/drizzle/**"] }), false)
+  })
+})
+
+// The reader underneath the wiring assertion. It parses a small subset and refuses
+// the rest, so the two directions are both tested: what it must read, and what it
+// must refuse rather than guess at.
+describe("the workflow reader", () => {
+  it("parses this repo's postgres workflow into the shape the assertion needs", () => {
+    const doc = parseWorkflow(postgresWorkflowText)
+    const job = doc.jobs.postgres
+    assert.equal(typeof job, "object")
+    assert.ok(Array.isArray(job.steps) && job.steps.length > 0, "steps must be a sequence")
+    assert.equal(typeof job.services.postgres.options, "string")
+    assert.ok(job.services.postgres.options.includes("pg_isready"), "a folded block scalar is a value, not a set of keys")
+    const auth = job.steps.filter((step) => typeof step.run === "string" && step.run.trim() === AUTH_COMMAND)
+    assert.equal(auth.length, 1)
+    assert.equal(typeof auth[0].name, "string")
+  })
+
+  it("resolves an empty block scalar to the empty string, which is what skips the suite", () => {
+    for (const indicator of ["|", ">-", "|", ">+"]) {
+      const empty = postgresWorkflowText.replace(/(\n      DATABASE_URL:)[^\n]*/, `$1 ${indicator}`)
+      assert.notEqual(empty, postgresWorkflowText, "the fixture must have matched the env value")
+      assert.throws(() => assertSigninWiring(empty), /non-empty DATABASE_URL/)
+    }
+  })
+
+  it("does not let a nested env.run impersonate the auth step", () => {
+    const decoy = "\n      - name: decoy\n        env:\n          run: pnpm --filter @avuny/auth test\n        run: echo decoy"
+    const withDecoy = postgresWorkflowText.replace(
+      /(\n      - name: Auth store races against the migrated database)/,
+      `${decoy}$1`,
+    )
+    // A decoy on its own is harmless: the real step is still the only match.
+    assertSigninWiring(withDecoy)
+    // The bypass was a decoy that hid a conditional real step. It cannot hide now.
+    const hidden = withDecoy.replace(
+      /(\n      - name: Auth store races against the migrated database)/,
+      "$1\n        if: false",
+    )
+    assert.throws(() => assertSigninWiring(hidden), /the auth step must be unconditional/)
+  })
+
+  it("refuses the YAML it cannot resolve instead of reading past it", () => {
+    const cases = [
+      [/(\n    runs-on:)[^\n]*/, "$1 &runner ubuntu-latest", /an anchor or alias/],
+      [/(\n    runs-on:)[^\n]*/, "$1 *runner", /an anchor or alias/],
+      [/(\n  postgres:\n)/, '$1    "<<": *base\n', /a merge key/],
+      [/(\n    env:\n)/, "$1      CONFIG: { a: { b: 1 } }\n", /a nested flow collection/],
+      [/(\n  postgres:\n)/, "$1\ttimeout-minutes: 5\n", /tab indentation/],
+    ]
+    for (const [pattern, replacement, expected] of cases) {
+      const mutated = postgresWorkflowText.replace(pattern, replacement)
+      assert.notEqual(mutated, postgresWorkflowText, `the fixture must have matched: ${replacement}`)
+      assert.throws(() => parseWorkflow(mutated), expected, `the parser must refuse: ${replacement}`)
+      assert.throws(() => assertSigninWiring(mutated), expected, `the assertion must refuse: ${replacement}`)
+    }
+    assert.throws(() => parseWorkflow(`${postgresWorkflowText}\n---\nsecond: document\n`), /a second document/)
+  })
+
+  it("refuses a duplicate key rather than letting the last one win", () => {
+    const duplicated = postgresWorkflowText.replace(/(\n      DATABASE_URL:)[^\n]*/, "$1 postgres://a/b\n      DATABASE_URL: postgres://c/d")
+    assert.throws(() => parseWorkflow(duplicated), /a duplicate key DATABASE_URL/)
   })
 })
