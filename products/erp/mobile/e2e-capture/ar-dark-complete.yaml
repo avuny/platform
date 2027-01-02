@@ -12,7 +12,15 @@ appId: com.avuny.erp
     visible: "أدخل الرمز"
     timeout: 30000
 - assertVisible: "أدخل الرمز"
-- tapOn: "رمز لمرة واحدة"
+- tapOn:
+    text: "رمز لمرة واحدة"
+    # The label and the input share this text (visible Label +
+    # accessibilityLabel on the transparent input); index 0 is the
+    # label, which does not focus the field, so inputText typed
+    # nowhere and no verify ever fired (#447, run at e9561933:
+    # inputText COMPLETED, "Set a password" never appeared).
+    # Index 1 is the input itself.
+    index: 1
 - inputText: "${CAPTURE_OTP_CODE}"
 - extendedWaitUntil:
     visible: "تعيين كلمة مرور"

@@ -505,7 +505,23 @@ for cell_line in "${CELL_LINES[@]}"; do
         | sed 's|/| / |g' \
         | cut -c1-1000
     )"
-    echo "::error title=mobile-capture cell failed::cell $cell failed at phase ${cell_failed_phase:-unknown}; log tail: ${cell_log_tail:-empty}; see diagnostics/$cell and maestro-$cell.log in the artifact"
+    # The screen the device was left on, from the diagnostics
+    # hierarchy dumped at failure time: text/content-desc values
+    # only, digit runs masked as above. This distinguishes "typed
+    # nowhere" (code step, no error) from "server refused" (error
+    # text on screen) without fetching the artifact (#447).
+    cell_screen="$(
+      grep -oE '(text|content-desc)="[^"]+"' "$DIAG/ui.xml" 2>/dev/null \
+        | sed -E 's/^(text|content-desc)="//; s/"$//' \
+        | grep -v '^[[:space:]]*$' \
+        | awk '!seen[$0]++' \
+        | head -n 25 \
+        | sed -E 's/[0-9]{4,}/******/g; s/%/%25/g' \
+        | cut -c1-80 \
+        | paste -sd'|' - \
+        | cut -c1-700
+    )"
+    echo "::error title=mobile-capture cell failed::cell $cell failed at phase ${cell_failed_phase:-unknown}; screen: ${cell_screen:-unread}; log tail: ${cell_log_tail:-empty}; see diagnostics/$cell and maestro-$cell.log in the artifact"
   fi
 done
 
