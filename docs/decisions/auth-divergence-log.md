@@ -45,8 +45,6 @@ Why this divergence exists: the two products enforce the same rule in different 
 
 | D-AUTH-12 | Live-wire session/revoke/password contract schemas (#424) | Books shapes: `changePasswordRequestSchema` (strength minimum in the schema), `sessionItemSchema` session-list row, `sessionId` parameter shape | ERP keeps the shapes its live wire already returns, now named in contracts: `changePasswordBodySchema` (plain strings, so a short new password answers `WEAK_PASSWORD`, not the validation envelope - D-AUTH-05), `listSessionsResponseSchema`/`sessionSummarySchema` describing the row this API returns, and `revokeSessionRouteParamsSchema` with `sessionId` a plain string so a malformed id answers the same 401 as an unknown one, not a 422. Recorded as deliberate, not accidental: adopting the books shapes is a wire change needing its own ruling, and nobody "corrects" these silently | divergence - recorded, adoption not ruled |
 
-| D-AUTH-13 | Middleware-before-validation refusal precedence (#424) | Not measured for this operation; books behaviour is not asserted here | Protected routes declare `[originGuard, requireAuth]`, so a foreign-Origin request answers 403 and an unauthenticated one 401 before request validation can answer 422; a request that is both unauthenticated and malformed therefore gets the auth refusal, not the validation envelope. Recorded here as the observable behaviour the #424 declaration produces; whether books matches is unmeasured, and changing the precedence is a behaviour change under this log's Khaled gate, not a silent correction | divergence - recorded, precedence change not ruled |
-
 ## Scope
 
 In scope for characterisation: sign-up, sign-in, identifiers, password,
