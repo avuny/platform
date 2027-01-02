@@ -17,35 +17,62 @@ const root = process.cwd()
 const workflowPath = process.env.CI_WORKFLOW_PATH ?? join(".github", "workflows", "ci.yml")
 const workflow = readFileSync(join(root, workflowPath), "utf8")
 
+// The workflow as a tree, for the same reason the sign-in assertion reads one: a
+// line reader cannot see a job-level condition, a quoted key or an expression, and
+// each of those stops the guard step while a text check reports it wired.
+const ciWorkflow = parseWorkflow(workflow)
+
 const verifyJob = () => {
-  const start = workflow.indexOf("  verify:")
-  assert.ok(start !== -1, "the workflow has no verify job")
-  // Postgres is its own workflow file in this repo, so the slice usually runs
-  // to the end of ci.yml; if a postgres job is ever added here, stop there.
-  const next = workflow.indexOf("  postgres")
-  return workflow.slice(start, next > start ? next : undefined)
+  const job = ciWorkflow?.jobs?.verify
+  assert.ok(job && typeof job === "object", "the workflow has no verify job")
+  return job
+}
+
+const stepsRunning = (job, command) =>
+  (Array.isArray(job?.steps) ? job.steps : []).filter(
+    (step) => typeof step?.run === "string" && step.run.trim() === command,
+  )
+
+const assertNoCondition = (job, step, where) => {
+  assert.ok(!Object.hasOwn(step, "if"), `the ${where} must be unconditional`)
+  assert.ok(!Object.hasOwn(step, "continue-on-error"), `the ${where} must not be allowed to fail softly`)
+  assert.ok(!Object.hasOwn(job, "if"), "the verify job itself must not be conditional")
+  assert.ok(!Object.hasOwn(job, "continue-on-error"), "the verify job itself must not be allowed to fail softly")
 }
 
 describe("the route-convention guard is wired into CI", () => {
   it("the verify job runs the guard command", () => {
-    assert.ok(
-      verifyJob().includes("run: pnpm check-route-conventions"),
-      "the verify job must run pnpm check-route-conventions",
-    )
-  })
-
-  it("the guard step cannot fail softly", () => {
-    assert.ok(
-      !/continue-on-error:\s*true/.test(verifyJob()),
-      "the guard step must not be allowed to fail softly",
-    )
+    const job = verifyJob()
+    const steps = stepsRunning(job, "pnpm check-route-conventions")
+    assert.equal(steps.length, 1, "the verify job must run pnpm check-route-conventions as exactly one step")
+    assertNoCondition(job, steps[0], "guard step")
   })
 
   it("this file is run by its own step, not by the step it asserts", () => {
-    assert.ok(
-      verifyJob().includes("node --test tests/ci-wiring.test.mjs"),
+    const job = verifyJob()
+    const steps = stepsRunning(job, "node --test tests/ci-wiring.test.mjs")
+    assert.equal(
+      steps.length,
+      1,
       "the wiring test needs its own CI step so removing the guard step cannot silence it",
     )
+    assertNoCondition(job, steps[0], "wiring step")
+  })
+
+  it("refuses a job or step that is disabled or soft-failing, in any spelling", () => {
+    const mutated = [
+      [/(\n  verify:\n)/, "$1    if: false\n"],
+      [/(\n  verify:\n)/, "$1    'if': ${{ false }}\n"],
+      [/(\n  verify:\n)/, "$1    continue-on-error: ${{ true }}\n"],
+      [/(\n  verify:\n)/, '$1    "continue-on-error": true\n'],
+    ]
+    for (const [pattern, replacement] of mutated) {
+      const text = workflow.replace(pattern, replacement)
+      assert.notEqual(text, workflow, `the fixture must have matched the verify job: ${replacement}`)
+      const job = parseWorkflow(text).jobs.verify
+      const step = stepsRunning(job, "pnpm check-route-conventions")[0]
+      assert.throws(() => assertNoCondition(job, step, "guard step"), /must (be unconditional|not be allowed to fail softly|not be conditional)/)
+    }
   })
 })
 
