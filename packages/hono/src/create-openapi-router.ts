@@ -63,6 +63,6 @@ export const validationErrorResponse: NonNullable<RouteConfig["responses"]> = {
 
 export function createOpenAPIRouter<E extends Env = Env>() {
   return new OpenAPIHono<E>({
-    defaultHook: validationHook as Hook<unknown, E, string, Response | undefined>,
+    defaultHook: validationHook as unknown as Hook<unknown, E, string, Response | undefined>,
   })
 }
