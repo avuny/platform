@@ -1,0 +1,30 @@
+# ar-dark completion phase (#447): the app is still on the code step
+# from phase 1 (ar-dark.yaml); the harness phase boundary ran
+# otp-hook.mjs between phases and passed CAPTURE_OTP_CODE as Maestro
+# env. Entering the sixth digit auto-submits (onCodeComplete), so
+# there is no verify tap: wait for the password step, photograph it,
+# set the capture password, and photograph the post-sign-up landing.
+# No launchApp here: relaunching would drop the in-memory
+# challenge/proof state the journey is proving.
+appId: com.avuny.erp
+---
+- extendedWaitUntil:
+    visible: "أدخل الرمز"
+    timeout: 30000
+- assertVisible: "أدخل الرمز"
+- tapOn: "رمز لمرة واحدة"
+- inputText: "${CAPTURE_OTP_CODE}"
+- extendedWaitUntil:
+    visible: "تعيين كلمة مرور"
+    timeout: 30000
+- assertVisible: "تعيين كلمة مرور"
+- takeScreenshot: ar-dark-04-sign-up-password
+- tapOn: "كلمة المرور الخاصة بك"
+- inputText: "Capture-Pass-447!"
+- hideKeyboard
+- tapOn: "إنشاء الحساب"
+- extendedWaitUntil:
+    visible: "مساحة عمل ERP"
+    timeout: 30000
+- assertVisible: "مساحة عمل ERP"
+- takeScreenshot: ar-dark-05-landing

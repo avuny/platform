@@ -1,0 +1,30 @@
+# en-light completion phase (#447): the app is still on the code step
+# from phase 1 (en-light.yaml); the harness phase boundary ran
+# otp-hook.mjs between phases and passed CAPTURE_OTP_CODE as Maestro
+# env. Entering the sixth digit auto-submits (onCodeComplete), so
+# there is no verify tap: wait for the password step, photograph it,
+# set the capture password, and photograph the post-sign-up landing.
+# No launchApp here: relaunching would drop the in-memory
+# challenge/proof state the journey is proving.
+appId: com.avuny.erp
+---
+- extendedWaitUntil:
+    visible: "Enter the code"
+    timeout: 30000
+- assertVisible: "Enter the code"
+- tapOn: "One-time code"
+- inputText: "${CAPTURE_OTP_CODE}"
+- extendedWaitUntil:
+    visible: "Set a password"
+    timeout: 30000
+- assertVisible: "Set a password"
+- takeScreenshot: en-light-04-sign-up-password
+- tapOn: "Your password"
+- inputText: "Capture-Pass-447!"
+- hideKeyboard
+- tapOn: "Create account"
+- extendedWaitUntil:
+    visible: "ERP workspace"
+    timeout: 30000
+- assertVisible: "ERP workspace"
+- takeScreenshot: en-light-05-landing

@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+# Capture backend leg for #447 (Slice B), run as the capture config's
+# `seed` command: after the APK is installed, before the first cell,
+# with CAPTURE_ARTIFACTS and CAPTURE_SERIAL set by the harness.
+#
+# It stands up the smallest real backend the sign-up journey needs, in
+# the capture job only:
+#   1. a throwaway Postgres 16.4 container (literal CI credentials,
+#      same shape as .github/workflows/postgres.yml; dies with the
+#      runner, holds only capture accounts),
+#   2. the real ERP migrations against it (@avuny/erp-db db:migrate),
+#   3. the existing erp/api e2e-server entry (loopback-only bind,
+#      APP_ENV=test forced, MESSAGE_SENDER_MODE=capture, fresh
+#      per-boot secrets, strict local test-database boundary),
+#   4. `adb reverse tcp:4100 tcp:4100`, so the emulator reaches the
+#      loopback listener at the origin baked into the APK
+#      (EXPO_PUBLIC_API_ORIGIN=http://127.0.0.1:4100, written to
+#      .env.local by the config's prebuild phase). The e2e-server is
+#      never rebound to 0.0.0.0 and 10.0.2.2 is never used against a
+#      loopback-only listener.
+#
+# The capture outbox (plaintext OTP codes) lives in
+# e2e-capture/.state/, outside the uploaded artifact directory, and
+# is deleted at the start of every run. Nothing here prints a code.
+# The server log stays in .state/ too; a health failure tails it into
+# the job log, and the e2e-server never logs codes (capture sink
+# writes them only to the outbox file).
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$HERE/../../../.." && pwd)"
+STATE="$HERE/.state"
+OUTBOX="$STATE/outbox.jsonl"
+SERVER_LOG="$STATE/e2e-server.log"
+CONTAINER="erp-capture-postgres"
+DB_URL="postgres://avuny:avuny@127.0.0.1:5432/avuny_e2e"
+API_ORIGIN="http://127.0.0.1:4100"
+
+cd "$ROOT"
+rm -rf "$STATE"
+mkdir -p "$STATE"
+
+log() { printf '== capture-backend: %s\n' "$*"; }
+
+# --- throwaway Postgres -----------------------------------------------------
+# A previous local run may have left the container; CI starts clean.
+# Removing it also guarantees the deterministic per-cell capture
+# emails (capture-<cell>@example.test) never collide with an account
+# from an earlier run.
+docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
+log "start throwaway Postgres (postgres:16.4, avuny_e2e)"
+docker run -d --name "$CONTAINER" \
+  -e POSTGRES_USER=avuny \
+  -e POSTGRES_PASSWORD=avuny \
+  -e POSTGRES_DB=avuny_e2e \
+  -p 127.0.0.1:5432:5432 \
+  postgres:16.4 >/dev/null
+
+log "wait for Postgres"
+deadline=$(( $(date +%s) + 60 ))
+until docker exec "$CONTAINER" pg_isready -U avuny -d avuny_e2e >/dev/null 2>&1; do
+  if [ "$(date +%s)" -ge "$deadline" ]; then
+    echo "capture Postgres did not become ready within 60s" >&2
+    docker logs --tail 40 "$CONTAINER" >&2 || true
+    exit 1
+  fi
+  sleep 2
+done
+
+# --- migrations -------------------------------------------------------------
+# The schema barrel and the api closure are built by the config's
+# build phase before the APK; drizzle-kit reads ./dist/schema.js.
+log "apply ERP migrations to avuny_e2e"
+DATABASE_URL="$DB_URL" pnpm db:migrate:ci
+
+# --- e2e-server -------------------------------------------------------------
+if [ ! -f products/erp/api/dist/e2e-server.js ]; then
+  echo "products/erp/api/dist/e2e-server.js missing: the capture config build phase must build @avuny/erp-api first" >&2
+  exit 1
+fi
+log "start erp/api e2e-server (loopback 127.0.0.1:4100, capture sender)"
+TEST_DATABASE_URL="$DB_URL" \
+MESSAGE_OUTBOX_FILE="$OUTBOX" \
+ALLOWED_ORIGINS="http://127.0.0.1:4100,http://localhost:4173" \
+  nohup node products/erp/api/dist/e2e-server.js >"$SERVER_LOG" 2>&1 &
+echo $! >"$STATE/e2e-server.pid"
+
+log "wait for GET /health"
+deadline=$(( $(date +%s) + 60 ))
+until curl -fsS "$API_ORIGIN/health" >/dev/null 2>&1; do
+  if [ "$(date +%s)" -ge "$deadline" ]; then
+    echo "e2e-server did not answer /health within 60s" >&2
+    tail -40 "$SERVER_LOG" >&2 || true
+    exit 1
+  fi
+  if ! kill -0 "$(cat "$STATE/e2e-server.pid")" 2>/dev/null; then
+    echo "e2e-server exited before answering /health" >&2
+    tail -40 "$SERVER_LOG" >&2 || true
+    exit 1
+  fi
+  sleep 2
+done
+log "e2e-server healthy"
+
+# --- emulator reachability --------------------------------------------------
+# CAPTURE_SERIAL is set by the harness seed phase. Without it there is
+# no device to reverse to, and the cells would fail later with a
+# network error that names nothing; fail here instead.
+if [ -z "${CAPTURE_SERIAL:-}" ]; then
+  echo "CAPTURE_SERIAL is not set: this script must run as the capture seed, after the emulator boots" >&2
+  exit 1
+fi
+log "adb reverse tcp:4100 tcp:4100 on $CAPTURE_SERIAL"
+adb -s "$CAPTURE_SERIAL" reverse tcp:4100 tcp:4100
+adb -s "$CAPTURE_SERIAL" reverse --list | grep -q "tcp:4100" || {
+  echo "adb reverse tcp:4100 did not register on $CAPTURE_SERIAL" >&2
+  exit 1
+}
+log "backend leg ready: Postgres migrated, e2e-server healthy, reverse registered"
