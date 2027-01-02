@@ -60,16 +60,25 @@ const indentOf = (raw, number) => {
   return spaces
 }
 
-const unquote = (text) => {
+const unquote = (text, number) => {
   const trimmed = text.trim()
   if (trimmed.startsWith('"')) {
-    if (!trimmed.endsWith('"') || trimmed.length < 2) return trimmed
+    // An unterminated quoted scalar is not a value: YAML refuses it, and returning
+    // it unchanged would let `DATABASE_URL: "postgres://x` read as a URL.
+    if (!trimmed.endsWith('"') || trimmed.length < 2) {
+      throw new YamlSubsetError("an unterminated quoted scalar", number)
+    }
     return JSON.parse(trimmed)
   }
   if (trimmed.startsWith("'")) {
-    if (!trimmed.endsWith("'") || trimmed.length < 2) return trimmed
+    if (!trimmed.endsWith("'") || trimmed.length < 2) {
+      throw new YamlSubsetError("an unterminated quoted scalar", number)
+    }
     return trimmed.slice(1, -1).replace(/''/g, "'")
   }
+  // YAML resolves these to null, not to the word: a `DATABASE_URL: null` is an
+  // unset variable, and reading it as "null" would certify an empty environment.
+  if (trimmed === "" || trimmed === "~" || trimmed === "null" || trimmed === "Null" || trimmed === "NULL") return null
   return trimmed
 }
 
@@ -83,7 +92,7 @@ const parseKey = (content, number) => {
   // different document from the one the runner acts on. Quoted keys are literals
   // and pass, which is why the refusal runs before the unquote.
   refuse(match[1], number)
-  const key = unquote(match[1])
+  const key = unquote(match[1], number)
   if (key === "<<") throw new YamlSubsetError("a merge key", number)
   return { key, rest: (match[2] ?? "").trim() }
 }
@@ -95,20 +104,51 @@ const refuse = (value, number) => {
 }
 
 // A single-line flow collection of scalars: `{ node-version: 22, cache: pnpm }`.
+// Flow collections are comma-separated, but a comma inside quotes is text:
+// `["push, pull_request,"]` is one scalar, and splitting on every comma invented a
+// `pull_request` item that the runner never receives.
+const splitFlowItems = (inner, number) => {
+  const items = []
+  let current = ""
+  let quote = null
+  for (let index = 0; index < inner.length; index += 1) {
+    const char = inner[index]
+    if (quote) {
+      current += char
+      if (char === quote && inner[index - 1] !== "\\") quote = null
+      continue
+    }
+    if (char === '"' || char === "'") {
+      quote = char
+      current += char
+      continue
+    }
+    if (char === ",") {
+      items.push(current.trim())
+      current = ""
+      continue
+    }
+    current += char
+  }
+  if (quote) throw new YamlSubsetError("an unterminated quoted scalar", number)
+  if (current.trim() !== "") items.push(current.trim())
+  return items
+}
+
 const parseFlow = (value, number) => {
   const open = value[0]
   const close = open === "{" ? "}" : "]"
   if (!value.endsWith(close)) throw new YamlSubsetError("a multi-line flow collection", number)
   const inner = value.slice(1, -1).trim()
   if (inner === "") return open === "{" ? {} : []
-  const parts = inner.split(",").map((part) => part.trim())
+  const parts = splitFlowItems(inner, number)
   for (const part of parts) {
     if (/[[\]{}]/.test(part)) throw new YamlSubsetError("a nested flow collection", number)
   }
   if (open === "[") {
     return parts.map((part) => {
       refuse(part, number)
-      return unquote(part)
+      return unquote(part, number)
     })
   }
   const out = {}
@@ -125,7 +165,7 @@ const parseFlow = (value, number) => {
 const parseScalar = (value, number) => {
   refuse(value, number)
   if (/^[[{]/.test(value)) return parseFlow(value, number)
-  return unquote(value)
+  return unquote(value, number)
 }
 
 const BLOCK_INDICATOR = /^([|>])([+-]?)(\d*)([+-]?)$/

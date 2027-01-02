@@ -59,6 +59,33 @@ describe("the route-convention guard is wired into CI", () => {
     assertNoCondition(job, steps[0], "wiring step")
   })
 
+  it("this file's own runner cannot be filtered out or skipped", () => {
+    // The assertion runs inside verify, so it cannot catch verify being removed -
+    // but it can catch the two ways verify stops running without being removed.
+    const pullRequest = pullRequestShape(ciWorkflow)
+    assert.ok(
+      pullRequest.ok,
+      `ci.yml must be triggered for unfiltered pull requests - ${pullRequest.reason ?? "a filter can exclude this PR"}`,
+    )
+    assert.ok(
+      !Object.hasOwn(verifyJob(), "needs"),
+      "the verify job must not depend on another job, which can be skipped and take this test with it",
+    )
+    for (const [pattern, replacement] of [
+      [/(\non:\n  pull_request:\n)/, "\non:\n"],
+      [/(\n  pull_request:\n)/, "\n  pull_request:\n    branches: [main]\n"],
+      [/(\n  verify:\n)/, "$1    needs: gate\n"],
+    ]) {
+      const text = workflow.replace(pattern, replacement)
+      assert.notEqual(text, workflow, `the fixture must have matched: ${replacement}`)
+      const doc = parseWorkflow(text)
+      const job = doc.jobs.verify
+      const skipped =
+        !pullRequestShape(doc).ok || Object.hasOwn(job, "needs")
+      assert.ok(skipped, `the check must refuse this shape: ${replacement}`)
+    }
+  })
+
   it("refuses a job or step that is disabled or soft-failing, in any spelling", () => {
     const mutated = [
       [/(\n  verify:\n)/, "$1    if: false\n"],
@@ -186,13 +213,22 @@ const translateFragment = (fragment) => {
 
 const globToRegExp = (glob) => new RegExp(`^${expandBraces(glob).map(translateFragment).join("|")}$`)
 
-const globsNamed = (key) => {
-  const keyAt = authVitestConfig.indexOf(`${key}:`)
+const globsNamed = (key, config = authVitestConfig) => {
+  // Read the config only when it can be read deterministically. A quoted key, a
+  // spread, an identifier or any expression is a form this reader cannot evaluate,
+  // and assuming "no exclusions" from a form it cannot read is how a filter slips
+  // past: `'exclude': [...]` was invisible, and `exclude: [...skip]` looked empty.
+  const quotedKey = new RegExp(`["'\`]${key}["'\`]\\s*:`)
+  if (quotedKey.test(config)) return { present: true, globs: null }
+  const keyAt = config.indexOf(`${key}:`)
   if (keyAt === -1) return { present: false, globs: null }
-  const open = authVitestConfig.indexOf("[", keyAt)
-  const close = authVitestConfig.indexOf("]", open)
+  const open = config.indexOf("[", keyAt)
+  const close = config.indexOf("]", open)
   if (open === -1 || close === -1) return { present: true, globs: null }
-  const body = authVitestConfig.slice(open + 1, close)
+  const body = config.slice(open + 1, close)
+  if (/\.\.\.|[^\s,\[\]"'`]/.test(body.replace(/["'`][^"'`]*["'`]/g, ""))) {
+    return { present: true, globs: null }
+  }
   const globs = [...body.matchAll(/["'`]([^"'`]+)["'`]/g)].map((hit) => hit[1])
   return { present: true, globs }
 }
@@ -286,12 +322,18 @@ const effectiveEnv = (job, step, name) => {
 
 // A pull_request trigger with filters is not a trigger for every PR: `branches`,
 // `paths` or `types` can exclude a dev-targeted PR while the job still looks wired.
-const pullRequestFilters = (doc) => {
+// The pull_request configuration has to be null or a mapping. An array or a scalar
+// is not the documented shape, and reading either as "no filters" accepted a
+// trigger the runner would not honour.
+const pullRequestShape = (doc) => {
   const on = doc?.on
-  if (!on || typeof on !== "object" || Array.isArray(on)) return []
+  if (!on || typeof on !== "object" || Array.isArray(on)) return { ok: true, filters: [] }
+  if (!Object.hasOwn(on, "pull_request")) return { ok: false, reason: "there is no pull_request event" }
   const event = on.pull_request
-  if (!event || typeof event !== "object") return []
-  return Object.keys(event)
+  if (event === null || event === undefined) return { ok: true, filters: [] }
+  if (Array.isArray(event)) return { ok: false, reason: "pull_request is an array, not an event configuration" }
+  if (typeof event !== "object") return { ok: false, reason: "pull_request is a scalar, not an event configuration" }
+  return { ok: Object.keys(event).length === 0, filters: Object.keys(event) }
 }
 
 const triggersOf = (doc) => {
@@ -338,10 +380,10 @@ const assertSigninWiring = (workflowText) => {
     !Object.hasOwn(job, "needs"),
     "the postgres job must not depend on another job, which can be skipped and take this one with it",
   )
-  assert.deepEqual(
-    pullRequestFilters(doc),
-    [],
-    "the pull_request trigger must not be filtered - branches, paths or types can exclude this PR while the job still looks wired",
+  const pullRequest = pullRequestShape(doc)
+  assert.ok(
+    pullRequest.ok,
+    `the pull_request trigger must be an unfiltered event configuration - ${pullRequest.reason ?? "branches, paths or types can exclude this PR while the job still looks wired"}`,
   )
   // A key that is absent is absent, whatever spelling it would have had: the
   // parser resolves quotes, spacing and the dash line, and refuses the syntax it
@@ -666,7 +708,7 @@ describe("the workflow reader", () => {
     for (const filter of ["branches: [main]", "paths: ['apps/**']", "types: [closed]"]) {
       const filtered = postgresWorkflowText.replace(/(\n  pull_request:\n)/, `\n  pull_request:\n    ${filter}\n`)
       assert.notEqual(filtered, postgresWorkflowText, `the fixture must have matched the trigger: ${filter}`)
-      assert.throws(() => assertSigninWiring(filtered), /must not be filtered/)
+      assert.throws(() => assertSigninWiring(filtered), /unfiltered event configuration/)
     }
   })
 
@@ -675,6 +717,52 @@ describe("the workflow reader", () => {
       const flow = postgresWorkflowText.replace(/(\non:\n  pull_request:\n)/, `\non: ${sequence}\n`)
       assert.notEqual(flow, postgresWorkflowText, `the fixture must have matched the trigger block: ${sequence}`)
       assert.throws(() => parseWorkflow(flow), /an anchor or alias|a tag/)
+    }
+  })
+
+  it("resolves null and ~ to null, and refuses an unterminated quote", () => {
+    // `DATABASE_URL: null` is an unset variable, not the string "null": reading it
+    // as text certifies an environment that is empty at runtime.
+    for (const scalar of ["null", "~", "NULL"]) {
+      const jobLevel = postgresWorkflowText.replace(/(\n      DATABASE_URL:)[^\n]*/, `$1 ${scalar}`)
+      assert.notEqual(jobLevel, postgresWorkflowText, `the fixture must have matched the job env: ${scalar}`)
+      assert.throws(() => assertSigninWiring(jobLevel), /non-empty DATABASE_URL/)
+      const stepLevel = postgresWorkflowText.replace(
+        /(\n      - name: Auth store races against the migrated database)/,
+        `$1\n        env:\n          DATABASE_URL: ${scalar}`,
+      )
+      assert.throws(() => assertSigninWiring(stepLevel), /non-empty DATABASE_URL/)
+    }
+    const unterminated = postgresWorkflowText.replace(/(\n      DATABASE_URL:)[^\n]*/, '$1 "postgres://example')
+    assert.notEqual(unterminated, postgresWorkflowText, "the fixture must have matched the job env")
+    assert.throws(() => parseWorkflow(unterminated), /an unterminated quoted scalar/)
+  })
+
+  it("does not invent a pull_request event out of a quoted comma, and refuses an invalid event shape", () => {
+    // One quoted scalar is one event name, not two: the runner never receives a
+    // pull_request event from `["push, pull_request,"]`.
+    const quotedComma = postgresWorkflowText.replace(
+      /(\non:\n  pull_request:\n  push:\n    branches: \[dev, main\]\n)/,
+      '\non: ["push, pull_request,"]\n',
+    )
+    assert.notEqual(quotedComma, postgresWorkflowText, "the fixture must have matched the trigger block")
+    assert.throws(() => assertSigninWiring(quotedComma), /pull_request/)
+
+    for (const shape of ["[]", "false", "'yes'"]) {
+      const invalid = postgresWorkflowText.replace(/(\n  pull_request:\n)/, `\n  pull_request: ${shape}\n`)
+      assert.notEqual(invalid, postgresWorkflowText, `the fixture must have matched the trigger: ${shape}`)
+      assert.throws(() => assertSigninWiring(invalid), /pull_request/)
+    }
+  })
+
+  it("fails closed on a vitest config form it cannot read", () => {
+    // A quoted key or a spread is a form this reader cannot evaluate, and assuming
+    // "no exclusions" from it is how a filter slipped past.
+    for (const config of [
+      "export default { test: { 'exclude': ['src/drizzle/**'] } }",
+      "export default { test: { exclude: [...skipPatterns] } }",
+    ]) {
+      assert.equal(globsNamed("exclude", config).globs, null, `must fail closed: ${config}`)
     }
   })
 
