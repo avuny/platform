@@ -105,7 +105,12 @@ const parseFlow = (value, number) => {
   for (const part of parts) {
     if (/[[\]{}]/.test(part)) throw new YamlSubsetError("a nested flow collection", number)
   }
-  if (open === "[") return parts.map((part) => unquote(part))
+  if (open === "[") {
+    return parts.map((part) => {
+      refuse(part, number)
+      return unquote(part)
+    })
+  }
   const out = {}
   for (const part of parts) {
     const entry = parseKey(part, number)

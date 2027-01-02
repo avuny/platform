@@ -257,6 +257,16 @@ const effectiveEnv = (job, step, name) => {
   return undefined
 }
 
+// A pull_request trigger with filters is not a trigger for every PR: `branches`,
+// `paths` or `types` can exclude a dev-targeted PR while the job still looks wired.
+const pullRequestFilters = (doc) => {
+  const on = doc?.on
+  if (!on || typeof on !== "object" || Array.isArray(on)) return []
+  const event = on.pull_request
+  if (!event || typeof event !== "object") return []
+  return Object.keys(event)
+}
+
 const triggersOf = (doc) => {
   const on = doc?.on
   if (typeof on === "string") return [on]
@@ -300,6 +310,11 @@ const assertSigninWiring = (workflowText) => {
   assert.ok(
     !Object.hasOwn(job, "needs"),
     "the postgres job must not depend on another job, which can be skipped and take this one with it",
+  )
+  assert.deepEqual(
+    pullRequestFilters(doc),
+    [],
+    "the pull_request trigger must not be filtered - branches, paths or types can exclude this PR while the job still looks wired",
   )
   // A key that is absent is absent, whatever spelling it would have had: the
   // parser resolves quotes, spacing and the dash line, and refuses the syntax it
@@ -616,6 +631,24 @@ describe("the workflow reader", () => {
     const needs = postgresWorkflowText.replace(/(\n  postgres:\n)/, "$1    needs: gate\n")
     assert.notEqual(needs, postgresWorkflowText, "the fixture must have matched the job")
     assert.throws(() => assertSigninWiring(needs), /must not depend on another job/)
+  })
+
+  it("refuses a pull_request trigger that is filtered down", () => {
+    // `on.pull_request` exists, so the first check passes, but a filter can stop the
+    // workflow running for a dev-targeted PR while the job still looks wired.
+    for (const filter of ["branches: [main]", "paths: ['apps/**']", "types: [closed]"]) {
+      const filtered = postgresWorkflowText.replace(/(\n  pull_request:\n)/, `\n  pull_request:\n    ${filter}\n`)
+      assert.notEqual(filtered, postgresWorkflowText, `the fixture must have matched the trigger: ${filter}`)
+      assert.throws(() => assertSigninWiring(filtered), /must not be filtered/)
+    }
+  })
+
+  it("refuses an anchor, alias or tag in a flow sequence", () => {
+    for (const sequence of ["[pull_request, &p push, *p]", "[pull_request, !x push]"]) {
+      const flow = postgresWorkflowText.replace(/(\non:\n  pull_request:\n)/, `\non: ${sequence}\n`)
+      assert.notEqual(flow, postgresWorkflowText, `the fixture must have matched the trigger block: ${sequence}`)
+      assert.throws(() => parseWorkflow(flow), /an anchor or alias|a tag/)
+    }
   })
 
   it("refuses a duplicate key inside a flow mapping too", () => {
