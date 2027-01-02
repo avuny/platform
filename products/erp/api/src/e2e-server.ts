@@ -177,6 +177,10 @@ export function buildE2eEnv(
         ".e2e",
         "outbox.jsonl",
       ),
+    // The plaintext sink is off without an explicit opt-in (khni,
+    // platform #420 comment 8309182237). This entry is test-only, so
+    // it opts in for itself; the path rule still applies.
+    MESSAGE_OUTBOX_OPT_IN: "true",
     LOG_LEVEL: env.LOG_LEVEL ?? "warn",
   };
 }

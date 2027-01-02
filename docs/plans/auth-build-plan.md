@@ -80,7 +80,11 @@ Architecture:
 - Error codes, audit event keys and OTP purposes are immutable once shipped,
   and adopted from books verbatim (including FORGET_PASSWORD). A changed
   meaning gets a new code.
-- No OTP outbox: it would store plaintext codes.
+- No OTP outbox: it would store plaintext codes. One exception is approved and
+  constrained: the Node E2E capture adapter may append messages, OTP included,
+  to a JSONL file only with an explicit `MESSAGE_OUTBOX_OPT_IN=true`, only on a
+  gitignored `.e2e` or OS-temp path, never by default and never in production
+  ([`khni`, 2 January 2027](https://github.com/avuny/platform/issues/420#issuecomment-8309182237)).
 - Repo content is English.
 - Inheritance: erp db package inherits books `packages/db` structure,
   AGENTS.md and conventions; erp/api inherits books `apps/server` structure

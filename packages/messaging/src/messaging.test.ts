@@ -98,6 +98,55 @@ describe("resolveMessageSender", () => {
     )
   })
 
+  it("keeps the plaintext outbox off without an explicit local/test opt-in", () => {
+    expect(() =>
+      resolveMessageSender({
+        mode: "capture",
+        nodeEnv: "test",
+        outboxFile: "/tmp/outbox.jsonl",
+      })
+    ).toThrow(/MESSAGE_OUTBOX_OPT_IN/)
+  })
+
+  it("refuses an outbox path that is neither a gitignored .e2e directory nor a temp path", () => {
+    expect(() =>
+      resolveMessageSender({
+        mode: "capture",
+        nodeEnv: "test",
+        outboxFile: "products/erp/outbox.jsonl",
+        outboxOptIn: true,
+      })
+    ).toThrow(/gitignored "\.e2e" directory or the OS temp directory/)
+  })
+
+  it("refuses the outbox in production even with the opt-in", () => {
+    expect(() =>
+      resolveMessageSender({
+        mode: "capture",
+        nodeEnv: "production",
+        outboxFile: "/tmp/outbox.jsonl",
+        outboxOptIn: true,
+      })
+    ).toThrow(/refused in production/)
+  })
+
+  it("writes the outbox only with the opt-in and a safe path", () => {
+    const inE2e = resolveMessageSender({
+      mode: "capture",
+      nodeEnv: "test",
+      outboxFile: "/repo/products/erp/web/.e2e/outbox.jsonl",
+      outboxOptIn: true,
+    })
+    expect(asCaptureOutbox(inE2e)).toBeInstanceOf(CaptureMessageSender)
+    const inTemp = resolveMessageSender({
+      mode: "capture",
+      nodeEnv: "development",
+      outboxFile: "/tmp/outbox.jsonl",
+      outboxOptIn: true,
+    })
+    expect(asCaptureOutbox(inTemp)).toBeInstanceOf(CaptureMessageSender)
+  })
+
   it("capture outside production, unknown mode and live-without-adapters throw", () => {
     const sender = resolveMessageSender({ mode: "capture", nodeEnv: "test" })
     expect(asCaptureOutbox(sender)).toBeInstanceOf(CaptureMessageSender)

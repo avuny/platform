@@ -14,9 +14,42 @@ export interface ResolveMessageSenderOptions {
   hasLiveCredentials?: boolean
   /** Capture outbox JSONL path (`MESSAGE_OUTBOX_FILE`), capture mode only. */
   outboxFile?: string
+  /**
+   * Explicit opt-in for the plaintext file sink (`MESSAGE_OUTBOX_OPT_IN=true`).
+   * Without it the capture sender stays in memory only.
+   */
+  outboxOptIn?: boolean
   logger?: MessageLogger
   /** Product-wired live adapters; required in live mode. */
   live?: { email: MessageSender; phone: MessageSender }
+}
+
+/** Paths the plaintext OTP sink may write to: the OS temp directory only. */
+const OUTBOX_TEMP_PREFIXES = [
+  "/tmp/",
+  "/private/tmp/",
+  "/var/folders/",
+  "/private/var/folders/",
+]
+
+/**
+ * The plaintext OTP file sink is a test convenience that writes the
+ * whole message, code included. An override must not be able to point
+ * it at a tracked or shared path, so the path has to sit inside a
+ * gitignored `.e2e` directory or the OS temp directory. Owner ruling:
+ * khni, platform #420 comment 8309182237 (2 Jan 2027).
+ */
+export function assertLocalOutboxPath(outboxFile: string): void {
+  const normalized = outboxFile.replace(/\\/g, "/")
+  const inE2e = normalized.split("/").includes(".e2e")
+  const inTemp =
+    OUTBOX_TEMP_PREFIXES.some((prefix) => normalized.startsWith(prefix)) ||
+    /^[A-Za-z]:\/[^/]*\/(Temp|tmp)\//.test(normalized)
+  if (!inE2e && !inTemp) {
+    throw new Error(
+      `MESSAGE_OUTBOX_FILE must stay inside a gitignored ".e2e" directory or the OS temp directory; refusing "${outboxFile}". The file holds plaintext OTP codes, so it is never allowed on a tracked or shared path`
+    )
+  }
 }
 
 /**
@@ -47,7 +80,20 @@ export function resolveMessageSender(
         "MESSAGE_SENDER_MODE=capture is test-only and refused in production"
       )
     }
-    return new CaptureMessageSender(options.outboxFile)
+    const outboxFile = options.outboxFile?.trim() ? options.outboxFile : undefined
+    if (outboxFile) {
+      // Owner ruling (khni, platform #420 comment 8309182237, 2 Jan 2027):
+      // the plaintext OTP file sink is allowed only under an explicit
+      // local/test opt-in, documented, never by default and never in
+      // production. Absent the opt-in the sink stays in memory.
+      if (!options.outboxOptIn) {
+        throw new Error(
+          'MESSAGE_OUTBOX_FILE holds plaintext OTP codes and is off unless MESSAGE_OUTBOX_OPT_IN=true is set explicitly (local/test only)'
+        )
+      }
+      assertLocalOutboxPath(outboxFile)
+    }
+    return new CaptureMessageSender(outboxFile)
   }
 
   if (mode === "console") {

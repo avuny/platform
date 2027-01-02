@@ -148,6 +148,12 @@ export function createWorkerComposition(
     // refuses outside development/test. Unset keeps the in-memory
     // sink exactly as before.
     outboxFile: env.MESSAGE_OUTBOX_FILE,
+    // Owner ruling (khni, platform #420 comment 8309182237): the
+    // plaintext OTP sink is local/test only, explicit opt-in, never
+    // default and never production. Without the flag the capture
+    // sender keeps messages in memory and resolveMessageSender
+    // refuses the file rather than writing codes by accident.
+    outboxOptIn: env.MESSAGE_OUTBOX_OPT_IN === "true",
     logger,
     live:
       config.messageSenderMode === "live"

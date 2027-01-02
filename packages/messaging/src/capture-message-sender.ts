@@ -22,7 +22,11 @@ export type CapturedMessage =
  * test can read the OTP the real flow produced.
  *
  * Out-of-process suites set an outbox file: every message is also
- * appended there as one JSON object per line.
+ * appended there as one JSON object per line. That sink writes the
+ * whole message, OTP code included, so it is off unless
+ * `MESSAGE_OUTBOX_OPT_IN=true` is set explicitly, and its path must
+ * stay inside a gitignored `.e2e` directory or the OS temp directory
+ * (khni, platform #420 comment 8309182237).
  *
  * `resolveMessageSender()` refuses this mode in production.
  * Ported from books `capture-message-sender.ts`; the outbox path is

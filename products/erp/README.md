@@ -221,11 +221,18 @@ The three message modes mean different things:
     filesystem is the host's, and the adapter defaults `MESSAGE_OUTBOX_FILE`
     to `products/erp/web/.e2e/outbox.jsonl`, which is gitignored and is where
     the Playwright `waitForOtp` reader looks.
-  **Wherever the file is written, it holds the whole message, including the
-  OTP code in plain text.** It is a test convenience, not harmless metadata:
-  keep it on a gitignored path, never a tracked or shared one, and use it
-  only with a throwaway local database and no production credentials. Neither
-  runtime serves that file over HTTP, and it is not a sign-up path.
+  **The file sink is off unless you opt in explicitly.** It writes the whole
+  message, including the OTP code in plain text, so it needs
+  `MESSAGE_OUTBOX_OPT_IN=true` as well as `MESSAGE_OUTBOX_FILE`. Without the
+  flag the capture sender keeps messages in memory and refuses the file; in
+  production both `capture` and the file sink are refused outright. The path
+  itself must sit inside a gitignored `.e2e` directory or the OS temp
+  directory, so an override cannot point it at a tracked or shared path. Use
+  it only with a throwaway local database and no production credentials.
+  Neither runtime serves that file over HTTP, and it is not a sign-up path.
+  This constrained sink is the exception the owner approved in
+  [`khni`'s ruling of 2 January](https://github.com/avuny/platform/issues/420#issuecomment-8309182237):
+  local/test opt-in, documented, never the default and never production.
 - **`live`** delivers for real, through Resend for email.
 
 `console` and `capture` are refused outside `development`/`test`, so they
