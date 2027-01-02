@@ -44,9 +44,9 @@ const toUser = (caller: AuthenticatedCaller): AuthenticatedUser => ({
 });
 
 /**
- * Origin refusal as middleware, first in the pair: an Origin refusal is
- * 403 before an authentication refusal is 401, which is the order the
- * handlers answered in before the conversion.
+ * Origin refusal as middleware, declared first in the pair per #424's
+ * acceptance. No 403/401 precedence approval is claimed for that order
+ * (khni #420 8309182237); D-AUTH-13 returns as its own decision with examples.
  */
 export function createOriginGuard(plumbing: AuthRoutePlumbing) {
   return createMiddleware<AuthContextEnv>(async (c, next) => {

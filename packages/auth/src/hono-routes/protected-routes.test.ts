@@ -10,7 +10,8 @@ import { createAuthService } from "../service.js";
 import { createMemoryAuthStore } from "../testing.js";
 
 // #424: the middleware pair on the protected routes, at the HTTP surface.
-// Origin refusal (403) lands before authentication refusal (401), every
+// The declared pair is [originGuard, requireAuth] per #424; no 403/401
+// precedence approval is claimed for that order (khni #420 8309182237). Every
 // protected route refuses without a bearer, and sign-out keeps its
 // cookie-only fallback through the optional-auth form.
 
@@ -101,9 +102,9 @@ describe("protected route middleware (#424)", () => {
     }
   });
 
-  it("refuses a foreign Origin before authentication, list included", async () => {
+  it("refuses a foreign Origin with no bearer, list included", async () => {
     const { app } = await setup();
-    // No bearer at all: the Origin answer still comes first, and the
+    // No bearer at all: the foreign Origin is refused 403, and the
     // session list - the one protected route with no Origin check before
     // #424 - is inside the pair now.
     const res = await app.request("/auth/sessions", {

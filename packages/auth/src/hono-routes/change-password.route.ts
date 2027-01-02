@@ -27,8 +27,8 @@ export function registerChangePasswordRoute(app: AuthRouter, deps: AuthRouteDeps
     tags: ["auth"],
     summary: "Change the caller's password and revoke the other sessions",
     security: [{ [BEARER_AUTH]: [] }],
-    // Order is the contract: an Origin refusal is 403 before an
-    // authentication refusal is 401, which is what shipped before #424.
+    // Tuple order is #424's acceptance only; no 403/401 precedence
+    // approval is claimed for it (khni #420 8309182237; D-AUTH-13 separate).
     middleware: [originGuard, requireAuth] as const,
     request: {
       body: {

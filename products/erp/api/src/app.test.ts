@@ -79,7 +79,7 @@ describe("erp/api auth integration", () => {
     expect(meAfter.status).toBe(401);
   });
 
-  it("/auth/me refuses unauthenticated 401 and foreign Origin 403 before 401 (#424)", async () => {
+  it("/auth/me refuses unauthenticated 401 and foreign Origin 403 (#424)", async () => {
     const { app } = await setup();
     const unauthenticated = await app.request("/auth/me");
     expect(unauthenticated.status).toBe(401);

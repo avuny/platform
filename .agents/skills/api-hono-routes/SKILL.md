@@ -81,8 +81,8 @@ export function registerChangePasswordRoute(app: AuthRouter, deps: AuthRouteDeps
     tags: ["auth"],
     summary: "Change the caller's password and revoke the other sessions",
     security: [{ [BEARER_AUTH]: [] }],
-    // Order is the contract: an Origin refusal is 403 before an
-    // authentication refusal is 401, which is what ships today.
+    // Tuple order is #424's acceptance only; no 403/401 precedence
+    // approval is claimed for it (khni #420 8309182237; D-AUTH-13 separate).
     middleware: [originGuard, requireAuth] as const,
     request: {
       body: { content: { "application/json": { schema: changePasswordBodySchema } } },
@@ -178,7 +178,7 @@ SHAPE
 
 MIDDLEWARE
 [ ] Protected route: middleware: [originGuard, requireAuth] as const, in that order.
-[ ] Origin-bearing writes: originGuard first. Order is behaviour, not style.
+[ ] Origin-bearing writes declare originGuard in the pair above; no precedence approval is claimed for that order (khni #420 8309182237; D-AUTH-13 separate).
 [ ] Never app.use()/router.use() for per-route middleware on a shared app.
 [ ] Handler reads c.get("user"); it never parses the Authorization header for identity.
 

@@ -780,7 +780,7 @@ describe("protected routes declare bearer security (#424)", () => {
       read: () => source,
     })
 
-  it("passes middleware and security declared together, origin first", () => {
+  it("passes middleware and security declared together in the declared order", () => {
     const result = check(route(`
         security: [{ [BEARER_AUTH]: [] }],
         middleware: [originGuard, requireAuth] as const,`))
@@ -799,7 +799,7 @@ describe("protected routes declare bearer security (#424)", () => {
     assert.ok(rules(result).includes("bearer-security"))
   })
 
-  it("fails authentication before the Origin check", () => {
+  it("fails a reversed protected middleware tuple", () => {
     const result = check(route(`
         security: [{ [BEARER_AUTH]: [] }],
         middleware: [requireAuth, originGuard] as const,`))

@@ -623,8 +623,9 @@ export function zodLocalNames(code, lookup) {
  * `security: [{ [BEARER_AUTH]: [] }]` is what the OpenAPI document and the
  * generated client describe. Either one alone is a contract that lies -
  * middleware without security hides the boundary from the document, and
- * security without middleware declares a check nothing runs. Origin first
- * is behaviour: a foreign-Origin refusal is 403 before a 401.
+ * security without middleware declares a check nothing runs. The tuple
+ * order is #424's acceptance only; no 403/401 precedence approval is
+ * claimed for it (khni #420 8309182237; D-AUTH-13 separate).
  */
 export function checkProtectedDeclaration(source, expectedAuth = null) {
   // Normalise Unicode-escaped identifier spellings before every rule

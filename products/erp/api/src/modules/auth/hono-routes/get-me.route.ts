@@ -20,8 +20,9 @@ import type { Context } from "hono";
 // route attached requireAuth with app.use and declared no security,
 // which hid it from the document and from the route guard's protected
 // inventory. The Origin guard is new here, as it was for list-sessions:
-// a foreign-Origin read now answers 403 before any 401, and a
-// non-browser client sending no Origin is unaffected.
+// a foreign-Origin read is refused 403 (no precedence approval is
+// claimed for the pair order; khni #420 8309182237), and a non-browser client
+// sending no Origin is unaffected.
 export function registerGetMeRoute(
   app: OpenAPIHono,
   deps: Pick<AuthRouteDeps, "originGuard" | "requireAuth">,
