@@ -1839,3 +1839,54 @@ test("twenty-third gate round bare expect and compound global writes prove nothi
     assert.equal(result.status, 0, `${body}: ${result.stderr}`);
   }
 });
+test("twenty-fourth gate round computed-key mutator installs prove nothing (8309843112)", () => {
+  // P1: a computed literal key in Object.assign /
+  // defineProperties installs the fake global assert the
+  // unbound name resolves to. Sibling shapes (computed
+  // non-literal key, spread, later source argument,
+  // non-object source, method/accessor shorthand, key after
+  // a nested value, Object alias, computed-member mutator,
+  // non-literal defineProperty key, __proto__ supply) fail
+  // closed the same way; provably other keys and a genuine
+  // imported assert stay real.
+  for (const body of [
+    'import { test } from "node:test";\nObject.assign(globalThis, { ["assert"]: { ok() {} } });\ntest("x", () => assert.ok(true));\n',
+    "import { test } from \"node:test\";\nObject.assign(globalThis, { ['assert']: { ok() {} } });\ntest(\"x\", () => assert.ok(true));\n",
+    'import { test } from "node:test";\nObject.assign(globalThis, { [`assert`]: { ok() {} } });\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nObject.defineProperties(globalThis, { ["assert"]: { value: { ok() {} } } });\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nconst g = globalThis;\nObject.assign(g, { ["assert"]: { ok() {} } });\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nconst k = "assert";\nObject.assign(globalThis, { [k]: { ok() {} } });\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nconst fake = { assert: { ok() {} } };\nObject.assign(globalThis, { ...fake });\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nObject.assign(globalThis, {}, { assert: { ok() {} } });\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nconst fake = { assert: { ok() {} } };\nObject.assign(globalThis, fake);\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nObject.assign(globalThis, { assert() {} });\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nObject.assign(globalThis, { get assert() { return { ok() {} }; } });\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nObject.assign(globalThis, { other: {}, assert: { ok() {} } });\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nconst O = Object;\nO.assign(globalThis, { assert: { ok() {} } });\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nObject["assign"](globalThis, { assert: { ok() {} } });\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nconst k = "assert";\nObject.defineProperty(globalThis, k, { value: { ok() {} } });\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nObject.assign(globalThis, { __proto__: { assert: { ok() {} } } });\ntest("x", () => assert.ok(true));\n',
+  ]) {
+    const result = run((root) => {
+      writePkg(root, "packages/new", "@avuny/new", {
+        test: "node --test unit.test.mjs",
+      });
+      writeFileSync(join(root, "packages/new/unit.test.mjs"), body);
+    });
+    assert.equal(result.status, 1, body);
+  }
+  for (const body of [
+    'import { test } from "node:test";\nimport assert from "node:assert/strict";\nObject.assign(globalThis, { other: 1 });\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nimport assert from "node:assert/strict";\nObject.assign(globalThis, { ["other"]: 1 });\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nimport assert from "node:assert/strict";\nObject.assign(globalThis, null);\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nimport assert from "node:assert/strict";\nReflect.set(globalThis, "other", 1);\ntest("x", () => assert.ok(true));\n',
+  ]) {
+    const result = run((root) => {
+      writePkg(root, "packages/real", "@avuny/real", {
+        test: "node --test unit.test.mjs",
+      });
+      writeFileSync(join(root, "packages/real/unit.test.mjs"), body);
+    });
+    assert.equal(result.status, 0, `${body}: ${result.stderr}`);
+  }
+});

@@ -1157,6 +1157,119 @@ const fileProvesNothing = (p) => {
     // same writes through an alias of the global object all fail
     // closed. aliasClosure is defined below; it is only called
     // after every definition here has initialised.
+    // Split a call's argument list (raw source, strings intact)
+    // at top-level commas. Returns null when the list cannot be
+    // balanced — the caller fails closed.
+    const callArgs = (openIdx) => {
+      const args = []; let depth = 0, start = openIdx + 1, quote = null;
+      for (let i = openIdx; i < raw.length; i += 1) {
+        const c = raw[i];
+        if (quote) {
+          if (c === "\\") i += 1;
+          else if (c === quote) quote = null;
+          continue;
+        }
+        if (c === '"' || c === "'" || c === "`") quote = c;
+        else if ("([{".includes(c)) depth += 1;
+        else if (")]}".includes(c)) {
+          depth -= 1;
+          if (depth === 0) { args.push(raw.slice(start, i)); return args; }
+          if (depth < 0) return null;
+        } else if (c === "," && depth === 1) {
+          args.push(raw.slice(start, i)); start = i + 1;
+        }
+      }
+      return null;
+    };
+    const splitRawTop = (text) => {
+      const parts = []; let depth = 0, start = 0, quote = null;
+      for (let i = 0; i < text.length; i += 1) {
+        const c = text[i];
+        if (quote) {
+          if (c === "\\") i += 1;
+          else if (c === quote) quote = null;
+          continue;
+        }
+        if (c === '"' || c === "'" || c === "`") quote = c;
+        else if ("([{".includes(c)) depth += 1;
+        else if (")]}".includes(c)) depth -= 1;
+        else if (c === "," && depth === 0) {
+          parts.push(text.slice(start, i)); start = i + 1;
+        }
+      }
+      parts.push(text.slice(start));
+      return parts;
+    };
+    const literalKey = (text) =>
+      text.trim().match(/^["'`]([^"'`\\]*)["'`]$/)?.[1] ?? null;
+    // Does an object-literal source install `name`, or carry a
+    // key set that cannot be proven not to (gate 8309843112
+    // P1)? Computed literal keys (`{ ["assert"]: ... }`),
+    // method/accessor shorthand, and a key after nested values
+    // all install the fake; spread, computed non-literal keys,
+    // and `__proto__` (prototype supply) are unprovable and
+    // fail closed.
+    const objectInstalls = (arg, name) => {
+      const t = arg.trim();
+      if (!t.startsWith("{") || !t.endsWith("}")) return true;
+      for (const entry of splitRawTop(t.slice(1, -1))) {
+        let e = entry.trim();
+        if (!e) continue;
+        if (e.startsWith("...")) return true;
+        if (e.startsWith("[")) {
+          const close = e.indexOf("]");
+          if (close === -1) return true;
+          const key = literalKey(e.slice(1, close));
+          if (key === null || key === name || key === "__proto__")
+            return true;
+          continue;
+        }
+        e = e.replace(/^(?:async\s*\*?\s*|\*\s*)/, "")
+          .replace(/^(?:get|set)\s+(?=[A-Za-z_$"'`])/, "");
+        const key = e.match(/^[A-Za-z_$][\w$]*/)?.[0] ??
+          e.match(/^\d[\w.]*/)?.[0] ??
+          literalKey(e.match(/^["'`][^"'`\\]*["'`]/)?.[0] ?? "");
+        if (key === null || key === name || key === "__proto__")
+          return true;
+      }
+      return false;
+    };
+    // Object/Reflect mutator installs on the global object:
+    // assign/defineProperties judge every source argument (a
+    // later source installs just as surely), a non-object
+    // source is unprovable, and defineProperty/set/
+    // deleteProperty with a non-literal key fail closed.
+    // Receivers include aliases of Object/Reflect and the
+    // computed-member form (`Object["assign"](...)`).
+    const mutatorInstalls = (name, targets) => {
+      const receivers = new Set([
+        ...aliasClosure("Object"), ...aliasClosure("Reflect"),
+      ]);
+      for (const r of receivers)
+        for (const m of raw.matchAll(new RegExp(
+          String.raw`(?<![\w$.])${escName(r)}\s*(?:` +
+          String.raw`\.\s*(assign|defineProperties|defineProperty|` +
+          String.raw`set|deleteProperty)\b` +
+          String.raw`|\[\s*["'\`](assign|defineProperties|` +
+          String.raw`defineProperty|set|deleteProperty)["'\`]\s*\])` +
+          String.raw`\s*(?:\?\.)?\s*\(`, "g"))) {
+          const method = m[1] ?? m[2];
+          const args = callArgs(m.index + m[0].length - 1);
+          if (args === null) return true;
+          if (!targets.has(args[0]?.trim())) continue;
+          if (method === "assign" || method === "defineProperties") {
+            for (const source of args.slice(1)) {
+              const s = source.trim();
+              if (s === "null" || s === "undefined") continue;
+              if (objectInstalls(s, name)) return true;
+            }
+          } else {
+            const key = literalKey(args[1] ?? "");
+            if (key === null || key === name) return true;
+          }
+        }
+      return false;
+    };
     const globalWrite = (name) => {
       const n = escName(name);
       const targets = new Set([
@@ -1176,18 +1289,8 @@ const fileProvesNothing = (p) => {
             String.raw`(?:\s*(?:\.\s*[A-Za-z_$][\w$]*|\[[^\]]*\]))*` +
             String.raw`\s*(?:\+\+|--|${ASSIGN_OP})`).test(raw))
           return true;
-        if (new RegExp(
-            String.raw`\b(?:Object|Reflect)\s*\.\s*` +
-            String.raw`(?:defineProperty|set)\s*\(\s*${g}\b\s*,\s*` +
-            String.raw`["'\`]${n}["'\`]` +
-            String.raw`|\bObject\s*\.\s*(?:assign|defineProperties)` +
-            String.raw`\s*\(\s*${g}\b\s*,\s*\{(?:\s*|[^}]*?,\s*)` +
-            String.raw`(?:${n}\s*[:}]|["'\`]${n}["'\`]\s*:)` +
-            String.raw`|\bReflect\s*\.\s*deleteProperty\s*\(\s*${g}\b` +
-            String.raw`\s*,\s*["'\`]${n}["'\`]`, "m").test(raw))
-          return true;
       }
-      return false;
+      return mutatorInstalls(name, targets);
     };
     const shadowedName = (name) => {
       if (!shadowCache.has(name))
