@@ -57,12 +57,12 @@
   codes and stable message keys only (e.g. `auth:errors.<CODE>`).
   Contracts never own translations or en/ar message catalogues
   (Khaled, 2026-12-22).
-- `@avuny/i18n` owns locale resolution (supported locales,
-  Accept-Language). Message catalogues live in the product api
-  intl layer per namespace, en/ar with key parity enforced
-  (books pattern: `apps/server/src/api/intl/locales/<ns>/`).
-  The api fills the wire `msg` in the request locale; frontends
-  may instead translate the message key themselves.
+- `@avuny/i18n` owns locale resolution. Catalogues belong to the
+  owning package: suite server errors in `server` (`./intl`),
+  shared en/ar UI copy in `headless` (`locales/{en,ar}`); product
+  registers installed modules only, product-owned copy stays in
+  product api intl. En/ar parity enforced; api fills wire `msg`
+  or frontends translate the key. (Khaled, PR #426; D-0012.)
 - Scalable translations pattern only: no per-language columns
   (`*_ar`/`*_en`) in schema or contracts.
 

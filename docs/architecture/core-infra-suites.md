@@ -649,7 +649,7 @@ Proof: composition snapshot tests per host — ERP-full and Workout-minimal (or 
 
 ### i18n & translations
 
-Contracts carry stable keys/codes only, never catalogues. Server error catalogues ship in suite `server` (`./intl`); UI copy ships once in suite `headless` (`locales/{en,ar}`), shared by ui-web and ui-mobile. Product registers catalogues for installed suites only — Workout never bundles ERP suite copy, so "optional" stays true at bundle level. Generated registry enforces en/ar key parity per namespace; CI fails on missing keys. (Narrow amendment to the current rule that catalogues live in product intl — owner approval required; product-owned catalogues for optional suites would reintroduce drift and bundle bloat.)
+Contracts carry stable keys/codes only, never catalogues. Server error catalogues ship in suite `server` (`./intl`); UI copy ships once in suite `headless` (`locales/{en,ar}`), shared by ui-web and ui-mobile. Product registers catalogues for installed suites only — Workout never bundles ERP suite copy, so "optional" stays true at bundle level. Generated registry enforces en/ar key parity per namespace; CI fails on missing keys. (Narrow amendment to the former rule that catalogues live in product intl, enacted in this PR per Khaled's module-owned-catalogues request on PR #426: `.agents/rules/30-boundaries.md` and `docs/frontend-standards.md` row 9 are amended in the same change, and D-0012 records the D-0004 catalogue-home supersession. Product-owned catalogues for optional suites would reintroduce drift and bundle bloat.)
 
 Translatable entity fields are manifest declarations feeding an infra resolver/storage, following books `dev`'s fields-only translations registry. Suites register fields; never ad-hoc `*_ar` columns.
 

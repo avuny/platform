@@ -120,6 +120,18 @@ scoped, reviewed, and validated pilot work.
   Organizational Structure in Suites. The rest of D-0007 (reusable
   logic, per-product seeds/config) stands, subject to the compatibility
   clause below. `@avuny/tenant` implementation remains gated pre-G0.
+- [D-0004](D-0004-auth-contracts-subpath.md) **is superseded in one
+  narrow part:** the catalogue home. Contracts purity stands
+  unchanged (stable codes/keys only, never catalogues), and
+  `@avuny/i18n` still owns locale resolution; but a reusable suite
+  module owns its en/ar catalogues (server error catalogues in its
+  `server` package `./intl`, shared UI copy in its `headless`
+  package `locales/{en,ar}`) and the product registers catalogues
+  for installed modules only, instead of all catalogues living in
+  the product api intl layer. Product-owned copy stays in product
+  intl. Rule home amended in the same change:
+  `.agents/rules/30-boundaries.md` (i18n section), with
+  `docs/frontend-standards.md` row 9 reconciled.
 - [D-0009](D-0009-production-sequencing-and-reviewer-seat.md) **stands:**
   production sequencing and the App-Shell-first direction are unchanged;
   issue #346 is not blanket approval for every proposed generator or
