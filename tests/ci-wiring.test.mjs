@@ -1064,9 +1064,11 @@ const postgresWorkflow = readFileSync(join(root, ".github", "workflows", "postgr
 // need skips the dependent), no job/step condition, no soft
 // failure. Disabling verify then leaves this job running and red
 // on the jobDisabled assertion; disabling this job instead is
-// caught by the assertions below whenever either job runs, and
-// making `ci-wiring` a required check is the repository owner's
-// branch-protection setting, named in the PR disposition.
+// caught by the assertions below whenever either job runs.
+// `ci-wiring` is an additional CI job, not a required context:
+// D-0009/D-0011 approve `verify` + Postgres only, so making it
+// required needs an explicit owner amendment first, then the
+// owner's branch-protection setting (gate 8298112660 F1).
 // The trigger itself can exclude this PR (gate 8294528470 F1.3):
 // `pull_request:` with a `branches-ignore: [dev]` (or restrictive
 // `branches`/`paths`/`types`) child still matches a presence regex
@@ -1260,6 +1262,14 @@ describe("an independent job watches the verify job", () => {
     assert.match(gates, /disables all three executors/)
     assert.match(gates, /actual protection/)
     assert.match(gates, /every\s+workflow path is T3/)
+    // Gate 8298112660 F1: D-0009/D-0011 approve two required
+    // contexts (verify + Postgres); ci-wiring must stay described
+    // as an additional CI job, never a third required check,
+    // until an explicit owner amendment adds it.
+    assert.match(gates, /Two required checks are approved/)
+    assert.match(gates, /additional CI job/)
+    assert.doesNotMatch(gates, /`verify` \+ `ci-wiring`/)
+    assert.doesNotMatch(gates, /all three check contexts/)
   })
 
   it("disabling verify leaves the independent job running and red", () => {
