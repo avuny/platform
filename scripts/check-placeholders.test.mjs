@@ -881,7 +881,7 @@ test("thirteenth gate round false-greens fail closed (8272373043)", () => {
     'import { test } from "node:test";\nconst helper = () => process.exit(0);\ntest("x", () => { assert.ok(true); });\n',
     'import { test } from "node:test";\nconst o = { m() { process.exit(0); } };\ntest("x", () => { assert.ok(true); });\n',
     'import { test } from "node:test";\ntest("x", () => { assert.ok(true); process.exit(0); });\n',
-    'import { test } from "node:test";\nfunction helper() { process.exit(0); }\ntest("x", () => { helper(); });\n',
+    'import { test } from "node:test";\nfunction helper() { assert.ok(true); process.exit(0); }\ntest("x", () => { helper(); });\n',
     'import { test } from "node:test";\nfunction helper() { process.exit(0); }\nif (false) helper();\ntest("x", () => { assert.ok(true); });\n',
     'import { test } from "node:test";\nif (process.env.X) { test("a", () => { assert.ok(true); }); } else { test("b", () => { assert.ok(true); }); }\n',
     'import { test } from "node:test";\nasync function helper({ a } = {}) { return a; }\ntest("x", () => { assert.ok(true); });\n',
@@ -1568,6 +1568,52 @@ test("eighteenth gate round empty callbacks prove nothing (8299102978)", () => {
     'import { test } from "node:test";\nfunction h() { assert.ok(true); }\ntest("x", h);\n',
     'import { test } from "node:test";\ntest("x", () => { const h = () => assert.ok(true); h(); });\n',
     'import { describe, it } from "node:test";\ndescribe("x", () => { it("y", () => { assert.ok(true); }); });\n',
+  ]) {
+    const result = run((root) => {
+      writePkg(root, "packages/real", "@avuny/real", {
+        test: "node --test unit.test.mjs",
+      });
+      writeFileSync(join(root, "packages/real/unit.test.mjs"), body);
+    });
+    assert.equal(result.status, 0, `${body}: ${result.stderr}`);
+  }
+});
+
+test("nineteenth gate round construction and no-op helpers prove nothing (8301568654)", () => {
+  // F1: `new Object()` and a call to an empty in-file helper run,
+  // exit 0, and assert nothing — the empty callback one hop away.
+  // Sibling pure/no-op shapes fail too; a helper or method whose
+  // own body asserts, and a genuine throw, stay real.
+  for (const body of [
+    'import { test } from "node:test";\ntest("x", () => { new Object(); });\n',
+    'import { test } from "node:test";\ntest("x", () => new Map());\n',
+    'import { test } from "node:test";\ntest("x", () => { new Error("x"); });\n',
+    'import { test } from "node:test";\nfunction noop() {}\ntest("x", () => { noop(); });\n',
+    'import { test } from "node:test";\nconst noop = () => {};\ntest("x", () => noop());\n',
+    'import { test } from "node:test";\nfunction noop() {}\nfunction wrap() { noop(); }\ntest("x", () => { wrap(); });\n',
+    'import { test } from "node:test";\nconst helpers = { check() {} };\ntest("x", () => { helpers.check(); });\n',
+    'import { test } from "node:test";\nconst helpers = { check: () => {} };\ntest("x", () => { helpers.check(); });\n',
+    'import { test } from "node:test";\nclass X { check() {} }\ntest("x", () => { new X().check(); });\n',
+    'import { test } from "node:test";\nclass X { check() {} }\ntest("x", () => { const x = new X(); x.check(); });\n',
+    'import { test } from "node:test";\ntest("x", () => { Object(); });\n',
+    'import { test } from "node:test";\ntest("x", () => { Math.max(1, 2); });\n',
+    'import { test } from "node:test";\ntest("x", async () => { await Promise.resolve(); });\n',
+    'import { test } from "node:test";\ntest("x", () => { const noop = () => {}; noop(); });\n',
+  ]) {
+    const result = run((root) => {
+      writePkg(root, "packages/new", "@avuny/new", {
+        test: "node --test unit.test.mjs",
+      });
+      writeFileSync(join(root, "packages/new/unit.test.mjs"), body);
+    });
+    assert.equal(result.status, 1, body);
+  }
+  for (const body of [
+    'import { test } from "node:test";\nfunction check() { assert.ok(true); }\ntest("x", () => { check(); });\n',
+    'import { test } from "node:test";\nconst check = () => assert.ok(true);\ntest("x", () => check());\n',
+    'import { test } from "node:test";\nconst helpers = { check() { assert.ok(true); } };\ntest("x", () => { helpers.check(); });\n',
+    'import { test } from "node:test";\ntest("x", () => { assert.ok(new Object()); });\n',
+    'import { test } from "node:test";\ntest("x", () => { if (x !== 1) throw new Error("x"); });\n',
   ]) {
     const result = run((root) => {
       writePkg(root, "packages/real", "@avuny/real", {

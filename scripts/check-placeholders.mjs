@@ -865,8 +865,11 @@ const fileProvesNothing = (p) => {
       return true;
     };
     // A handler proves meaningful execution only if its body can
-    // fail: a non-print call, a `throw`, or a `new` on the body's
-    // executable surface. An empty callback, a print-only body, a
+    // fail: a non-print call or a `throw` on the body's
+    // executable surface. Bare construction proves nothing:
+    // `new Object()` cannot fail (gate 8301568654 F1), so `new`
+    // alone never counts — assert on the value or expect a throw.
+    // An empty callback, a print-only body, a
     // literal return/expression, or a declaration-only body runs
     // no assertion and exits 0 — registration syntax alone is not
     // proof (gate 8299102978 F1, owner ruling 5E). Calls inside a
@@ -878,8 +881,16 @@ const fileProvesNothing = (p) => {
     // fails closed — inline the handler or define it in the file.
     // A registration-like call (`t.test(...)`, `it(...)`) counts
     // only when its own handler is meaningful, so an empty subtest
-    // is not proof either. Any other call is trusted as reviewable
-    // code: this guard cannot prove a called helper asserts.
+    // is not proof either. A call to a name defined in this file
+    // counts only when that definition's own body is meaningful
+    // (an empty in-file helper is the empty callback one hop away,
+    // gate 8301568654 F1); a member call on an in-file object
+    // counts only via a provable method body, and a member call
+    // on a complex receiver (`new X().check()`) is unprovable.
+    // Pure global constructors/utilities never count. Only a call
+    // to a name this file does not define (imported, parameter, or
+    // global assertion surface) is trusted as reviewable code:
+    // this guard cannot prove a called external helper asserts.
     const blankSpan = (text, start, end) =>
       text.slice(0, start) +
       text.slice(start, end).replace(/[^\n]/g, " ") +
@@ -956,10 +967,45 @@ const fileProvesNothing = (p) => {
       }
       return surface;
     };
+    // Names this file defines (function/class/variable). A call to
+    // one must prove itself through its definition; anything else
+    // is external surface. Parameters are not definitions here.
+    const definedInFile = (name) =>
+      new RegExp(
+        String.raw`\b(?:function|class)\s*\*?\s*${name}\b` +
+        String.raw`|\b(?:const|let|var)\s+${name}\s*[=;,:)]`).test(src);
+    // Method body of an in-file object literal:
+    // `const o = { check() { ... } }` / `check: () => ...`.
+    // Returns the handler text, or null when unprovable.
+    const objectMethod = (base, leaf) => {
+      const m = src.match(new RegExp(
+        String.raw`\b(?:const|let|var)\s+${base}\s*=\s*\{`));
+      if (!m) return null;
+      const open = m.index + m[0].length - 1;
+      const close = matchingClose(src, open, "{", "}");
+      if (close === -1) return null;
+      const inner = src.slice(open + 1, close);
+      for (const prop of splitTop(inner)) {
+        const p = prop.trim();
+        const shorthand = p.match(new RegExp(
+          String.raw`^(?:async\s+)?\*?\s*${leaf}\s*\(`));
+        if (shorthand) return `function ${p.slice(shorthand[0].length - 1)}`;
+        const valued = p.match(new RegExp(
+          String.raw`^${leaf}\s*:\s*([\s\S]+)$`));
+        if (valued) return valued[1].trim();
+      }
+      return null;
+    };
+    const PURE_GLOBALS = new Set([
+      "Object", "Array", "String", "Number", "Boolean", "BigInt",
+      "Symbol", "Date", "RegExp", "Error", "TypeError", "RangeError",
+      "Map", "Set", "WeakMap", "WeakSet", "Promise", "Math", "JSON",
+      "Reflect", "parseInt", "parseFloat", "isNaN", "isFinite",
+      "encodeURIComponent", "decodeURIComponent",
+    ]);
     const bodyMeaningful = (body, depth) => {
       const surface = executableSurface(body);
-      if (/\bthrow\b/.test(surface) || /\bnew\s+[A-Za-z_$]/.test(surface))
-        return true;
+      if (/\bthrow\b/.test(surface)) return true;
       const callRe =
         /([A-Za-z_$][\w$]*(?:\s*(?:\.|\?\.)\s*[A-Za-z_$][\w$]*)*)\s*(?:\?\.)?\s*\(/g;
       for (const m of surface.matchAll(callRe)) {
@@ -987,7 +1033,29 @@ const fileProvesNothing = (p) => {
             return true;
           continue;
         }
-        return true;
+        // Member call on a complex receiver (`new X().check()`,
+        // `make().check()`): the captured callee is only the leaf
+        // and the receiver is unprovable here — fail closed.
+        if (surface[m.index - 1] === ".") continue;
+        const parts = callee.split(".");
+        if (PURE_GLOBALS.has(parts[0])) continue;
+        if (parts.length === 1) {
+          // In-file helper: counts only through its own body.
+          if (definedInFile(callee)) {
+            if (handlerMeaningful(callee, depth + 1)) return true;
+            continue;
+          }
+          return true; // external call: trusted reviewable code
+        }
+        // Member call: an in-file base must prove its method.
+        if (definedInFile(parts[0])) {
+          const method = parts.length === 2
+            ? objectMethod(parts[0], leaf) : null;
+          if (method && handlerMeaningful(method, depth + 1))
+            return true;
+          continue;
+        }
+        return true; // external member call (assert.ok, ...)
       }
       return false;
     };
