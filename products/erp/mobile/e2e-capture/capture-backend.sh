@@ -106,6 +106,42 @@ until curl -fsS "$API_ORIGIN/health" >/dev/null 2>&1; do
 done
 log "e2e-server healthy"
 
+# --- delivery self-probe ----------------------------------------------------
+# Health alone does not prove the capture sender writes the outbox:
+# runs at heads 8263177/db836cc reached the code step in all four
+# cells yet the outbox census was empty at the hook. Probe the real
+# send-otp route once from the host before any cell runs, so a
+# delivery/outbox break fails the seed naming itself (with the server
+# log tail) instead of four cells timing out at the hook. The probe
+# code is never printed; the outbox is truncated afterwards so the
+# hook census only ever sees cell rows. The probe challenge row in
+# the throwaway database is harmless.
+log "probe send-otp delivery into the capture outbox"
+probe_status="$(curl -sS -o "$STATE/probe-response.json" -w '%{http_code}' \
+  -X POST "$API_ORIGIN/auth/send-otp" \
+  -H 'content-type: application/json' \
+  -H 'x-client-platform: mobile' \
+  --data '{"identifier":"capture-probe@example.test"}' || echo 000)"
+if [ "$probe_status" != "202" ]; then
+  echo "send-otp probe answered HTTP $probe_status, expected 202" >&2
+  echo "::error title=capture-backend seed failed::send-otp probe HTTP $probe_status (expected 202); see server log tail"
+  tail -40 "$SERVER_LOG" >&2 || true
+  exit 1
+fi
+deadline=$(( $(date +%s) + 30 ))
+until grep -q 'capture-probe@example.test' "$OUTBOX" 2>/dev/null; do
+  if [ "$(date +%s)" -ge "$deadline" ]; then
+    echo "send-otp probe returned 202 but no capture outbox row within 30s" >&2
+    echo "::error title=capture-backend seed failed::probe 202 but outbox stayed empty 30s; delivery/outbox leg broken, see server log tail"
+    tail -40 "$SERVER_LOG" >&2 || true
+    exit 1
+  fi
+  sleep 1
+done
+: >"$OUTBOX"
+rm -f "$STATE/probe-response.json"
+log "delivery probe ok: 202 and outbox row written (outbox truncated for cells)"
+
 # --- emulator reachability --------------------------------------------------
 # CAPTURE_SERIAL is set by the harness seed phase. Without it there is
 # no device to reverse to, and the cells would fail later with a

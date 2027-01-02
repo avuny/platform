@@ -87,8 +87,39 @@ for (;;) {
       })
       .slice(-8)
       .join(",");
+    // Server liveness + last log line, digits masked: distinguishes
+    // "server died after seed" and "delivery error logged" from
+    // "request never arrived", without ever printing a code (the
+    // capture sender never logs codes; masking is belt-and-braces).
+    let serverNote = "server pid unknown";
+    try {
+      const pid = Number(
+        await readFile(join(here, ".state", "e2e-server.pid"), "utf8"),
+      );
+      try {
+        process.kill(pid, 0);
+        serverNote = `server pid ${pid} alive`;
+      } catch {
+        serverNote = `server pid ${pid} NOT alive`;
+      }
+    } catch {
+      // pid file missing: seed never ran or state was wiped.
+    }
+    let logTail = "";
+    try {
+      const log = await readFile(join(here, ".state", "e2e-server.log"), "utf8");
+      logTail = log
+        .trim()
+        .split("\n")
+        .slice(-2)
+        .join(" / ")
+        .replace(/[0-9]{4,}/g, "<digits>")
+        .slice(0, 300);
+    } catch {
+      logTail = "no server log";
+    }
     console.error(
-      `otp-hook: no SIGN_UP code for ${email} in ${outboxFile} within ${timeoutMs}ms (outbox census: ${census || "empty"}); failing the cell rather than capturing the email step only`,
+      `otp-hook: no SIGN_UP code for ${email} in ${outboxFile} within ${timeoutMs}ms (outbox census: ${census || "empty"}; ${serverNote}; server log tail: ${logTail}); failing the cell rather than capturing the email step only`,
     );
     process.exit(1);
   }
