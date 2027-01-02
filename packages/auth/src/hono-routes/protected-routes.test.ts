@@ -102,13 +102,18 @@ describe("protected route middleware (#424)", () => {
     }
   });
 
-  it("refuses a foreign Origin with no bearer, list included", async () => {
+  it("refuses a foreign Origin for an authenticated caller, list included", async () => {
     const { app } = await setup();
-    // No bearer at all: the foreign Origin is refused 403, and the
-    // session list - the one protected route with no Origin check before
-    // #424 - is inside the pair now.
+    const { body } = await signIn(app);
+    // Authenticated, so this pins no 403/401 precedence (D-AUTH-13 is a
+    // separate decision, khni #420 8309182237): the foreign Origin is
+    // refused 403, and the session list - the one protected route with
+    // no Origin check before #424 - is inside the pair now.
     const res = await app.request("/auth/sessions", {
-      headers: { origin: "https://evil.example.com" },
+      headers: {
+        origin: "https://evil.example.com",
+        authorization: `Bearer ${body.accessToken}`,
+      },
     });
     expect(res.status).toBe(403);
     expect(((await res.json()) as { error: string }).error).toBe(

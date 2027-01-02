@@ -178,6 +178,8 @@ SHAPE
 
 MIDDLEWARE
 [ ] Protected route: middleware: [originGuard, requireAuth] as const, in that order.
+    Named exception: sign-out declares [originGuard, optionalAuth] so the
+    refresh-cookie fallback still works without a bearer (#424).
 [ ] Origin-bearing writes declare originGuard in the pair above; no precedence approval is claimed for that order (khni #420 8309182237; D-AUTH-13 separate).
 [ ] Never app.use()/router.use() for per-route middleware on a shared app.
 [ ] Handler reads c.get("user"); it never parses the Authorization header for identity.
@@ -187,7 +189,8 @@ SCHEMAS
 [ ] Response schemas imported from contracts. There is no inline exception: the
     guard rejects `z.object(` anywhere in a route file, so a route whose contract
     does not exist yet stays on the guard allowlist until the contract lands.
-[ ] Path params that are ids are z.string().uuid().
+[ ] Path params that are ids are z.string().uuid(). Named exception:
+    revoke-session keeps the plain-string sessionId param (D-AUTH-12).
 
 RESPONSES
 [ ] Success declared with jsonOk(description, schema).
@@ -198,6 +201,8 @@ RESPONSES
 [ ] A 422 that can carry two bodies (validation hook + domain code) is declared as a union.
 [ ] No c.json({ ... }) success literal and no hand-built error body in a route file:
     success returns the service data, errors go through respondError.
+    Named exception: ERP GET /auth/me returns the context-derived
+    { identityId, sessionId } literal, the shape it always answered (#424).
 
 REQUEST IDENTITY
 [ ] requestId: getRequestId(c) passed to the service, never c.req.header("x-request-id") directly.
@@ -205,7 +210,8 @@ REQUEST IDENTITY
 
 TESTS
 [ ] One test per declared status, asserting status and body code.
-[ ] A test for the unauthenticated case, and one for the foreign-Origin case.
+[ ] A test for the unauthenticated case, and one for the foreign-Origin case
+    (authenticated, so no 403/401 precedence is pinned; D-AUTH-13 separate).
 [ ] OpenAPI: the route appears with the expected statuses (the product's document test covers it).
 
 HOUSEKEEPING

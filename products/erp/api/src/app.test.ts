@@ -87,8 +87,18 @@ describe("erp/api auth integration", () => {
       error: "UNAUTHENTICATED",
       messageKey: "auth:errors.UNAUTHENTICATED",
     });
+    // Authenticated foreign-Origin case: pins no 403/401 precedence
+    // (D-AUTH-13 separate, khni #420 8309182237).
+    const signIn = await app.request("/auth/sign-in", json({
+      identifier: "user@example.com", password: "correct-horse-9",
+    }));
+    expect(signIn.status).toBe(200);
+    const { accessToken } = await signIn.json() as { accessToken: string };
     const foreignOrigin = await app.request("/auth/me", {
-      headers: { origin: "https://evil.example" },
+      headers: {
+        origin: "https://evil.example",
+        authorization: `Bearer ${accessToken}`,
+      },
     });
     expect(foreignOrigin.status).toBe(403);
     expect(await foreignOrigin.json()).toMatchObject({
