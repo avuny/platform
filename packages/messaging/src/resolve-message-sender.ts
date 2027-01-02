@@ -33,6 +33,28 @@ const OUTBOX_TEMP_PREFIXES = [
 ]
 
 /**
+ * Collapse `.` and `..` before the boundary is checked. Without this a
+ * path like `/tmp/../repo/tracked.jsonl` or `.e2e/../../api/.env` passes
+ * a lexical test and then resolves somewhere the sink must never write.
+ * Textual on purpose: this module is imported by the Worker bundle, so
+ * it takes no `node:path` dependency.
+ */
+function normalizeOutboxPath(outboxFile: string): string {
+  const unified = outboxFile.replace(/\\/g, "/")
+  const absolute = unified.startsWith("/")
+  const parts: string[] = []
+  for (const segment of unified.split("/")) {
+    if (!segment || segment === ".") continue
+    if (segment === "..") {
+      parts.pop()
+      continue
+    }
+    parts.push(segment)
+  }
+  return `${absolute ? "/" : ""}${parts.join("/")}`
+}
+
+/**
  * The plaintext OTP file sink is a test convenience that writes the
  * whole message, code included. An override must not be able to point
  * it at a tracked or shared path, so the path has to sit inside a
@@ -40,7 +62,7 @@ const OUTBOX_TEMP_PREFIXES = [
  * khni, platform #420 comment 8309182237 (2 Jan 2027).
  */
 export function assertLocalOutboxPath(outboxFile: string): void {
-  const normalized = outboxFile.replace(/\\/g, "/")
+  const normalized = normalizeOutboxPath(outboxFile)
   const inE2e = normalized.split("/").includes(".e2e")
   const inTemp =
     OUTBOX_TEMP_PREFIXES.some((prefix) => normalized.startsWith(prefix)) ||

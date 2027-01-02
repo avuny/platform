@@ -53,6 +53,20 @@ Out of scope: permission engine, membership/profiles, org activity log,
 POS PIN, entitlements/quotas, admin console UI, sync, MFA/passkeys,
 provider choice, books code changes.
 
+## Platform-only plaintext OTP sink constraint
+
+Platform keeps a plaintext OTP file sink for the Node E2E tier only, and it
+is narrower than the books one. Books honours `MESSAGE_OUTBOX_FILE` wherever
+the process points it; platform requires `MESSAGE_OUTBOX_OPT_IN=true`, refuses
+`capture` in production with or without it, and writes only to the fixed
+gitignored `products/erp/web/.e2e/outbox.jsonl` — an inherited
+`MESSAGE_OUTBOX_FILE` is ignored rather than followed. Owner authority:
+`khni`, platform #420 comment 8309182237 (2 Jan 2027): "OTP sink only under
+explicit local/test opt-in, documented, never default or production". This is
+a platform divergence, not a books change: books does not read
+`MESSAGE_OUTBOX_OPT_IN`, and the books rig commands in the characterisation
+README do not set it.
+
 ## Books OTP delivery finding
 
 Books delivers via `getMessageSender()`: Resend (email), WhatsApp (phone).

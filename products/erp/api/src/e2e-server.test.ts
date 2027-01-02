@@ -85,7 +85,7 @@ describe("buildE2eEnv", () => {
     expect(counter).toBe(4);
   });
 
-  it("respects provided origins and outbox path", () => {
+  it("respects provided origins and ignores an inherited outbox path", () => {
     const env = buildE2eEnv({
       TEST_DATABASE_URL: TEST_DB,
       ALLOWED_ORIGINS: "http://localhost:4173,http://127.0.0.1:4173",
@@ -94,7 +94,12 @@ describe("buildE2eEnv", () => {
     expect(env.ALLOWED_ORIGINS).toBe(
       "http://localhost:4173,http://127.0.0.1:4173",
     );
-    expect(env.MESSAGE_OUTBOX_FILE).toBe("/tmp/custom-outbox.jsonl");
+    // The plaintext sink path is fixed: an inherited override is ignored
+    // rather than followed, which is what closes the traversal class.
+    expect(env.MESSAGE_OUTBOX_FILE).not.toBe("/tmp/custom-outbox.jsonl");
+    expect(env.MESSAGE_OUTBOX_FILE).toMatch(
+      /web[/\\]\.e2e[/\\]outbox\.jsonl$/,
+    );
   });
 
   it("refuses a non-local TEST_DATABASE_URL host, even with a test name or TEST_DB_ALLOW_REMOTE", () => {

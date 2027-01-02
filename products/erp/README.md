@@ -225,10 +225,12 @@ The three message modes mean different things:
   message, including the OTP code in plain text, so it needs
   `MESSAGE_OUTBOX_OPT_IN=true` as well as `MESSAGE_OUTBOX_FILE`. Without the
   flag the capture sender keeps messages in memory and refuses the file; in
-  production both `capture` and the file sink are refused outright. The path
-  itself must sit inside a gitignored `.e2e` directory or the OS temp
-  directory, so an override cannot point it at a tracked or shared path. Use
-  it only with a throwaway local database and no production credentials.
+  production both `capture` and the file sink are refused outright. **The
+  path is fixed, not caller-chosen:** the Node adapter always writes
+  `products/erp/web/.e2e/outbox.jsonl` and ignores an inherited
+  `MESSAGE_OUTBOX_FILE`, so no override can point the sink at a tracked or
+  shared path. Use it only with a throwaway local database and no production
+  credentials.
   Neither runtime serves that file over HTTP, and it is not a sign-up path.
   This constrained sink is the exception the owner approved in
   [`khni`'s ruling of 2 January](https://github.com/avuny/platform/issues/420#issuecomment-8309182237):
@@ -408,10 +410,15 @@ State these plainly rather than discovering them:
   `AuthenticatedLayout`, the org sidebar block (#324), with `/dashboard` as
   the only authenticated route. There is no org switcher until membership
   data exists, and no admin area.
-- **Mobile is a base host, not a product.** `products/erp/mobile` is an Expo
-  Router shell with EN/AR RTL, theme roles and an email sign-in screen. Sign-up,
-  OTP, forgot-password, the domain screens and the app-shell proof are not
-  built.
+- **Mobile has a sign-up flow, not a product.** `products/erp/mobile` is an
+  Expo Router shell with EN/AR RTL, theme roles, an email sign-in screen and
+  the email → code → password sign-up flow (`src/app/(auth)/sign-up.tsx`,
+  `src/features/auth-module/sign-up-screen.tsx` and `sign-up-flow.ts`, with the
+  OTP-hook phases in `capture.config.json`). The flow is unit-tested and
+  captured; it has **not** been run against a live API, a Neon branch or a real
+  sender, which is the same gap AC1 names. Forgot-password still surfaces
+  `auth.notConfigured` until that route lands, and the domain screens and the
+  app-shell proof are not built.
 - **Not built yet:** ERP domain screens, org membership and the org
   switcher, the books web port, a Docker Compose file, and a seed command.
 - **The API runs locally but is not a deployed service.** It starts under

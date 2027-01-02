@@ -119,6 +119,24 @@ describe("resolveMessageSender", () => {
     ).toThrow(/gitignored "\.e2e" directory or the OS temp directory/)
   })
 
+  it("refuses traversal that only looks like a temp or .e2e path", () => {
+    for (const outboxFile of [
+      "/tmp/../repo/products/erp/api/.env.example",
+      "/repo/products/erp/web/.e2e/../../api/.env.example",
+      "products/erp/web/.e2e/../../../tracked.jsonl",
+      "..\\..\\repo\\outbox.jsonl",
+    ]) {
+      expect(() =>
+        resolveMessageSender({
+          mode: "capture",
+          nodeEnv: "test",
+          outboxFile,
+          outboxOptIn: true,
+        })
+      ).toThrow(/gitignored "\.e2e" directory or the OS temp directory/)
+    }
+  })
+
   it("refuses the outbox in production even with the opt-in", () => {
     expect(() =>
       resolveMessageSender({
