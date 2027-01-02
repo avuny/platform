@@ -186,6 +186,31 @@ describe("parseCaptureConfig", () => {
     ).toBe(true);
   });
 
+  it("rejects a hook on the first phase and a hook with a tab or newline", () => {
+    const withPhases = (phases: unknown) => ({
+      ...valid,
+      cells: valid.cells.map((cell, index) => (index === 0 ? { ...cell, phases } : cell)),
+    });
+    expect(
+      problemsOf(
+        withPhases([
+          { flow: "e2e-capture/en-light.yaml", hook: "node h.mjs" },
+          { flow: "e2e-capture/en-light-complete.yaml" },
+        ]),
+      ),
+    ).toContain("cells[0].phases[0].hook: not allowed on the first phase");
+    for (const hook of ["node\th.mjs", "node h.mjs\nnode i.mjs"]) {
+      expect(
+        problemsOf(
+          withPhases([
+            { flow: "e2e-capture/en-light.yaml" },
+            { flow: "e2e-capture/en-light-complete.yaml", hook },
+          ]),
+        ),
+      ).toContain("cells[0].phases[1].hook: must not contain a tab or newline");
+    }
+  });
+
   it("reports invalid JSON as a config error, not a crash", () => {
     expect(() => parseCaptureConfigJson("{")).toThrow(CaptureConfigError);
   });

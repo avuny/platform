@@ -235,6 +235,16 @@ export const parseCaptureConfig = (value: unknown): CaptureConfig => {
               hook = asString(rawPhase.hook);
               if (hook === undefined) {
                 problems.push(`${phaseAt}.hook: must be a non-empty string when present`);
+              } else if (phaseIndex === 0) {
+                // A hook hands mid-flow state to a later phase; before
+                // the entry phase there is no state to hand over, and
+                // silently running it would mask a misplaced hook.
+                problems.push(`${phaseAt}.hook: not allowed on the first phase`);
+              } else if (/[\t\r\n]/.test(hook)) {
+                // The CLI hands phases to the runner as tab-separated
+                // lines; a tab or newline in the hook would corrupt
+                // that framing instead of failing at parse time.
+                problems.push(`${phaseAt}.hook: must not contain a tab or newline`);
               }
             }
             if (phaseFlow !== undefined) {

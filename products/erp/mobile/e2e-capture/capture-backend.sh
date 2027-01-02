@@ -61,6 +61,7 @@ deadline=$(( $(date +%s) + 60 ))
 until docker exec "$CONTAINER" pg_isready -U avuny -d avuny_e2e >/dev/null 2>&1; do
   if [ "$(date +%s)" -ge "$deadline" ]; then
     echo "capture Postgres did not become ready within 60s" >&2
+    echo "::error title=capture-backend seed failed::throwaway Postgres did not become ready within 60s"
     docker logs --tail 40 "$CONTAINER" >&2 || true
     exit 1
   fi
@@ -76,6 +77,7 @@ DATABASE_URL="$DB_URL" pnpm db:migrate:ci
 # --- e2e-server -------------------------------------------------------------
 if [ ! -f products/erp/api/dist/e2e-server.js ]; then
   echo "products/erp/api/dist/e2e-server.js missing: the capture config build phase must build @avuny/erp-api first" >&2
+  echo "::error title=capture-backend seed failed::e2e-server dist missing; build phase did not build @avuny/erp-api"
   exit 1
 fi
 log "start erp/api e2e-server (loopback 127.0.0.1:4100, capture sender)"
@@ -90,11 +92,13 @@ deadline=$(( $(date +%s) + 60 ))
 until curl -fsS "$API_ORIGIN/health" >/dev/null 2>&1; do
   if [ "$(date +%s)" -ge "$deadline" ]; then
     echo "e2e-server did not answer /health within 60s" >&2
+    echo "::error title=capture-backend seed failed::e2e-server did not answer /health within 60s"
     tail -40 "$SERVER_LOG" >&2 || true
     exit 1
   fi
   if ! kill -0 "$(cat "$STATE/e2e-server.pid")" 2>/dev/null; then
     echo "e2e-server exited before answering /health" >&2
+    echo "::error title=capture-backend seed failed::e2e-server exited before answering /health"
     tail -40 "$SERVER_LOG" >&2 || true
     exit 1
   fi
@@ -108,12 +112,14 @@ log "e2e-server healthy"
 # network error that names nothing; fail here instead.
 if [ -z "${CAPTURE_SERIAL:-}" ]; then
   echo "CAPTURE_SERIAL is not set: this script must run as the capture seed, after the emulator boots" >&2
+  echo "::error title=capture-backend seed failed::CAPTURE_SERIAL not set"
   exit 1
 fi
 log "adb reverse tcp:4100 tcp:4100 on $CAPTURE_SERIAL"
 adb -s "$CAPTURE_SERIAL" reverse tcp:4100 tcp:4100
 adb -s "$CAPTURE_SERIAL" reverse --list | grep -q "tcp:4100" || {
   echo "adb reverse tcp:4100 did not register on $CAPTURE_SERIAL" >&2
+  echo "::error title=capture-backend seed failed::adb reverse tcp:4100 did not register"
   exit 1
 }
 log "backend leg ready: Postgres migrated, e2e-server healthy, reverse registered"

@@ -283,7 +283,13 @@ if [ -n "$(node "$CLI" commands --config "$CONFIG" --phase seed)" ]; then
   while IFS= read -r command; do
     [ -n "$command" ] || continue
     echo "+ $command"
-    CAPTURE_ARTIFACTS="$ARTIFACTS" CAPTURE_SERIAL="$SERIAL" bash -c "$command"
+    # A seed failure stops the run before any cell or index exists, so
+    # the job log is the only record; surface it as a check annotation
+    # too, which stays readable where the raw log is not.
+    if ! CAPTURE_ARTIFACTS="$ARTIFACTS" CAPTURE_SERIAL="$SERIAL" bash -c "$command"; then
+      echo "::error title=mobile-capture seed failed::seed command failed before any cell ran: $command"
+      exit 1
+    fi
   done < <(node "$CLI" commands --config "$CONFIG" --phase seed)
 else
   log "no seed command configured — the app must reach every cell without seeded state"
@@ -329,6 +335,7 @@ for cell_line in "${CELL_LINES[@]}"; do
   # as the cell list above.
   mapfile -t PHASE_LINES < <(node "$CLI" phases --config "$CONFIG" --cell "$cell")
   cell_status=0
+  cell_failed_phase=""
   : > "$ARTIFACTS/maestro-$cell.log"
   cell_previous_maestro="$(latest_test_dir "$MAESTRO_ROOT")"
   previous_maestro="$cell_previous_maestro"
@@ -338,6 +345,7 @@ for cell_line in "${CELL_LINES[@]}"; do
     if [ ! -f "$CAP_APP_DIR/$phase_flow" ]; then
       echo "flow not found: $CAP_APP_DIR/$phase_flow" >&2
       cell_status=1
+      cell_failed_phase="$phase_flow (flow not found)"
       break
     fi
     hook_env=()
@@ -349,11 +357,28 @@ for cell_line in "${CELL_LINES[@]}"; do
           bash -c "$hook" </dev/null 2>>"$ARTIFACTS/maestro-$cell.log")"; then
         echo "hook failed for cell $cell phase $phase_flow (stderr in maestro-$cell.log)" >&2
         cell_status=1
+        cell_failed_phase="$phase_flow (hook)"
         break
       fi
+      # Hook env is bounded: it may not override the CELL_* labels the
+      # runner itself sets (hook env is passed after them, so an override
+      # would relabel the cell), repeat a key, or carry an empty value -
+      # each would let a hook quietly change what the capture proves.
+      declare -A hook_keys=()
       while IFS= read -r env_line; do
         [ -n "$env_line" ] || continue
-        if [[ "$env_line" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then
+        if [[ "$env_line" =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.+)$ ]]; then
+          env_key="${BASH_REMATCH[1]}"
+          if [[ "$env_key" == CELL_* ]]; then
+            echo "hook for cell $cell printed $env_key, which the runner owns; refusing" >&2
+            cell_status=1
+            break
+          elif [ -n "${hook_keys[$env_key]+set}" ]; then
+            echo "hook for cell $cell printed $env_key twice; refusing to guess" >&2
+            cell_status=1
+            break
+          fi
+          hook_keys["$env_key"]=1
           hook_env+=(-e "$env_line")
         else
           echo "hook for cell $cell printed a line that is not KEY=value; refusing to guess" >&2
@@ -361,7 +386,11 @@ for cell_line in "${CELL_LINES[@]}"; do
           break
         fi
       done <<< "$hook_out"
-      [ "$cell_status" -eq 0 ] || break
+      unset hook_keys
+      if [ "$cell_status" -ne 0 ]; then
+        cell_failed_phase="$phase_flow (hook env refused)"
+        break
+      fi
     fi
     # Snapshot before the flow: only a directory created by THIS invocation
     # may contribute screenshots to this cell.
@@ -376,6 +405,7 @@ for cell_line in "${CELL_LINES[@]}"; do
         "$ROOT/$CAP_APP_DIR/$phase_flow" </dev/null
     ) 2>&1 | tee -a "$ARTIFACTS/maestro-$cell.log"; then
       cell_status=1
+      cell_failed_phase="$phase_flow"
       # Later phases continue state this phase was meant to reach; running
       # them after a failure would photograph the wrong screen under this
       # cell's label. Stop the cell, keep its diagnostics.
@@ -436,6 +466,11 @@ for cell_line in "${CELL_LINES[@]}"; do
 
   if [ "$cell_status" -ne 0 ]; then
     FAILED_CELLS+=("$cell")
+    # The artifact holds the detail, but a red run whose only summary
+    # is inside a downloadable artifact forces every reader to fetch
+    # it to learn which cell and phase failed. The annotation names
+    # both on the check itself; it carries no hook output or secret.
+    echo "::error title=mobile-capture cell failed::cell $cell failed at phase ${cell_failed_phase:-unknown}; see diagnostics/$cell and maestro-$cell.log in the artifact"
   fi
 done
 

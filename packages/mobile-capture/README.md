@@ -44,7 +44,9 @@ The app supplies only:
    `hook` command run before it. The hook's `KEY=value` stdout lines are
    passed to that phase's flow as Maestro env and are never echoed to
    the job log (they may carry a secret); a failing hook fails the cell.
-   The first phase's flow must be the cell's `flow`.
+   Hook env may not set `CELL_*` keys (the runner owns those labels),
+   repeat a key, or carry an empty value. The first phase's flow must
+   be the cell's `flow`, and the first phase may not name a hook.
 3. **Fixtures and a seed**, if reaching a cell needs data or a session.
 
 Nothing in the generic half names an app. If a file here mentions one app,
