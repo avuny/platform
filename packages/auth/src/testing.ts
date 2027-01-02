@@ -240,6 +240,39 @@ export function createMemoryAuthStore(deps: {
       }
       return live.length;
     },
+    // S3 usernames (issue #12): the in-memory twin of the guarded change.
+    // The conservative default the port states: the new value is stored
+    // unverified, and a primary username is refused rather than demoted.
+    async changeUsernameGuarded({ identityId, sessionId, expectedSecurityVersion, valueNormalised, event, duplicateEvent, proof, now }) {
+      const session = sessions.get(sessionId);
+      const identity = identities.get(identityId);
+      if (
+        !session || session.identityId !== identityId || session.revokedAt ||
+        session.idleExpiresAt <= now || session.absoluteExpiresAt <= now ||
+        !identity || identity.status !== "active" ||
+        identity.securityVersion !== expectedSecurityVersion
+      ) {
+        return { outcome: "session_dead" };
+      }
+      const row = identifiers.find((i) => i.identityId === identityId && i.type === "username");
+      if (!row) return { outcome: "missing" };
+      if (row.isPrimary) return { outcome: "primary" };
+      if (row.valueNormalised === valueNormalised) return { outcome: "unchanged" };
+      // Spent before the write on both paths, so a taken value costs the caller
+      // its proof exactly as a change does (the same rule the add follows).
+      if (!consumeProof(proof, now)) return { outcome: "proof_invalid" };
+      const clash = identifiers.find(
+        (i) => i.type === "username" && i.valueNormalised === valueNormalised && i.id !== row.id,
+      );
+      if (clash) {
+        audit.push(duplicateEvent);
+        return { outcome: "duplicate" };
+      }
+      row.valueNormalised = valueNormalised;
+      row.verifiedAt = null;
+      audit.push(event);
+      return { outcome: "changed" };
+    },
     // S3 set-primary (issue #12): the in-memory twin of the guarded
     // promotion. Synchronous, so the two writes and the proof spend cannot
     // interleave; the drizzle twin gets the same guarantee from the

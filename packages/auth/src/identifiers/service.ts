@@ -45,6 +45,17 @@ export interface RemoveIdentifierInput {
   requestId?: string | null;
 }
 
+export interface ChangeUsernameInput {
+  accessToken: string;
+  /** One raw value; the rules module classifies it, as the add path does. */
+  username: string;
+  /** The proof the caller earned from a REAUTHENTICATE challenge. */
+  reauthProof: string | null | undefined;
+  ip: string | null;
+  userAgent: string | null;
+  requestId?: string | null;
+}
+
 export interface SetPrimaryIdentifierInput {
   accessToken: string;
   identifierId: string;
@@ -147,6 +158,84 @@ export function createIdentifierService(deps: {
     // Already spent: the same answer as a forged proof.
     if (outcome === "proof_invalid") return fail(AuthErrorCode.VERIFICATION_TOKEN_INVALID);
     return ok({ removed: true });
+  }
+
+  // S3 usernames (issue #12). Mechanics only: the policy is unruled, so the
+  // conservative behaviour is implemented and the ruling moves it in one place.
+  //
+  // What is certain and implemented here: a username is an identifier like the
+  // others, so changing it is a sensitive action - it takes a fresh
+  // REAUTHENTICATE proof bound to this identity and this session - and the new
+  // value is stored unverified, because a value nobody verified is not a
+  // sign-in method. What is NOT certain, and is up for the ruling: whether a
+  // username change should require a verification step of its own, and whether
+  // a username may be a primary identifier at all. Today it may not be changed
+  // while it is primary, because the schema requires a primary to be verified
+  // and this write clears that flag.
+  //
+  // The duplicate answer is the add path's decoy, for the same reason: a
+  // distinct status for "taken" is an enumeration oracle on a surface any
+  // signed-in caller can reach with a proof of their own.
+  async function changeUsername(
+    input: ChangeUsernameInput,
+  ): Promise<AuthResult<{ username: string }>> {
+    const caller = await auth.requireAuth(input.accessToken);
+    if (!caller.ok) return caller;
+
+    // Validated before the proof is spent, so a refusal changes nothing. An
+    // email or a phone here is not a username and answers the validation error
+    // rather than being coerced into one.
+    const classified = classifyIdentifier(input.username);
+    if (!classified || classified.type !== "username") return fail(AuthErrorCode.VALIDATION_ERROR);
+
+    const at = now();
+    const proof = verifyReauthProof(input.reauthProof, caller.data, at);
+    if (!proof) return fail(AuthErrorCode.VERIFICATION_TOKEN_INVALID);
+
+    const outcome = await store.changeUsernameGuarded({
+      identityId: caller.data.identityId,
+      sessionId: caller.data.sessionId,
+      expectedSecurityVersion: caller.data.securityVersion,
+      valueNormalised: classified.valueNormalised,
+      proof: {
+        challengeId: proof.jti,
+        purpose: "REAUTHENTICATE",
+        identifierHmac: proof.identifier,
+      },
+      now: at,
+      event: {
+        eventType: AuthAuditEvent.USERNAME_CHANGED,
+        outcome: "success",
+        subjectIdentityId: caller.data.identityId,
+        ipAddress: input.ip,
+        userAgent: input.userAgent,
+        requestId: input.requestId ?? null,
+        keyVersion: keys.keyVersion,
+      },
+      duplicateEvent: {
+        eventType: AuthAuditEvent.USERNAME_CHANGED,
+        outcome: "failure",
+        subjectIdentityId: caller.data.identityId,
+        ipAddress: input.ip,
+        userAgent: input.userAgent,
+        requestId: input.requestId ?? null,
+        keyVersion: keys.keyVersion,
+        metadata: { reason: "duplicate_username" },
+      },
+    });
+    if (outcome.outcome === "session_dead") return fail(AuthErrorCode.UNAUTHENTICATED);
+    // No username to change, and a primary one that cannot be demoted, answer
+    // the same validation error an unknown identifier gets.
+    if (
+      outcome.outcome === "missing" || outcome.outcome === "primary"
+    ) {
+      return fail(AuthErrorCode.VALIDATION_ERROR);
+    }
+    if (outcome.outcome === "proof_invalid") return fail(AuthErrorCode.VERIFICATION_TOKEN_INVALID);
+    // "changed", "unchanged" and "duplicate" all answer the same way: the
+    // caller learns that their request was accepted, not what somebody else
+    // holds.
+    return ok({ username: classified.valueNormalised });
   }
 
   // S3 set-primary (issue #12). The owner decision that is still open is the
@@ -325,6 +414,6 @@ export function createIdentifierService(deps: {
     });
   }
 
-  return { removeIdentifier, addIdentifier, setPrimaryIdentifier };
+  return { removeIdentifier, addIdentifier, setPrimaryIdentifier, changeUsername };
 }
 export type IdentifierService = ReturnType<typeof createIdentifierService>;

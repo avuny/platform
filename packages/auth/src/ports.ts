@@ -273,6 +273,46 @@ export interface AuthStore {
     | { outcome: "session_dead" }
   >;
   /**
+   * S3 usernames (issue #12): change the value of the identity's existing
+   * username identifier, behind a re-auth proof spent in the same
+   * transaction as the write.
+   *
+   * Mechanics only - the policy is unruled and lives in one place. Usernames
+   * are exempt from OTP verification today (a username cannot receive a code,
+   * which is why the sign-in refusal is type-aware and why the add route
+   * refuses them outright), so what a username change *requires* is an owner
+   * decision. The conservative default implemented here: the change takes the
+   * same fresh re-auth proof every sensitive action takes, and the new value
+   * is stored unverified, because a value nobody verified is not a sign-in
+   * method. If the ruling is that a username change needs a verification step
+   * or no proof at all, it changes in this method's ordering and in the
+   * service, not across the slice.
+   *
+   * A primary username is refused rather than demoted: the schema requires a
+   * primary to be verified, and this method writes verified_at null, so
+   * demoting silently would be the wrong direction to guess.
+   */
+  changeUsernameGuarded(input: {
+    identityId: string;
+    sessionId: string;
+    expectedSecurityVersion: number;
+    valueNormalised: string;
+    event: Omit<AuditEventInput, "sessionId">;
+    /** Written instead of `event` when the value is taken; the caller answers
+     * that case as a success, so this row is the only place the truth is. */
+    duplicateEvent: Omit<AuditEventInput, "sessionId">;
+    proof: ProofConsume;
+    now: Date;
+  }): Promise<
+    | { outcome: "changed" }
+    | { outcome: "unchanged" }
+    | { outcome: "missing" }
+    | { outcome: "primary" }
+    | { outcome: "duplicate" }
+    | { outcome: "proof_invalid" }
+    | { outcome: "session_dead" }
+  >;
+  /**
    * S3 criterion 1: set a new password and revoke every other session of
    * the identity in one transaction, conditional on the security version
    * the caller was authorised against. A version that moved (a reset or a

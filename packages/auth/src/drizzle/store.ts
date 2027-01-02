@@ -679,6 +679,94 @@ export function createDrizzleAuthStore(db: Db): AuthStore {
       }
     },
 
+    // S3 usernames (issue #12). Same lock order as the add, the removal and the
+    // promotion - advisory lock on the identity's identifier set, then the
+    // identity row, then the session row - so a username change is ordered
+    // against a sign-out-all, a reset, a password change or a suspension
+    // instead of slipping between them.
+    //
+    // The duplicate is decided by the conditional update, not by a pre-read: a
+    // taken value leaves the row untouched and the caller is answered as a
+    // success, with the truth recorded in the audit row. The proof is spent
+    // before that decision on both paths, because an unspent proof here would
+    // itself say "taken".
+    async changeUsernameGuarded({ identityId, sessionId, expectedSecurityVersion, valueNormalised, event, duplicateEvent, proof, now }) {
+      try {
+        return await db.transaction(async (tx) => {
+          await tx.execute(sql`
+            select pg_advisory_xact_lock(hashtextextended(${"identifier:" + identityId}, 0))`);
+          const identityLocked = await tx.execute(sql`
+            select id from auth_identities
+            where id = ${identityId} and status = 'active'
+              and security_version = ${expectedSecurityVersion}
+            for update`);
+          if (identityLocked.rows.length === 0) throw new Refused("session_dead");
+          const sessionLocked = await tx.execute(sql`
+            select id from auth_sessions
+            where id = ${sessionId} and identity_id = ${identityId}
+              and revoked_at is null
+              and idle_expires_at > ${now.toISOString()}
+              and absolute_expires_at > ${now.toISOString()}
+            for update`);
+          if (sessionLocked.rows.length === 0) throw new Refused("session_dead");
+          const existing = await tx.execute(sql`
+            select id, value_normalised, is_primary from auth_identity_identifiers
+            where identity_id = ${identityId} and type = 'username'
+              and tombstoned_until is null
+            limit 1`);
+          const row = existing.rows[0] as Row | undefined;
+          if (!row) throw new Refused("missing");
+          // A primary username is refused rather than demoted: the schema
+          // requires a primary to be verified and this write stores the new
+          // value unverified, so demoting silently would guess the wrong way.
+          if (row.is_primary) throw new Refused("primary");
+          if (String(row.value_normalised) === valueNormalised) {
+            return { outcome: "unchanged" as const };
+          }
+          const consumed = await tx.execute(sql`
+            update auth_otp_challenges set consumed_at = ${now.toISOString()}
+            where id = ${proof.challengeId}
+              and verified_at is not null and consumed_at is null
+              and purpose = ${proof.purpose}
+              and identifier_hmac = ${proof.identifierHmac}
+            returning id`);
+          if (consumed.rows.length === 0) throw new Refused("proof_invalid");
+          // The new value is stored unverified: the conservative default the
+          // port states, and the line a verification ruling would change.
+          const updated = await tx.execute(sql`
+            update auth_identity_identifiers
+            set value_normalised = ${valueNormalised}, verified_at = null
+            where id = ${String(row.id)} and identity_id = ${identityId}
+              and not exists (
+                select 1 from auth_identity_identifiers other
+                where other.type = 'username'
+                  and other.value_normalised = ${valueNormalised}
+                  and other.id <> ${String(row.id)}
+                  and other.tombstoned_until is null
+              )
+            returning id`);
+          if (updated.rows.length === 0) {
+            // No throw: the consume above and this audit must commit together,
+            // or the caller's proof vanishes with the rollback and the response
+            // says nothing happened (the same shape the add path uses).
+            await writeAudit(tx as never, duplicateEvent);
+            return { outcome: "duplicate" as const };
+          }
+          await writeAudit(tx as never, event);
+          return { outcome: "changed" as const };
+        });
+      } catch (error) {
+        if (
+          error instanceof Refused &&
+          (error.outcome === "missing" || error.outcome === "primary" ||
+            error.outcome === "proof_invalid" || error.outcome === "session_dead")
+        ) {
+          return { outcome: error.outcome };
+        }
+        throw error;
+      }
+    },
+
     // S3 criterion 1: the password write and the revocation of every
     // other session are one transaction, and the whole thing is
     // conditional on the security version the caller was authorised
@@ -1072,7 +1160,7 @@ class DuplicateIdentifier extends Error {}
  * database untouched, and the caller maps the sentinel to its outcome.
  */
 class Refused extends Error {
-  constructor(readonly outcome: "version_conflict" | "proof_invalid" | "missing" | "limit" | "session_dead" | "unverified") {
+  constructor(readonly outcome: "version_conflict" | "proof_invalid" | "missing" | "limit" | "session_dead" | "unverified" | "primary") {
     super(outcome);
   }
 }

@@ -107,6 +107,10 @@ export const AuthAuditEvent = {
   // key is new in platform and recorded as a divergence, the same way
   // IDENTIFIER_REMOVED and IDENTIFIER_ADDED above are.
   IDENTIFIER_PRIMARY_SET: "auth.identifier_primary_set",
+  // S3 usernames (issue #12): new in platform, a divergence like the three
+  // above. The duplicate case writes this key with outcome failure and a reason
+  // in metadata, so the operator sees it and the caller does not.
+  USERNAME_CHANGED: "auth.username_changed",
   // S3: books keys this one verbatim (`auth.password_changed`), so unlike
   // IDENTIFIER_REMOVED it is a carry-over rather than a new key.
   PASSWORD_CHANGED: "auth.password_changed",

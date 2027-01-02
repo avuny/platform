@@ -29,12 +29,13 @@ const secondary = "secondary@example.com";
 const password = "correct-horse-9";
 const ip = "203.0.113.11";
 const unverified = "unverified@example.com";
+const usernameValue = "khaled";
 
 // `unverifiedIdentifier` seeds a third row that was never verified, for the
 // set-primary case: the schema forbids an unverified primary, so the service has
 // to refuse that target rather than let the write fail as a constraint error.
 // Off by default, so every existing case seeds exactly what it seeded before.
-async function setup(options: { unverifiedIdentifier?: boolean } = {}) {
+async function setup(options: { unverifiedIdentifier?: boolean; username?: boolean } = {}) {
   // Shared challenge map, same one-database argument as the reset suite: the
   // removal spends the re-auth proof's challenge (plan 4.4).
   const otpMem = createMemoryOtpStore();
@@ -47,6 +48,9 @@ async function setup(options: { unverifiedIdentifier?: boolean } = {}) {
       { type: "email", valueNormalised: secondary, isPrimary: false, verifiedAt: new Date() },
       ...(options.unverifiedIdentifier
         ? [{ type: "email" as const, valueNormalised: unverified, isPrimary: false, verifiedAt: null }]
+        : []),
+      ...(options.username
+        ? [{ type: "username" as const, valueNormalised: usernameValue, isPrimary: false, verifiedAt: new Date() }]
         : []),
     ],
     passwordHash: await hashPassword(password),
@@ -348,6 +352,71 @@ describe("set primary identifier (S3, fresh re-auth)", () => {
     const result = await identifiers.setPrimaryIdentifier({
       accessToken: signedIn.accessToken,
       identifierId: "00000000-0000-4000-8000-000000000000",
+      reauthProof: await reauthProof(),
+      ip, userAgent: "test",
+    });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toBe("VALIDATION_ERROR");
+  });
+});
+
+// S3 usernames (issue #12). The mechanics are what this exercises; the policy
+// is unruled and stated in one place. What is certain: a username is an
+// identifier, so changing it is a sensitive action - fresh re-auth proof bound
+// to this identity and session - and the new value is stored unverified,
+// because a value nobody verified is not a sign-in method.
+describe("change username (S3, fresh re-auth, policy default named)", () => {
+  it("changes the username with a fresh proof and stores the new value unverified", async () => {
+    const { identifiers, signedIn, reauthProof, mem } = await setup({ username: true });
+    const result = await identifiers.changeUsername({
+      accessToken: signedIn.accessToken,
+      username: "khaled-e",
+      reauthProof: await reauthProof(),
+      ip, userAgent: "test",
+    });
+    expect(result.ok).toBe(true);
+    expect(await mem.store.findIdentifier("username", usernameValue)).toBeNull();
+    const changed = await mem.store.findIdentifier("username", "khaled-e");
+    expect(changed).not.toBeNull();
+    // The conservative default: the new value has been verified by nobody, so
+    // it is stored unverified and cannot sign in until a verify step says so.
+    expect(changed?.identifier.verifiedAt).toBeNull();
+  });
+
+  it("refuses without a re-auth proof and leaves the username alone", async () => {
+    const { identifiers, signedIn, mem } = await setup({ username: true });
+    const result = await identifiers.changeUsername({
+      accessToken: signedIn.accessToken,
+      username: "khaled-e",
+      reauthProof: null,
+      ip, userAgent: "test",
+    });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toBe("VERIFICATION_TOKEN_INVALID");
+    expect(await mem.store.findIdentifier("username", usernameValue)).not.toBeNull();
+  });
+
+  it("refuses a value that is not a username shape", async () => {
+    const { identifiers, signedIn, reauthProof, mem } = await setup({ username: true });
+    const result = await identifiers.changeUsername({
+      accessToken: signedIn.accessToken,
+      username: "not-a-username@example.com",
+      reauthProof: await reauthProof(),
+      ip, userAgent: "test",
+    });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toBe("VALIDATION_ERROR");
+    expect(await mem.store.findIdentifier("username", usernameValue)).not.toBeNull();
+  });
+
+  it("refuses when the identity has no username to change", async () => {
+    const { identifiers, signedIn, reauthProof } = await setup();
+    const result = await identifiers.changeUsername({
+      accessToken: signedIn.accessToken,
+      username: "khaled-e",
       reauthProof: await reauthProof(),
       ip, userAgent: "test",
     });
