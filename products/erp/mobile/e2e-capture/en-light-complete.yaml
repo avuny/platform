@@ -40,4 +40,8 @@ appId: com.avuny.erp
     visible: "ERP workspace"
     timeout: 30000
 - assertVisible: "ERP workspace"
+- extendedWaitUntil:
+    visible: "Identity ID"
+    timeout: 30000
+- assertVisible: "Identity ID"
 - takeScreenshot: en-light-05-landing

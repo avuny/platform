@@ -40,4 +40,8 @@ appId: com.avuny.erp
     visible: "مساحة عمل ERP"
     timeout: 30000
 - assertVisible: "مساحة عمل ERP"
+- extendedWaitUntil:
+    visible: "معرّف الهوية"
+    timeout: 30000
+- assertVisible: "معرّف الهوية"
 - takeScreenshot: ar-light-05-landing
