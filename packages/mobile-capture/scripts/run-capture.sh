@@ -489,9 +489,23 @@ for cell_line in "${CELL_LINES[@]}"; do
     FAILED_CELLS+=("$cell")
     # The artifact holds the detail, but a red run whose only summary
     # is inside a downloadable artifact forces every reader to fetch
-    # it to learn which cell and phase failed. The annotation names
-    # both on the check itself; it carries no hook output or secret.
-    echo "::error title=mobile-capture cell failed::cell $cell failed at phase ${cell_failed_phase:-unknown}; see diagnostics/$cell and maestro-$cell.log in the artifact"
+    # it to learn which cell and phase failed - and the author seat
+    # cannot fetch it at all (the App helper refuses the artifact
+    # redirect, #447). The annotation therefore also carries the
+    # masked tail of the cell's Maestro log, so the check itself
+    # names the step that failed. Digit runs of 4+ are masked (a
+    # one-time code must never reach an annotation), % is escaped
+    # for the workflow-command format, and each line is bounded.
+    cell_log_tail="$(
+      grep -v '^[[:space:]]*$' "$ARTIFACTS/maestro-$cell.log" 2>/dev/null \
+        | tail -n 10 \
+        | sed -E 's/[0-9]{4,}/******/g; s/%/%25/g' \
+        | cut -c1-140 \
+        | paste -sd'/' - \
+        | sed 's|/| / |g' \
+        | cut -c1-1000
+    )"
+    echo "::error title=mobile-capture cell failed::cell $cell failed at phase ${cell_failed_phase:-unknown}; log tail: ${cell_log_tail:-empty}; see diagnostics/$cell and maestro-$cell.log in the artifact"
   fi
 done
 
