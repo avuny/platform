@@ -36,6 +36,12 @@ const suites = ["required-columns.pg.test.ts", "store-coverage.pg.test.ts"];
 
 const source = (name: string) => readFileSync(join(here, name), "utf8");
 
+// Comments are removed before any pattern runs: a commented-out `describe.skip`
+// is not a skip, and prose mentioning `.only` is not a focus. The `[^:]` guard
+// keeps `https://` from being read as a comment.
+const withoutComments = (text: string): string =>
+  text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1");
+
 describe("the Postgres proofs cannot be silently narrowed", () => {
   it("reads both suites and finds real cases in each", () => {
     for (const name of suites) {
@@ -47,27 +53,43 @@ describe("the Postgres proofs cannot be silently narrowed", () => {
     }
   });
 
-  it("has no focused case that would stop its siblings from running", () => {
+  // One rule for both narrowing routes, because they are the same route: a
+  // modifier on `it`/`test`/`describe` that changes which cases run. The previous
+  // version matched `.only(` and a fixed list of skip forms, which a suite-level
+  // `describe.skip`, an unconditional `describe.skip` alias, or `it.each(...).only`
+  // all walked past (advisory 8311709467, F3). Here every modifier is collected and
+  // the set is asserted, so a form nobody thought of fails too.
+  it("uses only the case forms it declares, and the one conditional skip", () => {
     for (const name of suites) {
-      const text = source(name);
-      expect(
-        /\b(?:it|test|describe)(?:\.concurrent)?\.only\s*\(/.test(text),
-        `${name} must not use .only - a focused case makes the rest of the file report a pass it did not earn`,
-      ).toBe(false);
-    }
-  });
+      const text = withoutComments(source(name));
+      // A file name matches the same shape - `store.test.ts` reads as `test.ts` -
+      // so an extension is not a modifier.
+      const EXTENSIONS = new Set(["ts", "tsx", "js", "jsx", "mjs", "cjs", "json"]);
+      const modifiers = [...text.matchAll(/\b(it|test|describe)\s*\.\s*([A-Za-z]+)/g)]
+        .filter((match) => !EXTENSIONS.has(match[2] as string))
+        .map((match) => `${match[1]}.${match[2]}`);
 
-  it("has no skipped or todo case standing in for a proof", () => {
-    for (const name of suites) {
-      const text = source(name);
-      // The whole-file `describe.skip` when there is no DATABASE_URL is the one
-      // allowed skip and is deliberately not matched here: it is the documented
-      // "no database on this machine" path, and it skips nothing that would
-      // otherwise have run.
+      // The only modifier allowed is the bare `describe.skip` the DATABASE_URL
+      // conditional needs. Anything else - `.only`, `.each`, `.concurrent`,
+      // `.skipIf`, `.todo`, `.fails` - narrows or silences cases.
       expect(
-        /\b(?:it|test)\.(?:skip|skipIf|todo|fails|concurrent\.skip)\s*\(/.test(text),
-        `${name} must not skip a case - a skip reads as a pass in every summary`,
-      ).toBe(false);
+        modifiers.filter((modifier) => modifier !== "describe.skip"),
+        `${name} must not modify a case: a focused, parameterised or skipped form changes which cases run`,
+      ).toEqual([]);
+
+      // Exactly one occurrence, so a second `describe.skip` (the call form, which
+      // would disable a suite outright) cannot hide beside the conditional one.
+      expect(
+        modifiers.filter((modifier) => modifier === "describe.skip").length,
+        `${name} must carry exactly one describe.skip - the conditional one`,
+      ).toBe(1);
+
+      // And it has to be the conditional: `url ? describe : describe.skip`. An
+      // unconditional alias has the same single occurrence and is caught here.
+      expect(
+        /\?\s*describe\s*:\s*describe\.skip\b/.test(text),
+        `${name} may only skip through the DATABASE_URL conditional, not unconditionally`,
+      ).toBe(true);
     }
   });
 });

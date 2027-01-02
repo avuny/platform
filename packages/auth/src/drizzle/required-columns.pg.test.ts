@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { readFileSync, readdirSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -43,42 +43,65 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 //   in the schema, no writer anywhere in this repo). They are listed by name in
 //   the floor test rather than filtered out silently, so a third one cannot
 //   appear without a decision.
-// - It reads one file. The guard this replaces walked every `.ts` file in the
-//   package and counted insert sites in the test files too; that static half is
-//   gone rather than moved, and nothing reads those files now. A wrong column
-//   list in a test file still fails at 23502 against the migrated schema in the
-//   same CI job, which is why it is a stated limit and not a hole.
+// - It reads every `.ts` file in `packages/auth`, test files included, which is
+//   the inventory the guard it replaces carried. What it still cannot see is a
+//   column list built at run time: the reader takes the statement text, so an
+//   `insert into ... ${...}` with the list interpolated is not a site it can
+//   check. Those come back with no column list and are counted as such rather
+//   than passing quietly.
 const url = process.env.DATABASE_URL;
 const withDatabase = url ? describe : describe.skip;
 
 const here = dirname(fileURLToPath(import.meta.url));
-const storeSource = readFileSync(join(here, "store.ts"), "utf8");
+// The whole package, not one file. The guard this replaces walked every `.ts` in
+// `packages/auth` and counted test-file insert sites too, and that inventory is
+// part of what it proved: a fixture that inserts a row without a required column
+// fails at run time only if the case that uses it runs, which is not the same
+// claim (advisory 8311709467, F2).
+const packageSource = join(here, "..");
+
+// Comments are removed before the scan so a commented-out statement is not
+// counted as a site and a `//` inside prose cannot swallow the line after it. The
+// `[^:]` guard keeps `https://` from being read as a comment.
+const withoutComments = (text: string): string =>
+  text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1");
+
+const sourceFiles = (dir: string): string[] =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) return entry.name === "node_modules" ? [] : sourceFiles(full);
+    return entry.name.endsWith(".ts") ? [full] : [];
+  });
+
+type Site = { file: string; table: string; columns: string[] | null; line: number };
 
 // `insert into <table> (...)` with the column list, or `insert into <table>` with
 // none. A site whose list this reader cannot see is a finding, not a skip.
-const insertSites = () => {
-  const sites: { table: string; columns: string[] | null; line: number }[] = [];
-  const lineAt = (index: number) => storeSource.slice(0, index).split("\n").length;
-  // The column list is read across lines, because the store writes
-  // `insert into <table> (` and then the columns on the following lines. A reader
-  // that scanned one line at a time reported every one of those as "no column
-  // list" - four false findings on the real file at the first CI run (job
-  // 165083459350). A statement whose list is genuinely absent still comes back
-  // null, which is the finding this check exists for.
-  // A schema-qualified target is read rather than skipped: `insert into
-  // public.auth_sessions` used to capture `public` as the table name and fall out
-  // of the auth filter, which is a silent skip in the one place this file is meant
-  // to be strict (advisory 8309098298, F3).
-  for (const match of storeSource.matchAll(
-    /insert\s+into\s+(?:([a-z_][a-z0-9_]*)\s*\.\s*)?([a-z_][a-z0-9_]*)\s*(\(([^)]*)\))?/gi,
-  )) {
-    const columns = match[4]
-      ? match[4]
-          .split(",")
-          .map((column) => column.trim().replace(/["`]/g, ""))
-          .filter((column) => column !== "")
-      : null;
-    sites.push({ table: match[2], columns, line: lineAt(match.index ?? 0) });
+const SITE_PATTERN =
+  /insert\s+into\s+(?:([a-z_][a-z0-9_]*)\s*\.\s*)?([a-z_][a-z0-9_]*)\s*(\(([^)]*)\))?/gi;
+
+const insertSites = (): Site[] => {
+  const sites: Site[] = [];
+  for (const file of sourceFiles(packageSource)) {
+    const name = relative(packageSource, file);
+    // This file carries the pattern as its own text; scanning it would count the
+    // pattern itself as a site.
+    if (name === join("drizzle", "required-columns.pg.test.ts")) continue;
+    const text = withoutComments(readFileSync(file, "utf8"));
+    for (const match of text.matchAll(SITE_PATTERN)) {
+      const columns = match[4]
+        ? match[4]
+            .split(",")
+            .map((column) => column.trim().replace(/["`]/g, ""))
+            .filter((column) => column !== "")
+        : null;
+      sites.push({
+        file: name,
+        table: match[2],
+        columns,
+        line: text.slice(0, match.index ?? 0).split("\n").length,
+      });
+    }
   }
   return sites;
 };
@@ -124,11 +147,22 @@ withDatabase("required columns come from the database, not from a spelling list"
     // A check that iterates an enumeration and asserts "no findings" passes on an
     // empty enumeration. That is the failure mode this whole slice exists to
     // remove, so the floor is pinned: the count is the number of sites in
-    // `store.ts` at this head, and a change to it - a site added, moved into a
-    // helper, or rewritten into a shape the regex stops matching - fails here
-    // rather than silently shrinking what is checked.
+    // `packages/auth` at this head - source and test files, which is the
+    // inventory the retired guard carried - and a change to it fails here rather
+    // than silently shrinking what is checked.
     const sites = insertSites();
-    expect(sites.length, "the insert-site count is pinned; update the pin deliberately when a site is added or moved").toBe(15);
+    expect(sites.length, "the insert-site count is pinned; update the pin deliberately when a site is added or moved").toBe(65);
+
+    // The one site with no column list is a positional insert, which supplies
+    // every column in order and so cannot omit a required one. It is pinned by
+    // name so a second one cannot appear without a decision - a list built at run
+    // time looks the same to this reader and is not safe in the same way.
+    const NO_COLUMN_LIST = new Set(["drizzle/timing-oracle.test.ts"]);
+    const noColumnList = sites.filter((site) => site.columns === null).map((site) => site.file);
+    expect(
+      [...new Set(noColumnList)].sort(),
+      "a site with no column list is pinned by file; a runtime-built list looks the same and is not safe",
+    ).toEqual([...NO_COLUMN_LIST].sort());
 
     // And a whole table cannot drop out of the inventory: every auth table that
     // has a required column must be targeted by at least one site.
@@ -136,7 +170,7 @@ withDatabase("required columns come from the database, not from a spelling list"
       `select distinct table_name
          from information_schema.columns
         where table_schema = 'public'
-          and table_name like 'auth\_%'
+          and table_name like 'auth\\_%'
           and is_nullable = 'NO'
           and column_default is null`,
     );
@@ -185,12 +219,12 @@ withDatabase("required columns come from the database, not from a spelling list"
     for (const site of insertSites()) {
       if (!AUTH_TABLE.test(site.table)) continue;
       if (site.columns === null) {
-        findings.push(`store.ts:${site.line} inserts into ${site.table} with no column list`);
+        findings.push(`${site.file}:${site.line} inserts into ${site.table} with no column list`);
         continue;
       }
       const missing = (required.get(site.table) ?? []).filter((column) => !site.columns!.includes(column));
       if (missing.length > 0) {
-        findings.push(`store.ts:${site.line} into ${site.table} omits ${missing.join(", ")}`);
+        findings.push(`${site.file}:${site.line} into ${site.table} omits ${missing.join(", ")}`);
       }
     }
     expect(findings).toEqual([]);

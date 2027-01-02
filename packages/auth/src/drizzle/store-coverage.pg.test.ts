@@ -238,14 +238,34 @@ const cases: Record<string, Case> = {
   releaseThrottle: async ({ tx, auth, act }) => {
     const keyHmac = `release-${uuidv7()}`;
     const windowStart = new Date();
-    await seedThrottle(tx, "identifier", keyHmac, windowStart, 1);
+    await seedThrottle(tx, "identifier", keyHmac, windowStart, 2);
     await act(() => auth.releaseThrottle("identifier", keyHmac, windowStart));
+    // The postcondition, not just the statement. A release whose predicate matches
+    // no row is still valid SQL and still issues a statement, so a recorder-only
+    // assertion would pass it while the counter never moved (advisory 8311709467,
+    // F5).
+    const after = await tx.execute(sql`
+      select count from auth_throttle
+      where scope = 'identifier' and key_hmac = ${keyHmac}
+        and window_start = ${windowStart.toISOString()}`);
+    expect(
+      Number((after.rows[0] as { count: string | number }).count),
+      "the seeded count of 2 must be 1 after a release; a release that matched no row leaves it at 2",
+    ).toBe(1);
   },
 
   clearThrottle: async ({ tx, auth, act }) => {
     const keyHmac = `clear-${uuidv7()}`;
     await seedThrottle(tx, "identifier", keyHmac, new Date(), 1);
     await act(() => auth.clearThrottle("identifier", keyHmac));
+    // A delete that matches nothing removes nothing; the row must be gone.
+    const after = await tx.execute(sql`
+      select count(*)::int as remaining from auth_throttle
+      where scope = 'identifier' and key_hmac = ${keyHmac}`);
+    expect(
+      (after.rows[0] as { remaining: number }).remaining,
+      "the seeded row must be gone after a clear; a delete that matched no row leaves it",
+    ).toBe(0);
   },
 
   createSession: async ({ tx, auth, act }) => {
@@ -471,9 +491,15 @@ const cases: Record<string, Case> = {
 
   // `writeAudit` is on both stores and both write the chain row; one case, both
   // call sites, so neither can rot without this failing.
-  writeAudit: async ({ auth, otp, act }) => {
+  writeAudit: async ({ tx, auth, otp, act }) => {
     await act(() => auth.writeAudit(auditEvent("auth.sign_in")));
     await act(() => otp.writeAudit(auditEvent("auth.otp_sent")));
+    // Both call sites, both rows: an audit write that inserted nothing would still
+    // issue its statement.
+    const after = await tx.execute(sql`
+      select event_type from auth_audit_events
+      where event_type in ('auth.sign_in', 'auth.otp_sent')`);
+    expect(after.rows.length, "both audit writes must leave a row").toBe(2);
   },
 
   reserveSend: async ({ otp, act }) => {
@@ -483,8 +509,16 @@ const cases: Record<string, Case> = {
   releaseSend: async ({ tx, otp, act }) => {
     const keyHmac = `send-release-${uuidv7()}`;
     const windowStart = new Date();
-    await seedThrottle(tx, "identifier", keyHmac, windowStart, 1);
+    await seedThrottle(tx, "identifier", keyHmac, windowStart, 2);
     await act(() => otp.releaseSend("identifier", keyHmac, windowStart));
+    const after = await tx.execute(sql`
+      select count from auth_throttle
+      where scope = 'identifier' and key_hmac = ${keyHmac}
+        and window_start = ${windowStart.toISOString()}`);
+    expect(
+      Number((after.rows[0] as { count: string | number }).count),
+      "the seeded count of 2 must be 1 after a send release; a release that matched no row leaves it at 2",
+    ).toBe(1);
   },
 
   createChallenge: async ({ otp, act }) => {
@@ -583,6 +617,17 @@ describe("store method coverage", () => {
     // the same silent-skip failure this file exists to catch. 36 is the count at
     // this head; a change to it is a deliberate edit.
     expect(definedMethods.length, "the parsed method count is pinned; update the pin deliberately").toBe(36);
+    // `name: async (...) => {}` is a valid property and invisible to the extractor
+    // above, so it would add a method to the store without adding a case, and the
+    // pinned count would not move. None exists at this head; this fails if one
+    // appears rather than leaving the method uncovered (advisory 8311709467, F4).
+    const propertyForm = [
+      ...storeSource.matchAll(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*:\s*(?:async\s*)?\(/gm),
+    ].map((match) => match[1] as string);
+    expect(
+      propertyForm,
+      "a store method written as a property is invisible to the extractor; write it as `async name(`",
+    ).toEqual([]);
     expect(Object.keys(cases).sort()).toEqual(definedMethods);
   });
 });
