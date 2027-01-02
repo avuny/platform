@@ -1004,8 +1004,11 @@ const fileProvesNothing = (p) => {
     // Returns the handler text, or null when unprovable.
     const objectMethod = (base, leaf) => {
       // A rebound or member-mutated base no longer holds the
-      // literal method below (gate 8305160981 sibling class).
-      if (writtenName(base) || memberMutated(base) || paramBound(base))
+      // literal method below (gate 8305160981 sibling class);
+      // mutation through an alias of the base is the same write
+      // (gate 8306656557), judged over the alias closure.
+      if (writtenName(base) || paramBound(base) ||
+          [...aliasClosure(base)].some((n) => memberMutated(n)))
         return null;
       const m = src.match(new RegExp(
         String.raw`\b(?:const|let|var)\s+${base}\s*=\s*\{`));
@@ -1185,23 +1188,128 @@ const fileProvesNothing = (p) => {
           return true;
       return false;
     };
+    const escName = (name) => name.replace(/\$/g, "\\$");
     const memberMutated = (name) => new RegExp(
-      String.raw`(?<![\w$.])${name}\s*(?:\?\.)?\s*` +
-      String.raw`(?:\.\s*[A-Za-z_$][\w$]*|\[[^\]]*\])\s*` +
+      String.raw`(?<![\w$.])${escName(name)}\s*(?:\?\.)?\s*` +
+      String.raw`(?:(?:\.\s*[A-Za-z_$][\w$]*|\[[^\]]*\])\s*)+` +
       String.raw`(?:\+\+|--|${ASSIGN_OP})` +
-      String.raw`|\bdelete\s+${name}\s*(?:\.|\[)` +
+      String.raw`|\bdelete\s+${escName(name)}\s*(?:\.|\[)` +
       String.raw`|\bObject\s*\.\s*(?:assign|defineProperty|` +
-      String.raw`defineProperties|setPrototypeOf)\s*\(\s*${name}\b`,
+      String.raw`defineProperties|setPrototypeOf)\s*\(\s*${escName(name)}\b` +
+      String.raw`|\bReflect\s*\.\s*(?:set|defineProperty|` +
+      String.raw`deleteProperty|setPrototypeOf)\s*\(\s*${escName(name)}\b`,
     ).test(shadowSrc);
-    const trustedMemberBase = (name) =>
-      !memberMutated(name) &&
-      ((trustedAssert.has(name) && !shadowedName(name)) ||
-        (name === "assert" && !boundInFile(name)));
-    const trustedBareCall = (name) =>
-      ((trustedBare.has(name) || trustedAssert.has(name)) &&
-        !shadowedName(name)) ||
-      ((name === "assert" || name === "expect") &&
-        !boundInFile(name));
+    // Aliases of a base (gate 8306656557 P1): `const a = assert;
+    // a.ok = () => {}` mutates the same object the trusted name
+    // calls through, so mutation is judged over the whole alias
+    // closure — declaration, assignment and destructured
+    // `.strict` bindings, chained — not the literal name. A base
+    // that escapes this narrow analysis (handed to a call, stored
+    // in an object/array, returned, exported) can be mutated
+    // where the guard cannot see it and fails closed likewise;
+    // member reads/calls, bare calls, alias/destructure sources,
+    // comparisons and pure Object/Reflect reads do not escape.
+    const aliasClosure = (root) => {
+      const names = new Set([root]);
+      for (let grew = true; grew;) {
+        grew = false;
+        const add = (n) => {
+          if (n && !names.has(n)) { names.add(n); grew = true; }
+        };
+        for (const from of [...names]) {
+          const f = escName(from);
+          for (const m of shadowSrc.matchAll(new RegExp(
+            String.raw`\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*` +
+            String.raw`${f}(?:\s*\.\s*strict)?\s*(?:;|,|\n|$)`, "g")))
+            add(m[1]);
+          for (const m of shadowSrc.matchAll(new RegExp(
+            String.raw`(?<![\w$.])([A-Za-z_$][\w$]*)\s*=(?![=>])\s*` +
+            String.raw`${f}(?:\s*\.\s*strict)?\s*(?:;|,|\)|\n|$)`, "g")))
+            add(m[1]);
+          for (const m of shadowSrc.matchAll(new RegExp(
+            String.raw`\b(?:const|let|var)\s*\{([^}]*)\}\s*=\s*${f}\b`,
+            "g")))
+            for (const e of m[1].split(",")) {
+              const parts = e.trim().split(/\s*:\s*/);
+              if (parts[0].trim() === "strict")
+                add(parts.at(-1).split("=")[0].trim());
+            }
+        }
+      }
+      return names;
+    };
+    const baseEscaped = (names) => {
+      for (const name of names)
+        for (const m of shadowSrc.matchAll(new RegExp(
+          String.raw`(?<![\w$])${escName(name)}(?![\w$])`, "g"))) {
+          const before = shadowSrc.slice(0, m.index);
+          const after = shadowSrc.slice(m.index + name.length);
+          if (/\.\s*$/.test(before)) continue; // property name
+          if (/^\s*(?:\.|\?\.)/.test(after)) continue; // member read
+          if (/^\s*\[/.test(after)) continue; // computed member read
+          if (/^\s*\(/.test(after)) continue; // bare call
+          if (/\b(?:const|let|var)\s+$/.test(before)) continue;
+          if (/\bimport\s+$/.test(before)) continue;
+          if (/=\s*$/.test(before) &&
+              /^\s*(?:;|,|\)|\n|$)/.test(after)) continue; // alias RHS
+          if (/\}\s*=\s*$/.test(before)) continue; // destructure src
+          if (/[{,]\s*$/.test(before) && /^\s*:/.test(after))
+            continue; // object/destructure key
+          if (/:\s*$/.test(before) &&
+              /\bstrict\s*:\s*$/.test(before)) continue; // strict alias
+          if (/^\s*=(?![=>])/.test(after)) continue; // binding target
+          if (/\btypeof\s+$/.test(before)) continue;
+          if (/^\s*(?:===|!==|==|!=)/.test(after) ||
+              /(?:===|!==|==|!=)\s*$/.test(before)) continue;
+          if (new RegExp(
+              String.raw`\b(?:Object|Reflect)\s*\.\s*(?:freeze|seal|` +
+              String.raw`preventExtensions|isFrozen|isSealed|` +
+              String.raw`isExtensible|keys|values|entries|` +
+              String.raw`getOwnPropertyNames|getOwnPropertyDescriptor|` +
+              String.raw`getPrototypeOf|get|has|ownKeys)\s*\(\s*$`)
+              .test(before)) continue; // pure read/freeze
+          return true;
+        }
+      return false;
+    };
+    const baseCompromised = (root) => {
+      const names = aliasClosure(root);
+      return [...names].some((n) => memberMutated(n)) ||
+        baseEscaped(names);
+    };
+    // The trusted root a name stands for: itself when imported
+    // genuine (or the unbound `assert`), or the root it aliases.
+    // An alias counts only while unwritten and unshadowed by a
+    // parameter; the root's whole closure must be uncompromised.
+    const trustedRoot = (name) => {
+      const roots = [...trustedAssert];
+      if (!boundInFile("assert")) roots.push("assert");
+      for (const root of roots) {
+        if (root === name) {
+          if (!shadowedName(name)) return root;
+          continue;
+        }
+        if (aliasClosure(root).has(name) &&
+            !writtenName(name) && !paramBound(name))
+          return root;
+      }
+      return null;
+    };
+    const trustedMemberBase = (name) => {
+      const root = trustedRoot(name);
+      return root !== null && !baseCompromised(root);
+    };
+    const trustedBareCall = (name) => {
+      if (((trustedBare.has(name) || trustedAssert.has(name)) &&
+            !shadowedName(name)) ||
+          ((name === "assert" || name === "expect") &&
+            !boundInFile(name)))
+        return true;
+      // A bare call through an unchanged alias of a genuine
+      // assertion object (`const a = assert; a(true)`).
+      const root = trustedRoot(name);
+      return root !== null && root !== name && !baseCompromised(root);
+    };
     // Does a function text invoke one of its own parameters?
     // `invoke(fn) { fn(); }` runs whatever callback it is handed,
     // so a meaningful callback argument proves the call; an

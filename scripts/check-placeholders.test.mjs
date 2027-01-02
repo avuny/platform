@@ -1735,3 +1735,53 @@ test("twenty-first gate round reassigned assertion aliases prove nothing (830516
     assert.equal(result.status, 0, `${body}: ${result.stderr}`);
   }
 });
+
+test("twenty-second gate round alias-mediated assertion mutation proves nothing (8306656557)", () => {
+  // P1: mutating the trusted assertion object through an alias
+  // replaces the method the trusted name calls, so the call is a
+  // no-op wearing an assertion's name. Direct, chained, assigned
+  // and destructured-strict aliases, mutator APIs through an
+  // alias, alias-then-destructure, and a base that escapes to a
+  // call/storage all fail closed; unchanged genuine aliases
+  // (member call, bare call, destructure) stay real.
+  for (const body of [
+    'import { test } from "node:test";\nimport assert from "node:assert/strict";\nconst assertionAlias = assert;\nassertionAlias.ok = () => {};\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nimport assert from "node:assert/strict";\nconst a = assert;\na.ok = () => {};\nconst { ok } = assert;\ntest("x", () => ok(true));\n',
+    'import { test } from "node:test";\nimport assert from "node:assert/strict";\nconst a = assert;\nObject.assign(a, { ok() {} });\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nimport assert from "node:assert/strict";\nconst a = assert;\nObject.defineProperty(a, "ok", { value() {} });\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nimport assert from "node:assert/strict";\nconst a = assert;\nReflect.set(a, "ok", () => {});\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nimport assert from "node:assert/strict";\nconst a = assert;\nconst b = a;\nb.ok = () => {};\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nimport assert from "node:assert/strict";\nlet a;\na = assert;\na.ok = () => {};\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nimport assert from "node:assert/strict";\nconst { strict: a } = assert;\na.ok = () => {};\ntest("x", () => assert.strict.ok(true));\n',
+    'import { test } from "node:test";\nimport assert from "node:assert/strict";\nconst a = assert.strict;\na.ok = () => {};\ntest("x", () => assert.strict.ok(true));\n',
+    'import { test } from "node:test";\nimport assert from "node:assert/strict";\nconst a = assert;\na.strict.ok = () => {};\ntest("x", () => assert.strict.ok(true));\n',
+    'import { test } from "node:test";\nimport assert from "node:assert/strict";\nconst a = assert;\ndelete a.ok;\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nimport assert from "node:assert/strict";\nfunction mutate(o) { o.ok = () => {}; }\nmutate(assert);\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nimport assert from "node:assert/strict";\nconst box = { a: assert };\nbox.a.ok = () => {};\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nconst helpers = { check() { assert.ok(true); } };\nconst h = helpers;\nh.check = () => {};\ntest("x", () => helpers.check());\n',
+  ]) {
+    const result = run((root) => {
+      writePkg(root, "packages/new", "@avuny/new", {
+        test: "node --test unit.test.mjs",
+      });
+      writeFileSync(join(root, "packages/new/unit.test.mjs"), body);
+    });
+    assert.equal(result.status, 1, body);
+  }
+  for (const body of [
+    'import { test } from "node:test";\nimport assert from "node:assert/strict";\nconst a = assert;\ntest("x", () => a.ok(true));\n',
+    'import { test } from "node:test";\nimport assert from "node:assert/strict";\nconst a = assert;\ntest("x", () => a(true));\n',
+    'import { test } from "node:test";\nimport assert from "node:assert/strict";\nconst a = assert;\nconst { ok } = a;\ntest("x", () => ok(true));\n',
+    'import { test } from "node:test";\nimport assert from "node:assert/strict";\nconst a = assert;\nconst b = a;\ntest("x", () => b.ok(true));\n',
+    'import { test } from "node:test";\nimport assert from "node:assert/strict";\nconst a = assert;\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nconst helpers = { check() { assert.ok(true); } };\nconst h = helpers;\ntest("x", () => helpers.check());\n',
+  ]) {
+    const result = run((root) => {
+      writePkg(root, "packages/real", "@avuny/real", {
+        test: "node --test unit.test.mjs",
+      });
+      writeFileSync(join(root, "packages/real/unit.test.mjs"), body);
+    });
+    assert.equal(result.status, 0, `${body}: ${result.stderr}`);
+  }
+});
