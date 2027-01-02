@@ -318,28 +318,78 @@ for cell_line in "${CELL_LINES[@]}"; do
     FAILED_CELLS+=("$cell")
     continue
   fi
-  # Snapshot before the flow: only a directory created by THIS invocation
-  # may contribute screenshots to this cell.
-  previous_maestro="$(latest_test_dir "$MAESTRO_ROOT")"
-
+  # A cell is one flow, or several phases in order against the same
+  # installed app (config `phases`). Between phases an optional host hook
+  # runs; its KEY=value stdout becomes Maestro env for the next phase.
+  # Hook stdout is never echoed: it may carry a secret (a one-time code),
+  # and the job log is uploaded. A failing hook, or hook output that is
+  # not KEY=value, fails the cell - a journey that cannot hand over its
+  # mid-flow state must not degrade to capturing its first step only.
+  # The phase list is read into an array first, for the same stdin reason
+  # as the cell list above.
+  mapfile -t PHASE_LINES < <(node "$CLI" phases --config "$CONFIG" --cell "$cell")
   cell_status=0
-  if ! (
-    cd "$ARTIFACTS/$cell"
-    MAESTRO_CLI_NO_ANALYTICS=1 maestro test \
-      -e CELL_NAME="$cell" -e CELL_LOCALE="$locale" -e CELL_SCHEME="$scheme" \
-      --device "$SERIAL" \
-      "$ROOT/$CAP_APP_DIR/$flow" </dev/null
-  ) 2>&1 | tee "$ARTIFACTS/maestro-$cell.log"; then
-    cell_status=1
-  fi
-
-  # Maestro writes `takeScreenshot` output into its own test directory
-  # (~/.maestro/tests/<timestamp>/<flow>/takeScreenshot/), not into the
-  # working directory, so a passing flow left the cell directory empty and
-  # the index reported "no screenshots produced" for a cell that captured
-  # fine (run 52172970152). Collect them into the cell, then keep the rest
-  # of Maestro's output as diagnostics.
-  copy_cell_screenshots "$MAESTRO_ROOT" "$previous_maestro" "$ARTIFACTS/$cell" || true
+  : > "$ARTIFACTS/maestro-$cell.log"
+  cell_previous_maestro="$(latest_test_dir "$MAESTRO_ROOT")"
+  previous_maestro="$cell_previous_maestro"
+  for phase_line in "${PHASE_LINES[@]}"; do
+    IFS=$'\t' read -r hook phase_flow <<< "$phase_line"
+    [ -n "$phase_flow" ] || continue
+    if [ ! -f "$CAP_APP_DIR/$phase_flow" ]; then
+      echo "flow not found: $CAP_APP_DIR/$phase_flow" >&2
+      cell_status=1
+      break
+    fi
+    hook_env=()
+    if [ -n "$hook" ]; then
+      log "cell $cell phase $phase_flow: hook"
+      hook_out=""
+      if ! hook_out="$(CELL_NAME="$cell" CELL_LOCALE="$locale" CELL_SCHEME="$scheme" \
+          CAPTURE_ARTIFACTS="$ARTIFACTS" CAPTURE_SERIAL="$SERIAL" \
+          bash -c "$hook" </dev/null 2>>"$ARTIFACTS/maestro-$cell.log")"; then
+        echo "hook failed for cell $cell phase $phase_flow (stderr in maestro-$cell.log)" >&2
+        cell_status=1
+        break
+      fi
+      while IFS= read -r env_line; do
+        [ -n "$env_line" ] || continue
+        if [[ "$env_line" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then
+          hook_env+=(-e "$env_line")
+        else
+          echo "hook for cell $cell printed a line that is not KEY=value; refusing to guess" >&2
+          cell_status=1
+          break
+        fi
+      done <<< "$hook_out"
+      [ "$cell_status" -eq 0 ] || break
+    fi
+    # Snapshot before the flow: only a directory created by THIS invocation
+    # may contribute screenshots to this cell.
+    previous_maestro="$(latest_test_dir "$MAESTRO_ROOT")"
+    log "cell $cell phase: $phase_flow"
+    if ! (
+      cd "$ARTIFACTS/$cell"
+      MAESTRO_CLI_NO_ANALYTICS=1 maestro test \
+        -e CELL_NAME="$cell" -e CELL_LOCALE="$locale" -e CELL_SCHEME="$scheme" \
+        ${hook_env[@]+"${hook_env[@]}"} \
+        --device "$SERIAL" \
+        "$ROOT/$CAP_APP_DIR/$phase_flow" </dev/null
+    ) 2>&1 | tee -a "$ARTIFACTS/maestro-$cell.log"; then
+      cell_status=1
+      # Later phases continue state this phase was meant to reach; running
+      # them after a failure would photograph the wrong screen under this
+      # cell's label. Stop the cell, keep its diagnostics.
+      copy_cell_screenshots "$MAESTRO_ROOT" "$previous_maestro" "$ARTIFACTS/$cell" || true
+      break
+    fi
+    # Maestro writes `takeScreenshot` output into its own test directory
+    # (~/.maestro/tests/<timestamp>/<flow>/takeScreenshot/), not into the
+    # working directory, so a passing flow left the cell directory empty and
+    # the index reported "no screenshots produced" for a cell that captured
+    # fine (run 52172970152). Collect them into the cell after every phase,
+    # then keep the rest of Maestro's output as diagnostics.
+    copy_cell_screenshots "$MAESTRO_ROOT" "$previous_maestro" "$ARTIFACTS/$cell" || true
+  done
   latest="$(latest_test_dir "$MAESTRO_ROOT")"
 
   # Whatever the cell's outcome, record what the device actually showed.
@@ -352,7 +402,7 @@ for cell_line in "${CELL_LINES[@]}"; do
   adb -s "$SERIAL" shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 </dev/null || true
   adb -s "$SERIAL" pull /sdcard/ui.xml "$DIAG/ui.xml" > /dev/null 2>&1 </dev/null || true
   adb -s "$SERIAL" exec-out screencap -p > "$DIAG/screen.png" 2>/dev/null </dev/null || true
-  if [ -n "$latest" ] && [ "$latest" != "$previous_maestro" ]; then
+  if [ -n "$latest" ] && [ "$latest" != "$cell_previous_maestro" ]; then
     cp -R "$latest". "$DIAG/maestro/" 2>/dev/null || true
   fi
 

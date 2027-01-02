@@ -134,6 +134,58 @@ describe("parseCaptureConfig", () => {
     );
   });
 
+  it("keeps a multi-phase cell with a hook between phases", () => {
+    const config = parseCaptureConfig({
+      ...valid,
+      cells: valid.cells.map((cell, index) =>
+        index === 0
+          ? {
+              ...cell,
+              phases: [
+                { flow: cell.flow },
+                { hook: "node hook.mjs", flow: "e2e-capture/en-light-complete.yaml" },
+              ],
+            }
+          : cell,
+      ),
+    });
+    expect(config.cells[0]?.phases).toEqual([
+      { flow: "e2e-capture/en-light.yaml" },
+      { hook: "node hook.mjs", flow: "e2e-capture/en-light-complete.yaml" },
+    ]);
+    expect(config.cells[1]?.phases).toBeUndefined();
+  });
+
+  it("rejects phases whose entry flow drifts from the cell flow", () => {
+    const problems = problemsOf({
+      ...valid,
+      cells: valid.cells.map((cell, index) =>
+        index === 0 ? { ...cell, phases: [{ flow: "e2e-capture/other.yaml" }] } : cell,
+      ),
+    });
+    expect(problems.some((problem) => problem.startsWith("cells[0].phases[0].flow:"))).toBe(true);
+  });
+
+  it("rejects empty phases, a missing phase flow and an empty hook", () => {
+    const withPhases = (phases: unknown) => ({
+      ...valid,
+      cells: valid.cells.map((cell, index) => (index === 0 ? { ...cell, phases } : cell)),
+    });
+    expect(problemsOf(withPhases([]))).toContain(
+      "cells[0].phases: at least one phase is required when present",
+    );
+    expect(
+      problemsOf(withPhases([{ flow: "e2e-capture/en-light.yaml" }, { hook: "node h.mjs" }])).some(
+        (problem) => problem.startsWith("cells[0].phases[1].flow:"),
+      ),
+    ).toBe(true);
+    expect(
+      problemsOf(withPhases([{ flow: "e2e-capture/en-light.yaml", hook: " " }])).some((problem) =>
+        problem.startsWith("cells[0].phases[0].hook:"),
+      ),
+    ).toBe(true);
+  });
+
   it("reports invalid JSON as a config error, not a crash", () => {
     expect(() => parseCaptureConfigJson("{")).toThrow(CaptureConfigError);
   });

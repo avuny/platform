@@ -14,8 +14,13 @@ import {
   renderIndex,
   type IndexFile,
 } from "./artifacts.js";
-import { CaptureConfigError, parseCaptureConfigJson, type CaptureConfig } from "./config.js";
-import { flowProblems } from "./flows.js";
+import {
+  CaptureConfigError,
+  cellPhases,
+  parseCaptureConfigJson,
+  type CaptureConfig,
+} from "./config.js";
+import { flowProblems, phaseFlowProblems } from "./flows.js";
 import { readUnmeasuredCells, runColdStart, UNMEASURED_CELLS_FILE } from "./cold-start.js";
 
 const usage = `mobile-capture — native capture harness
@@ -25,6 +30,7 @@ const usage = `mobile-capture — native capture harness
   mobile-capture env      --config <path>
   mobile-capture commands --config <path> --phase build|prebuild|seed
   mobile-capture cells    --config <path>
+  mobile-capture phases   --config <path> --cell <name>
   mobile-capture cold-start --package <id> --text "<asserted text>" --device-file <path>
                           --cell <name> [--adb <path>] [--timeout-ms <n>]
   mobile-capture index    --config <path> --dir <artifact dir> [--failed <cell,cell>]
@@ -62,15 +68,25 @@ const main = (argv: readonly string[]): number => {
         const config = load(argv);
         const problems: string[] = [];
         for (const cell of config.cells) {
-          const path = resolve(config.appDir, cell.flow);
-          let text: string;
-          try {
-            text = readFileSync(path, "utf8");
-          } catch {
-            problems.push(`${cell.name}: flow not found at ${config.appDir}/${cell.flow}`);
-            continue;
-          }
-          problems.push(...flowProblems(cell, text));
+          // Every phase flow is verified, not just the entry flow: a
+          // completion phase that captures nothing or hides an assertion
+          // in a subflow would otherwise pass here and fail (or worse,
+          // silently under-capture) on the device.
+          cellPhases(cell).forEach((phase, phaseIndex) => {
+            const path = resolve(config.appDir, phase.flow);
+            let text: string;
+            try {
+              text = readFileSync(path, "utf8");
+            } catch {
+              problems.push(`${cell.name}: flow not found at ${config.appDir}/${phase.flow}`);
+              return;
+            }
+            problems.push(
+              ...(phaseIndex === 0
+                ? flowProblems(cell, text)
+                : phaseFlowProblems(cell, phase.flow, text)),
+            );
+          });
         }
         if (problems.length > 0) {
           process.stderr.write(`${problems.join("\n")}\n`);
@@ -109,6 +125,21 @@ const main = (argv: readonly string[]): number => {
         const config = load(argv);
         for (const cell of config.cells) {
           process.stdout.write(`${cell.name}\t${cell.locale}\t${cell.scheme}\t${cell.flow}\n`);
+        }
+        return 0;
+      }
+      case "phases": {
+        const config = load(argv);
+        const cellName = flag(argv, "cell");
+        if (cellName === undefined) throw new Error("--cell is required");
+        const cell = config.cells.find((candidate) => candidate.name === cellName);
+        if (cell === undefined) throw new Error(`no cell named "${cellName}" in the config`);
+        // One TSV line per phase: hook (possibly empty) then flow. The
+        // runner executes the hook and feeds its KEY=value stdout to the
+        // flow as Maestro env; the hook text itself is a command, so it
+        // must not contain a tab or newline (config commands never do).
+        for (const phase of cellPhases(cell)) {
+          process.stdout.write(`${phase.hook ?? ""}\t${phase.flow}\n`);
         }
         return 0;
       }

@@ -38,6 +38,13 @@ The app supplies only:
    and its cells.
 2. **One Maestro flow per cell** that reaches that cell's state, asserts
    the strings the cell declares in `expect`, and calls `takeScreenshot`.
+   A journey whose later steps depend on state produced mid-flow (a
+   one-time code, a seeded id) may split a cell into `phases`: flows run
+   in order against the same installed app, and a phase may name a host
+   `hook` command run before it. The hook's `KEY=value` stdout lines are
+   passed to that phase's flow as Maestro env and are never echoed to
+   the job log (they may carry a secret); a failing hook fails the cell.
+   The first phase's flow must be the cell's `flow`.
 3. **Fixtures and a seed**, if reaching a cell needs data or a session.
 
 Nothing in the generic half names an app. If a file here mentions one app,
