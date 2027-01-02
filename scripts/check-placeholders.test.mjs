@@ -1561,7 +1561,7 @@ test("eighteenth gate round empty callbacks prove nothing (8299102978)", () => {
     'import { test } from "node:test";\ntest("x", () => { assert.ok(true); });\n',
     'import { test } from "node:test";\ntest("x", () => assert.ok(true));\n',
     'import { test } from "node:test";\ntest("x", function () { assert.ok(true); });\n',
-    'import { test } from "node:test";\ntest("x", async () => { await run(); });\n',
+    'import { test } from "node:test";\nimport assert from "node:assert/strict";\ntest("x", async () => { assert.ok(await run()); });\n',
     'import { test } from "node:test";\ntest("x", () => { if (x !== 1) throw new Error("x"); });\n',
     'import { test } from "node:test";\ntest("x", async (t) => { await t.test("y", () => { assert.ok(true); }); });\n',
     'import { test } from "node:test";\nconst h = () => { assert.ok(true); };\ntest("x", h);\n',
@@ -1614,6 +1614,69 @@ test("nineteenth gate round construction and no-op helpers prove nothing (830156
     'import { test } from "node:test";\nconst helpers = { check() { assert.ok(true); } };\ntest("x", () => { helpers.check(); });\n',
     'import { test } from "node:test";\ntest("x", () => { assert.ok(new Object()); });\n',
     'import { test } from "node:test";\ntest("x", () => { if (x !== 1) throw new Error("x"); });\n',
+  ]) {
+    const result = run((root) => {
+      writePkg(root, "packages/real", "@avuny/real", {
+        test: "node --test unit.test.mjs",
+      });
+      writeFileSync(join(root, "packages/real/unit.test.mjs"), body);
+    });
+    assert.equal(result.status, 0, `${body}: ${result.stderr}`);
+  }
+});
+
+test("twentieth gate round trusted external calls prove nothing (8303343225)", () => {
+  // F1: a parameter-forwarding helper handed an empty callback,
+  // a destructured alias of an in-file no-op, and an imported or
+  // re-exported no-op helper (assertion-shaped included) all ran,
+  // exited 0, and asserted nothing under the old trusted-external
+  // branch. Sibling shadowing shapes fail too; genuine assertion
+  // APIs, a meaningful callback the helper invokes, and aliases
+  // of meaningful bodies stay real.
+  for (const body of [
+    'import { test } from "node:test";\nfunction invoke(fn) { fn(); }\ntest("x", () => invoke(() => {}));\n',
+    'import { test } from "node:test";\nconst invoke = (fn) => fn();\ntest("x", () => invoke(() => {}));\n',
+    'import { test } from "node:test";\nfunction invoke(fn) { return fn(); }\ntest("x", () => invoke(() => console.log("x")));\n',
+    'import { test } from "node:test";\nconst helpers = { check() {} };\nconst { check } = helpers;\ntest("x", () => check());\n',
+    'import { test } from "node:test";\nconst helpers = { check() {} };\nconst { check: c } = helpers;\ntest("x", () => c());\n',
+    'import { test } from "node:test";\nfunction noop() {}\nconst check = noop;\ntest("x", () => check());\n',
+    'import { test } from "node:test";\nconst helpers = { check() {} };\nconst check = helpers.check;\ntest("x", () => check());\n',
+    'import { test } from "node:test";\nimport { check } from "./no-op.js";\ntest("x", () => check());\n',
+    'import { test } from "node:test";\nimport check from "./no-op.js";\nexport { check };\ntest("x", () => check());\n',
+    'import { test } from "node:test";\nimport assert from "./fake-assert.js";\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nimport { ok } from "./fake-assert.js";\ntest("x", () => ok(true));\n',
+    'import { test } from "node:test";\nimport { expect } from "./fake-expect.js";\ntest("x", () => expect(1).toBe(1));\n',
+    'import { test } from "node:test";\nconst helpers = { get check() { return () => {}; } };\ntest("x", () => helpers.check());\n',
+    'import { test } from "node:test";\nfunction check(assert) { assert.ok(true); }\ntest("x", () => check({ ok() {} }));\n',
+    'import { test } from "node:test";\nconst { assert } = { assert: { ok() {} } };\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nglobalThis.assert = { ok() {} };\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\ntest("x", async () => { await run(); });\n',
+    'import { test } from "node:test";\ntest("x", () => { check(); });\n',
+    'import { test } from "node:test";\nimport assert from "node:assert/strict";\nassert = { ok() {} };\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nimport * as assert from "./fake-assert.js";\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nfunction check({ assert }) { assert.ok(true); }\ntest("x", () => check({ assert: { ok() {} } }));\n',
+    'import { test } from "node:test";\nconst { check } = require("./no-op.js");\ntest("x", () => check());\n',
+  ]) {
+    const result = run((root) => {
+      writePkg(root, "packages/new", "@avuny/new", {
+        test: "node --test unit.test.mjs",
+      });
+      writeFileSync(join(root, "packages/new/unit.test.mjs"), body);
+    });
+    assert.equal(result.status, 1, body);
+  }
+  for (const body of [
+    'import { test } from "node:test";\nimport assert from "node:assert/strict";\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\nimport { strictEqual } from "node:assert";\ntest("x", () => strictEqual(1, 1));\n',
+    'import { test } from "node:test";\nimport { expect } from "vitest";\ntest("x", () => expect(1).toBe(1));\n',
+    'import { test } from "node:test";\nimport assert from "node:assert/strict";\nconst { ok } = assert;\ntest("x", () => ok(true));\n',
+    'import { test } from "node:test";\nfunction invoke(fn) { fn(); }\ntest("x", () => invoke(() => assert.ok(true)));\n',
+    'import { test } from "node:test";\nconst helpers = { check() { assert.ok(true); } };\nconst { check } = helpers;\ntest("x", () => check());\n',
+    'import { test } from "node:test";\nfunction check() { assert.ok(true); }\nconst c = check;\ntest("x", () => c());\n',
+    'import { test } from "node:test";\nconst helpers = { check() { assert.ok(true); } };\nconst c = helpers.check;\ntest("x", () => c());\n',
+    'import { test } from "node:test";\ntest("x", () => { assert.ok(new Object()); });\n',
+    'import { test } from "node:test";\ntest("x", () => { if (x !== 1) throw new Error("x"); });\n',
+    'import { test } from "node:test";\nconst assert = require("node:assert/strict");\ntest("x", () => assert.ok(true));\n',
   ]) {
     const result = run((root) => {
       writePkg(root, "packages/real", "@avuny/real", {

@@ -176,7 +176,24 @@
 // self-skip/todo and exit calls excluded), a `throw`, or a `new`
 // outside any nested uninvoked function; a named handler must
 // resolve to one in-file definition, and an empty subtest
-// (`t.test("x", () => {})`) is not proof either.
+// (`t.test("x", () => {})`) is not proof either. Nineteenth gate
+// round on #380 (8301568654) closed bare construction and the
+// direct empty in-file helper/method. Twentieth gate round on
+// #380 (8303343225, dual 025+005 concurring) closed the trusted-
+// external-call residual: a parameter-forwarding helper
+// (`invoke(fn) { fn(); }` handed an empty callback), a
+// destructured alias of an in-file no-op, and an imported or
+// re-exported no-op helper (assertion-shaped included) no longer
+// count as meaningful merely because their implementation sits
+// outside the handler. The trust surface is now narrow and
+// reviewable: genuine assertion APIs only (`node:assert` /
+// `node:assert/strict` imports and requires, `expect`/`assert`
+// from vitest/chai/jest globals packages, or an unbound
+// `assert`/`expect` the file does not shadow or assign), a
+// `throw`, or an in-file definition (destructured/member alias
+// and callback-parameter invocation resolved) whose own body
+// proves one of those. Every other bound call target —
+// parameter, destructured, imported, aliased — fails closed.
 import { existsSync, globSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 const root = process.cwd();
@@ -887,10 +904,18 @@ const fileProvesNothing = (p) => {
     // gate 8301568654 F1); a member call on an in-file object
     // counts only via a provable method body, and a member call
     // on a complex receiver (`new X().check()`) is unprovable.
-    // Pure global constructors/utilities never count. Only a call
-    // to a name this file does not define (imported, parameter, or
-    // global assertion surface) is trusted as reviewable code:
-    // this guard cannot prove a called external helper asserts.
+    // Pure global constructors/utilities never count. Gate
+    // 8303343225 F1: no other external call is trusted either.
+    // A parameter invocation, a destructured alias, and an
+    // imported/re-exported helper are all bound names whose
+    // implementation this guard cannot prove asserts, so they
+    // fail closed unless resolved to a meaningful in-file body
+    // (alias and callback-parameter resolution below). The only
+    // trusted call surface is a genuine assertion API:
+    // `node:assert`(/strict) imported or required under any
+    // local name, `expect`/`assert` from vitest/chai/jest, or an
+    // unbound `assert`/`expect` this file neither shadows nor
+    // assigns on the global object.
     const blankSpan = (text, start, end) =>
       text.slice(0, start) +
       text.slice(start, end).replace(/[^\n]/g, " ") +
@@ -996,6 +1021,167 @@ const fileProvesNothing = (p) => {
       }
       return null;
     };
+    // Binding provenance (gate 8303343225 F1). The only trusted
+    // external surface is a genuine assertion API, recognised by
+    // its import/require source on the raw source (strings are
+    // stripped from `src`): `node:assert`(/strict) under any
+    // local name, `expect`/`assert` from vitest/chai/jest, or an
+    // unbound `assert`/`expect` this file does not shadow. Every
+    // other bound name — imported from anywhere else, a
+    // parameter, a destructured binding, an assignment — must
+    // prove a meaningful in-file body or fail closed; an
+    // arbitrary import/re-export is not proof it asserts.
+    const ASSERT_SOURCES = new Set([
+      "node:assert", "node:assert/strict", "assert", "assert/strict",
+    ]);
+    const EXPECT_SOURCES = new Set([
+      "vitest", "@vitest/expect", "chai", "@jest/globals",
+    ]);
+    const ASSERT_METHODS = new Set([
+      "ok", "equal", "notEqual", "strictEqual", "notStrictEqual",
+      "deepEqual", "notDeepEqual", "deepStrictEqual",
+      "notDeepStrictEqual", "throws", "doesNotThrow", "rejects",
+      "doesNotReject", "ifError", "fail", "match", "doesNotMatch",
+    ]);
+    const trustedAssert = new Set(); // member-call bases
+    const trustedBare = new Set(); // bare-call assertion names
+    const importedNames = new Set();
+    const noteImport = (imported, bound, source) => {
+      if (!bound) return;
+      importedNames.add(bound);
+      if (ASSERT_SOURCES.has(source)) {
+        if (imported === "default" || imported === "*") {
+          trustedAssert.add(bound);
+          trustedBare.add(bound);
+        } else if (imported === "assert" || imported === "strict") {
+          trustedAssert.add(bound);
+          trustedBare.add(bound);
+        } else trustedBare.add(bound); // named: ok(), strictEqual()
+      } else if (EXPECT_SOURCES.has(source) && imported === "expect")
+        trustedBare.add(bound);
+      else if ((source === "chai" || source === "vitest") &&
+          imported === "assert")
+        trustedAssert.add(bound);
+    };
+    for (const m of raw.matchAll(
+      /import\s+(?:([\w$]+)\s*,\s*)?(?:\{([^}]*)\}|\*\s+as\s+([\w$]+)|([\w$]+))\s+from\s*["']([^"']+)["']/g)) {
+      if (m[1]) noteImport("default", m[1], m[5]);
+      if (m[2] != null)
+        for (const e of m[2].split(",")) {
+          const parts = e.trim().split(/\s+as\s+/);
+          if (parts[0]) noteImport(parts[0], parts.at(-1), m[5]);
+        }
+      if (m[3]) noteImport("*", m[3], m[5]);
+      if (m[4]) noteImport("default", m[4], m[5]);
+    }
+    // Trusted require bindings are blanked from the shadow scan
+    // below: `const assert = require("node:assert/strict")` is
+    // the trust itself, not a shadow of it. Spans are taken on
+    // the raw source; `src` is the same length with strings
+    // stripped, so the same offsets blank cleanly.
+    const trustedRequireSpans = [];
+    for (const m of raw.matchAll(
+      /\b(?:const|let|var)\s+([\w$]+)\s*=\s*require\(\s*["']([^"']+)["']\s*\)(?:\s*\.\s*strict)?/g)) {
+      noteImport("default", m[1], m[2]);
+      if (ASSERT_SOURCES.has(m[2]) || EXPECT_SOURCES.has(m[2]))
+        trustedRequireSpans.push([m.index, m.index + m[0].length]);
+    }
+    for (const m of raw.matchAll(
+      /\b(?:const|let|var)\s*\{([^}]*)\}\s*=\s*require\(\s*["']([^"']+)["']\s*\)/g)) {
+      for (const e of m[1].split(",")) {
+        const parts = e.trim().split(/\s*:\s*/);
+        if (parts[0])
+          noteImport(parts[0], parts.at(-1).split("=")[0].trim(), m[2]);
+      }
+      if (ASSERT_SOURCES.has(m[2]) || EXPECT_SOURCES.has(m[2]))
+        trustedRequireSpans.push([m.index, m.index + m[0].length]);
+    }
+    let shadowSrc = src;
+    for (const [a, b] of trustedRequireSpans)
+      shadowSrc = blankSpan(shadowSrc, a, b);
+    // A name bound anywhere in this file other than by a trusted
+    // import shadows the assertion surface: a parameter named
+    // `assert`, a destructured fake, a reassignment, or a global
+    // assignment (`globalThis.assert = { ok() {} }`, computed
+    // form included) must not inherit the trust.
+    const bindingPosition = (list, name) =>
+      new RegExp(
+        String.raw`(?:^|[,{[])` + String.raw`\s*(?:\.\.\.)?${name}\s*(?:[,}\]=]|$)` +
+        String.raw`|:\s*${name}\s*(?:[,}\]=]|$)`).test(list);
+    const paramBound = (name) => {
+      if (new RegExp(String.raw`(?<![\w$.])${name}\s*=>`).test(shadowSrc))
+        return true; // single-parameter arrow
+      const lists = [];
+      for (const m of shadowSrc.matchAll(
+        /\bfunction\s*\*?\s*(?:[A-Za-z_$][\w$]*)?\s*\(([^)]*)\)/g))
+        lists.push(m[1]);
+      for (const m of shadowSrc.matchAll(/\(([^)]*)\)\s*=>/g))
+        lists.push(m[1]);
+      for (const m of shadowSrc.matchAll(/\bcatch\s*\(([^)]*)\)/g))
+        lists.push(m[1]);
+      for (const m of shadowSrc.matchAll(
+        /(?:^|[{;,\n])\s*(?:async\s+|static\s+|get\s+|set\s+|\*\s*)?([A-Za-z_$][\w$]*)\s*\(([^)]*)\)\s*\{/g))
+        if (!["if", "for", "while", "switch", "catch", "with"]
+            .includes(m[1]))
+          lists.push(m[2]);
+      return lists.some((list) => bindingPosition(list, name));
+    };
+    const destructuredBound = (name) => {
+      for (const m of shadowSrc.matchAll(
+        /\b(?:const|let|var)\s*[\[{]([^\]}]*)[\]}]\s*=/g))
+        if (bindingPosition(m[1], name)) return true;
+      for (const m of shadowSrc.matchAll(/\(\s*\{([^}]*)\}\s*=(?![=>])/g))
+        if (bindingPosition(m[1], name)) return true;
+      return false;
+    };
+    const shadowCache = new Map();
+    const shadowedName = (name) => {
+      if (!shadowCache.has(name))
+        shadowCache.set(name,
+          new RegExp(
+            String.raw`\b(?:function|class)\s*\*?\s*${name}\b` +
+            String.raw`|\b(?:const|let|var)\s+${name}\b` +
+            String.raw`|(?<![\w$.])${name}\s*=(?![=>])` +
+            String.raw`|\b(?:globalThis|global)\s*(?:\.\s*${name}|\[[^\]]*\])\s*=(?![=>])`,
+          ).test(shadowSrc) ||
+          destructuredBound(name) || paramBound(name));
+      return shadowCache.get(name);
+    };
+    const boundInFile = (name) =>
+      importedNames.has(name) || shadowedName(name);
+    const trustedMemberBase = (name) =>
+      (trustedAssert.has(name) && !shadowedName(name)) ||
+      (name === "assert" && !boundInFile(name));
+    const trustedBareCall = (name) =>
+      ((trustedBare.has(name) || trustedAssert.has(name)) &&
+        !shadowedName(name)) ||
+      ((name === "assert" || name === "expect") &&
+        !boundInFile(name));
+    // Does a function text invoke one of its own parameters?
+    // `invoke(fn) { fn(); }` runs whatever callback it is handed,
+    // so a meaningful callback argument proves the call; an
+    // empty one (gate 8303343225 F1-A) proves nothing.
+    const invokesOwnParam = (fnText) => {
+      if (!fnText) return false;
+      const t = fnText.trim();
+      let params = null, body = null;
+      const fn = t.match(
+        /^(?:async\s+)?function\s*\*?\s*(?:[A-Za-z_$][\w$]*)?\s*\(([^)]*)\)\s*\{([\s\S]*)\}$/);
+      const arrow = t.match(
+        /^(?:async\s+)?(?:\(([^)]*)\)|([A-Za-z_$][\w$]*))\s*=>\s*([\s\S]+)$/);
+      if (fn) { params = fn[1]; body = fn[2]; }
+      else if (arrow) { params = arrow[1] ?? arrow[2]; body = arrow[3]; }
+      else return false;
+      const surface = executableSurface(body);
+      for (const part of splitTop(params)) {
+        const bound = part.trim().replace(/^\.\.\./, "")
+          .match(/^([A-Za-z_$][\w$]*)/)?.[1];
+        if (bound && new RegExp(
+          String.raw`(?<![\w$.])${bound}\s*(?:\?\.)?\s*\(`).test(surface))
+          return true;
+      }
+      return false;
+    };
     const PURE_GLOBALS = new Set([
       "Object", "Array", "String", "Number", "Boolean", "BigInt",
       "Symbol", "Date", "RegExp", "Error", "TypeError", "RangeError",
@@ -1003,6 +1189,65 @@ const fileProvesNothing = (p) => {
       "Reflect", "parseInt", "parseFloat", "isNaN", "isFinite",
       "encodeURIComponent", "decodeURIComponent",
     ]);
+    // The in-file function/arrow text bound to a name, or null
+    // when there is not exactly one such definition. Shared by
+    // the named-handler resolution and callback provenance.
+    const definitionText = (name) => {
+      const defs = [];
+      for (const m of src.matchAll(new RegExp(
+        String.raw`\bfunction\s*\*?\s*${name}\s*\(`, "g")))
+        defs.push(m.index);
+      for (const m of src.matchAll(new RegExp(
+        String.raw`\b(?:const|let|var)\s+${name}\s*=\s*`, "g")))
+        defs.push(m.index + m[0].length);
+      if (defs.length !== 1) return null;
+      const rest = src.slice(defs[0]);
+      let end = -1;
+      if (/^(?:async\s+)?function\b/.test(rest)) {
+        const paren = rest.indexOf("(");
+        const parenClose = paren === -1 ? -1 : matchingClose(rest, paren);
+        if (parenClose === -1) return null;
+        let i = parenClose + 1;
+        while (/\s/.test(rest[i] ?? "")) i += 1;
+        if (rest[i] !== "{") return null;
+        const close = matchingClose(rest, i, "{", "}");
+        if (close === -1) return null;
+        end = close + 1;
+      } else {
+        let d = 0, arrow = -1;
+        for (let i = 0; i < rest.length - 1; i += 1) {
+          const ch = rest[i];
+          if ("([{".includes(ch)) d += 1;
+          else if (")]}".includes(ch)) d -= 1;
+          else if (d === 0 && ch === ";") break;
+          else if (d === 0 && rest.startsWith("=>", i)) {
+            arrow = i; break;
+          }
+        }
+        if (arrow === -1) return null;
+        let i = arrow + 2;
+        while (/\s/.test(rest[i] ?? "")) i += 1;
+        if (rest[i] === "{") {
+          const close = matchingClose(rest, i, "{", "}");
+          if (close === -1) return null;
+          end = close + 1;
+        } else {
+          let dd = 0;
+          end = rest.length;
+          for (let j = i; j < rest.length; j += 1) {
+            const ch = rest[j];
+            if ("([{".includes(ch)) dd += 1;
+            else if (")]}".includes(ch)) {
+              if (dd === 0) { end = j; break; }
+              dd -= 1;
+            } else if (dd === 0 && (ch === "," || ch === ";")) {
+              end = j; break;
+            }
+          }
+        }
+      }
+      return rest.slice(0, end);
+    };
     const bodyMeaningful = (body, depth) => {
       const surface = executableSurface(body);
       if (/\bthrow\b/.test(surface)) return true;
@@ -1039,23 +1284,47 @@ const fileProvesNothing = (p) => {
         if (surface[m.index - 1] === ".") continue;
         const parts = callee.split(".");
         if (PURE_GLOBALS.has(parts[0])) continue;
+        // A meaningful callback handed to a helper that invokes
+        // its parameter proves the call; an empty callback does
+        // not (gate 8303343225 F1-A).
+        const callbackProves = (fnText) => {
+          if (!invokesOwnParam(fnText)) return false;
+          const open = m.index + m[0].length - 1;
+          const close = matchingClose(body, open);
+          if (close === -1) return false;
+          return splitTop(body.slice(open + 1, close)).some(
+            (arg) => handlerMeaningful(arg.trim(), depth + 1));
+        };
         if (parts.length === 1) {
-          // In-file helper: counts only through its own body.
-          if (definedInFile(callee)) {
+          // Genuine assertion API only (see provenance above).
+          if (trustedBareCall(callee)) return true;
+          // Bound name (in-file, parameter, destructured,
+          // imported): counts only through a provable in-file
+          // body or a meaningful callback it invokes.
+          if (boundInFile(callee)) {
             if (handlerMeaningful(callee, depth + 1)) return true;
+            if (callbackProves(definitionText(callee))) return true;
             continue;
           }
-          return true; // external call: trusted reviewable code
+          continue; // unbound non-assertion: not proof
         }
-        // Member call: an in-file base must prove its method.
-        if (definedInFile(parts[0])) {
+        // Member call on a genuine assertion base.
+        if (trustedMemberBase(parts[0]) &&
+            (parts.length === 2 ||
+             (parts.length === 3 && parts[1] === "strict")))
+          return true;
+        // Any other base must prove its method in-file; an
+        // imported assertion-shaped object (gate 8303343225
+        // F1-C) and a parameter/destructured base fail closed.
+        if (boundInFile(parts[0])) {
           const method = parts.length === 2
             ? objectMethod(parts[0], leaf) : null;
           if (method && handlerMeaningful(method, depth + 1))
             return true;
+          if (method && callbackProves(method)) return true;
           continue;
         }
-        return true; // external member call (assert.ok, ...)
+        continue; // unbound non-assertion base: not proof
       }
       return false;
     };
@@ -1065,67 +1334,48 @@ const fileProvesNothing = (p) => {
       // Strip one wrapping paren pair at a time.
       while (h.startsWith("(") && matchingClose(h, 0) === h.length - 1)
         h = h.slice(1, -1).trim();
-      // Named handler: resolve to a single in-file definition.
+      // Named handler: resolve to a single in-file definition,
+      // or through a local alias to one (gate 8303343225 F1-B):
+      // `const c = check`, `const c = helpers.check`, and
+      // `const { check: c } = helpers` count only when the
+      // aliased body proves itself; an alias of a genuine
+      // assertion method (`const { ok } = assert`) counts as
+      // that assertion. Anything else (an import, a parameter,
+      // a call result) is not provable here.
       if (/^[A-Za-z_$][\w$]*$/.test(h)) {
-        const defs = [];
-        for (const m of src.matchAll(new RegExp(
-          String.raw`\bfunction\s*\*?\s*${h}\s*\(`, "g")))
-          defs.push(m.index);
-        for (const m of src.matchAll(new RegExp(
-          String.raw`\b(?:const|let|var)\s+${h}\s*=\s*`, "g")))
-          defs.push(m.index + m[0].length);
-        if (defs.length !== 1) return false;
-        const at = defs[0];
-        const rest = src.slice(at);
-        // End of the definition's function text: a `function` body
-        // close, an arrow block close, or an arrow expression's
-        // top-level delimiter. Anything else (an alias, a call
-        // result) is not provable here.
-        let end = -1;
-        if (/^(?:async\s+)?function\b/.test(rest)) {
-          const paren = rest.indexOf("(");
-          const parenClose = paren === -1 ? -1 : matchingClose(rest, paren);
-          if (parenClose === -1) return false;
-          let i = parenClose + 1;
-          while (/\s/.test(rest[i] ?? "")) i += 1;
-          if (rest[i] !== "{") return false;
-          const close = matchingClose(rest, i, "{", "}");
-          if (close === -1) return false;
-          end = close + 1;
-        } else {
-          let d = 0, arrow = -1;
-          for (let i = 0; i < rest.length - 1; i += 1) {
-            const ch = rest[i];
-            if ("([{".includes(ch)) d += 1;
-            else if (")]}".includes(ch)) d -= 1;
-            else if (d === 0 && ch === ";") break;
-            else if (d === 0 && rest.startsWith("=>", i)) {
-              arrow = i; break;
-            }
-          }
-          if (arrow === -1) return false;
-          let i = arrow + 2;
-          while (/\s/.test(rest[i] ?? "")) i += 1;
-          if (rest[i] === "{") {
-            const close = matchingClose(rest, i, "{", "}");
-            if (close === -1) return false;
-            end = close + 1;
-          } else {
-            let dd = 0;
-            end = rest.length;
-            for (let j = i; j < rest.length; j += 1) {
-              const ch = rest[j];
-              if ("([{".includes(ch)) dd += 1;
-              else if (")]}".includes(ch)) {
-                if (dd === 0) { end = j; break; }
-                dd -= 1;
-              } else if (dd === 0 && (ch === "," || ch === ";")) {
-                end = j; break;
-              }
-            }
+        const def = definitionText(h);
+        if (def) return handlerMeaningful(def, depth + 1);
+        const memberAlias = src.match(new RegExp(
+          String.raw`\b(?:const|let|var)\s+${h}\s*=\s*` +
+          String.raw`([A-Za-z_$][\w$]*)\s*(?:\.|\?\.)\s*([A-Za-z_$][\w$]*)\s*(?:;|,|\n|$)`));
+        if (memberAlias) {
+          const [, base, leaf] = memberAlias;
+          if (trustedMemberBase(base) && ASSERT_METHODS.has(leaf))
+            return true;
+          const method = objectMethod(base, leaf);
+          return method !== null &&
+            handlerMeaningful(method, depth + 1);
+        }
+        const bareAlias = src.match(new RegExp(
+          String.raw`\b(?:const|let|var)\s+${h}\s*=\s*` +
+          String.raw`([A-Za-z_$][\w$]*)\s*(?:;|,|\n|$)`));
+        if (bareAlias && bareAlias[1] !== h)
+          return handlerMeaningful(bareAlias[1], depth + 1);
+        for (const m of src.matchAll(
+          /\b(?:const|let|var)\s*\{([^}]*)\}\s*=\s*([A-Za-z_$][\w$]*)/g)) {
+          for (const e of m[1].split(",")) {
+            const parts = e.trim().split(/\s*:\s*/);
+            const bound = parts.at(-1).split("=")[0].trim();
+            if (bound !== h) continue;
+            const leaf = parts[0].trim();
+            if (trustedMemberBase(m[2]) && ASSERT_METHODS.has(leaf))
+              return true;
+            const method = objectMethod(m[2], leaf);
+            return method !== null &&
+              handlerMeaningful(method, depth + 1);
           }
         }
-        return handlerMeaningful(rest.slice(0, end), depth + 1);
+        return false;
       }
       if (/^[A-Za-z_$][\w$]*(?:\s*(?:\.|\?\.)\s*[A-Za-z_$][\w$]*)+$/.test(h))
         return false; // member handler: not provable here
