@@ -60,6 +60,7 @@ test("fails hard, naming no code, when no code arrives for the cell", async () =
   assert.equal(result.stdout, "");
   assert.match(result.stderr, /no SIGN_UP code for capture-en-light@example\.test/);
   assert.doesNotMatch(result.stderr, /222222/);
+  assert.match(result.stderr, /outbox census: otp:SIGN_UP:capture-ar-dark@example\.test/);
 });
 
 test("fails hard when CELL_NAME is missing", async () => {

@@ -44,6 +44,8 @@ The app supplies only:
    `hook` command run before it. The hook's `KEY=value` stdout lines are
    passed to that phase's flow as Maestro env and are never echoed to
    the job log (they may carry a secret); a failing hook fails the cell.
+   Hook stderr is the diagnostic channel and must be secret-free: the
+   runner surfaces its last line as a check annotation on failure.
    Hook env may not set `CELL_*` keys (the runner owns those labels),
    repeat a key, or carry an empty value. The first phase's flow must
    be the cell's `flow`, and the first phase may not name a hook.

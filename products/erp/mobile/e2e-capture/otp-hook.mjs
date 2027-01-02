@@ -70,8 +70,25 @@ for (;;) {
     process.exit(0);
   }
   if (Date.now() >= deadline) {
+    // Census, never codes: what the outbox actually held (kind /
+    // purpose / recipient) is the difference between "delivery never
+    // ran", "wrong recipient" and "wrong purpose", and the artifact
+    // log is not always readable where the check annotation is.
+    const census = raw
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => {
+        try {
+          const entry = JSON.parse(line);
+          return `${entry.kind ?? "?"}:${entry.purpose ?? "?"}:${entry.to ?? "?"}`;
+        } catch {
+          return "unparseable";
+        }
+      })
+      .slice(-8)
+      .join(",");
     console.error(
-      `otp-hook: no SIGN_UP code for ${email} in ${outboxFile} within ${timeoutMs}ms; failing the cell rather than capturing the email step only`,
+      `otp-hook: no SIGN_UP code for ${email} in ${outboxFile} within ${timeoutMs}ms (outbox census: ${census || "empty"}); failing the cell rather than capturing the email step only`,
     );
     process.exit(1);
   }

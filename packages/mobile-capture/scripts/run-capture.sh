@@ -352,14 +352,23 @@ for cell_line in "${CELL_LINES[@]}"; do
     if [ -n "$hook" ]; then
       log "cell $cell phase $phase_flow: hook"
       hook_out=""
+      hook_err="$ARTIFACTS/.hook-$cell.err"
       if ! hook_out="$(CELL_NAME="$cell" CELL_LOCALE="$locale" CELL_SCHEME="$scheme" \
           CAPTURE_ARTIFACTS="$ARTIFACTS" CAPTURE_SERIAL="$SERIAL" \
-          bash -c "$hook" </dev/null 2>>"$ARTIFACTS/maestro-$cell.log")"; then
+          bash -c "$hook" </dev/null 2>"$hook_err")"; then
+        cat "$hook_err" >> "$ARTIFACTS/maestro-$cell.log"
+        # Hook stderr is diagnostic and must be secret-free (stdout is
+        # the secret channel, never echoed); surface its last line as
+        # an annotation so a red check names the hook's own reason
+        # where the artifact log may not be readable.
+        hook_reason="$(tail -n 1 "$hook_err" | tr -d '\r' | cut -c1-300)"
+        echo "::error title=mobile-capture hook failed::cell $cell phase $phase_flow: ${hook_reason:-no stderr}"
         echo "hook failed for cell $cell phase $phase_flow (stderr in maestro-$cell.log)" >&2
         cell_status=1
         cell_failed_phase="$phase_flow (hook)"
         break
       fi
+      cat "$hook_err" >> "$ARTIFACTS/maestro-$cell.log" 2>/dev/null || true
       # Hook env is bounded: it may not override the CELL_* labels the
       # runner itself sets (hook env is passed after them, so an override
       # would relabel the cell), repeat a key, or carry an empty value -
