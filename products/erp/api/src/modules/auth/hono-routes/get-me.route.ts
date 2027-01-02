@@ -48,6 +48,10 @@ export function registerGetMeRoute(
   });
 
   app.openapi(route, async (c) => {
+    // Named exception to the route skill's no-success-literal rule:
+    // there is no service result to return, the two fields are read
+    // from the proven context identity and validated by the declared
+    // currentIdentityResponseSchema in the OpenAPI response.
     // Identity and session only: requireAuth also proves the security
     // version it authorised against, which is for the service that
     // needs it, not for a response body. /auth/me answers the shape it

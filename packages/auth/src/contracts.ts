@@ -123,12 +123,14 @@ export const signUpRequestSchema = z.object({
 });
 export type SignUpRequest = z.infer<typeof signUpRequestSchema>;
 
-// S3 account management (plan slice S3). Shapes taken from books
-// packages/contracts/src/user/schemas.ts verbatim: the change-password
-// body, the session row, the sessions list, and the revoke path param.
-// No routes and no store live here; these are the shapes the gated
-// route layer will validate against, and the ones a client can code
-// against today.
+// S3 account management (plan slice S3). The schemas immediately below
+// are the books shapes from packages/contracts/src/user/schemas.ts,
+// retained verbatim as the provenance record. They are NOT the live
+// wire shapes: the route layer validates against the named live-wire
+// schemas further down (changePasswordBodySchema,
+// listSessionsResponseSchema, revokeSessionRouteParamsSchema), and
+// D-AUTH-12 in docs/decisions/auth-divergence-log.md records why the
+// two differ and that adopting the books shapes needs its own ruling.
 //
 // Change email is deliberately absent: books has no change-email or
 // identifier-management route (its PATCH /users/me updates name only),

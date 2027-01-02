@@ -639,20 +639,53 @@ export function checkProtectedDeclaration(source, expectedAuth = null) {
       detail: `an inventoried protected route must contain exactly one createRoute declaration; found ${createRouteCalls.length}, so its middleware/security boundary is not declared where the guard can prove it`,
     })
   }
+  // The names in the literal array must be the deps bindings themselves:
+  // exactly one plain destructuring from `deps` carrying both names (no
+  // rename, default or rest), and no other declaration or assignment of
+  // either name anywhere in the file. A name that merely appears in the
+  // middleware expression proves nothing - `requireAuth ? originGuard :
+  // requireAuth` keeps the token while dropping auth at runtime (the
+  // advisory gate's P1 at c08c42d9), so the array itself is proved
+  // literal below and its identifiers are proved bound here.
+  const depsBindings = (auth) => {
+    const destructures = [
+      ...source.matchAll(/\bconst\s*\{([^}]*)\}\s*=\s*deps\s*(?:;|\n|$)/g),
+    ]
+    const carrying = destructures.filter((m) => {
+      const entries = m[1].split(",").map((e) => e.trim()).filter(Boolean)
+      return entries.includes("originGuard") || entries.includes(auth)
+    })
+    if (carrying.length !== 1) return false
+    const entries = carrying[0][1].split(",").map((e) => e.trim()).filter(Boolean)
+    if (!entries.includes("originGuard") || !entries.includes(auth)) return false
+    for (const name of ["originGuard", auth]) {
+      if (new RegExp(`\\b(?:const|let|var|function)\\s+${name}\\b`).test(source)) return false
+      if (new RegExp(`\\b${name}\\s*=(?![=>])`).test(source)) return false
+      // A second destructuring binding the name (rename or plain) shadows it.
+      const bindings = [...source.matchAll(/\b(?:const|let|var)\s*\{([^}]*)\}\s*=/g)].filter((m) =>
+        m[1].split(",").some((e) => new RegExp(`(^|:)\\s*${name}\\s*$`).test(e.trim()) || e.trim() === name),
+      )
+      if (bindings.length !== 1) return false
+    }
+    return true
+  }
   for (const open of createRouteCalls) {
     const args = callArguments(source, open)
     if (args === null) continue
     const objectText = optionsObject(args)
     if (objectText === null) continue
     const properties = topLevelProperties(objectText)
-    const middleware = properties.find((entry) => entry.key === "middleware")?.value ?? ""
-    const security = properties.find((entry) => entry.key === "security")?.value ?? ""
-    const authMiddleware = /\b(requireAuth|optionalAuth)\b/.exec(middleware)?.[1]
-    const declaresSecurity = /\[\s*\{\s*\[BEARER_AUTH\]\s*:\s*\[\]\s*\}\s*\]/.test(security)
-    if (expectedAuth && !authMiddleware && !declaresSecurity) {
+    const middleware = (properties.find((entry) => entry.key === "middleware")?.value ?? "").trim()
+    const security = (properties.find((entry) => entry.key === "security")?.value ?? "").trim()
+    const literal = /^\[\s*originGuard\s*,\s*(requireAuth|optionalAuth)\s*\]\s+as\s+const$/.exec(middleware)
+    const authMiddleware = literal?.[1] ?? null
+    const mentionsAuth = /\b(requireAuth|optionalAuth)\b/.test(middleware)
+    const declaresSecurity = /^\[\s*\{\s*\[BEARER_AUTH\]\s*:\s*\[\]\s*\}\s*\]$/.test(security)
+    const auth = expectedAuth ?? authMiddleware
+    if ((expectedAuth || mentionsAuth || declaresSecurity) && !literal) {
       violations.push({
         rule: "bearer-security",
-        detail: `an inventoried protected route must declare middleware: [originGuard, ${expectedAuth}] and security: [{ [BEARER_AUTH]: [] }]; both declarations are absent, so nothing enforces or documents the boundary`,
+        detail: `protected middleware must be the literal [originGuard, ${auth ?? "requireAuth"}] as const with exactly those identifiers in that order; an expression, conditional, alias, no-op or extra element can keep the name while dropping the check at runtime`,
       })
     }
     if (expectedAuth && authMiddleware && authMiddleware !== expectedAuth) {
@@ -661,27 +694,17 @@ export function checkProtectedDeclaration(source, expectedAuth = null) {
         detail: `this inventoried protected route must declare ${expectedAuth} middleware, not ${authMiddleware}`,
       })
     }
-    if (authMiddleware && !declaresSecurity) {
+    if ((authMiddleware || expectedAuth) && !declaresSecurity) {
       violations.push({
         rule: "bearer-security",
-        detail: `a route declaring ${authMiddleware} middleware must declare security: [{ [BEARER_AUTH]: [] }] so the OpenAPI document names the boundary`,
+        detail: `a protected route must declare security: [{ [BEARER_AUTH]: [] }] exactly so the OpenAPI document names the boundary its middleware enforces`,
       })
     }
-    if (!authMiddleware && declaresSecurity) {
+    if (auth && literal && !depsBindings(auth)) {
       violations.push({
         rule: "bearer-security",
-        detail: "a route declaring bearer security must declare requireAuth (or sign-out's optionalAuth) middleware; the document must not claim a check nothing runs",
+        detail: `originGuard and ${auth} must be bound once by plain destructuring from deps, with no rename, default, second binding or reassignment, so the literal array names the deps middleware itself`,
       })
-    }
-    if (authMiddleware) {
-      const originAt = middleware.indexOf("originGuard")
-      const authAt = middleware.indexOf(authMiddleware)
-      if (originAt === -1 || originAt > authAt) {
-        violations.push({
-          rule: "bearer-security",
-          detail: `protected middleware is [originGuard, ${authMiddleware}] in that order; an Origin refusal is 403 before an authentication refusal is 401`,
-        })
-      }
     }
   }
   if (expectedAuth && /["']authorization["']/i.test(source)) {

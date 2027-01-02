@@ -908,6 +908,38 @@ describe("protected routes declare bearer security (#424)", () => {
     assert.ok(rules(result).includes("bearer-security"))
   })
 
+  it("fails middleware substitutions that keep the name but drop the check", () => {
+    // The advisory gate's P1 at c08c42d9: a text scan for the token
+    // passes `requireAuth ? originGuard : requireAuth`, which executes
+    // originGuard twice and never authenticates. The guard must prove
+    // the literal array and its deps binding, so every substitution of
+    // either identifier - conditional, no-op, alias, rename, reassign,
+    // extra element - fails, while the unmodified route passes.
+    const path = "packages/auth/src/hono-routes/add-identifier.route.ts"
+    const source = read(path)
+    const run = (mutated) =>
+      checkRouteConventions({ files: [path], allowlist: [], read: () => mutated })
+    assert.deepEqual(run(source).violations, [])
+    const mutations = [
+      ["conditional requireAuth", source.replace("[originGuard, requireAuth]", "[originGuard, requireAuth ? originGuard : requireAuth]")],
+      ["conditional originGuard", source.replace("[originGuard, requireAuth]", "[originGuard ? requireAuth : originGuard, requireAuth]")],
+      ["no-op requireAuth", source.replace("[originGuard, requireAuth]", "[originGuard, async (_c, next) => next()]")],
+      ["no-op originGuard", source.replace("[originGuard, requireAuth]", "[async (_c, next) => next(), requireAuth]")],
+      ["alias requireAuth", source.replace("const { originGuard, requireAuth } = deps;", "const { originGuard, requireAuth } = deps;\n  const auth = requireAuth;").replace("[originGuard, requireAuth]", "[originGuard, auth]")],
+      ["alias originGuard", source.replace("const { originGuard, requireAuth } = deps;", "const { originGuard, requireAuth } = deps;\n  const origin = originGuard;").replace("[originGuard, requireAuth]", "[origin, requireAuth]")],
+      ["renamed destructure", source.replace("const { originGuard, requireAuth } = deps;", "const { originGuard, requireAuth: auth } = deps;").replace("[originGuard, requireAuth]", "[originGuard, auth]")],
+      ["shadowed requireAuth", source.replace("const { originGuard, requireAuth } = deps;", "const { originGuard } = deps;\n  const requireAuth = async (_c, next) => next();")],
+      ["shadowed originGuard", source.replace("const { originGuard, requireAuth } = deps;", "const { requireAuth } = deps;\n  const originGuard = async (_c, next) => next();")],
+      ["extra element", source.replace("[originGuard, requireAuth]", "[originGuard, requireAuth, originGuard]")],
+      ["spread element", source.replace("[originGuard, requireAuth]", "[originGuard, ...[requireAuth]]")],
+      ["missing as const", source.replace("[originGuard, requireAuth] as const", "[originGuard, requireAuth]")],
+    ]
+    for (const [label, mutated] of mutations) {
+      assert.notEqual(mutated, source, label)
+      assert.ok(rules(run(mutated)).includes("bearer-security"), label)
+    }
+  })
+
   it("fails an Authorization header read in an inventoried route", () => {
     const path = "packages/auth/src/hono-routes/add-identifier.route.ts"
     const source = read(path).replace(
