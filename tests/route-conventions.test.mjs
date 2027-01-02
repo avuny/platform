@@ -933,6 +933,16 @@ describe("protected routes declare bearer security (#424)", () => {
       ["extra element", source.replace("[originGuard, requireAuth]", "[originGuard, requireAuth, originGuard]")],
       ["spread element", source.replace("[originGuard, requireAuth]", "[originGuard, ...[requireAuth]]")],
       ["missing as const", source.replace("[originGuard, requireAuth] as const", "[originGuard, requireAuth]")],
+      // The advisory gate's P1 at 04cc1634: rewriting deps before the
+      // destructure keeps the literal array and both bindings while the
+      // substituted middleware runs instead.
+      ["Object.assign deps requireAuth", source.replace("const { originGuard, requireAuth } = deps;", "Object.assign(deps, { requireAuth: deps.originGuard });\n  const { originGuard, requireAuth } = deps;")],
+      ["Object.assign deps originGuard", source.replace("const { originGuard, requireAuth } = deps;", "Object.assign(deps, { originGuard: deps.requireAuth });\n  const { originGuard, requireAuth } = deps;")],
+      ["direct deps property assignment", source.replace("const { originGuard, requireAuth } = deps;", "deps.requireAuth = deps.originGuard;\n  const { originGuard, requireAuth } = deps;")],
+      ["bracket deps property assignment", source.replace("const { originGuard, requireAuth } = deps;", "deps[\"originGuard\"] = deps.requireAuth;\n  const { originGuard, requireAuth } = deps;")],
+      ["defineProperty on deps", source.replace("const { originGuard, requireAuth } = deps;", "Object.defineProperty(deps, \"requireAuth\", { value: deps.originGuard });\n  const { originGuard, requireAuth } = deps;")],
+      ["aliased deps mutated", source.replace("const { originGuard, requireAuth } = deps;", "const alias = deps;\n  alias.requireAuth = alias.originGuard;\n  const { originGuard, requireAuth } = deps;")],
+      ["deps handed to a call", source.replace("const { originGuard, requireAuth } = deps;", "mutate(deps);\n  const { originGuard, requireAuth } = deps;")],
     ]
     for (const [label, mutated] of mutations) {
       assert.notEqual(mutated, source, label)

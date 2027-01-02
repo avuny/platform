@@ -658,6 +658,28 @@ export function checkProtectedDeclaration(source, expectedAuth = null) {
     if (carrying.length !== 1) return false
     const entries = carrying[0][1].split(",").map((e) => e.trim()).filter(Boolean)
     if (!entries.includes("originGuard") || !entries.includes(auth)) return false
+    if (entries.some((e) => e.startsWith("..."))) return false
+    // The destructured names are only the factory middleware if nothing
+    // rewrote `deps` first: `Object.assign(deps, { requireAuth:
+    // deps.originGuard })` before the destructure keeps the literal array
+    // and both bindings while authentication never runs (the advisory
+    // gate's P1 at 04cc1634). A protected route never mutates its deps,
+    // aliases the object, or hands it to a call that could, so any of
+    // those anywhere in the file voids the binding proof.
+    const depsMutations = [
+      /\bdeps\s*(?:\.\s*[\w$]+|\[[^\]]*\])\s*(?:\+\+|--|[-+*/%&|^]?=(?![=>]))/,
+      /\bdeps\s*=(?![=>])/,
+      /\b(?:\+\+|--)\s*deps\b/,
+      /\bdeps\s*(?:\+\+|--)/,
+      /\bdelete\s+deps\b/,
+      /\bObject\s*\.\s*(?:assign|defineProperty|defineProperties)\s*\(\s*deps\b/,
+      /\bReflect\s*\.\s*(?:set|defineProperty|deleteProperty)\s*\(\s*deps\b/,
+      /\b(?:const|let|var)\s+[\w$]+\s*=\s*deps\s*(?:;|\n|$)/,
+      /[\w$]+\s*=\s*deps\s*(?:;|\n|$)/,
+      /\b[\w$]+\s*\(\s*deps\s*[,)]/,
+      /\breturn\s+deps\s*(?:;|\n|$)/,
+    ]
+    if (depsMutations.some((pattern) => pattern.test(source))) return false
     for (const name of ["originGuard", auth]) {
       if (new RegExp(`\\b(?:const|let|var|function)\\s+${name}\\b`).test(source)) return false
       if (new RegExp(`\\b${name}\\s*=(?![=>])`).test(source)) return false
