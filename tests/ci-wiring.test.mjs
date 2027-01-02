@@ -64,25 +64,34 @@ describe("the route-convention guard is wired into CI", () => {
     // but it can catch the two ways verify stops running without being removed.
     const pullRequest = pullRequestShape(ciWorkflow)
     assert.ok(
+      triggersOf(ciWorkflow).includes("pull_request"),
+      "ci.yml must be triggered by pull_request at all",
+    )
+    assert.ok(
       pullRequest.ok,
       `ci.yml must be triggered for unfiltered pull requests - ${pullRequest.reason ?? "a filter can exclude this PR"}`,
     )
+    assert.ok(runsOnEveryPullRequest(ciWorkflow), "the two halves together must say this workflow runs for a PR")
     assert.ok(
       !Object.hasOwn(verifyJob(), "needs"),
       "the verify job must not depend on another job, which can be skipped and take this test with it",
     )
+    // Each mutation has to make the check refuse, and the fixture has to have
+    // matched: a case that cannot build its input proves nothing.
+    const onBlock = /(\non:\n  pull_request:\n  push:\n    branches: \[dev, main\]\n)/
     for (const [pattern, replacement] of [
-      [/(\non:\n  pull_request:\n)/, "\non:\n"],
+      [onBlock, "\non:\n  push:\n    branches: [dev, main]\n"],
+      [onBlock, "\non: push\n"],
+      [onBlock, "\non: [push]\n"],
       [/(\n  pull_request:\n)/, "\n  pull_request:\n    branches: [main]\n"],
+      [/(\n  pull_request:\n)/, "\n  pull_request: []\n"],
       [/(\n  verify:\n)/, "$1    needs: gate\n"],
     ]) {
       const text = workflow.replace(pattern, replacement)
       assert.notEqual(text, workflow, `the fixture must have matched: ${replacement}`)
       const doc = parseWorkflow(text)
-      const job = doc.jobs.verify
-      const skipped =
-        !pullRequestShape(doc).ok || Object.hasOwn(job, "needs")
-      assert.ok(skipped, `the check must refuse this shape: ${replacement}`)
+      const canBeSkipped = !runsOnEveryPullRequest(doc) || Object.hasOwn(doc.jobs.verify, "needs")
+      assert.ok(canBeSkipped, `the check must refuse this shape: ${replacement}`)
     }
   })
 
@@ -335,6 +344,12 @@ const pullRequestShape = (doc) => {
   if (typeof event !== "object") return { ok: false, reason: "pull_request is a scalar, not an event configuration" }
   return { ok: Object.keys(event).length === 0, filters: Object.keys(event) }
 }
+
+// The whole question in one place, because the two halves answer it together: a
+// workflow is only wired for PRs if the event list carries pull_request (a scalar
+// `on: push` or an array without it carries nothing) and its configuration is an
+// unfiltered mapping.
+const runsOnEveryPullRequest = (doc) => triggersOf(doc).includes("pull_request") && pullRequestShape(doc).ok
 
 const triggersOf = (doc) => {
   const on = doc?.on
