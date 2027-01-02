@@ -400,7 +400,7 @@ test("sixth gate round empty runs fail closed (8257886464)", () => {
       writePkg(root, "packages/real", "@avuny/real", {
         test: script, "test:unit": "node --test unit.test.mjs",
       });
-      writeFileSync(join(root, "packages/real/unit.test.mjs"), "import { test } from \"node:test\";\ntest(\"x\", () => {});\n");
+      writeFileSync(join(root, "packages/real/unit.test.mjs"), "import { test } from \"node:test\";\ntest(\"x\", () => { assert.ok(true); });\n");
     });
     assert.equal(result.status, 0, `${script}: ${result.stderr}`);
   }
@@ -408,7 +408,7 @@ test("sixth gate round empty runs fail closed (8257886464)", () => {
     writePkg(root, "packages/real", "@avuny/real", {
       test: "node --test unit.test.mjs",
     });
-    writeFileSync(join(root, "packages/real/unit.test.mjs"), "import { test } from \"node:test\";\ntest(\"x\", () => {});\n");
+    writeFileSync(join(root, "packages/real/unit.test.mjs"), "import { test } from \"node:test\";\ntest(\"x\", () => { assert.ok(true); });\n");
   });
   assert.equal(present.status, 0, present.stderr);
 });
@@ -469,7 +469,7 @@ test("seventh gate round manager globals and empty targets fail closed (82623349
     assert.equal(result.status, 1, `${script} ${JSON.stringify(files)}`);
   }
   // A real test body stays real, named, in a directory, or globbed.
-  const body = "import { test } from \"node:test\";\ntest(\"x\", () => {});\n";
+  const body = "import { test } from \"node:test\";\ntest(\"x\", () => { assert.ok(true); });\n";
   for (const [script, files] of [
     ["node --test unit.test.mjs", { "unit.test.mjs": body }],
     ["node --test tests/", { "tests/unit.test.mjs": body }],
@@ -496,11 +496,11 @@ test("eighth gate round import-only targets prove nothing (8263808658)", () => {
     'import { test } from "node:test";\n',
     'const { test } = require("node:test");\n',
     'import assert from "node:assert/strict";\nassert.equal(1, 1);\n',
-    'console.log("test(\\"x\\", () => {})");\n',
-    '// test("x", () => {});\nexport {};\n',
+    'console.log("test(\\"x\\", () => { assert.ok(true); })");\n',
+    '// test("x", () => { assert.ok(true); });\nexport {};\n',
     'const ok = /x/.test("x");\nif (!ok) throw new Error("x");\n',
     "function test() {}\ntest();\n",
-    'import { test } from "node:test";\ntest.skip("x", () => {});\n',
+    'import { test } from "node:test";\ntest.skip("x", () => { assert.ok(true); });\n',
     'import { test } from "node:test";\ntest.todo("x");\n',
   ]) {
     const result = run((root) => {
@@ -528,11 +528,11 @@ test("eighth gate round import-only targets prove nothing (8263808658)", () => {
   }
   // Real registrations stay real, every spelling node:test offers.
   for (const body of [
-    'import { test } from "node:test";\ntest("x", () => {});\n',
-    'import { it } from "node:test";\nit("x", () => {});\n',
-    'import { describe, it } from "node:test";\ndescribe("x", () => { it("y", () => {}); });\n',
-    'import { suite, it } from "node:test";\nsuite("x", () => { it("y", () => {}); });\n',
-    'import { test } from "node:test";\ntest.only("x", () => {});\n',
+    'import { test } from "node:test";\ntest("x", () => { assert.ok(true); });\n',
+    'import { it } from "node:test";\nit("x", () => { assert.ok(true); });\n',
+    'import { describe, it } from "node:test";\ndescribe("x", () => { it("y", () => { assert.ok(true); }); });\n',
+    'import { suite, it } from "node:test";\nsuite("x", () => { it("y", () => { assert.ok(true); }); });\n',
+    'import { test } from "node:test";\ntest.only("x", () => { assert.ok(true); });\n',
   ]) {
     const result = run((root) => {
       writePkg(root, "packages/real", "@avuny/real", {
@@ -551,19 +551,19 @@ test("ninth gate round unexecuted registrations prove nothing (8265883778)", () 
   // or behind a shadowed binding (destructured, imported from
   // elsewhere, reassigned). An empty describe/suite likewise.
   for (const body of [
-    'import { test } from "node:test";\nfunction neverCalled() {\n  test("decoy", () => {});\n}\n',
-    'const { test } = { test() {} };\ntest("decoy", () => {});\n',
-    'import { test } from "node:test";\nif (false) { test("x", () => {}); }\n',
-    'import { test } from "node:test";\nif (false) test("x", () => {});\n',
-    'import { test } from "node:test";\nfor (const x of []) test("x", () => {});\n',
-    'import { test } from "node:test";\nfalse && test("x", () => {});\n',
-    'import { test } from "node:test";\nconst register = () => test("x", () => {});\n',
-    'import { test } from "./fake.mjs";\ntest("x", () => {});\n',
-    'import { test } from "node:test";\ntest = () => {};\ntest("x", () => {});\n',
-    'const [test] = [() => {}];\ntest("x", () => {});\n',
-    'import { describe } from "node:test";\ndescribe("x", () => {});\n',
-    'import { describe, it } from "node:test";\ndescribe("x", () => { function h() { it("y", () => {}); } });\n',
-    'import { test } from "node:test";\nprocess.exit(0);\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nfunction neverCalled() {\n  test("decoy", () => { assert.ok(true); });\n}\n',
+    'const { test } = { test() {} };\ntest("decoy", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nif (false) { test("x", () => { assert.ok(true); }); }\n',
+    'import { test } from "node:test";\nif (false) test("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nfor (const x of []) test("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nfalse && test("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nconst register = () => test("x", () => { assert.ok(true); });\n',
+    'import { test } from "./fake.mjs";\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\ntest = () => { assert.ok(true); };\ntest("x", () => { assert.ok(true); });\n',
+    'const [test] = [() => { assert.ok(true); }];\ntest("x", () => { assert.ok(true); });\n',
+    'import { describe } from "node:test";\ndescribe("x", () => { assert.ok(true); });\n',
+    'import { describe, it } from "node:test";\ndescribe("x", () => { function h() { it("y", () => { assert.ok(true); }); } });\n',
+    'import { test } from "node:test";\nprocess.exit(0);\ntest("x", () => { assert.ok(true); });\n',
   ]) {
     const result = run((root) => {
       writePkg(root, "packages/new", "@avuny/new", {
@@ -577,13 +577,13 @@ test("ninth gate round unexecuted registrations prove nothing (8265883778)", () 
   // spelling node:test offers, and a conditional setup block before
   // them does not poison the proof.
   for (const body of [
-    'import { test } from "node:test";\ntest("x", () => {});\n',
-    'const { test } = require("node:test");\ntest("x", () => {});\n',
-    'const test = require("node:test");\ntest("x", () => {});\n',
-    'import test from "node:test";\ntest("x", () => {});\n',
-    'import { describe, it } from "node:test";\ndescribe("x", () => { it("y", () => {}); });\n',
-    'import { suite, it } from "node:test";\nsuite("x", () => { it("y", () => {}); });\n',
-    'import { test } from "node:test";\nif (process.env.X) { console.log("setup"); }\ntest("x", () => {});\n',
+    'import { test } from "node:test";\ntest("x", () => { assert.ok(true); });\n',
+    'const { test } = require("node:test");\ntest("x", () => { assert.ok(true); });\n',
+    'const test = require("node:test");\ntest("x", () => { assert.ok(true); });\n',
+    'import test from "node:test";\ntest("x", () => { assert.ok(true); });\n',
+    'import { describe, it } from "node:test";\ndescribe("x", () => { it("y", () => { assert.ok(true); }); });\n',
+    'import { suite, it } from "node:test";\nsuite("x", () => { it("y", () => { assert.ok(true); }); });\n',
+    'import { test } from "node:test";\nif (process.env.X) { console.log("setup"); }\ntest("x", () => { assert.ok(true); });\n',
   ]) {
     const result = run((root) => {
       writePkg(root, "packages/real", "@avuny/real", {
@@ -601,14 +601,14 @@ test("tenth gate round semicolonless early exits prove nothing (8267294914)", ()
   // trailing comment, exit not starting its statement, member-access
   // spellings, and a label colon (unconditional, unlike a ternary).
   for (const body of [
-    'import { test } from "node:test"\nprocess.exit(0)\ntest("never registers", () => {})\n',
-    'import { test } from "node:test"\nprocess.exit(0) // done\ntest("x", () => {})\n',
-    'import { test } from "node:test";\nconst x = process.exit(0)\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nprocess . exit (0)\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nprocess["exit"](0);\ntest("x", () => {});\n',
-    'import { test } from "node:test";\ndone: process.exit(0);\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nif (false)\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nfalse &&\ntest("x", () => {});\n',
+    'import { test } from "node:test"\nprocess.exit(0)\ntest("never registers", () => { assert.ok(true); })\n',
+    'import { test } from "node:test"\nprocess.exit(0) // done\ntest("x", () => { assert.ok(true); })\n',
+    'import { test } from "node:test";\nconst x = process.exit(0)\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nprocess . exit (0)\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nprocess["exit"](0);\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\ndone: process.exit(0);\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nif (false)\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nfalse &&\ntest("x", () => { assert.ok(true); });\n',
   ]) {
     const result = run((root) => {
       writePkg(root, "packages/new", "@avuny/new", {
@@ -626,17 +626,17 @@ test("tenth gate round semicolonless early exits prove nothing (8267294914)", ()
     });
     writeFileSync(
       join(root, "packages/new/unit.test.cjs"),
-      'const { test } = require("node:test")\nreturn\ntest("never registers", () => {})\n',
+      'const { test } = require("node:test")\nreturn\ntest("never registers", () => { assert.ok(true); })\n',
     );
   });
   assert.equal(cjs.status, 1, cjs.stdout);
   // Semicolonless real registrations, a guarded conditional exit, and
   // an exit after registration all stay real.
   for (const body of [
-    'import { test } from "node:test"\ntest("x", () => {})\n',
-    'import { test } from "node:test";\nif (false) process.exit(0);\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nif (false)\nprocess.exit(0);\ntest("x", () => {});\n',
-    'import { test } from "node:test"\ntest("x", () => {})\nprocess.exit(0)\n',
+    'import { test } from "node:test"\ntest("x", () => { assert.ok(true); })\n',
+    'import { test } from "node:test";\nif (false) process.exit(0);\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nif (false)\nprocess.exit(0);\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test"\ntest("x", () => { assert.ok(true); })\nprocess.exit(0)\n',
   ]) {
     const result = run((root) => {
       writePkg(root, "packages/real", "@avuny/real", {
@@ -687,14 +687,14 @@ test("eleventh gate round false-greens fail closed (8268836634)", () => {
   // F1: optional chaining at the property, computed and call
   // boundaries still exits before a later registration.
   for (const body of [
-    'import { test } from "node:test";\nprocess?.exit(0);\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nprocess.exit?.(0);\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nprocess?.exit?.(0);\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nprocess?.["exit"](0);\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nprocess["exit"]?.(0);\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nprocess?.abort();\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nprocess?.exit.call(null, 0);\ntest("x", () => {});\n',
-    'import { test } from "node:test"\nprocess?.exit(0)\ntest("x", () => {})\n',
+    'import { test } from "node:test";\nprocess?.exit(0);\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nprocess.exit?.(0);\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nprocess?.exit?.(0);\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nprocess?.["exit"](0);\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nprocess["exit"]?.(0);\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nprocess?.abort();\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nprocess?.exit.call(null, 0);\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test"\nprocess?.exit(0)\ntest("x", () => { assert.ok(true); })\n',
   ]) {
     const result = run((root) => {
       writePkg(root, "packages/new", "@avuny/new", {
@@ -707,9 +707,9 @@ test("eleventh gate round false-greens fail closed (8268836634)", () => {
   // Guarded optional-chained exits and optional-chained
   // registrations stay real.
   for (const body of [
-    'import { test } from "node:test";\nif (false) process?.exit(0);\ntest("x", () => {});\n',
-    'import { test } from "node:test";\ntest?.("x", () => {});\n',
-    'import { test } from "node:test";\ntest("x", () => {});\nprocess?.exit(0);\n',
+    'import { test } from "node:test";\nif (false) process?.exit(0);\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\ntest?.("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\ntest("x", () => { assert.ok(true); });\nprocess?.exit(0);\n',
   ]) {
     const result = run((root) => {
       writePkg(root, "packages/real", "@avuny/real", {
@@ -727,26 +727,26 @@ test("twelfth gate round false-greens fail closed (8270354573)", () => {
   // short-circuits — bare or in a block — poison a later
   // registration.
   for (const body of [
-    'import { test } from "node:test";\nif (true) process.exit(0);\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nif (true) { process.exit(0); }\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nif (process.env.CI) process.exit(0);\ntest("x", () => {});\n',
-    'import { test } from "node:test";\n{ process.exit(0); }\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nwhile (true) process.exit(0);\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nfor (;;) { process.exit(0); }\ntest("x", () => {});\n',
-    'import { test } from "node:test";\ndo process.exit(0); while (false);\ntest("x", () => {});\n',
-    'import { test } from "node:test";\ntrue && process.exit(0);\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nfalse || process.exit(0);\ntest("x", () => {});\n',
-    'import { test } from "node:test";\ntrue ? process.exit(0) : 0;\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nfalse ? 0 : process.exit(0);\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nif (false) {} else process.exit(0);\ntest("x", () => {});\n',
-    'import { test } from "node:test";\ntry { process.exit(0); } catch {}\ntest("x", () => {});\n',
-    'import { test } from "node:test";\ntry { throw new Error("x"); } catch { process.exit(0); }\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nif (true) process.exit(0);\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nif (true) { process.exit(0); }\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nif (process.env.CI) process.exit(0);\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\n{ process.exit(0); }\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nwhile (true) process.exit(0);\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nfor (;;) { process.exit(0); }\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\ndo process.exit(0); while (false);\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\ntrue && process.exit(0);\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nfalse || process.exit(0);\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\ntrue ? process.exit(0) : 0;\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nfalse ? 0 : process.exit(0);\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nif (false) {} else process.exit(0);\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\ntry { process.exit(0); } catch {}\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\ntry { throw new Error("x"); } catch { process.exit(0); }\ntest("x", () => { assert.ok(true); });\n',
     // F2: template interpolations are executable code; template
     // text alone is not a registration.
-    'import { test } from "node:test";\nconst s = `x${process.exit(0)}`;\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nconst s = `x${`y${process.exit(0)}`}`;\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nconst s = String.raw`x${process.exit(0)}`;\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nconst s = `test("fake", () => {})`;\n',
+    'import { test } from "node:test";\nconst s = `x${process.exit(0)}`;\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nconst s = `x${`y${process.exit(0)}`}`;\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nconst s = String.raw`x${process.exit(0)}`;\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nconst s = `test("fake", () => { assert.ok(true); })`;\n',
   ]) {
     const result = run((root) => {
       writePkg(root, "packages/new", "@avuny/new", {
@@ -759,18 +759,18 @@ test("twelfth gate round false-greens fail closed (8270354573)", () => {
   // Proven-skipped exits, exits in uninvoked bodies, and harmless
   // template interpolations stay real.
   for (const body of [
-    'import { test } from "node:test";\nif (false) process.exit(0);\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nif (false) { process.exit(0); }\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nwhile (false) process.exit(0);\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nfalse && process.exit(0);\ntest("x", () => {});\n',
-    'import { test } from "node:test";\ntrue || process.exit(0);\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nfalse ? process.exit(0) : 0;\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nif (true) {} else process.exit(0);\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nfunction helper() { process.exit(0); }\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nconst o = { m() { process.exit(0); } };\ntest("x", () => {});\n',
-    'import { test } from "node:test";\ntry { JSON.parse("{}"); } catch { process.exit(1); }\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nconst s = `x${1 + 1} process.exit(0)`;\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nconst s = `x${"process.exit(0)"}`;\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nif (false) process.exit(0);\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nif (false) { process.exit(0); }\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nwhile (false) process.exit(0);\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nfalse && process.exit(0);\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\ntrue || process.exit(0);\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nfalse ? process.exit(0) : 0;\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nif (true) {} else process.exit(0);\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nfunction helper() { process.exit(0); }\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nconst o = { m() { process.exit(0); } };\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\ntry { JSON.parse("{}"); } catch { process.exit(1); }\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nconst s = `x${1 + 1} process.exit(0)`;\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nconst s = `x${"process.exit(0)"}`;\ntest("x", () => { assert.ok(true); });\n',
   ]) {
     const result = run((root) => {
       writePkg(root, "packages/real", "@avuny/real", {
@@ -817,7 +817,7 @@ test("twelfth gate round false-greens fail closed (8270354573)", () => {
       writeFileSync(join(root, "packages/real/setup.mjs"), "export {};\n");
       writeFileSync(
         join(root, "packages/real/unit.test.mjs"),
-        'import { test } from "node:test";\ntest("x", () => {});\n',
+        'import { test } from "node:test";\ntest("x", () => { assert.ok(true); });\n',
       );
     });
     assert.equal(result.status, 0, `${script}: ${result.stderr}`);
@@ -828,39 +828,39 @@ test("thirteenth gate round false-greens fail closed (8272373043)", () => {
   // F1: a registration skipped/todo'd through its options object,
   // or with no handler, registers zero running tests.
   for (const body of [
-    'import { test } from "node:test";\ntest("never executes", { skip: true }, () => {});\n',
-    'import { test } from "node:test";\ntest("x", { todo: true }, () => {});\n',
-    'import { test } from "node:test";\ntest("x", { skip: "later" }, () => {});\n',
-    'import { test } from "node:test";\ntest("x", { skip: process.env.CI }, () => {});\n',
-    'import { test } from "node:test";\nconst skip = true;\ntest("x", { skip }, () => {});\n',
-    'import { test } from "node:test";\nconst opts = { skip: true };\ntest("x", { ...opts }, () => {});\n',
-    'import { test } from "node:test";\ntest("x", { ["skip"]: true }, () => {});\n',
-    'import { test } from "node:test";\ntest("x", { "skip": true }, () => {});\n',
-    'import { test } from "node:test";\nconst opts = { skip: true };\ntest("x", opts, () => {});\n',
+    'import { test } from "node:test";\ntest("never executes", { skip: true }, () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\ntest("x", { todo: true }, () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\ntest("x", { skip: "later" }, () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\ntest("x", { skip: process.env.CI }, () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nconst skip = true;\ntest("x", { skip }, () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nconst opts = { skip: true };\ntest("x", { ...opts }, () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\ntest("x", { ["skip"]: true }, () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\ntest("x", { "skip": true }, () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nconst opts = { skip: true };\ntest("x", opts, () => { assert.ok(true); });\n',
     'import { test } from "node:test";\ntest("x");\n',
     'import { test } from "node:test";\ntest("x", { skip: false });\n',
-    'import { test } from "node:test";\ntest.only("x", { skip: true }, () => {});\n',
-    'import { describe, it } from "node:test";\ndescribe("x", { skip: true }, () => { it("y", () => {}); });\n',
-    'import { describe, it } from "node:test";\ndescribe("x", () => { it("y", { todo: true }, () => {}); });\n',
+    'import { test } from "node:test";\ntest.only("x", { skip: true }, () => { assert.ok(true); });\n',
+    'import { describe, it } from "node:test";\ndescribe("x", { skip: true }, () => { it("y", () => { assert.ok(true); }); });\n',
+    'import { describe, it } from "node:test";\ndescribe("x", () => { it("y", { todo: true }, () => { assert.ok(true); }); });\n',
     // F2: an exit inside a function invoked at load exits before
     // any later registration, whatever the invocation shape.
-    'import { test } from "node:test";\n(() => process.exit(0))();\ntest("x", () => {});\n',
-    'import { test } from "node:test";\n(() => { process.exit(0); })();\ntest("x", () => {});\n',
-    'import { test } from "node:test";\n(function () { process.exit(0); })();\ntest("x", () => {});\n',
-    'import { test } from "node:test";\n!function () { process.exit(0); }();\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nfunction helper() { process.exit(0); }\nhelper();\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nconst helper = () => process.exit(0);\nhelper();\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nconst helper = function () { process.exit(0); };\nhelper();\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nfunction helper() { process.exit(0); }\n[1].forEach(helper);\ntest("x", () => {});\n',
-    'import { test } from "node:test";\n[1].forEach(() => process.exit(0));\ntest("x", () => {});\n',
-    'import { test, before } from "node:test";\nbefore(() => process.exit(0));\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nconst o = { m() { process.exit(0); } };\no.m();\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nconst o = { get x() { process.exit(0); } };\no.x;\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nconst o = { m: () => process.exit(0) };\no.m();\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nclass C { constructor() { process.exit(0); } }\nnew C();\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nclass C { static x = process.exit(0); }\ntest("x", () => {});\n',
-    'import { describe, it } from "node:test";\ndescribe("x", () => { process.exit(0); it("y", () => {}); });\n',
-    'import { describe, it } from "node:test";\ndescribe("x", () => { return; it("y", () => {}); });\n',
+    'import { test } from "node:test";\n(() => process.exit(0))();\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\n(() => { process.exit(0); })();\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\n(function () { process.exit(0); })();\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\n!function () { process.exit(0); }();\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nfunction helper() { process.exit(0); }\nhelper();\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nconst helper = () => process.exit(0);\nhelper();\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nconst helper = function () { process.exit(0); };\nhelper();\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nfunction helper() { process.exit(0); }\n[1].forEach(helper);\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\n[1].forEach(() => process.exit(0));\ntest("x", () => { assert.ok(true); });\n',
+    'import { test, before } from "node:test";\nbefore(() => process.exit(0));\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nconst o = { m() { process.exit(0); } };\no.m();\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nconst o = { get x() { process.exit(0); } };\no.x;\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nconst o = { m: () => process.exit(0) };\no.m();\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nclass C { constructor() { process.exit(0); } }\nnew C();\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nclass C { static x = process.exit(0); }\ntest("x", () => { assert.ok(true); });\n',
+    'import { describe, it } from "node:test";\ndescribe("x", () => { process.exit(0); it("y", () => { assert.ok(true); }); });\n',
+    'import { describe, it } from "node:test";\ndescribe("x", () => { return; it("y", () => { assert.ok(true); }); });\n',
   ]) {
     const result = run((root) => {
       writePkg(root, "packages/new", "@avuny/new", {
@@ -874,18 +874,18 @@ test("thirteenth gate round false-greens fail closed (8272373043)", () => {
   // a test body, both-arms registration, and destructured/default
   // parameters all stay real.
   for (const body of [
-    'import { test } from "node:test";\ntest("x", { skip: false, todo: false }, () => {});\n',
-    'import { test } from "node:test";\ntest("x", { timeout: 1000, concurrency: true }, () => {});\n',
-    'import { test } from "node:test";\nconst handler = () => {};\ntest("x", handler);\n',
-    'import { test } from "node:test";\nfunction helper() { process.exit(0); }\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nconst helper = () => process.exit(0);\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nconst o = { m() { process.exit(0); } };\ntest("x", () => {});\n',
-    'import { test } from "node:test";\ntest("x", () => { process.exit(0); });\n',
+    'import { test } from "node:test";\ntest("x", { skip: false, todo: false }, () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\ntest("x", { timeout: 1000, concurrency: true }, () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nconst handler = () => { assert.ok(true); };\ntest("x", handler);\n',
+    'import { test } from "node:test";\nfunction helper() { process.exit(0); }\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nconst helper = () => process.exit(0);\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nconst o = { m() { process.exit(0); } };\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\ntest("x", () => { assert.ok(true); process.exit(0); });\n',
     'import { test } from "node:test";\nfunction helper() { process.exit(0); }\ntest("x", () => { helper(); });\n',
-    'import { test } from "node:test";\nfunction helper() { process.exit(0); }\nif (false) helper();\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nif (process.env.X) { test("a", () => {}); } else { test("b", () => {}); }\n',
-    'import { test } from "node:test";\nasync function helper({ a } = {}) { return a; }\ntest("x", () => {});\n',
-    'import { test } from "node:test";\nconst o = { m(x = 1) { return x; } };\ntest("x", () => {});\n',
+    'import { test } from "node:test";\nfunction helper() { process.exit(0); }\nif (false) helper();\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nif (process.env.X) { test("a", () => { assert.ok(true); }); } else { test("b", () => { assert.ok(true); }); }\n',
+    'import { test } from "node:test";\nasync function helper({ a } = {}) { return a; }\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nconst o = { m(x = 1) { return x; } };\ntest("x", () => { assert.ok(true); });\n',
   ]) {
     const result = run((root) => {
       writePkg(root, "packages/real", "@avuny/real", {
@@ -949,19 +949,19 @@ test("fourteenth gate round accessor/method skip fails closed (8273319419)", () 
   // __proto__ (inherited skip) fail closed, at top level and
   // inside describe.
   for (const body of [
-    'import { test } from "node:test";\ntest("x", { get skip() { return true; } }, () => {});\n',
-    'import { test } from "node:test";\ntest("x", { skip() { return true; } }, () => {});\n',
-    'import { test } from "node:test";\ntest("x", { get todo() { return true; } }, () => {});\n',
-    'import { test } from "node:test";\ntest("x", { async skip() { return true; } }, () => {});\n',
-    'import { test } from "node:test";\ntest("x", { *skip() { yield true; } }, () => {});\n',
-    'import { test } from "node:test";\ntest("x", { set skip(v) {} }, () => {});\n',
-    'import { test } from "node:test";\ntest("x", { get "skip"() { return true; } }, () => {});\n',
-    'import { test } from "node:test";\ntest("x", { "skip"() { return true; } }, () => {});\n',
-    'import { test } from "node:test";\ntest("x", { get timeout() { return 1; } }, () => {});\n',
-    'import { test } from "node:test";\ntest("x", { __proto__: { skip: true } }, () => {});\n',
-    'import { test } from "node:test";\ntest("x", { sk\\u0069p: true }, () => {});\n',
-    'import { describe, it } from "node:test";\ndescribe("x", { get skip() { return true; } }, () => { it("y", () => {}); });\n',
-    'import { describe, it } from "node:test";\ndescribe("x", () => { it("y", { todo() { return true; } }, () => {}); });\n',
+    'import { test } from "node:test";\ntest("x", { get skip() { return true; } }, () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\ntest("x", { skip() { return true; } }, () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\ntest("x", { get todo() { return true; } }, () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\ntest("x", { async skip() { return true; } }, () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\ntest("x", { *skip() { yield true; } }, () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\ntest("x", { set skip(v) {} }, () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\ntest("x", { get "skip"() { return true; } }, () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\ntest("x", { "skip"() { return true; } }, () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\ntest("x", { get timeout() { return 1; } }, () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\ntest("x", { __proto__: { skip: true } }, () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\ntest("x", { sk\\u0069p: true }, () => { assert.ok(true); });\n',
+    'import { describe, it } from "node:test";\ndescribe("x", { get skip() { return true; } }, () => { it("y", () => { assert.ok(true); }); });\n',
+    'import { describe, it } from "node:test";\ndescribe("x", () => { it("y", { todo() { return true; } }, () => { assert.ok(true); }); });\n',
   ]) {
     const result = run((root) => {
       writePkg(root, "packages/new", "@avuny/new", {
@@ -974,8 +974,8 @@ test("fourteenth gate round accessor/method skip fails closed (8273319419)", () 
   // Simple data properties (proven-false skip/todo, other options,
   // shorthand non-skip) stay real.
   for (const body of [
-    'import { test } from "node:test";\ntest("x", { skip: false, timeout: 1000 }, () => {});\n',
-    'import { test } from "node:test";\nconst concurrency = true;\ntest("x", { concurrency }, () => {});\n',
+    'import { test } from "node:test";\ntest("x", { skip: false, timeout: 1000 }, () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\nconst concurrency = true;\ntest("x", { concurrency }, () => { assert.ok(true); });\n',
   ]) {
     const result = run((root) => {
       writePkg(root, "packages/real", "@avuny/real", {
@@ -1053,14 +1053,14 @@ test("fifteenth gate round quoted words and file runners fail closed (8274704847
   // registering file, or runs a real command/framework stays real.
   for (const [script, files] of [
     ["node unit.test.mjs",
-      { "unit.test.mjs": 'import { test } from "node:test";\ntest("x", () => {});\n' }],
+      { "unit.test.mjs": 'import { test } from "node:test";\ntest("x", () => { assert.ok(true); });\n' }],
     ["node scripts/run.mjs", { "scripts/run.mjs":
       'import { spawnSync } from "node:child_process";\n' +
       'const result = spawnSync(process.execPath, ["--test", "unit.test.mjs"], { stdio: "inherit" });\n' +
       "process.exit(result.status ?? 1);\n" }],
     ["node scripts/run.mjs", {
       "scripts/run.mjs": 'import "../unit.test.mjs";\n',
-      "unit.test.mjs": 'import { test } from "node:test";\ntest("x", () => {});\n',
+      "unit.test.mjs": 'import { test } from "node:test";\ntest("x", () => { assert.ok(true); });\n',
     }],
     ["sh scripts/run.sh", { "scripts/run.sh": "set -e\nvitest run\n" }],
     ["python3 scripts/run.py",
@@ -1141,7 +1141,7 @@ test("sixteenth gate round file-backed residuals fail closed (8276394822)", () =
     ["./tools/run-tests",
       { "tools/run-tests": "#!/bin/sh\nset -e\nvitest run\n" }],
     ["./tools/run-tests", { "tools/run-tests":
-      '#!/usr/bin/env node\nimport { test } from "node:test";\ntest("x", () => {});\n' }],
+      '#!/usr/bin/env node\nimport { test } from "node:test";\ntest("x", () => { assert.ok(true); });\n' }],
   ]) {
     const result = run((root) => write(root, "real", script, files));
     assert.equal(result.status, 0, `${script}: ${result.stderr}`);
@@ -1514,4 +1514,67 @@ test("expo export build is real, info modes fail closed (#179 merge)", () => {
     writePkg(root, "packages/real", "@avuny/real",
       { build: "expo export --platform ios --platform android", test: "vitest run" }));
   assert.equal(result.status, 0, result.stderr);
+});
+
+test("eighteenth gate round empty callbacks prove nothing (8299102978)", () => {
+  // F1: a registered test whose handler runs no assertion exits 0
+  // and reads as proof. Empty, print-only, literal-return,
+  // declaration-only, self-skip and exit-only bodies fail, as do
+  // an assertion hidden in a nested uninvoked function, an empty
+  // subtest, and a named/member handler that does not resolve to
+  // a meaningful in-file definition.
+  for (const body of [
+    'import { test } from "node:test";\ntest("x", () => {});\n',
+    'import { test } from "node:test";\ntest("x", function () {});\n',
+    'import { test } from "node:test";\ntest("x", async () => {});\n',
+    'import { test } from "node:test";\ntest("x", () => { /* later */ });\n',
+    'import { test } from "node:test";\ntest("x", () => { ; ; });\n',
+    'import { test } from "node:test";\ntest("x", () => { console.log("x"); });\n',
+    'import { test } from "node:test";\ntest("x", () => console.log("x"));\n',
+    'import { test } from "node:test";\ntest("x", () => { return true; });\n',
+    'import { test } from "node:test";\ntest("x", () => true);\n',
+    'import { test } from "node:test";\ntest("x", () => 1);\n',
+    'import { test } from "node:test";\ntest("x", () => { const y = 1; });\n',
+    'import { test } from "node:test";\ntest("x", (t) => { t.skip(); });\n',
+    'import { test } from "node:test";\ntest("x", () => { process.exit(0); });\n',
+    'import { test } from "node:test";\ntest("x", () => { function h() { assert.ok(true); } });\n',
+    'import { test } from "node:test";\ntest("x", () => { const h = () => assert.ok(true); });\n',
+    'import { test } from "node:test";\ntest("x", async (t) => { await t.test("y", () => {}); });\n',
+    'import { test } from "node:test";\nconst h = () => {};\ntest("x", h);\n',
+    'import { test } from "node:test";\nfunction h() {}\ntest("x", h);\n',
+    'import { test } from "node:test";\nimport { h } from "./h.mjs";\ntest("x", h);\n',
+    'import { test } from "node:test";\ntest("x", helpers.h);\n',
+    'import { describe, it } from "node:test";\ndescribe("x", () => { it("y", () => {}); });\n',
+  ]) {
+    const result = run((root) => {
+      writePkg(root, "packages/new", "@avuny/new", {
+        test: "node --test unit.test.mjs",
+      });
+      writeFileSync(join(root, "packages/new/unit.test.mjs"), body);
+    });
+    assert.equal(result.status, 1, body);
+  }
+  // Handlers that can fail stay real: assertion, helper call,
+  // throw, subtest with a real handler, named in-file handler,
+  // and a nested helper that is actually invoked.
+  for (const body of [
+    'import { test } from "node:test";\ntest("x", () => { assert.ok(true); });\n',
+    'import { test } from "node:test";\ntest("x", () => assert.ok(true));\n',
+    'import { test } from "node:test";\ntest("x", function () { assert.ok(true); });\n',
+    'import { test } from "node:test";\ntest("x", async () => { await run(); });\n',
+    'import { test } from "node:test";\ntest("x", () => { if (x !== 1) throw new Error("x"); });\n',
+    'import { test } from "node:test";\ntest("x", async (t) => { await t.test("y", () => { assert.ok(true); }); });\n',
+    'import { test } from "node:test";\nconst h = () => { assert.ok(true); };\ntest("x", h);\n',
+    'import { test } from "node:test";\nfunction h() { assert.ok(true); }\ntest("x", h);\n',
+    'import { test } from "node:test";\ntest("x", () => { const h = () => assert.ok(true); h(); });\n',
+    'import { describe, it } from "node:test";\ndescribe("x", () => { it("y", () => { assert.ok(true); }); });\n',
+  ]) {
+    const result = run((root) => {
+      writePkg(root, "packages/real", "@avuny/real", {
+        test: "node --test unit.test.mjs",
+      });
+      writeFileSync(join(root, "packages/real/unit.test.mjs"), body);
+    });
+    assert.equal(result.status, 0, `${body}: ${result.stderr}`);
+  }
 });

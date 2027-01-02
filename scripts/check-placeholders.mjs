@@ -168,7 +168,15 @@
 // checker allowlist, a delegated manager script, an interpreter
 // entry judged by its file, or an inspected existing file proves
 // work. This guard enforces the enumerated false-green shapes; it
-// is not a shell analyser.
+// is not a shell analyser. Eighteenth gate round on #380
+// (8299102978) closed the empty-callback residual: a registered
+// test whose handler is empty, print-only, literal-return or
+// declaration-only executes no assertion and exits 0, so the
+// handler body must contain a call that can fail (print,
+// self-skip/todo and exit calls excluded), a `throw`, or a `new`
+// outside any nested uninvoked function; a named handler must
+// resolve to one in-file definition, and an empty subtest
+// (`t.test("x", () => {})`) is not proof either.
 import { existsSync, globSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 const root = process.cwd();
@@ -413,8 +421,12 @@ const VALUE_FLAGS = new Set([
 // comments and string literals stripped, so neither can hide a
 // fake registration. A member call (`/x/.test(y)`), a declaration
 // (`function test(`) and an aliased import are not registrations
-// and fail closed. A registered test's body stays trusted as
-// reviewable code (see header limit).
+// and fail closed. The handler body must also be able to fail
+// (a non-print call, `throw`, or `new` on its executable
+// surface): an empty, print-only, literal-return or
+// declaration-only callback is a false green, not a test. A
+// called helper stays trusted as reviewable code (see header
+// limit); a named handler must resolve in-file.
 const REGISTRATION =
   /(?<![\w$.])(test|it|describe|suite)\s*(?:(?:\?\.\s*|\.\s*)(?:only|concurrent)\s*)?(?:\?\.)?\s*\(/g;
 const REG_NAMES = new Set(["test", "it", "describe", "suite"]);
@@ -852,14 +864,243 @@ const fileProvesNothing = (p) => {
       }
       return true;
     };
-    const registrationMeaningful = (openIdx) => {
+    // A handler proves meaningful execution only if its body can
+    // fail: a non-print call, a `throw`, or a `new` on the body's
+    // executable surface. An empty callback, a print-only body, a
+    // literal return/expression, or a declaration-only body runs
+    // no assertion and exits 0 — registration syntax alone is not
+    // proof (gate 8299102978 F1, owner ruling 5E). Calls inside a
+    // nested function/arrow/method body do not count: that body
+    // may never run (`() => { function h() { assert.ok(x); } }`).
+    // A named handler counts only when it resolves to exactly one
+    // in-file function/arrow definition whose body is meaningful;
+    // an imported or member handler cannot be proven here and
+    // fails closed — inline the handler or define it in the file.
+    // A registration-like call (`t.test(...)`, `it(...)`) counts
+    // only when its own handler is meaningful, so an empty subtest
+    // is not proof either. Any other call is trusted as reviewable
+    // code: this guard cannot prove a called helper asserts.
+    const blankSpan = (text, start, end) =>
+      text.slice(0, start) +
+      text.slice(start, end).replace(/[^\n]/g, " ") +
+      text.slice(end);
+    const executableSurface = (body) => {
+      let surface = body;
+      // Blank nested arrow bodies, outermost first. An arrow's
+      // expression body ends at the first top-level delimiter.
+      for (;;) {
+        const m = surface.match(/=>/);
+        if (!m) break;
+        let i = m.index + 2;
+        while (/\s/.test(surface[i] ?? "")) i += 1;
+        if (surface[i] === "{") {
+          const close = matchingClose(surface, i, "{", "}");
+          if (close === -1) return "";
+          surface = blankSpan(surface, m.index, close + 1);
+          continue;
+        }
+        let depth = 0, end = surface.length;
+        for (let j = i; j < surface.length; j += 1) {
+          const ch = surface[j];
+          if ("([{".includes(ch)) depth += 1;
+          else if (")]}".includes(ch)) {
+            if (depth === 0) { end = j; break; }
+            depth -= 1;
+          } else if (depth === 0 && (ch === "," || ch === ";")) {
+            end = j; break;
+          }
+        }
+        surface = blankSpan(surface, m.index, end);
+      }
+      // Blank nested `function` bodies and method/getter/setter
+      // bodies (a brace whose header is a method signature, not a
+      // control block, object literal, or plain block).
+      for (;;) {
+        let blanked = false;
+        for (let i = 0; i < surface.length; i += 1) {
+          if (surface[i] !== "{") continue;
+          let start = 0, paren = 0, bracket = 0;
+          for (let j = i - 1; j >= 0; j -= 1) {
+            const ch = surface[j];
+            if (ch === ")") paren += 1;
+            else if (ch === "(") paren -= 1;
+            else if (ch === "]") bracket += 1;
+            else if (ch === "[") bracket -= 1;
+            else if (paren === 0 && bracket === 0 && ";{}".includes(ch)) {
+              start = j + 1; break;
+            }
+          }
+          const rawHeader = surface.slice(start, i);
+          const header = rawHeader.trim();
+          const method = methodNameOf(header);
+          const isFnBody = /\bfunction\b/.test(header) || method !== null;
+          if (!isFnBody) continue;
+          const close = matchingClose(surface, i, "{", "}");
+          if (close === -1) return "";
+          // Blank the signature too: a declaration name left behind
+          // (`function h()`, `check()`) reads as a call.
+          let sigStart = i;
+          const fnAt = rawHeader.search(/\bfunction\b/);
+          if (fnAt !== -1) sigStart = start + fnAt;
+          else if (method) {
+            const trimAt = rawHeader.length - rawHeader.trimStart().length;
+            const paramsAt = matchingOpen(header, header.length - 1);
+            const nameAt = header.lastIndexOf(method, paramsAt);
+            if (nameAt !== -1) sigStart = start + trimAt + nameAt;
+          }
+          surface = blankSpan(surface, sigStart, close + 1);
+          blanked = true;
+          break;
+        }
+        if (!blanked) break;
+      }
+      return surface;
+    };
+    const bodyMeaningful = (body, depth) => {
+      const surface = executableSurface(body);
+      if (/\bthrow\b/.test(surface) || /\bnew\s+[A-Za-z_$]/.test(surface))
+        return true;
+      const callRe =
+        /([A-Za-z_$][\w$]*(?:\s*(?:\.|\?\.)\s*[A-Za-z_$][\w$]*)*)\s*(?:\?\.)?\s*\(/g;
+      for (const m of surface.matchAll(callRe)) {
+        const callee = m[1].replace(/\s+/g, "").replace(/\?\./g, ".");
+        const leaf = callee.split(".").at(-1);
+        if (["if", "for", "while", "switch", "catch", "function",
+          "return", "typeof", "void", "delete", "in", "of",
+          "instanceof", "await", "yield", "new"].includes(callee))
+          continue;
+        // Print-only, self-skip/todo, and exit-only bodies prove
+        // nothing; another meaningful call beside them still does.
+        if (callee.startsWith("console.") ||
+            callee === "process.exit" || callee === "process.abort" ||
+            leaf === "skip" || leaf === "todo") continue;
+        if (["test", "it", "describe", "suite"].includes(leaf)) {
+          // Registration-like: counts only via its own handler.
+          // The surface blanks nested arrow bodies but preserves
+          // positions, so the handler text is read from the body
+          // at the same offset.
+          const open = m.index + m[0].length - 1;
+          const close = matchingClose(body, open);
+          if (close === -1) continue;
+          const inner = splitTop(body.slice(open + 1, close));
+          if (handlerMeaningful((inner.at(-1) ?? "").trim(), depth + 1))
+            return true;
+          continue;
+        }
+        return true;
+      }
+      return false;
+    };
+    const handlerMeaningful = (handler, depth = 0) => {
+      if (depth > 4 || !handler) return false;
+      let h = handler.trim();
+      // Strip one wrapping paren pair at a time.
+      while (h.startsWith("(") && matchingClose(h, 0) === h.length - 1)
+        h = h.slice(1, -1).trim();
+      // Named handler: resolve to a single in-file definition.
+      if (/^[A-Za-z_$][\w$]*$/.test(h)) {
+        const defs = [];
+        for (const m of src.matchAll(new RegExp(
+          String.raw`\bfunction\s*\*?\s*${h}\s*\(`, "g")))
+          defs.push(m.index);
+        for (const m of src.matchAll(new RegExp(
+          String.raw`\b(?:const|let|var)\s+${h}\s*=\s*`, "g")))
+          defs.push(m.index + m[0].length);
+        if (defs.length !== 1) return false;
+        const at = defs[0];
+        const rest = src.slice(at);
+        // End of the definition's function text: a `function` body
+        // close, an arrow block close, or an arrow expression's
+        // top-level delimiter. Anything else (an alias, a call
+        // result) is not provable here.
+        let end = -1;
+        if (/^(?:async\s+)?function\b/.test(rest)) {
+          const paren = rest.indexOf("(");
+          const parenClose = paren === -1 ? -1 : matchingClose(rest, paren);
+          if (parenClose === -1) return false;
+          let i = parenClose + 1;
+          while (/\s/.test(rest[i] ?? "")) i += 1;
+          if (rest[i] !== "{") return false;
+          const close = matchingClose(rest, i, "{", "}");
+          if (close === -1) return false;
+          end = close + 1;
+        } else {
+          let d = 0, arrow = -1;
+          for (let i = 0; i < rest.length - 1; i += 1) {
+            const ch = rest[i];
+            if ("([{".includes(ch)) d += 1;
+            else if (")]}".includes(ch)) d -= 1;
+            else if (d === 0 && ch === ";") break;
+            else if (d === 0 && rest.startsWith("=>", i)) {
+              arrow = i; break;
+            }
+          }
+          if (arrow === -1) return false;
+          let i = arrow + 2;
+          while (/\s/.test(rest[i] ?? "")) i += 1;
+          if (rest[i] === "{") {
+            const close = matchingClose(rest, i, "{", "}");
+            if (close === -1) return false;
+            end = close + 1;
+          } else {
+            let dd = 0;
+            end = rest.length;
+            for (let j = i; j < rest.length; j += 1) {
+              const ch = rest[j];
+              if ("([{".includes(ch)) dd += 1;
+              else if (")]}".includes(ch)) {
+                if (dd === 0) { end = j; break; }
+                dd -= 1;
+              } else if (dd === 0 && (ch === "," || ch === ";")) {
+                end = j; break;
+              }
+            }
+          }
+        }
+        return handlerMeaningful(rest.slice(0, end), depth + 1);
+      }
+      if (/^[A-Za-z_$][\w$]*(?:\s*(?:\.|\?\.)\s*[A-Za-z_$][\w$]*)+$/.test(h))
+        return false; // member handler: not provable here
+      // Arrow handler: body after the top-level `=>`.
+      {
+        let d = 0;
+        for (let i = 0; i < h.length - 1; i += 1) {
+          const ch = h[i];
+          if ("([{".includes(ch)) d += 1;
+          else if (")]}".includes(ch)) d -= 1;
+          else if (d === 0 && h.startsWith("=>", i)) {
+            const body = h.slice(i + 2).trim();
+            if (body.startsWith("{") &&
+                matchingClose(body, 0, "{", "}") === body.length - 1)
+              return bodyMeaningful(body.slice(1, -1), depth);
+            return bodyMeaningful(body, depth);
+          }
+        }
+      }
+      // Function handler: body after the parameter list.
+      if (/^(?:async\s+)?function\b/.test(h)) {
+        const paren = h.indexOf("(");
+        if (paren === -1) return false;
+        const parenClose = matchingClose(h, paren);
+        if (parenClose === -1) return false;
+        const body = h.slice(parenClose + 1).trim();
+        if (!body.startsWith("{") ||
+            matchingClose(body, 0, "{", "}") !== body.length - 1)
+          return false;
+        return bodyMeaningful(body.slice(1, -1), depth);
+      }
+      return false;
+    };
+    const registrationMeaningful = (openIdx, name = "test") => {
       const close = matchingClose(src, openIdx);
       if (close === -1) return false;
       const args = splitTop(src.slice(openIdx + 1, close));
       const handler = (args.at(-1) ?? "").trim();
-      const handlerOk = /=>/.test(handler) || /\bfunction\b/.test(handler) ||
-        /^[A-Za-z_$][\w$]*(?:\s*(?:\.|\?\.)\s*[A-Za-z_$][\w$]*)*$/.test(handler);
-      if (!handlerOk) return false;
+      // A describe/suite handler is judged by its direct inner
+      // test/it below, not by its own body: the inner handler
+      // carries the assertion requirement.
+      if (name !== "describe" && name !== "suite" &&
+          !handlerMeaningful(handler)) return false;
       for (const [i, arg] of args.slice(0, -1).entries()) {
         const t = arg.trim();
         if (!t) continue; // string name, stripped
@@ -1070,7 +1311,7 @@ const fileProvesNothing = (p) => {
       if (d.brace !== 0 || d.paren !== 0 || d.bracket !== 0) continue;
       if (GUARD.test(segmentBefore(m.index))) continue;
       const openIdx = m.index + m[0].length - 1;
-      if (!registrationMeaningful(openIdx)) continue;
+      if (!registrationMeaningful(openIdx, m[1])) continue;
       if (m[1] === "test" || m[1] === "it") return false;
       // describe/suite: needs a direct inner test/it in its callback.
       const end = matchingClose(src, openIdx);
