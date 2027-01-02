@@ -1067,6 +1067,58 @@ const postgresWorkflow = readFileSync(join(root, ".github", "workflows", "postgr
 // caught by the assertions below whenever either job runs, and
 // making `ci-wiring` a required check is the repository owner's
 // branch-protection setting, named in the PR disposition.
+// The trigger itself can exclude this PR (gate 8294528470 F1.3):
+// `pull_request:` with a `branches-ignore: [dev]` (or restrictive
+// `branches`/`paths`/`types`) child still matches a presence regex
+// while the workflow never starts for PRs targeting dev. Fail
+// closed: exactly one top-level `on:` plain block mapping, exactly
+// one direct `pull_request:` child, and that child carries no
+// inline value and no filter children at all. A legitimate filter
+// must update this proof in the same change.
+const triggerUnfiltered = (text) => {
+  const lines = normalizeKeys(blankScalarContent(text)).split("\n")
+  const structural = (line) =>
+    line.trim() !== "" && !line.trimStart().startsWith("#")
+  const indentOf = (line) => line.match(/^ */)[0].length
+  const topLevel = lines
+    .map((line, index) => ({ line, index }))
+    .filter(({ line }) => structural(line) && indentOf(line) === 0)
+  const onKeys = topLevel.filter(({ line }) => /^on\s*:/.test(line))
+  if (onKeys.length !== 1) return false
+  if (!/^on:\s*(?:#.*)?$/.test(onKeys[0].line)) return false
+  const onAt = onKeys[0].index
+  const onEnd = topLevel.find(({ index }) => index > onAt)?.index ??
+    lines.length
+  const firstChild = lines.findIndex(
+    (line, index) => index > onAt && index < onEnd && structural(line),
+  )
+  if (firstChild === -1) return false
+  const childIndent = indentOf(lines[firstChild])
+  if (childIndent === 0) return false
+  const children = lines
+    .map((line, index) => ({ line, index }))
+    .filter(({ line, index }) =>
+      index > onAt && index < onEnd && structural(line) &&
+      indentOf(line) === childIndent)
+  for (const { line } of children) {
+    if (UNPROVEN_KEY_CONSTRUCT.test(line)) return false
+  }
+  const pullRequest = children.filter(({ line }) =>
+    new RegExp(`^ {${childIndent}}pull_request\\s*:`).test(line))
+  if (pullRequest.length !== 1) return false
+  if (!new RegExp(`^ {${childIndent}}pull_request:\\s*(?:#.*)?$`)
+    .test(pullRequest[0].line)) return false
+  // Any structural line deeper than the child indent before the
+  // next sibling is a filter child of pull_request.
+  const nextSibling = children.find(
+    ({ index }) => index > pullRequest[0].index)
+  const blockEnd = nextSibling?.index ?? onEnd
+  return !lines.some(
+    (line, index) =>
+      index > pullRequest[0].index && index < blockEnd &&
+      structural(line) && indentOf(line) > childIndent)
+}
+
 describe("an independent job watches the verify job", () => {
   const wiringRun = "node --test tests/ci-wiring.test.mjs"
   const needsVerify = (text) =>
@@ -1094,9 +1146,106 @@ describe("an independent job watches the verify job", () => {
       "the ci-wiring step must not fail soft",
     )
     assert.ok(
-      /^on:\n  pull_request:/m.test(workflow),
-      "the workflow must trigger on pull_request",
+      triggerUnfiltered(workflow),
+      "the workflow must trigger on pull_request with no filter " +
+        "that could exclude PRs targeting dev",
     )
+  })
+
+  it("a pull_request filter excluding dev is detected", () => {
+    for (const filter of [
+      "    branches-ignore: [dev]\n",
+      "    branches: [main]\n",
+      "    paths-ignore: ['**']\n",
+      "    types: [closed]\n",
+    ]) {
+      const variant = workflow.replace(
+        "  pull_request:\n",
+        `  pull_request:\n${filter}`,
+      )
+      assert.notEqual(variant, workflow, "mutation must change the workflow")
+      assert.ok(
+        !triggerUnfiltered(variant),
+        `${filter.trim()} must read as a filtered trigger`,
+      )
+    }
+    const flow = workflow.replace(
+      "  pull_request:\n",
+      "  pull_request: { branches-ignore: [dev] }\n",
+    )
+    assert.notEqual(flow, workflow)
+    assert.ok(!triggerUnfiltered(flow), "flow filter must be detected")
+  })
+
+  // Gate 8294528470 F1.2: disabling verify and ci-wiring together
+  // leaves no executor inside ci.yml. The same file therefore also
+  // runs as a step of the Postgres job — a different workflow file
+  // and an already-documented required check — so the combined
+  // skip is caught there. Disabling that job too, or the workflows
+  // in repository settings, is the owner/settings layer: no
+  // in-repo check can prove its own execution, and
+  // docs/quality-gates.md names that boundary.
+  it("the Postgres job runs this file as a cross-workflow watcher", () => {
+    assert.ok(
+      activeRuns(postgresWorkflow, "postgres").includes(wiringRun),
+      "the postgres job must run the ci-wiring tests",
+    )
+    assert.ok(
+      !jobDisabled(postgresWorkflow, "postgres"),
+      "postgres job must not be disabled",
+    )
+    assert.ok(
+      !jobFailsSoftly(postgresWorkflow, "postgres"),
+      "postgres job must not fail soft",
+    )
+    assert.ok(
+      !stepDisabled(wiringRun, postgresWorkflow, "postgres"),
+      "the postgres watcher step must not be disabled",
+    )
+    assert.ok(
+      !stepFailsSoftly(wiringRun, postgresWorkflow, "postgres"),
+      "the postgres watcher step must not fail soft",
+    )
+    assert.ok(
+      triggerUnfiltered(postgresWorkflow),
+      "the postgres workflow must trigger on pull_request unfiltered",
+    )
+  })
+
+  it("disabling both ci.yml jobs is caught by the Postgres watcher", () => {
+    const variant = workflow
+      .replace("  ci-wiring:\n", "  ci-wiring:\n    if: false\n")
+      .replace("  verify:\n", "  verify:\n    if: false\n")
+    assert.notEqual(variant, workflow, "mutation must change the workflow")
+    // Detection: the assertions this file runs go red on both jobs.
+    assert.ok(jobDisabled(variant, "ci-wiring"))
+    assert.ok(jobDisabled(variant), "disabled verify must read as disabled")
+    // Executor: the Postgres copy is untouched by the ci.yml
+    // mutation, so it still runs those assertions and goes red.
+    assert.ok(!jobDisabled(postgresWorkflow, "postgres"))
+    assert.ok(activeRuns(postgresWorkflow, "postgres").includes(wiringRun))
+    assert.ok(triggerUnfiltered(postgresWorkflow))
+  })
+
+  it("disabling the Postgres watcher is detected", () => {
+    const jobOff = postgresWorkflow.replace(
+      "  postgres:\n",
+      "  postgres:\n    if: false\n",
+    )
+    assert.notEqual(jobOff, postgresWorkflow)
+    assert.ok(jobDisabled(jobOff, "postgres"))
+    const stepOff = postgresWorkflow.replace(
+      `run: ${wiringRun}`,
+      `if: false\n        run: ${wiringRun}`,
+    )
+    assert.notEqual(stepOff, postgresWorkflow)
+    assert.ok(stepDisabled(wiringRun, stepOff, "postgres"))
+    const filtered = postgresWorkflow.replace(
+      "  pull_request:\n",
+      "  pull_request:\n    branches-ignore: [dev]\n",
+    )
+    assert.notEqual(filtered, postgresWorkflow)
+    assert.ok(!triggerUnfiltered(filtered))
   })
 
   it("disabling verify leaves the independent job running and red", () => {
