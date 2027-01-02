@@ -118,12 +118,34 @@ describe("erp/api auth integration", () => {
     expect(doc.status).toBe(200);
     const body = (await doc.json()) as {
       openapi: string;
-      paths: Record<string, unknown>;
+      paths: Record<
+        string,
+        Record<string, { security?: unknown }>
+      >;
+      components?: { securitySchemes?: Record<string, unknown> };
     };
     expect(body.openapi).toBe("3.1.0");
     expect(Object.keys(body.paths)).toEqual(
       expect.arrayContaining(["/auth/sign-in", "/auth/refresh", "/auth/me"]),
     );
+    // #424: the document names the bearer boundary the middleware enforces.
+    expect(body.components?.securitySchemes?.bearerAuth).toEqual({
+      type: "http",
+      scheme: "bearer",
+      bearerFormat: "JWT",
+    });
+    for (const [path, method] of [
+      ["/auth/password", "patch"],
+      ["/auth/sessions", "get"],
+      ["/auth/sessions/{sessionId}", "delete"],
+      ["/auth/sessions/sign-out-all", "post"],
+      ["/auth/sign-out", "post"],
+    ] as const) {
+      expect(body.paths[path]?.[method]?.security).toEqual([
+        { bearerAuth: [] },
+      ]);
+    }
+    expect(body.paths["/auth/sign-in"]?.post?.security).toBeUndefined();
     const docs = await app.request("/docs");
     expect(docs.status).toBe(200);
   });

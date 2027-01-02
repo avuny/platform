@@ -14,6 +14,8 @@ export {
   requireAuthFromHeader,
   resolveClientPlatform,
   UNKNOWN_CLIENT_ADDRESS,
+  type AuthContextEnv,
+  type AuthenticatedUser,
   type AuthRoutesOptions,
   type OtpRoutesOptions,
   type SignUpRoutesOptions,

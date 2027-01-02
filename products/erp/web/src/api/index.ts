@@ -37,6 +37,7 @@ import type {
   ChangePassword403,
   ChangePassword422,
   ChangePassword429,
+  ChangePassword500,
   ChangePasswordBody,
   ForgotPassword202,
   ForgotPassword403,
@@ -48,6 +49,8 @@ import type {
   GetMe401,
   ListSessions200,
   ListSessions401,
+  ListSessions403,
+  ListSessions500,
   ReAuth202,
   ReAuth401,
   ReAuth403,
@@ -74,6 +77,7 @@ import type {
   ResetPasswordBody,
   RevokeSession401,
   RevokeSession403,
+  RevokeSession500,
   SendOtp202,
   SendOtp422,
   SendOtp429,
@@ -86,9 +90,11 @@ import type {
   SignInBody,
   SignOut401,
   SignOut403,
+  SignOut500,
   SignOutAll200,
   SignOutAll401,
   SignOutAll403,
+  SignOutAll500,
   SignUp201,
   SignUp400,
   SignUp401,
@@ -515,10 +521,15 @@ export type changePasswordResponse429 = {
   status: 429
 }
 
+export type changePasswordResponse500 = {
+  data: ChangePassword500
+  status: 500
+}
+
 export type changePasswordResponseSuccess = (changePasswordResponse200) & {
   headers: Headers;
 };
-export type changePasswordResponseError = (changePasswordResponse401 | changePasswordResponse403 | changePasswordResponse422 | changePasswordResponse429) & {
+export type changePasswordResponseError = (changePasswordResponse401 | changePasswordResponse403 | changePasswordResponse422 | changePasswordResponse429 | changePasswordResponse500) & {
   headers: Headers;
 };
 
@@ -552,7 +563,7 @@ export const changePassword = async (changePasswordBody?: ChangePasswordBody, op
 
 export const getChangePasswordMutationKey = () => ['changePassword'] as const;
 
-export const getChangePasswordMutationOptions = <TError = ChangePassword401 | ChangePassword403 | ChangePassword422 | ChangePassword429,
+export const getChangePasswordMutationOptions = <TError = ChangePassword401 | ChangePassword403 | ChangePassword422 | ChangePassword429 | ChangePassword500,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changePassword>>, TError,ChangePasswordMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
 ): UseMutationOptions<Awaited<ReturnType<typeof changePassword>>, TError,ChangePasswordMutationVariables, TContext> => {
 
@@ -581,11 +592,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type ChangePasswordMutationResult = NonNullable<Awaited<ReturnType<typeof changePassword>>>
     export type ChangePasswordMutationBody = ChangePasswordBody | undefined
-    export type ChangePasswordMutationError = ChangePassword401 | ChangePassword403 | ChangePassword422 | ChangePassword429
+    export type ChangePasswordMutationError = ChangePassword401 | ChangePassword403 | ChangePassword422 | ChangePassword429 | ChangePassword500
     export type ChangePasswordMutationVariables = {data?: ChangePasswordBody}
 
     /** @summary Change the caller's password and revoke the other sessions */
-export const useChangePassword = <TError = ChangePassword401 | ChangePassword403 | ChangePassword422 | ChangePassword429,
+export const useChangePassword = <TError = ChangePassword401 | ChangePassword403 | ChangePassword422 | ChangePassword429 | ChangePassword500,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changePassword>>, TError,ChangePasswordMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof changePassword>>,
@@ -1126,10 +1137,20 @@ export type listSessionsResponse401 = {
   status: 401
 }
 
+export type listSessionsResponse403 = {
+  data: ListSessions403
+  status: 403
+}
+
+export type listSessionsResponse500 = {
+  data: ListSessions500
+  status: 500
+}
+
 export type listSessionsResponseSuccess = (listSessionsResponse200) & {
   headers: Headers;
 };
-export type listSessionsResponseError = (listSessionsResponse401) & {
+export type listSessionsResponseError = (listSessionsResponse401 | listSessionsResponse403 | listSessionsResponse500) & {
   headers: Headers;
 };
 
@@ -1165,11 +1186,11 @@ export const getListSessionsQueryKey = () => {
     const queryKey = [
     `/auth/sessions`
     ] as const;
-    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listSessions>>, ListSessions401>;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listSessions>>, ListSessions401 | ListSessions403 | ListSessions500>;
     }
 
 
-export const getListSessionsQueryOptions = <TData = Awaited<ReturnType<typeof listSessions>>, TError = ListSessions401>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSessions>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+export const getListSessionsQueryOptions = <TData = Awaited<ReturnType<typeof listSessions>>, TError = ListSessions401 | ListSessions403 | ListSessions500>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSessions>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -1188,11 +1209,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListSessionsQueryResult = NonNullable<Awaited<ReturnType<typeof listSessions>>>
-export type ListSessionsQueryError = ListSessions401
+export type ListSessionsQueryError = ListSessions401 | ListSessions403 | ListSessions500
 
 
 /** @summary List the caller's sessions, live ones first */
-export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>, TError = ListSessions401>(
+export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>, TError = ListSessions401 | ListSessions403 | ListSessions500>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSessions>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof listSessions>>,
@@ -1203,7 +1224,7 @@ export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSessions>>, TError> }
 /** @summary List the caller's sessions, live ones first */
-export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>, TError = ListSessions401>(
+export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>, TError = ListSessions401 | ListSessions403 | ListSessions500>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSessions>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof listSessions>>,
@@ -1214,12 +1235,12 @@ export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSessions>>, TError> }
 /** @summary List the caller's sessions, live ones first */
-export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>, TError = ListSessions401>(
+export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>, TError = ListSessions401 | ListSessions403 | ListSessions500>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSessions>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSessions>>, TError> }
 /** @summary List the caller's sessions, live ones first */
-export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>, TError = ListSessions401>(
+export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>, TError = ListSessions401 | ListSessions403 | ListSessions500>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSessions>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSessions>>, TError> } {
@@ -1252,10 +1273,15 @@ export type signOutAllResponse403 = {
   status: 403
 }
 
+export type signOutAllResponse500 = {
+  data: SignOutAll500
+  status: 500
+}
+
 export type signOutAllResponseSuccess = (signOutAllResponse200) & {
   headers: Headers;
 };
-export type signOutAllResponseError = (signOutAllResponse401 | signOutAllResponse403) & {
+export type signOutAllResponseError = (signOutAllResponse401 | signOutAllResponse403 | signOutAllResponse500) & {
   headers: Headers;
 };
 
@@ -1289,7 +1315,7 @@ export const signOutAll = async ( options?: Parameters<typeof customInstance>[1]
 
 export const getSignOutAllMutationKey = () => ['signOutAll'] as const;
 
-export const getSignOutAllMutationOptions = <TError = SignOutAll401 | SignOutAll403,
+export const getSignOutAllMutationOptions = <TError = SignOutAll401 | SignOutAll403 | SignOutAll500,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof signOutAll>>, TError,void, TContext>, request?: SecondParameter<typeof customInstance>}
 ): UseMutationOptions<Awaited<ReturnType<typeof signOutAll>>, TError,void, TContext> => {
 
@@ -1318,11 +1344,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type SignOutAllMutationResult = NonNullable<Awaited<ReturnType<typeof signOutAll>>>
 
-    export type SignOutAllMutationError = SignOutAll401 | SignOutAll403
+    export type SignOutAllMutationError = SignOutAll401 | SignOutAll403 | SignOutAll500
 
 
     /** @summary Revoke every session of the caller, including this one */
-export const useSignOutAll = <TError = SignOutAll401 | SignOutAll403,
+export const useSignOutAll = <TError = SignOutAll401 | SignOutAll403 | SignOutAll500,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof signOutAll>>, TError,void, TContext>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof signOutAll>>,
@@ -1348,10 +1374,15 @@ export type revokeSessionResponse403 = {
   status: 403
 }
 
+export type revokeSessionResponse500 = {
+  data: RevokeSession500
+  status: 500
+}
+
 export type revokeSessionResponseSuccess = (revokeSessionResponse200) & {
   headers: Headers;
 };
-export type revokeSessionResponseError = (revokeSessionResponse401 | revokeSessionResponse403) & {
+export type revokeSessionResponseError = (revokeSessionResponse401 | revokeSessionResponse403 | revokeSessionResponse500) & {
   headers: Headers;
 };
 
@@ -1385,7 +1416,7 @@ export const revokeSession = async (sessionId: string, options?: Parameters<type
 
 export const getRevokeSessionMutationKey = () => ['revokeSession'] as const;
 
-export const getRevokeSessionMutationOptions = <TError = RevokeSession401 | RevokeSession403,
+export const getRevokeSessionMutationOptions = <TError = RevokeSession401 | RevokeSession403 | RevokeSession500,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof revokeSession>>, TError,RevokeSessionMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
 ): UseMutationOptions<Awaited<ReturnType<typeof revokeSession>>, TError,RevokeSessionMutationVariables, TContext> => {
 
@@ -1414,11 +1445,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type RevokeSessionMutationResult = NonNullable<Awaited<ReturnType<typeof revokeSession>>>
 
-    export type RevokeSessionMutationError = RevokeSession401 | RevokeSession403
+    export type RevokeSessionMutationError = RevokeSession401 | RevokeSession403 | RevokeSession500
     export type RevokeSessionMutationVariables = {sessionId: string}
 
     /** @summary Revoke one of the caller's sessions */
-export const useRevokeSession = <TError = RevokeSession401 | RevokeSession403,
+export const useRevokeSession = <TError = RevokeSession401 | RevokeSession403 | RevokeSession500,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof revokeSession>>, TError,RevokeSessionMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof revokeSession>>,
@@ -1550,10 +1581,15 @@ export type signOutResponse403 = {
   status: 403
 }
 
+export type signOutResponse500 = {
+  data: SignOut500
+  status: 500
+}
+
 export type signOutResponseSuccess = (signOutResponse200) & {
   headers: Headers;
 };
-export type signOutResponseError = (signOutResponse401 | signOutResponse403) & {
+export type signOutResponseError = (signOutResponse401 | signOutResponse403 | signOutResponse500) & {
   headers: Headers;
 };
 
@@ -1587,7 +1623,7 @@ export const signOut = async ( options?: Parameters<typeof customInstance>[1]): 
 
 export const getSignOutMutationKey = () => ['signOut'] as const;
 
-export const getSignOutMutationOptions = <TError = SignOut401 | SignOut403,
+export const getSignOutMutationOptions = <TError = SignOut401 | SignOut403 | SignOut500,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof signOut>>, TError,void, TContext>, request?: SecondParameter<typeof customInstance>}
 ): UseMutationOptions<Awaited<ReturnType<typeof signOut>>, TError,void, TContext> => {
 
@@ -1616,11 +1652,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type SignOutMutationResult = NonNullable<Awaited<ReturnType<typeof signOut>>>
 
-    export type SignOutMutationError = SignOut401 | SignOut403
+    export type SignOutMutationError = SignOut401 | SignOut403 | SignOut500
 
 
     /** @summary Sign out and revoke the current session */
-export const useSignOut = <TError = SignOut401 | SignOut403,
+export const useSignOut = <TError = SignOut401 | SignOut403 | SignOut500,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof signOut>>, TError,void, TContext>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof signOut>>,

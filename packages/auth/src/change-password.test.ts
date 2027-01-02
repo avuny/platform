@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { hashPassword } from "./crypto/password.js";
-import { createAuthService } from "./service.js";
+import { createAuthService, type AuthService } from "./service.js";
 import { createMemoryAuthStore } from "./testing.js";
 
 // S3 criterion 1: "change revokes others, same transaction". The
@@ -50,13 +50,25 @@ async function signIn(
   return result.data;
 }
 
+
+// #424: protected services take the proven caller, not a token. Tests prove
+// the caller the way route middleware does, through requireAuth.
+async function callerOf(
+  service: Pick<AuthService, "requireAuth">,
+  accessToken: string,
+) {
+  const result = await service.requireAuth(accessToken);
+  if (!result.ok) throw new Error(`requireAuth failed: ${result.error}`);
+  return result.data;
+}
+
 describe("change password (S3 criterion 1)", () => {
   it("refuses a wrong current password and leaves the password alone", async () => {
     const { service } = await setup();
     const signedIn = await signIn(service);
 
     const result = await service.changePassword({
-      accessToken: signedIn.accessToken,
+      caller: await callerOf(service, signedIn.accessToken),
       currentPassword: "not-the-password",
       newPassword,
       ip: null,
@@ -80,7 +92,7 @@ describe("change password (S3 criterion 1)", () => {
     // Wrong current password AND a weak new one: D-AUTH-05 validates
     // before any proof is consumed, so the weak password is the answer.
     const result = await service.changePassword({
-      accessToken: signedIn.accessToken,
+      caller: await callerOf(service, signedIn.accessToken),
       currentPassword: "also-wrong",
       newPassword: "short",
       ip: null,
@@ -97,7 +109,7 @@ describe("change password (S3 criterion 1)", () => {
     const second = await signIn(service, "mobile");
 
     const result = await service.changePassword({
-      accessToken: first.accessToken,
+      caller: await callerOf(service, first.accessToken),
       currentPassword: password,
       newPassword,
       ip: null,
@@ -109,11 +121,11 @@ describe("change password (S3 criterion 1)", () => {
 
     // The caller's session still works: a password change must not sign
     // the person out of the device they are holding.
-    const stillThere = await service.listSessions(first.accessToken);
+    const stillThere = await service.listSessions(await callerOf(service, first.accessToken));
     expect(stillThere.ok).toBe(true);
 
     // The other session is gone.
-    const revoked = await service.listSessions(second.accessToken);
+    const revoked = await service.listSessions(await callerOf(service, second.accessToken));
     expect(revoked.ok).toBe(false);
 
     // And the password really changed.
@@ -139,7 +151,7 @@ describe("the current password check is throttled and audited", () => {
 
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const wrong = await service.changePassword({
-        accessToken: signedIn.accessToken,
+        caller: await callerOf(service, signedIn.accessToken),
         currentPassword: "not-the-password",
         newPassword,
         ip: null,
@@ -152,7 +164,7 @@ describe("the current password check is throttled and audited", () => {
 
     // The next attempt is refused before any password is verified.
     const capped = await service.changePassword({
-      accessToken: signedIn.accessToken,
+      caller: await callerOf(service, signedIn.accessToken),
       currentPassword: password,
       newPassword,
       ip: null,
@@ -186,7 +198,7 @@ describe("the current password check is throttled and audited", () => {
 
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const weak = await service.changePassword({
-        accessToken: signedIn.accessToken,
+        caller: await callerOf(service, signedIn.accessToken),
         currentPassword: password,
         newPassword: "short",
         ip: null,
@@ -199,7 +211,7 @@ describe("the current password check is throttled and audited", () => {
 
     // The cap is untouched: a real guess is still a guess, not a refusal.
     const wrong = await service.changePassword({
-      accessToken: signedIn.accessToken,
+      caller: await callerOf(service, signedIn.accessToken),
       currentPassword: "not-the-password",
       newPassword,
       ip: null,
@@ -213,7 +225,7 @@ describe("the current password check is throttled and audited", () => {
     // than 429: D-AUTH-05 holds whatever else is wrong with the request.
     for (let attempt = 0; attempt < 5; attempt += 1) {
       await service.changePassword({
-        accessToken: signedIn.accessToken,
+        caller: await callerOf(service, signedIn.accessToken),
         currentPassword: "not-the-password",
         newPassword,
         ip: null,
@@ -221,7 +233,7 @@ describe("the current password check is throttled and audited", () => {
       });
     }
     const capped = await service.changePassword({
-      accessToken: signedIn.accessToken,
+      caller: await callerOf(service, signedIn.accessToken),
       currentPassword: password,
       newPassword,
       ip: null,
@@ -232,7 +244,7 @@ describe("the current password check is throttled and audited", () => {
     expect(capped.error).toBe("TOO_MANY_ATTEMPTS");
 
     const weakAtCap = await service.changePassword({
-      accessToken: signedIn.accessToken,
+      caller: await callerOf(service, signedIn.accessToken),
       currentPassword: password,
       newPassword: "short",
       ip: null,
@@ -253,7 +265,7 @@ describe("the current password check is throttled and audited", () => {
     const signedIn = await signIn(service);
 
     const weak = await service.changePassword({
-      accessToken: signedIn.accessToken,
+      caller: await callerOf(service, signedIn.accessToken),
       currentPassword: password,
       newPassword: "short",
       ip: null,
@@ -283,7 +295,7 @@ describe("a correct password is not charged against the cap", () => {
 
     for (let attempt = 0; attempt < 4; attempt += 1) {
       const wrong = await service.changePassword({
-        accessToken: signedIn.accessToken,
+        caller: await callerOf(service, signedIn.accessToken),
         currentPassword: "not-the-password",
         newPassword,
         ip: null,
@@ -295,7 +307,7 @@ describe("a correct password is not charged against the cap", () => {
     }
 
     const changed = await service.changePassword({
-      accessToken: signedIn.accessToken,
+      caller: await callerOf(service, signedIn.accessToken),
       currentPassword: password,
       newPassword: nextPassword,
       ip: null,
@@ -304,7 +316,7 @@ describe("a correct password is not charged against the cap", () => {
     expect(changed.ok).toBe(true);
 
     const afterSuccess = await service.changePassword({
-      accessToken: signedIn.accessToken,
+      caller: await callerOf(service, signedIn.accessToken),
       currentPassword: "not-the-password",
       newPassword: nextPassword,
       ip: null,
@@ -351,7 +363,7 @@ describe("change password races a concurrent change (service level)", () => {
     });
 
     const result = await racingService.changePassword({
-      accessToken: caller.accessToken,
+      caller: await callerOf(service, caller.accessToken),
       currentPassword: password,
       newPassword,
       ip: null,

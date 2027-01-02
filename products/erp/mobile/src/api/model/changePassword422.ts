@@ -4,10 +4,18 @@
  * Avuny ERP API
  * OpenAPI spec version: 0.0.0
  */
-import type { ChangePassword422Error } from './changePassword422Error.ts';
-
 export type ChangePassword422 = {
-  error: ChangePassword422Error;
+  error: 'WEAK_PASSWORD';
   messageKey: string;
   msg: string;
+} | {
+  code: 'VALIDATION_ERROR';
+  errors: ({
+  code: string;
+  message: string;
+  path: (string | number)[];
+})[];
+  message: string;
+  success: false;
+  type: 'validation';
 };

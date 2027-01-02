@@ -1,4 +1,4 @@
-import type { AuthService } from "../service.js";
+import type { AuthenticatedCaller } from "../service.js";
 import type { AuthStore } from "../ports.js";
 import type { OtpService } from "../otp/service.js";
 import type { OtpDelivery } from "../otp/ports.js";
@@ -55,14 +55,13 @@ export interface SendInput {
 
 export function createIssuanceService(deps: {
   otp: OtpService;
-  auth: AuthService;
   store: AuthStore;
   /** Where the code leaves the system. Same port the OTP send route uses. */
   delivery: OtpDelivery;
   /** Push the send after the response; tests pass a collector. */
   schedule?: (task: () => Promise<void>) => void;
 }) {
-  const { otp, auth, store, delivery } = deps;
+  const { otp, store, delivery } = deps;
   // A detached task's rejection must not take the process down: the delivery
   // attempt is already caught inside the task, so a rejection that reaches here
   // is the audit write failing, and Node's default mode turns that into a
@@ -197,10 +196,8 @@ export function createIssuanceService(deps: {
    * refusal, so this cannot be used to test whether an address exists.
    */
   async function sendReAuth(
-    input: SendInput & { accessToken: string; identifier: string },
+    input: SendInput & { caller: AuthenticatedCaller; identifier: string },
   ): Promise<AuthResult<SendResult>> {
-    const caller = await auth.requireAuth(input.accessToken);
-    if (!caller.ok) return caller;
 
     // The code goes to an identifier that must be the caller's own AND
     // verified. One refusal covers "not yours", "not verified" and "no such
@@ -209,7 +206,7 @@ export function createIssuanceService(deps: {
     if (!classified) return fail(AuthErrorCode.VALIDATION_ERROR);
     const found = await store.findIdentifier(classified.type, classified.valueNormalised);
     if (
-      !found || found.identity.id !== caller.data.identityId ||
+      !found || found.identity.id !== input.caller.identityId ||
       found.identifier.verifiedAt === null
     ) {
       return fail(AuthErrorCode.VALIDATION_ERROR);
@@ -219,8 +216,8 @@ export function createIssuanceService(deps: {
     const issued = await otp.issue({
       purpose: REAUTHENTICATE_PURPOSE,
       identifier: target,
-      identityId: caller.data.identityId,
-      sessionId: caller.data.sessionId,
+      identityId: input.caller.identityId,
+      sessionId: input.caller.sessionId,
       ip: input.ip,
       userAgent: input.userAgent,
       requestId: input.requestId ?? null,

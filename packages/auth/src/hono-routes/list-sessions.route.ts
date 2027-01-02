@@ -1,48 +1,48 @@
 import { createRoute } from "@hono/zod-openapi";
-import { z } from "@avuny/zod";
-import { errorResponse, type AuthRouteDeps, type AuthRouter } from "./route-deps.js";
+import {
+  BEARER_AUTH,
+  globalErrorResponses,
+  jsonError,
+  jsonOk,
+} from "@avuny/hono";
+import { listSessionsResponseSchema } from "../contracts.js";
+import { AuthErrorCode } from "../errors.js";
+import type { AuthRouteDeps, AuthRouter } from "./route-deps.js";
 
 // S3 account management. The session list is a display surface: it
 // carries no refresh token and no hash, only what a client needs to
 // recognise a device and decide to end it.
-const sessionSummarySchema = z.object({
-  id: z.string(),
-  platform: z.string(),
-  createdAt: z.string(),
-  idleExpiresAt: z.string(),
-  absoluteExpiresAt: z.string(),
-  revokedAt: z.string().nullable(),
-  current: z.boolean(),
-});
-
+//
 // #230 review B4: a page, not "all of them". `truncated` is the signal
 // that older rows exist, so a client can offer more instead of showing a
 // silently short list.
-const sessionListSchema = z.object({
-  sessions: z.array(sessionSummarySchema),
-  truncated: z.boolean(),
-});
-
-const listSessionsRoute = createRoute({
-  method: "get",
-  path: "/auth/sessions",
-  operationId: "listSessions",
-  tags: ["auth"],
-  summary: "List the caller's sessions, live ones first",
-  responses: {
-    200: {
-      description: "One page of the caller's sessions, the calling one included",
-      content: { "application/json": { schema: sessionListSchema } },
-    },
-    401: errorResponse("Authentication required"),
-  },
-});
-
 export function registerListSessionsRoute(app: AuthRouter, deps: AuthRouteDeps) {
-  const { service, respondError } = deps;
-  app.openapi(listSessionsRoute, async (c) => {
-    const bearer = (c.req.header("authorization") ?? "").replace(/^Bearer /, "").trim();
-    const result = await service.listSessions(bearer);
+  const { service, respondError, originGuard, requireAuth } = deps;
+  const route = createRoute({
+    method: "get",
+    path: "/auth/sessions",
+    operationId: "listSessions",
+    tags: ["auth"],
+    summary: "List the caller's sessions, live ones first",
+    security: [{ [BEARER_AUTH]: [] }],
+    // The one protected route that took no Origin check before #424; the
+    // pair is uniform now, so a foreign-Origin read is refused like the
+    // writes are. Named in the PR as a tightening, not a silent change.
+    middleware: [originGuard, requireAuth] as const,
+    responses: {
+      200: jsonOk(
+        "One page of the caller's sessions, the calling one included",
+        listSessionsResponseSchema,
+      ),
+      401: jsonError("Authentication required", [AuthErrorCode.UNAUTHENTICATED]),
+      403: jsonError("Origin not allowed", [AuthErrorCode.INVALID_CREDENTIALS]),
+      ...globalErrorResponses,
+    },
+  });
+
+  app.openapi(route, async (c) => {
+    const user = c.get("user");
+    const result = await service.listSessions(user);
     if (!result.ok) return respondError(c, result);
     return c.json({
       sessions: result.data.sessions.map((session) => ({

@@ -47,7 +47,7 @@ async function setup() {
   const now = () => clock.at;
   const otp = createOtpService({ store: otpMem.store, keys, now });
   const auth = createAuthService({ store: mem.store, keys, now });
-  const identifiers = createIdentifierService({ store: mem.store, auth, keys, now });
+  const identifiers = createIdentifierService({ store: mem.store, keys, now });
 
   const signedIn = await auth.signIn({
     identifier: primary, password, platform: "web", ip: null, userAgent: null,
@@ -73,14 +73,19 @@ async function setup() {
     return found.identifier.id;
   };
 
-  return { mem, clock, identifiers, auth, signedIn: session, reauthProof, identifierIdOf };
+  const proved = await auth.requireAuth(session.accessToken);
+  if (!proved.ok) throw new Error(`requireAuth failed: ${proved.error}`);
+  return {
+    mem, clock, identifiers, auth, signedIn: session, caller: proved.data,
+    reauthProof, identifierIdOf,
+  };
 }
 
 describe("remove identifier (S3, fresh re-auth and the last method)", () => {
   it("removes a second identifier when the caller holds a fresh re-auth proof", async () => {
-    const { identifiers, signedIn, reauthProof, identifierIdOf, mem } = await setup();
+    const { identifiers, signedIn, reauthProof, identifierIdOf, mem, caller } = await setup();
     const result = await identifiers.removeIdentifier({
-      accessToken: signedIn.accessToken,
+      caller,
       identifierId: await identifierIdOf(secondary),
       reauthProof: await reauthProof(),
       ip, userAgent: "test",
@@ -91,9 +96,9 @@ describe("remove identifier (S3, fresh re-auth and the last method)", () => {
   });
 
   it("refuses without a re-auth proof", async () => {
-    const { identifiers, signedIn, identifierIdOf, mem } = await setup();
+    const { identifiers, signedIn, identifierIdOf, mem, caller } = await setup();
     const result = await identifiers.removeIdentifier({
-      accessToken: signedIn.accessToken,
+      caller,
       identifierId: await identifierIdOf(secondary),
       reauthProof: null,
       ip, userAgent: "test",
@@ -105,9 +110,9 @@ describe("remove identifier (S3, fresh re-auth and the last method)", () => {
   });
 
   it("refuses a proof earned for another session", async () => {
-    const { identifiers, signedIn, reauthProof, identifierIdOf } = await setup();
+    const { identifiers, signedIn, reauthProof, identifierIdOf, caller } = await setup();
     const result = await identifiers.removeIdentifier({
-      accessToken: signedIn.accessToken,
+      caller,
       identifierId: await identifierIdOf(secondary),
       reauthProof: await reauthProof(undefined, "00000000-0000-7000-8000-000000000000"),
       ip, userAgent: "test",
@@ -118,9 +123,9 @@ describe("remove identifier (S3, fresh re-auth and the last method)", () => {
   });
 
   it("refuses a proof earned for another identity", async () => {
-    const { identifiers, signedIn, reauthProof, identifierIdOf } = await setup();
+    const { identifiers, signedIn, reauthProof, identifierIdOf, caller } = await setup();
     const result = await identifiers.removeIdentifier({
-      accessToken: signedIn.accessToken,
+      caller,
       identifierId: await identifierIdOf(secondary),
       reauthProof: await reauthProof("00000000-0000-7000-8000-000000000000"),
       ip, userAgent: "test",
@@ -131,11 +136,11 @@ describe("remove identifier (S3, fresh re-auth and the last method)", () => {
   });
 
   it("refuses an expired re-auth proof", async () => {
-    const { identifiers, signedIn, reauthProof, identifierIdOf, clock } = await setup();
+    const { identifiers, signedIn, reauthProof, identifierIdOf, clock, caller } = await setup();
     const proof = await reauthProof();
     clock.at = new Date(clock.at.getTime() + 60 * 60 * 1000);
     const result = await identifiers.removeIdentifier({
-      accessToken: signedIn.accessToken,
+      caller,
       identifierId: await identifierIdOf(secondary),
       reauthProof: proof,
       ip, userAgent: "test",
@@ -150,9 +155,9 @@ describe("remove identifier (S3, fresh re-auth and the last method)", () => {
     // nothing would promote a replacement and a primary-less identity cannot be
     // repaired from the UI. Conservative and reversible: a promote flow can
     // loosen this, and the proof is not spent by the refusal.
-    const { identifiers, signedIn, reauthProof, identifierIdOf, mem } = await setup();
+    const { identifiers, signedIn, reauthProof, identifierIdOf, mem, caller } = await setup();
     const result = await identifiers.removeIdentifier({
-      accessToken: signedIn.accessToken,
+      caller,
       identifierId: await identifierIdOf(primary),
       reauthProof: await reauthProof(),
       ip, userAgent: "test",
@@ -165,9 +170,9 @@ describe("remove identifier (S3, fresh re-auth and the last method)", () => {
   });
 
   it("refuses to remove the last verified identifier", async () => {
-    const { identifiers, signedIn, reauthProof, identifierIdOf, mem, clock } = await setup();
+    const { identifiers, signedIn, reauthProof, identifierIdOf, mem, clock, caller } = await setup();
     const first = await identifiers.removeIdentifier({
-      accessToken: signedIn.accessToken,
+      caller,
       identifierId: await identifierIdOf(secondary),
       reauthProof: await reauthProof(),
       ip, userAgent: "test",
@@ -178,7 +183,7 @@ describe("remove identifier (S3, fresh re-auth and the last method)", () => {
     // the clock moves past it before the caller asks again.
     clock.at = new Date(clock.at.getTime() + (otpPolicy.resendCooldownSeconds + 1) * 1000);
     const last = await identifiers.removeIdentifier({
-      accessToken: signedIn.accessToken,
+      caller,
       identifierId: await identifierIdOf(primary),
       reauthProof: await reauthProof(),
       ip, userAgent: "test",
@@ -210,13 +215,16 @@ describe("removal proof single use (plan 4.4)", () => {
     const now = () => clock.at;
     const otp = createOtpService({ store: otpMem.store, keys, now });
     const auth = createAuthService({ store: mem.store, keys, now });
-    const identifiers = createIdentifierService({ store: mem.store, auth, keys, now });
+    const identifiers = createIdentifierService({ store: mem.store, keys, now });
 
     const signedIn = await auth.signIn({
       identifier: primary, password, platform: "web", ip: null, userAgent: null,
     });
     if (!signedIn.ok) throw new Error(`sign-in failed: ${signedIn.error}`);
     const session = signedIn.data;
+    const proved = await auth.requireAuth(session.accessToken);
+    if (!proved.ok) throw new Error(`requireAuth failed: ${proved.error}`);
+    const caller = proved.data;
 
     const issued = await otp.issue({
       purpose: "REAUTHENTICATE", identifier: primary, identityId: identity.id,
@@ -236,7 +244,7 @@ describe("removal proof single use (plan 4.4)", () => {
     };
 
     const first = await identifiers.removeIdentifier({
-      accessToken: session.accessToken,
+      caller,
       identifierId: await idOf(secondary),
       reauthProof: proof,
       ip, userAgent: "test",
@@ -244,7 +252,7 @@ describe("removal proof single use (plan 4.4)", () => {
     expect(first.ok).toBe(true);
 
     const second = await identifiers.removeIdentifier({
-      accessToken: session.accessToken,
+      caller,
       identifierId: await idOf("tertiary@example.com"),
       reauthProof: proof,
       ip, userAgent: "test",

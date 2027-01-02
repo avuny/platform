@@ -14,14 +14,9 @@ export const ALLOWLIST_PATH = "tests/route-conventions.allowlist.json"
 
 /** The routes that predate the convention, by path. This list only shrinks. */
 export const EXPECTED_DEBT = [
-  "packages/auth/src/hono-routes/change-password.route.ts",
-  "packages/auth/src/hono-routes/list-sessions.route.ts",
   "packages/auth/src/hono-routes/refresh.route.ts",
-  "packages/auth/src/hono-routes/revoke-session.route.ts",
   "packages/auth/src/hono-routes/send-otp.route.ts",
   "packages/auth/src/hono-routes/sign-in.route.ts",
-  "packages/auth/src/hono-routes/sign-out-all.route.ts",
-  "packages/auth/src/hono-routes/sign-out.route.ts",
   "packages/auth/src/hono-routes/sign-up.route.ts",
   "packages/auth/src/hono-routes/verify-otp.route.ts",
   "products/erp/api/src/modules/auth/hono-routes/get-me.route.ts",
@@ -582,6 +577,54 @@ export function zodLocalNames(code, lookup) {
   return names
 }
 
+/**
+ * A protected route declares its authentication boundary twice, and the two
+ * declarations must agree (#424): `middleware: [originGuard, requireAuth]`
+ * (sign-out's optionalAuth form included) is what enforces it, and
+ * `security: [{ [BEARER_AUTH]: [] }]` is what the OpenAPI document and the
+ * generated client describe. Either one alone is a contract that lies -
+ * middleware without security hides the boundary from the document, and
+ * security without middleware declares a check nothing runs. Origin first
+ * is behaviour: a foreign-Origin refusal is 403 before a 401.
+ */
+export function checkProtectedDeclaration(source) {
+  const violations = []
+  for (const open of callOpenParens(source, "createRoute")) {
+    const args = callArguments(source, open)
+    if (args === null) continue
+    const objectText = optionsObject(args)
+    if (objectText === null) continue
+    const properties = topLevelProperties(objectText)
+    const middleware = properties.find((entry) => entry.key === "middleware")?.value ?? ""
+    const security = properties.find((entry) => entry.key === "security")?.value ?? ""
+    const authMiddleware = /\b(requireAuth|optionalAuth)\b/.exec(middleware)?.[1]
+    const declaresSecurity = /\[\s*\{\s*\[BEARER_AUTH\]\s*:\s*\[\]\s*\}\s*\]/.test(security)
+    if (authMiddleware && !declaresSecurity) {
+      violations.push({
+        rule: "bearer-security",
+        detail: `a route declaring ${authMiddleware} middleware must declare security: [{ [BEARER_AUTH]: [] }] so the OpenAPI document names the boundary`,
+      })
+    }
+    if (!authMiddleware && declaresSecurity) {
+      violations.push({
+        rule: "bearer-security",
+        detail: "a route declaring bearer security must declare requireAuth (or sign-out's optionalAuth) middleware; the document must not claim a check nothing runs",
+      })
+    }
+    if (authMiddleware) {
+      const originAt = middleware.indexOf("originGuard")
+      const authAt = middleware.indexOf(authMiddleware)
+      if (originAt === -1 || originAt > authAt) {
+        violations.push({
+          rule: "bearer-security",
+          detail: `protected middleware is [originGuard, ${authMiddleware}] in that order; an Origin refusal is 403 before an authentication refusal is 401`,
+        })
+      }
+    }
+  }
+  return violations
+}
+
 const RULES = [
   {
     id: "inline-schema",
@@ -750,6 +793,9 @@ export function checkRouteConventions({
       }
     }
     for (const violation of checkResponses(withStrings)) {
+      violations.push({ ...violation, file })
+    }
+    for (const violation of checkProtectedDeclaration(withStrings)) {
       violations.push({ ...violation, file })
     }
   }

@@ -16,16 +16,11 @@ import {
 // widen the guard's expectation, the allowlist and the test together and all
 // three would still agree. Here a new violating route means editing this file
 // too, and the number below is one a reviewer reads.
-const DEBT_COUNT = 11
+const DEBT_COUNT = 6
 const DEBT_PATHS = [
-  "packages/auth/src/hono-routes/change-password.route.ts",
-  "packages/auth/src/hono-routes/list-sessions.route.ts",
   "packages/auth/src/hono-routes/refresh.route.ts",
-  "packages/auth/src/hono-routes/revoke-session.route.ts",
   "packages/auth/src/hono-routes/send-otp.route.ts",
   "packages/auth/src/hono-routes/sign-in.route.ts",
-  "packages/auth/src/hono-routes/sign-out-all.route.ts",
-  "packages/auth/src/hono-routes/sign-out.route.ts",
   "packages/auth/src/hono-routes/sign-up.route.ts",
   "packages/auth/src/hono-routes/verify-otp.route.ts",
   "products/erp/api/src/modules/auth/hono-routes/get-me.route.ts",
@@ -41,7 +36,7 @@ describe("discovery", () => {
   it("finds every route file in the tree, not an empty set", () => {
     const files = discoverRouteFiles(root)
     // A guard that discovers nothing always passes; pin the real set.
-    // The count grows with the tree; the debt count does not (11 above).
+    // The count grows with the tree; the debt count does not (6 above).
     // 16 since #12 add: the add-identifier route is a new file, no allowlist
     // entry, and the guard itself reports 0 violations on it (verify job
     // 163661843412 at 8142309e failed on this pin alone, not on a violation).
@@ -737,6 +732,63 @@ describe("the CI wiring is pinned by a test", () => {
       !/continue-on-error:\s*true/.test(verifyJob),
       "the guard step must not be allowed to fail softly",
     )
+  })
+})
+
+describe("protected routes declare bearer security (#424)", () => {
+  const route = (declaration) => `
+    import { createRoute } from "@hono/zod-openapi"
+    import { BEARER_AUTH, globalErrorResponses, jsonError, jsonOk } from "@avuny/hono"
+    import { thingSchema } from "../contracts.js"
+    export function registerThingRoute(app, deps) {
+      const { originGuard, requireAuth } = deps
+      const route = createRoute({
+        method: "get",
+        path: "/things",
+        operationId: "getThing",
+        tags: ["things"],
+        summary: "Get a thing",
+        ${declaration}
+        responses: {
+          200: jsonOk("A thing", thingSchema),
+          401: jsonError("Authentication required", ["UNAUTHENTICATED"]),
+          ...globalErrorResponses,
+        },
+      })
+      app.openapi(route, async (c) => c.json({}, 200))
+    }
+  `
+  const check = (source) =>
+    checkRouteConventions({
+      files: ["packages/auth/src/hono-routes/thing.route.ts"],
+      allowlist: [],
+      read: () => source,
+    })
+
+  it("passes middleware and security declared together, origin first", () => {
+    const result = check(route(`
+        security: [{ [BEARER_AUTH]: [] }],
+        middleware: [originGuard, requireAuth] as const,`))
+    assert.deepEqual(result.violations, [])
+  })
+
+  it("fails requireAuth middleware without the security declaration", () => {
+    const result = check(route(`
+        middleware: [originGuard, requireAuth] as const,`))
+    assert.ok(rules(result).includes("bearer-security"))
+  })
+
+  it("fails a security declaration no middleware enforces", () => {
+    const result = check(route(`
+        security: [{ [BEARER_AUTH]: [] }],`))
+    assert.ok(rules(result).includes("bearer-security"))
+  })
+
+  it("fails authentication before the Origin check", () => {
+    const result = check(route(`
+        security: [{ [BEARER_AUTH]: [] }],
+        middleware: [requireAuth, originGuard] as const,`))
+    assert.ok(rules(result).includes("bearer-security"))
   })
 })
 
