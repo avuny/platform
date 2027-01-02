@@ -840,6 +840,32 @@ describe("protected routes declare bearer security (#424)", () => {
     assert.ok(rules(result).includes("bearer-security"))
   })
 
+  it("fails an inventoried protected route with its createRoute call removed", () => {
+    // The file stays present and inventoried, but with no createRoute
+    // call there is no declaration for the guard to inspect; a direct
+    // registration must not pass by leaving nothing to check.
+    const path = "packages/auth/src/hono-routes/add-identifier.route.ts"
+    const mutated = read(path).replace("createRoute(", "registerDirectly(")
+    assert.ok(!mutated.includes("createRoute("))
+    const result = checkRouteConventions({
+      files: [path],
+      allowlist: [],
+      read: () => mutated,
+    })
+    assert.ok(rules(result).includes("bearer-security"))
+  })
+
+  it("fails an inventoried protected route with two createRoute calls", () => {
+    const path = "packages/auth/src/hono-routes/add-identifier.route.ts"
+    const source = read(path)
+    const result = checkRouteConventions({
+      files: [path],
+      allowlist: [],
+      read: () => `${source}\nconst second = createRoute({})\n`,
+    })
+    assert.ok(rules(result).includes("bearer-security"))
+  })
+
   it("fails the wrong auth middleware on an inventoried route", () => {
     const path = "packages/auth/src/hono-routes/add-identifier.route.ts"
     const result = checkRouteConventions({

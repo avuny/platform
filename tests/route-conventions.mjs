@@ -624,7 +624,18 @@ export function zodLocalNames(code, lookup) {
  */
 export function checkProtectedDeclaration(source, expectedAuth = null) {
   const violations = []
-  for (const open of callOpenParens(source, "createRoute")) {
+  const createRouteCalls = callOpenParens(source, "createRoute")
+  if (expectedAuth && createRouteCalls.length !== 1) {
+    // The inventory names the file, so the file must still declare its
+    // route: zero createRoute calls (a direct Hono registration, say)
+    // leaves nothing for the declaration checks below to inspect, and
+    // more than one breaks the one-endpoint-per-file shape.
+    violations.push({
+      rule: "bearer-security",
+      detail: `an inventoried protected route must contain exactly one createRoute declaration; found ${createRouteCalls.length}, so its middleware/security boundary is not declared where the guard can prove it`,
+    })
+  }
+  for (const open of createRouteCalls) {
     const args = callArguments(source, open)
     if (args === null) continue
     const objectText = optionsObject(args)
