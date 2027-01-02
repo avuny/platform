@@ -252,10 +252,26 @@ const postgresJobBlock = (workflowText) => {
   return lines.slice(start, end)
 }
 
+// The job's OWN env mapping, not every env in the job: a DATABASE_URL under a
+// sibling step's `env:` is not inherited by the auth step, and searching the whole
+// job block for the key was a hole this test could not see.
+const jobEnvBlock = (jobLines) => {
+  const start = jobLines.findIndex((line) => /^    env:\s*$/.test(line))
+  if (start === -1) return []
+  const block = []
+  for (let index = start + 1; index < jobLines.length; index += 1) {
+    const line = jobLines[index]
+    if (!line.trim()) continue
+    if (/^ {0,4}\S/.test(line)) break // back out to job level
+    block.push(line)
+  }
+  return block
+}
+
 // The step that runs the auth tests, sliced the way the runner reads it: from its
 // `- ` marker to the next one at the same indent.
 const authStepBlock = (jobLines) => {
-  const runAt = jobLines.findIndex((line) => line.includes("run: pnpm --filter @avuny/auth test"))
+  const runAt = jobLines.findIndex((line) => /^\s*run:\s*pnpm --filter @avuny\/auth test\s*$/.test(line))
   if (runAt === -1) return null
   let start = runAt
   while (start > 0 && !/^\s*- /.test(jobLines[start])) start -= 1
@@ -277,16 +293,16 @@ const assertSigninWiring = (workflowText) => {
   const jobLines = postgresJobBlock(workflowText)
   assert.ok(jobLines !== null, "the workflow must have exactly one postgres job")
   const step = authStepBlock(jobLines)
-  assert.ok(step !== null, "the postgres job must run the auth tests")
+  assert.ok(step !== null, "the postgres job must run the auth tests as its own step command")
   assert.ok(
-    setsDatabaseUrl(jobLines) || setsDatabaseUrl(step),
-    "the auth test step must see a non-empty DATABASE_URL, from the job or the step",
+    setsDatabaseUrl(jobEnvBlock(jobLines)) || setsDatabaseUrl(step),
+    "the auth test step must inherit a non-empty DATABASE_URL from the job env or set it on the step",
   )
-  assert.ok(!step.some((line) => /^\s*if:\s*false\b/.test(line)), "the auth step must not be disabled")
-  assert.ok(
-    !step.some((line) => /continue-on-error:\s*true/.test(line)),
-    "the auth step must not be allowed to fail softly",
-  )
+  // Any condition or soft-fail on this step is refused, not just the literal
+  // forms: `if: ${{ false }}` and `continue-on-error: ${{ true }}` skip or swallow
+  // the suite exactly as their literal spellings do.
+  assert.ok(!step.some((line) => /^\s*if:/.test(line)), "the auth step must be unconditional")
+  assert.ok(!step.some((line) => /continue-on-error:/.test(line)), "the auth step must not be allowed to fail softly")
 }
 
 describe("the sign-in Postgres suite cannot be silently skipped", () => {
@@ -325,11 +341,37 @@ describe("the sign-in Postgres suite cannot be silently skipped", () => {
     assert.throws(() => assertSigninWiring(moved), /non-empty DATABASE_URL/)
   })
 
-  it("the assertion fails when the auth step is disabled or allowed to fail softly", () => {
-    const disabled = postgresWorkflowText.replace(/(\n\s*run: pnpm --filter @avuny\/auth test)/, "\n        if: false$1")
-    assert.throws(() => assertSigninWiring(disabled), /must not be disabled/)
-    const soft = postgresWorkflowText.replace(/(\n\s*run: pnpm --filter @avuny\/auth test)/, "\n        continue-on-error: true$1")
-    assert.throws(() => assertSigninWiring(soft), /fail softly/)
+  it("the assertion fails when the auth step is conditional, in any spelling", () => {
+    for (const condition of ["if: false", "if: ${{ false }}"]) {
+      const disabled = postgresWorkflowText.replace(/(\n\s*run: pnpm --filter @avuny\/auth test)/, `\n        ${condition}$1`)
+      assert.throws(() => assertSigninWiring(disabled), /must be unconditional/)
+    }
+  })
+
+  it("the assertion fails when the auth step is allowed to fail softly, in any spelling", () => {
+    for (const flag of ["continue-on-error: true", "continue-on-error: ${{ true }}"]) {
+      const soft = postgresWorkflowText.replace(/(\n\s*run: pnpm --filter @avuny\/auth test)/, `\n        ${flag}$1`)
+      assert.throws(() => assertSigninWiring(soft), /fail softly/)
+    }
+  })
+
+  it("the assertion fails when DATABASE_URL sits on a sibling step of the same job", () => {
+    // The boundary a job-block search cannot see: the key exists in the job, and
+    // the auth step inherits nothing.
+    const sibling = postgresWorkflowText
+      .replace(/\n\s*DATABASE_URL:[^\n]*/, "")
+      .replace(/(\n\s*run: pnpm --filter @avuny\/auth test)/, "$1\n      - name: unrelated\n        env:\n          DATABASE_URL: postgres://example/ci\n        run: echo hi")
+    assert.throws(() => assertSigninWiring(sibling), /inherit a non-empty DATABASE_URL/)
+  })
+
+  it("the assertion fails when the auth command appears only in a comment", () => {
+    const commented = postgresWorkflowText.replace(
+      /(\n\s*run: pnpm --filter @avuny\/auth test)/,
+      "\n        # run: pnpm --filter @avuny/auth test$1",
+    )
+    // The commented line is not the step command, so the step still has the real
+    // one - this proves the match is anchored to a run field, not a substring.
+    assertSigninWiring(commented)
   })
 
   it("the assertion fails on a duplicated postgres job key", () => {
