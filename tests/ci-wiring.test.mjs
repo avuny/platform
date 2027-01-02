@@ -776,13 +776,21 @@ describe("the workflow reader", () => {
   })
 
   it("fails closed when the vitest config spreads an imported object", () => {
-    // `...base` is another file's answer: a shared config can exclude this suite
-    // and this reader would see nothing at all.
+    // `...base` is another file's answer: a shared config can exclude this suite and
+    // this reader sees nothing. The key has to read as *present but unreadable* -
+    // present:false would mean "no exclusions here", which is the wrong answer.
     for (const config of [
       "import base from '../../vitest.config'\nexport default { ...base }",
       "export default { test: { ...base.test } }",
     ]) {
-      assert.equal(globsNamed("exclude", config).globs, null, `must fail closed: ${config}`)
+      const excludeKey = globsNamed("exclude", config)
+      assert.equal(excludeKey.present, true, `the spread must read as unreadable: ${config}`)
+      assert.equal(excludeKey.globs, null, `must fail closed: ${config}`)
+      assert.equal(
+        guardSelected(SIGNIN_RELATIVE, { present: false, globs: null }, excludeKey, true),
+        false,
+        `the selection must fail closed on a spread config: ${config}`,
+      )
     }
   })
 
