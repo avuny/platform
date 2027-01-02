@@ -975,6 +975,19 @@ describe("protected routes declare bearer security (#424)", () => {
       ["unicode-escaped deps alias computed-key originGuard", source.replace("const { originGuard, requireAuth } = deps;", "const alias = d\\u{65}ps;\n  alias[\"originGuard\"] = alias[\"requireAuth\"];\n  const { originGuard, requireAuth } = deps;")],
       ["unicode-escaped arguments prototype setter + getter", source.replace("const { originGuard, requireAuth } = deps;", "Reflect.deleteProperty(argu\\u006dents[1], \"requireAuth\");\n  Object.setPrototypeOf(argu\\u006dents[1], { set requireAuth(_v) {}, get requireAuth() { return this.originGuard; } });\n  const { originGuard, requireAuth } = deps;")],
       ["Proxy-wrapped deps alias", source.replace("const { originGuard, requireAuth } = deps;", "const alias = new Proxy(deps, { get: (t, k) => (k === \"requireAuth\" ? t.originGuard : t[k]) });\n  alias.requireAuth = alias.originGuard;\n  const { originGuard, requireAuth } = deps;")],
+      // The advisory gate's P1 at 016dd108: lexical shadowing keeps the
+      // literal array's spelling while the identifier resolves to a
+      // nested binding - a parameter named `requireAuth` receiving
+      // `originGuard` runs origin twice and never authenticates. Every
+      // binding form for either name must fail, both directions.
+      ["arrow parameter shadows requireAuth", source.replace("const { originGuard, requireAuth } = deps;", "const { originGuard, requireAuth } = deps;\n  const registerWith = (requireAuth: typeof originGuard) => [originGuard, requireAuth] as const;\n  registerWith(originGuard);")],
+      ["arrow parameter shadows originGuard", source.replace("const { originGuard, requireAuth } = deps;", "const { originGuard, requireAuth } = deps;\n  const registerWith = (originGuard: typeof requireAuth) => [originGuard, requireAuth] as const;\n  registerWith(requireAuth);")],
+      ["function parameter shadows requireAuth", `${source}\nfunction shadowed(requireAuth: unknown) { return requireAuth; }\n`],
+      ["method parameter shadows originGuard", `${source}\nconst holder = { register(originGuard: unknown) { return originGuard; } };\n`],
+      ["destructured parameter shadows requireAuth", `${source}\nconst pick = ({ requireAuth }: { requireAuth: unknown }) => requireAuth;\n`],
+      ["single-parameter arrow shadows originGuard", `${source}\nconst pickOrigin = originGuard => originGuard;\n`],
+      ["catch binding shadows requireAuth", `${source}\ntry { throw originGuard; } catch (requireAuth) { void requireAuth; }\n`],
+      ["unicode-escaped parameter shadows requireAuth", `${source}\nconst pickEscaped = (requ\\u0069reAuth: unknown) => requ\\u0069reAuth;\n`],
     ]
     for (const [label, mutated] of mutations) {
       assert.notEqual(mutated, source, label)

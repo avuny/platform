@@ -700,6 +700,26 @@ export function checkProtectedDeclaration(source, expectedAuth = null) {
       .replace(/(^|[(,]\s*)deps\s*:/g, "$1 ")
       .replace(/\bdeps\s*\.\s*(?!originGuard\b|requireAuth\b|optionalAuth\b)[\w$]+/g, " ")
     if (/\bdeps\b/.test(residue)) return false
+    // Lexical shadowing voids the proof just as a second declaration
+    // does: a nested parameter named `requireAuth` receiving
+    // `originGuard` keeps the literal array's spelling while the
+    // identifier resolves to the wrong middleware (the advisory gate's
+    // P1 at 016dd108). Enumerating binding forms loses the same way
+    // enumerating deps mutations did, so this fails closed by residue,
+    // as the coordinator ruled at the 11:00 fleet post: the only
+    // occurrences of either name a protected route may contain are the
+    // carrying destructure above, the literal middleware array, and
+    // string literals (a `Pick<Deps, "requireAuth">` member name).
+    // Every other occurrence - parameter, catch, import, class,
+    // assignment, plain reference - voids the binding proof, because
+    // a name the guard cannot prove resolves to the deps binding is
+    // not proved at all.
+    const nameResidue = (
+      source.slice(0, carryingSpan[0]) + " ".repeat(carryingSpan[1] - carryingSpan[0]) + source.slice(carryingSpan[1])
+    )
+      .replace(/\[\s*originGuard\s*,\s*(?:requireAuth|optionalAuth)\s*\]\s+as\s+const/g, " ")
+      .replace(/"[^"\n]*"|'[^'\n]*'/g, " ")
+    if (/\b(?:originGuard|requireAuth|optionalAuth)\b/.test(nameResidue)) return false
     for (const name of ["originGuard", auth]) {
       if (new RegExp(`\\b(?:const|let|var|function)\\s+${name}\\b`).test(source)) return false
       if (new RegExp(`\\b${name}\\s*=(?![=>])`).test(source)) return false
