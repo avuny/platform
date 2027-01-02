@@ -16,3 +16,6 @@ capture-artifacts/
 # expo prebuild output; generated in the capture job, never committed
 products/erp/mobile/android/
 products/erp/mobile/ios/
+
+# capture backend state (OTP outbox, server log); never committed or uploaded
+products/erp/mobile/e2e-capture/.state/

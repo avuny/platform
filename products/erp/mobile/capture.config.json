@@ -4,11 +4,15 @@
   "packageName": "com.avuny.erp",
   "apkPath": "products/erp/mobile/android/app/build/outputs/apk/release/app-release.apk",
   "build": [
-    "pnpm --filter \"@avuny/erp-mobile^...\" build"
+    "pnpm --filter \"@avuny/erp-mobile^...\" build",
+    "pnpm exec turbo run build --filter=@avuny/erp-api"
   ],
   "prebuild": [
-    "pnpm --filter @avuny/erp-mobile exec expo prebuild --platform android --no-install"
+    "printf 'EXPO_PUBLIC_API_ORIGIN=http://127.0.0.1:4100\\n' > products/erp/mobile/.env.local",
+    "pnpm --filter @avuny/erp-mobile exec expo prebuild --platform android --no-install",
+    "node products/erp/mobile/e2e-capture/allow-loopback-cleartext.mjs"
   ],
+  "seed": "bash products/erp/mobile/e2e-capture/capture-backend.sh",
   "coldStartText": "Sign in",
   "cells": [
     {
@@ -19,6 +23,15 @@
       "expect": [
         "Sign in",
         "Theme: Light"
+      ],
+      "phases": [
+        {
+          "flow": "e2e-capture/en-light.yaml"
+        },
+        {
+          "hook": "node products/erp/mobile/e2e-capture/otp-hook.mjs",
+          "flow": "e2e-capture/en-light-complete.yaml"
+        }
       ]
     },
     {
@@ -29,6 +42,15 @@
       "expect": [
         "Sign in",
         "Theme: Dark"
+      ],
+      "phases": [
+        {
+          "flow": "e2e-capture/en-dark.yaml"
+        },
+        {
+          "hook": "node products/erp/mobile/e2e-capture/otp-hook.mjs",
+          "flow": "e2e-capture/en-dark-complete.yaml"
+        }
       ]
     },
     {
@@ -39,6 +61,15 @@
       "expect": [
         "تسجيل الدخول",
         "المظهر: فاتح"
+      ],
+      "phases": [
+        {
+          "flow": "e2e-capture/ar-light.yaml"
+        },
+        {
+          "hook": "node products/erp/mobile/e2e-capture/otp-hook.mjs",
+          "flow": "e2e-capture/ar-light-complete.yaml"
+        }
       ]
     },
     {
@@ -49,6 +80,15 @@
       "expect": [
         "تسجيل الدخول",
         "المظهر: داكن"
+      ],
+      "phases": [
+        {
+          "flow": "e2e-capture/ar-dark.yaml"
+        },
+        {
+          "hook": "node products/erp/mobile/e2e-capture/otp-hook.mjs",
+          "flow": "e2e-capture/ar-dark-complete.yaml"
+        }
       ]
     }
   ]

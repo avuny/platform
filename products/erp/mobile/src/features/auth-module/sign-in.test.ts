@@ -22,6 +22,7 @@ vi.mock("../../api/index", () => ({
   sendOtp: vi.fn(),
   verifyOtp: vi.fn(),
   signUp: vi.fn(),
+  useGetMe: vi.fn(),
 }));
 
 const secureStore = new Map<string, string>();

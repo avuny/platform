@@ -76,6 +76,10 @@ export const en = {
     otpDeliveryFailed: "We could not send the code. Try again.",
     verificationExpired: "Verification expired. Start again with your email.",
     signUpFailed: "Sign-up failed. Try again.",
+    sessionExpired: "Your session could not be verified. Sign in again.",
+    loadingIdentity: "Loading your session…",
+    identityId: "Identity ID",
+    sessionId: "Session ID",
   },
 } as const;
 
@@ -156,5 +160,9 @@ export const ar: { [K in keyof Resources]: Record<keyof Resources[K], string> } 
     otpDeliveryFailed: "تعذّر إرسال الرمز. حاول مجددًا.",
     verificationExpired: "انتهت صلاحية التحقق. ابدأ مجددًا ببريدك الإلكتروني.",
     signUpFailed: "فشل إنشاء الحساب. حاول مجددًا.",
+    sessionExpired: "تعذّر التحقق من جلستك. سجّل الدخول مجددًا.",
+    loadingIdentity: "جارٍ تحميل جلستك…",
+    identityId: "معرّف الهوية",
+    sessionId: "معرّف الجلسة",
   },
 };

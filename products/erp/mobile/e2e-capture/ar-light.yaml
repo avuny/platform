@@ -48,3 +48,21 @@ appId: com.avuny.erp
     timeout: 10000
 - assertVisible: "إنشاء حسابك"
 - takeScreenshot: ar-light-02-sign-up
+
+# Phase 1 of the full sign-up journey (#447): submit the deterministic
+# per-cell capture email against the capture backend leg
+# (capture-backend.sh seed) and photograph the code step. The code
+# itself is generated mid-flow, so the cell pauses here: the harness
+# phase boundary runs otp-hook.mjs, which reads the capture outbox on
+# the host and hands CAPTURE_OTP_CODE to the completion phase
+# (ar-light-complete.yaml). The email is fresh every run because the
+# backend leg recreates its throwaway database.
+- tapOn: "you@company.com"
+- inputText: "capture-${CELL_NAME}@example.test"
+- hideKeyboard
+- tapOn: "إرسال الرمز"
+- extendedWaitUntil:
+    visible: "أدخل الرمز"
+    timeout: 30000
+- assertVisible: "أدخل الرمز"
+- takeScreenshot: ar-light-03-sign-up-code

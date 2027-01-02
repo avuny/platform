@@ -1,13 +1,12 @@
 # Boundaries
 
-- Dependency arrows point one way: products -> packages.
-- Never product -> product, never package -> product, never surface
-  -> another product's surface. Shared need: extract to `packages/`.
+- Dependency arrows point one way: products -> packages. Never
+  product -> product, package -> product, or surface -> another
+  product's surface. Shared need: extract to `packages/`.
 - Surfaces of one product communicate through that product's own
   contracts package (`products/<product>/packages/contracts`).
 - Enforced by `packages/lint-config`, not convention.
-  CODEOWNERS-required review is deferred to 2027-02-01 by
-  `docs/decisions/D-0009-production-sequencing-and-reviewer-seat.md`
+  CODEOWNERS-required review is deferred to 2027-02-01 by D-0009
   and is not a gate.
 
 ## Universal vs product-specific packages
@@ -58,12 +57,12 @@
   codes and stable message keys only (e.g. `auth:errors.<CODE>`).
   Contracts never own translations or en/ar message catalogues
   (Khaled, 2026-12-22).
-- `@avuny/i18n` owns locale resolution (supported locales,
-  Accept-Language). Message catalogues live in the product api
-  intl layer per namespace, en/ar with key parity enforced
-  (books pattern: `apps/server/src/api/intl/locales/<ns>/`).
-  The api fills the wire `msg` in the request locale; frontends
-  may instead translate the message key themselves.
+- `@avuny/i18n` owns locale resolution. Catalogues belong to the
+  owning package: suite server errors in `server` (`./intl`),
+  shared en/ar UI copy in `headless` (`locales/{en,ar}`); product
+  registers installed modules only, product-owned copy stays in
+  product api intl. En/ar parity enforced; api fills wire `msg`
+  or frontends translate the key. (Khaled, PR #426; D-0012.)
 - Scalable translations pattern only: no per-language columns
   (`*_ar`/`*_en`) in schema or contracts.
 
@@ -92,9 +91,12 @@
   is named with justification and approved (plan section, owner
   ruling, or decision record). A plan that never checked books
   does not approve a divergence.
-- Migration PRs additionally: only books-used exports migrate,
-  unused code is abandoned as a named divergence, filenames are
-  universal kebab-case (`get-enum.ts`, never `getEnum.ts`).
+- Migration PRs additionally: only books-used exports migrate, unused
+  code is abandoned as a named divergence, filenames universal kebab-case (`get-enum.ts`).
+- D-0012 target architecture (approved 2027-01-01): ownership,
+  schema-only vs runtime deps, composition, stable IDs, gates —
+  `docs/architecture/core-infra-suites.md`; no generator writes or
+  broad refactoring without owner approval.
 - Reviewers reject unnamed divergences from books and ask for the
   books source that was analysed.
 
