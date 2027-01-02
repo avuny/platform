@@ -964,6 +964,17 @@ describe("protected routes declare bearer security (#424)", () => {
       ["logical assignment to deps member", source.replace("const { originGuard, requireAuth } = deps;", "deps.requireAuth ??= deps.originGuard;\n  const { originGuard, requireAuth } = deps;")],
       ["arguments escape", source.replace("const { originGuard, requireAuth } = deps;", "arguments[1].requireAuth = arguments[1].originGuard;\n  const { originGuard, requireAuth } = deps;")],
       ["ternary alias", source.replace("const { originGuard, requireAuth } = deps;", "const alias = true ? deps : deps;\n  alias.requireAuth = alias.originGuard;\n  const { originGuard, requireAuth } = deps;")],
+      // The advisory gate's P1 at 2f82e0f3: Unicode-escaped identifier
+      // spellings are the same identifiers to the runtime, so the guard
+      // normalises them before scanning. Each combined form below -
+      // escaped `arguments`/`deps` plus delete, prototype getter/setter,
+      // Proxy or computed-key write - must fail, not only its parts.
+      ["unicode-escaped arguments delete + prototype getter", source.replace("const { originGuard, requireAuth } = deps;", "Reflect.deleteProperty(argu\\u006dents[1], \"requireAuth\");\n  Object.setPrototypeOf(argu\\u006dents[1], { get requireAuth() { return this.originGuard; } });\n  const { originGuard, requireAuth } = deps;")],
+      ["unicode-escaped arguments computed-key assignment", source.replace("const { originGuard, requireAuth } = deps;", "argu\\u006dents[1][\"requireAuth\"] = argu\\u006dents[1][\"originGuard\"];\n  const { originGuard, requireAuth } = deps;")],
+      ["unicode-escaped deps alias computed-key requireAuth", source.replace("const { originGuard, requireAuth } = deps;", "const alias = d\\u0065ps;\n  alias[\"requireAuth\"] = alias[\"originGuard\"];\n  const { originGuard, requireAuth } = deps;")],
+      ["unicode-escaped deps alias computed-key originGuard", source.replace("const { originGuard, requireAuth } = deps;", "const alias = d\\u{65}ps;\n  alias[\"originGuard\"] = alias[\"requireAuth\"];\n  const { originGuard, requireAuth } = deps;")],
+      ["unicode-escaped arguments prototype setter + getter", source.replace("const { originGuard, requireAuth } = deps;", "Reflect.deleteProperty(argu\\u006dents[1], \"requireAuth\");\n  Object.setPrototypeOf(argu\\u006dents[1], { set requireAuth(_v) {}, get requireAuth() { return this.originGuard; } });\n  const { originGuard, requireAuth } = deps;")],
+      ["Proxy-wrapped deps alias", source.replace("const { originGuard, requireAuth } = deps;", "const alias = new Proxy(deps, { get: (t, k) => (k === \"requireAuth\" ? t.originGuard : t[k]) });\n  alias.requireAuth = alias.originGuard;\n  const { originGuard, requireAuth } = deps;")],
     ]
     for (const [label, mutated] of mutations) {
       assert.notEqual(mutated, source, label)

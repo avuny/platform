@@ -627,6 +627,18 @@ export function zodLocalNames(code, lookup) {
  * is behaviour: a foreign-Origin refusal is 403 before a 401.
  */
 export function checkProtectedDeclaration(source, expectedAuth = null) {
+  // Normalise Unicode-escaped identifier spellings before every rule
+  // below: `argu\u006dents` and `d\u0065ps` are the same identifiers as
+  // `arguments` and `deps` to the runtime, so a literal-token scan that
+  // does not decode them certifies a route whose middleware was replaced
+  // through the escaped spelling (the advisory gate's P1 at 2f82e0f3).
+  // Only escapes decoding to an identifier character are rewritten; an
+  // escaped spelling inside a string literal decodes too and fails
+  // closed, which no protected route needs.
+  source = source.replace(/\\u\{([0-9a-fA-F]+)\}|\\u([0-9a-fA-F]{4})/g, (whole, braced, plain) => {
+    const char = String.fromCodePoint(Number.parseInt(braced ?? plain, 16))
+    return /[\w$]/.test(char) ? char : whole
+  })
   const violations = []
   const createRouteCalls = callOpenParens(source, "createRoute")
   if (expectedAuth && createRouteCalls.length !== 1) {
