@@ -1,4 +1,4 @@
-# Platform app-shell-first programme — draft for Khaled's ruling
+# Platform app-shell-first programme — proposed decisions, for Khaled's ruling
 
 Date: 2026-12-29, revised after two independent reviews
 (governance/sequencing; technical/production), a final
@@ -6,7 +6,13 @@ editorial review (F1–F5, M-a–M-g), and the advisory gate
 `8190947703` with author disposition `8191541424` and dual
 disposition-verify records `6547833859` (005) and `6548677801`
 (025), whose four blocking findings this revision cures in text.
-Status: **draft PR; D1–D25 unruled, nothing Ready**. Grounded in four read-only audits
+Status: **programme document; D1–D25 PROPOSED and unruled,
+nothing Ready, no implementation authorised by this document**.
+Merging this document records the programme only, per `khni`
+https://github.com/avuny/platform/issues/420#issuecomment-8312504210
+(2027-01-02): work in progress is finished and merged, and a
+document that records proposed decisions merges only with those
+decisions still marked proposed. Grounded in four read-only audits
 plus three independent reviews; all GitHub reads via the GitHub
 App helper as `avuny-agent-038[bot]`.
 This draft PR is the first GitHub write for the programme,
@@ -46,7 +52,7 @@ Q10/Q11/Q18, C/D are pure deltas, E is sequencing). Unique work
 items: **26 new Q-issues + 2 pure deltas (C, D)**, not 29 + 5. Nothing enters Ready: Ready was verified live
 at **10 against WIP limit 9** (#324, #323, #322, #84, #83, #57,
 #56, #50, #39, #36). The queue lives in the **#129 register only**
-— no new parent/tracking issue beside board #343 + #129. Each
+— no new parent/tracking issue beside the live board + #129. Each
 slice enters Ready only when a named Ready item closes or parks,
 the coordinator names the single active issue per owner at pull
 time, and the slice re-verifies dev head + duplicate search at
@@ -84,9 +90,11 @@ app/product/package generators, each with a named consumer.
 `feat/user/apps/mobile-app` exists (404 verified). Cite branch +
 path + pinned SHA `d5c5cdba` everywhere (D7).
 
-**Board:** live board **#343** (#226 capped at 2,500 comments; #6
-frozen at 2,482). Confirming #343 is still an owner item (D12);
-interim rule: #343 is live regardless of stale #226 pointers.
+**Board:** live board **#431** at this revision (2027-01-02;
+#343 capped, #226 capped, #6 frozen). Board numbers are factual
+pointers, not standing law: always confirm the current board on
+the live fleet record before acting (D12). No earlier board is
+described as authoritative in this document.
 **Books evidence caveat:** parts of the audits used stale books
 snapshots where the live tree confirmed paths. Path existence is
 not behaviour evidence: before any slice files, its load-bearing
@@ -185,9 +193,9 @@ are placeholders.
   Q19–Q27 in §7.2; Q13 is explicitly non-T3 app-local tooling
   under Q7/Q14 conventions — any new normative template or
   convention in Q13 reclassifies it T3 in Q0, making 23), on top of the queued #337
-  approval, #226→#343 pointer reconciliation, and confirm-#343.
-  Pointer reconciliation sequences before new normative docs so
-  they do not inherit stale #226 pointers.
+  approval and board-pointer reconciliation. Pointer
+  reconciliation sequences before new normative docs so they do
+  not inherit stale board pointers.
 
 ---
 
@@ -255,9 +263,12 @@ blocked** (prep report only). Alt: rule now (couples shell
 schedule to operator-boundary design). Blocks: Delta C, Q21.
 
 **D6 — Gate G0 tenancy (#56/#57, draft #246, D-0007).** Proposed:
-shell proceeds UI-only and pre-decides nothing; sidebar wire
-shape stays app-local rendering types until G0 ruled, contracts-
-package promotion is its own later slice (Q12 note). Alt: rule
+shell proceeds UI-only and pre-decides nothing; app-local types
+are only for temporary/static fixtures and UI rendering — the
+API wire contract stays in `products/erp/packages/contracts`
+unless an explicit owner ruling plus a decision-recorded
+exception lands before Q12; contracts-package promotion is its
+own later slice (Q12 note). Alt: rule
 G0 now (server sidebar unblocked sooner, schedule coupled).
 Blocks: Q12 data wiring, Q11 phase-2 data.
 
@@ -299,10 +310,10 @@ one file per app kind + index, **T3** (see §1 cost). Alt: fold
 into surface AGENTS.md (budgets cannot hold trees) or T2
 (binding structure without owner approval). Blocks: Q1, Q6–Q9.
 
-**D12 — Board pointer / T3 queue.** Proposed: confirm #343;
-approve #337 at exact head `b311d392` + #226→#343 reconciliation
-before new normative docs; templates/docs never hard-code board
-numbers (board-pointer file; grep-enforced). Blocks: Q6–Q9.
+**D12 — Board pointer / T3 queue.** Proposed: templates/docs
+never hard-code board numbers (board-pointer file; grep-enforced);
+board-pointer reconciliation lands before new normative docs so
+no document inherits a stale board as authority. Blocks: Q6–Q9.
 
 **D13 — Generator spec format.** Proposed: JSON spec per
 invocation + flag sugar compiling to same spec; JSON Schema per
@@ -964,7 +975,10 @@ reconciliation. Anything beyond this is D24 scope ruling.
   Locks: erp/web routes, query cache, capture list.
 - **Q12 Server sidebar read-model module.** Goal: organization +
   sidebar read-model (§4.3), §3.1 int tests, replaces static
-  fixture; contracts promotion only if D6 ruled (else app-local).
+  fixture; the API wire contract stays in
+  `products/erp/packages/contracts` (app-local types are only
+  temporary/static fixture and UI rendering types) unless D6 is
+  ruled otherwise with a decision-recorded exception before Q12.
   Owner: server builder. Reviewer: server primary + second.
   ETA B/C. Blocked on: D6,D18. Waits behind: Q2, Q11 contract, Ready
   closure (#56/#57/#333 consumer). Consumer: Q10/Q11 nav source.
@@ -1133,8 +1147,8 @@ Nothing Ready until a named Ready item closes/parks (Ready 10 > WIP 9).
 Khaled rules the decisions blocking the first slices (or
 explicitly files with named defaults still proposed) and
 coordinator 013 integrates order/owners against the live Ready
-queue. Queue recorded in **#129 only**; board #343 holds fleet
-state; no new parent issue.
+queue. Queue recorded in **#129 only**; the live board (see §1
+board pointer) holds fleet state; no new parent issue.
 
 0. **Q5 before books claims are cited:** Q5 re-verification
    report (or a coordinator named-limit stating which claims stay
