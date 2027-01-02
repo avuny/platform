@@ -257,8 +257,14 @@ const literalValue = (value) => {
 
 const literalEntry = /^\s*([A-Za-z_$][\w$]*)\s*:\s*([\s\S]+?)\s*$/
 
-// Line comments are not YAML here: the real config documents itself inside the test
-// block, so a comment has to be skipped rather than parsed as a property.
+// Comments are not properties and not a place to find the block. The real config
+// documents itself inside its test block, so a comment has to be skipped rather
+// than parsed as a property; and because the block is located by text, a comment
+// that mentions `test:` with a braced block above the export used to shadow the
+// real one - the reader answered "nothing excluded" while the suite was excluded
+// (external pass 8307128691, reproduced by run). So comments are stripped first,
+// then the block is located. Both comment forms, because `/* */` is the same
+// shadow spelled differently.
 const withoutLineComments = (text) => {
   let out = ""
   let quote = null
@@ -277,6 +283,13 @@ const withoutLineComments = (text) => {
     if (character === "/" && text[index + 1] === "/") {
       while (index < text.length && text[index] !== "\n") index += 1
       out += "\n"
+      continue
+    }
+    if (character === "/" && text[index + 1] === "*") {
+      index += 2
+      while (index < text.length && !(text[index] === "*" && text[index + 1] === "/")) index += 1
+      index += 1
+      out += " "
       continue
     }
     out += character
@@ -338,13 +351,17 @@ const splitEntries = (body) => {
 }
 
 const testProperties = (config) => {
-  const at = config.indexOf("test:")
+  // Comments first: the block is found by text, so a comment above the export that
+  // mentions `test:` with a braced block would otherwise be found instead of the
+  // real one, and "nothing excluded" is the answer that lets an exclusion through.
+  const source = withoutLineComments(config)
+  const at = source.indexOf("test:")
   if (at === -1) return { readable: true, entries: [] }
-  const open = config.indexOf("{", at + "test:".length)
-  if (open === -1 || config.slice(at + "test:".length, open).trim() !== "") {
+  const open = source.indexOf("{", at + "test:".length)
+  if (open === -1 || source.slice(at + "test:".length, open).trim() !== "") {
     return { readable: false, entries: [] }
   }
-  const body = balancedBody(config, open)
+  const body = balancedBody(source, open)
   if (body === null) return { readable: false, entries: [] }
   const entries = []
   const seen = new Set()
@@ -981,6 +998,32 @@ describe("the workflow reader", () => {
       false,
       "a readable config that excludes the suite must fail the selection",
     )
+  })
+
+  it("reads the real test block, not a comment above it that mentions the key", () => {
+    // The block is located by text, so a comment that mentions `test:` with a
+    // braced block above the export used to be found instead of the real one: the
+    // reader answered present-false, which means "nothing excluded", while the
+    // real block excluded the suite (external pass 8307128691, reproduced by run).
+    // Comments are stripped before the block is located, in both comment forms.
+    for (const shadow of [
+      '// test: { exclude: ["src/other/**"] }',
+      "/* test: { exclude: ['src/other/**'] } */",
+    ]) {
+      const config = `${shadow}\nexport default defineConfig({ test: { exclude: ["src/drizzle/**"] } })`
+      const excludeKey = globsNamed("exclude", config)
+      assert.equal(excludeKey.present, true, `the real block must be found behind a comment: ${shadow}`)
+      assert.deepEqual(excludeKey.globs, ["src/drizzle/**"], `the real glob must be read: ${shadow}`)
+      assert.equal(
+        guardSelected(SIGNIN_RELATIVE, { present: false, globs: null }, excludeKey, true),
+        false,
+        `an exclusion behind a comment must still fail the selection: ${shadow}`,
+      )
+    }
+    // And the control: a comment is not a block, so a config with no real test
+    // block still answers "no exclusions here" rather than inventing one.
+    const commentOnly = '// test: { exclude: ["src/drizzle/**"] }\nexport default defineConfig({})'
+    assert.equal(globsNamed("exclude", commentOnly).present, false)
   })
 
   it("fails closed on an interpolated template and on a repeated property", () => {
