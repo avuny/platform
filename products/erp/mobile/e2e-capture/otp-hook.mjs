@@ -108,13 +108,15 @@ for (;;) {
     let logTail = "";
     try {
       const log = await readFile(join(here, ".state", "e2e-server.log"), "utf8");
+      // Last two lines, each bounded: joining then slicing from the
+      // start let the long listening line crowd out the line that
+      // actually names the failure (run at c0e90d9).
       logTail = log
         .trim()
         .split("\n")
         .slice(-2)
-        .join(" / ")
-        .replace(/[0-9]{4,}/g, "<digits>")
-        .slice(0, 300);
+        .map((line) => line.replace(/[0-9]{4,}/g, "<digits>").slice(-160))
+        .join(" / ");
     } catch {
       logTail = "no server log";
     }

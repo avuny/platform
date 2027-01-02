@@ -84,6 +84,7 @@ log "start erp/api e2e-server (loopback 127.0.0.1:4100, capture sender)"
 TEST_DATABASE_URL="$DB_URL" \
 MESSAGE_OUTBOX_FILE="$OUTBOX" \
 ALLOWED_ORIGINS="http://127.0.0.1:4100,http://localhost:4173" \
+LOG_LEVEL=info \
   nohup node products/erp/api/dist/e2e-server.js >"$SERVER_LOG" 2>&1 &
 echo $! >"$STATE/e2e-server.pid"
 
@@ -158,4 +159,32 @@ adb -s "$CAPTURE_SERIAL" reverse --list | grep -q "tcp:4100" || {
   echo "::error title=capture-backend seed failed::adb reverse tcp:4100 did not register"
   exit 1
 }
+# Second delivery probe after reverse registration, minutes after the
+# first: at head c0e90d9 the seed probe passed yet every cell's hook
+# saw an empty outbox, so prove delivery still works at cell time,
+# not only at seed time. Same contract: 202 + outbox row, code never
+# printed, outbox truncated for cells.
+log "probe send-otp delivery again before cells"
+probe_status="$(curl -sS -o "$STATE/probe-response.json" -w '%{http_code}' \
+  -X POST "$API_ORIGIN/auth/send-otp" \
+  -H 'content-type: application/json' \
+  -H 'x-client-platform: mobile' \
+  --data '{"identifier":"capture-probe-2@example.test"}' || echo 000)"
+if [ "$probe_status" != "202" ]; then
+  echo "::error title=capture-backend seed failed::second send-otp probe HTTP $probe_status (expected 202)"
+  tail -40 "$SERVER_LOG" >&2 || true
+  exit 1
+fi
+deadline=$(( $(date +%s) + 30 ))
+until grep -q 'capture-probe-2@example.test' "$OUTBOX" 2>/dev/null; do
+  if [ "$(date +%s)" -ge "$deadline" ]; then
+    echo "::error title=capture-backend seed failed::second probe 202 but outbox stayed empty 30s; delivery decayed after seed"
+    tail -40 "$SERVER_LOG" >&2 || true
+    exit 1
+  fi
+  sleep 1
+done
+: >"$OUTBOX"
+rm -f "$STATE/probe-response.json"
+log "second delivery probe ok (outbox truncated for cells)"
 log "backend leg ready: Postgres migrated, e2e-server healthy, reverse registered"
