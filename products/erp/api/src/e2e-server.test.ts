@@ -1,4 +1,5 @@
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createServer, type Server } from "node:http";
 import { afterAll, describe, expect, it } from "vitest";
 import {
@@ -99,8 +100,16 @@ describe("buildE2eEnv", () => {
   });
 
   it("accepts the capture job's own ignored .state outbox", () => {
+    // Absolute, derived from this file, so the assertion does not depend on
+    // the test runner's working directory.
     const requested = resolve(
-      "products/erp/mobile/e2e-capture/.state/outbox.jsonl",
+      dirname(fileURLToPath(import.meta.url)),
+      "..",
+      "..",
+      "mobile",
+      "e2e-capture",
+      ".state",
+      "outbox.jsonl",
     );
     const env = buildE2eEnv({
       TEST_DATABASE_URL: TEST_DB,
