@@ -13,14 +13,19 @@ appId: com.avuny.erp
     timeout: 30000
 - assertVisible: "Enter the code"
 - tapOn:
-    text: "One-time code"
-    # The label and the input share this text (visible Label +
-    # accessibilityLabel on the transparent input); index 0 is the
-    # label, which does not focus the field, so inputText typed
-    # nowhere and no verify ever fired (#447, run at e9561933:
-    # inputText COMPLETED, "Set a password" never appeared).
-    # Index 1 is the input itself.
-    index: 1
+    # Coordinate tap on the code-box row centre. The transparent OTP
+    # input is absent from the accessibility hierarchy (032 artifact
+    # inspection 8301890770 at e9561933: the only two "One-time
+    # code" matches are the label ViewGroup + its TextView at
+    # identical bounds, no EditText anywhere), so a text/index tap
+    # lands on the label, never focuses the field, and inputText
+    # types nowhere. The input overlays the slots (absolute inset-0
+    # in packages/mobile-ui otp.tsx, 030 single-owner — flow-only
+    # cure here), so tapping the boxes reaches it. 50%,55% is the
+    # box-row centre on the 1080x2400 capture device, measured from
+    # the e9561933 failure screens by 032. Durable a11y exposure of
+    # the input is 030's package call, named on #447.
+    point: "50%,55%"
 - inputText: "${CAPTURE_OTP_CODE}"
 - extendedWaitUntil:
     visible: "Set a password"
