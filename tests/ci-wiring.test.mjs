@@ -268,11 +268,31 @@ const jobEnvBlock = (jobLines) => {
   return block
 }
 
+// The mapping key of a `key: value` line, with the spellings YAML allows around
+// the key normalised away: `if`, `"if"`, `'if'` and `if :` all parse to the same
+// key and mean the same thing to the runner, so a guard that matched raw text
+// would be walked around by a quote or a space.
+const mappingKey = (line) => {
+  const match = /^\s*(["']?)([A-Za-z0-9_-]+)\1\s*:/.exec(line)
+  return match ? match[2] : null
+}
+
+const CONTROL_KEYS = ["if", "continue-on-error"]
+
+// Lines carrying a control key, whatever its spelling.
+const controlKeyLines = (lines) => lines.filter((line) => CONTROL_KEYS.includes(mappingKey(line)))
+
 // The job's own execution controls, at job indent. A job-level `if:` skips the
 // whole Postgres proof - a skipped required check reports success - and a
 // job-level `continue-on-error:` lets a failed job pass the workflow. Both sit
 // outside the auth step, so a step-only check cannot see them.
-const jobControlLines = (jobLines) => jobLines.filter((line) => /^ {4}["']?(if|continue-on-error)["']?:/.test(line))
+const jobControlLines = (jobLines) => controlKeyLines(jobLines.filter((line) => /^ {4}\S/.test(line)))
+
+// Anchors, aliases and merge keys move a value to somewhere a line reader cannot
+// follow: `<<: *skip` copies a condition in from elsewhere in the file. Refuse
+// them rather than guess - a workflow that needs them needs the parsed
+// assertion, and a guard that fails loudly beats one that passes wrongly.
+const unresolvableYaml = (lines) => lines.filter((line) => /(^|\s)[&*][A-Za-z0-9_-]|^\s*<<\s*:/.test(line))
 
 // The step that runs the auth tests, sliced the way the runner reads it: from its
 // `- ` marker to the next one at the same indent.
@@ -314,23 +334,32 @@ const assertSigninWiring = (workflowText) => {
     setsDatabaseUrl(jobEnvBlock(jobLines)) || setsDatabaseUrl(step),
     "the auth test step must inherit a non-empty DATABASE_URL from the job env or set it on the step",
   )
-  // Any condition or soft-fail on this step is refused, not just the literal
-  // forms: `if: ${{ false }}` and `continue-on-error: ${{ true }}` skip or swallow
-  // the suite exactly as their literal spellings do.
-  assert.ok(!step.some((line) => /^\s*["\']?if["\']?:/.test(line)), "the auth step must be unconditional")
+  // Any condition or soft-fail on this step is refused, in every spelling: a
+  // value that skips or swallows the suite counts the same as the literal, and
+  // so does a quoted key or a space before the colon.
   assert.ok(
-    !step.some((line) => /^\s*["\']?continue-on-error["\']?:/.test(line)),
+    !controlKeyLines(step).some((line) => mappingKey(line) === "if"),
+    "the auth step must be unconditional",
+  )
+  assert.ok(
+    !controlKeyLines(step).some((line) => mappingKey(line) === "continue-on-error"),
     "the auth step must not be allowed to fail softly",
   )
   // And the job that owns the step: a condition or a soft-fail there skips or
   // swallows the entire Postgres proof while every step-level check still passes.
   assert.ok(
-    !jobControlLines(jobLines).some((line) => /^ {4}["']?if["']?:/.test(line)),
+    !jobControlLines(jobLines).some((line) => mappingKey(line) === "if"),
     "the postgres job itself must not be conditional",
   )
   assert.ok(
-    !jobControlLines(jobLines).some((line) => /^ {4}["']?continue-on-error["']?:/.test(line)),
+    !jobControlLines(jobLines).some((line) => mappingKey(line) === "continue-on-error"),
     "the postgres job itself must not be allowed to fail softly",
+  )
+  // And the YAML a line reader cannot resolve at all: fail closed on it.
+  assert.deepEqual(
+    unresolvableYaml(jobLines),
+    [],
+    "the postgres job must not use YAML anchors, aliases or merge keys - the guard reads lines, and those move values it cannot follow",
   )
 }
 
@@ -418,6 +447,39 @@ describe("the sign-in Postgres suite cannot be silently skipped", () => {
       "\n        'continue-on-error': true$1",
     )
     assert.throws(() => assertSigninWiring(quotedStepSoft), /the auth step must not be allowed to fail softly/)
+  })
+
+  it("the assertion fails when a control key is spelled with space before the colon, at either level", () => {
+    // `if : false` and `"if" : false` are the same mapping key to a YAML reader
+    // and the same condition to the runner. A regex that demands the colon
+    // straight after the key reads neither of them.
+    for (const spelled of ["if : false", '"if" : false']) {
+      const jobLevel = postgresWorkflowText.replace(/(\n  postgres:\n)/, `$1    ${spelled}\n`)
+      assert.throws(() => assertSigninWiring(jobLevel), /the postgres job itself must not be conditional/)
+      const stepLevel = postgresWorkflowText.replace(
+        /(\n\s*run: pnpm --filter @avuny\/auth test)/,
+        `\n        ${spelled}$1`,
+      )
+      assert.throws(() => assertSigninWiring(stepLevel), /the auth step must be unconditional/)
+    }
+    for (const spelled of ["continue-on-error : true", "'continue-on-error' : true"]) {
+      const jobLevel = postgresWorkflowText.replace(/(\n  postgres:\n)/, `$1    ${spelled}\n`)
+      assert.throws(() => assertSigninWiring(jobLevel), /the postgres job itself must not be allowed to fail softly/)
+      const stepLevel = postgresWorkflowText.replace(
+        /(\n\s*run: pnpm --filter @avuny\/auth test)/,
+        `\n        ${spelled}$1`,
+      )
+      assert.throws(() => assertSigninWiring(stepLevel), /the auth step must not be allowed to fail softly/)
+    }
+  })
+
+  it("the assertion fails on YAML it cannot follow, rather than passing it", () => {
+    // `<<: *skip` copies a condition in from elsewhere in the file, where a line
+    // reader never looks. Failing loudly is the only honest answer: the parsed
+    // assertion owns this syntax, and a silent pass is the one outcome that
+    // cannot be recovered from.
+    const merged = postgresWorkflowText.replace(/(\n  postgres:\n)/, "$1    <<: *skip\n")
+    assert.throws(() => assertSigninWiring(merged), /anchors, aliases or merge keys/)
   })
 
   it("the assertion fails when DATABASE_URL sits on a sibling step above the auth step", () => {
