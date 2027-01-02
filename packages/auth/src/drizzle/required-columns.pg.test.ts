@@ -33,17 +33,21 @@ const storeSource = readFileSync(join(here, "store.ts"), "utf8");
 // none. A site whose list this reader cannot see is a finding, not a skip.
 const insertSites = () => {
   const sites: { table: string; columns: string[] | null; line: number }[] = [];
-  const lines = storeSource.split("\n");
-  for (let index = 0; index < lines.length; index += 1) {
-    const match = /insert\s+into\s+([a-z_][a-z0-9_]*)\s*(\(([^)]*)\))?/i.exec(lines[index]);
-    if (!match) continue;
+  const lineAt = (index: number) => storeSource.slice(0, index).split("\n").length;
+  // The column list is read across lines, because the store writes
+  // `insert into <table> (` and then the columns on the following lines. A reader
+  // that scanned one line at a time reported every one of those as "no column
+  // list" - four false findings on the real file at the first CI run (job
+  // 165083459350). A statement whose list is genuinely absent still comes back
+  // null, which is the finding this check exists for.
+  for (const match of storeSource.matchAll(/insert\s+into\s+([a-z_][a-z0-9_]*)\s*(\(([^)]*)\))?/gi)) {
     const columns = match[3]
       ? match[3]
           .split(",")
           .map((column) => column.trim().replace(/["`]/g, ""))
           .filter((column) => column !== "")
       : null;
-    sites.push({ table: match[1], columns, line: index + 1 });
+    sites.push({ table: match[1], columns, line: lineAt(match.index ?? 0) });
   }
   return sites;
 };
