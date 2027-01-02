@@ -578,7 +578,11 @@ describe("store method coverage", () => {
     // The map is derived from the source, so a method added to the store fails
     // this until its case exists. Both directions are asserted: a case named for
     // a method that no longer exists is stale coverage, which reads as proof.
-    expect(definedMethods.length).toBeGreaterThan(30);
+    // The floor is pinned, not a minimum: an enumeration that shrinks passes an
+    // "at least one" check, and a method set that quietly stops being parsed is
+    // the same silent-skip failure this file exists to catch. 36 is the count at
+    // this head; a change to it is a deliberate edit.
+    expect(definedMethods.length, "the parsed method count is pinned; update the pin deliberately").toBe(36);
     expect(Object.keys(cases).sort()).toEqual(definedMethods);
   });
 });
