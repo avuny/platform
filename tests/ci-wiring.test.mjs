@@ -268,6 +268,12 @@ const jobEnvBlock = (jobLines) => {
   return block
 }
 
+// The job's own execution controls, at job indent. A job-level `if:` skips the
+// whole Postgres proof - a skipped required check reports success - and a
+// job-level `continue-on-error:` lets a failed job pass the workflow. Both sit
+// outside the auth step, so a step-only check cannot see them.
+const jobControlLines = (jobLines) => jobLines.filter((line) => /^ {4}(if|continue-on-error):/.test(line))
+
 // The step that runs the auth tests, sliced the way the runner reads it: from its
 // `- ` marker to the next one at the same indent.
 const authStepBlock = (jobLines) => {
@@ -313,6 +319,16 @@ const assertSigninWiring = (workflowText) => {
   // the suite exactly as their literal spellings do.
   assert.ok(!step.some((line) => /^\s*if:/.test(line)), "the auth step must be unconditional")
   assert.ok(!step.some((line) => /continue-on-error:/.test(line)), "the auth step must not be allowed to fail softly")
+  // And the job that owns the step: a condition or a soft-fail there skips or
+  // swallows the entire Postgres proof while every step-level check still passes.
+  assert.ok(
+    !jobControlLines(jobLines).some((line) => /^ {4}if:/.test(line)),
+    "the postgres job itself must not be conditional",
+  )
+  assert.ok(
+    !jobControlLines(jobLines).some((line) => /^ {4}continue-on-error:/.test(line)),
+    "the postgres job itself must not be allowed to fail softly",
+  )
 }
 
 describe("the sign-in Postgres suite cannot be silently skipped", () => {
@@ -362,6 +378,22 @@ describe("the sign-in Postgres suite cannot be silently skipped", () => {
     for (const flag of ["continue-on-error: true", "continue-on-error: ${{ true }}"]) {
       const soft = postgresWorkflowText.replace(/(\n\s*run: pnpm --filter @avuny\/auth test)/, `\n        ${flag}$1`)
       assert.throws(() => assertSigninWiring(soft), /fail softly/)
+    }
+  })
+
+  it("the assertion fails when the postgres job itself is conditional, in any spelling", () => {
+    // Outside the auth step, where a step-only check cannot see it: a job-level
+    // `if:` skips the job, and a skipped required check reports success.
+    for (const condition of ["if: false", "if: ${{ false }}"]) {
+      const disabled = postgresWorkflowText.replace(/(\n  postgres:\n)/, `$1    ${condition}\n`)
+      assert.throws(() => assertSigninWiring(disabled), /the postgres job itself must not be conditional/)
+    }
+  })
+
+  it("the assertion fails when the postgres job itself may fail softly, in any spelling", () => {
+    for (const flag of ["continue-on-error: true", "continue-on-error: ${{ true }}"]) {
+      const soft = postgresWorkflowText.replace(/(\n  postgres:\n)/, `$1    ${flag}\n`)
+      assert.throws(() => assertSigninWiring(soft), /the postgres job itself must not be allowed to fail softly/)
     }
   })
 
