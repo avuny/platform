@@ -110,7 +110,7 @@ export function SignInBlock({
           />
         </View>
         <Button className="w-full" disabled={!canSubmit} onPress={onSubmit}>
-          <Text className="text-primary-foreground text-sm font-medium">
+          <Text className="text-sm font-medium">
             {isPending ? copy.submittingLabel : copy.submitLabel}
           </Text>
         </Button>
