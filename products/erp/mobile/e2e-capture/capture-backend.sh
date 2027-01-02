@@ -19,9 +19,12 @@
 #      never rebound to 0.0.0.0 and 10.0.2.2 is never used against a
 #      loopback-only listener.
 #
-# The capture outbox (plaintext OTP codes) lives in
-# e2e-capture/.state/, outside the uploaded artifact directory, and
-# is deleted at the start of every run. Nothing here prints a code.
+# The capture outbox (plaintext OTP codes) is the one fixed path the
+# e2e-server writes and the OTP hook reads:
+# products/erp/web/.e2e/outbox.jsonl, gitignored and outside the uploaded
+# artifact directory. It is truncated at the start of every run. Only the
+# server log and this script's own state live in e2e-capture/.state/.
+# Nothing here prints a code.
 # The server log stays in .state/ too; a health failure tails it into
 # the job log, and the e2e-server never logs codes (capture sink
 # writes them only to the outbox file).
@@ -43,6 +46,14 @@ cd "$ROOT"
 rm -rf "$STATE"
 mkdir -p "$STATE"
 mkdir -p "$(dirname "$OUTBOX")"
+# A symlinked directory or file would carry plaintext OTP codes outside the
+# ignored tree without any tracked change, so refuse before writing (gate F1
+# at 4c670f7). The writer refuses too; this is the shell's own check because
+# a failure here is cheaper to read than a thrown stack in the server log.
+if [ -L "$OUTBOX" ] || [ -L "$(dirname "$OUTBOX")" ]; then
+  echo "::error title=capture-backend seed failed::the outbox path or its directory is a symbolic link; refusing to write OTP codes through it"
+  exit 1
+fi
 rm -f "$OUTBOX"
 
 log() { printf '== capture-backend: %s\n' "$*"; }

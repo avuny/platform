@@ -101,10 +101,39 @@ export class CaptureMessageSender implements MessageSender {
   private async record(message: CapturedMessage): Promise<void> {
     this.messages.push(message)
     if (!this.outboxFile) return
-    // Dynamic import keeps the Worker bundle free of node:fs unless the file sink is used.
-    const { appendFile, mkdir } = await import("node:fs/promises")
-    const { dirname } = await import("node:path")
-    await mkdir(dirname(this.outboxFile), { recursive: true })
-    await appendFile(this.outboxFile, `${JSON.stringify(message)}\n`)
+    // Dynamic import keeps the Worker bundle free of node:fs unless the file
+    // sink is used.
+    const { mkdir, lstat, open } = await import("node:fs/promises")
+    const { constants } = await import("node:fs")
+    const { dirname, parse, resolve, sep } = await import("node:path")
+    const target = resolve(this.outboxFile)
+    await mkdir(dirname(target), { recursive: true })
+    // A symlinked directory would carry the write outside the ignored tree
+    // without any tracked change, so every component of the parent chain is
+    // checked before anything is opened (gate F1 at 4c670f7).
+    const root = parse(target).root
+    let walked = root
+    for (const part of dirname(target).slice(root.length).split(sep)) {
+      if (!part) continue
+      walked = walked === root ? `${root}${part}` : `${walked}${sep}${part}`
+      const stat = await lstat(walked)
+      if (stat.isSymbolicLink()) {
+        throw new Error(
+          `capture outbox path component "${walked}" is a symbolic link; refusing to write plaintext OTP codes through it`
+        )
+      }
+    }
+    // O_NOFOLLOW refuses a symlinked final component, so a link at the file
+    // itself cannot redirect the append either.
+    const handle = await open(
+      target,
+      constants.O_APPEND | constants.O_CREAT | constants.O_WRONLY | constants.O_NOFOLLOW,
+      0o600
+    )
+    try {
+      await handle.appendFile(`${JSON.stringify(message)}\n`)
+    } finally {
+      await handle.close()
+    }
   }
 }

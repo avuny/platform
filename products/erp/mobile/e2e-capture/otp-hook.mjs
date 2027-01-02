@@ -26,10 +26,11 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-// The reader defaults to the same fixed path the e2e-server writes (it
-// ignores an inherited MESSAGE_OUTBOX_FILE; khni, platform #420 comment
-// 8309182237). An explicit value here only moves where this hook reads,
-// which is why the harness can point it at a fixture.
+// The reader defaults to the one fixed path the e2e-server writes,
+// products/erp/web/.e2e/outbox.jsonl (the server ignores an inherited
+// MESSAGE_OUTBOX_FILE; khni, platform #420 comment 8309182237). An explicit
+// value here only moves where this hook reads, which is why the harness can
+// point it at a fixture.
 const outboxFile =
   process.env.MESSAGE_OUTBOX_FILE ??
   join(here, "..", "..", "web", ".e2e", "outbox.jsonl");

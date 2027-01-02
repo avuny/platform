@@ -57,12 +57,19 @@ function normalizeOutboxPath(outboxFile: string): string {
 /**
  * The plaintext OTP file sink is a test convenience that writes the
  * whole message, code included. An override must not be able to point
- * it at a tracked or shared path, so the path has to sit inside a
- * gitignored `.e2e` directory or the OS temp directory. Owner ruling:
+ * it at a tracked or shared path. This check is a cheap pre-filter on the
+ * shape of the path, not the boundary: the boundary is the product's one
+ * fixed outbox path plus the writer, which refuses symbolic links in every
+ * component and opens with O_NOFOLLOW. Owner ruling:
  * khni, platform #420 comment 8309182237 (2 Jan 2027).
  */
 export function assertLocalOutboxPath(outboxFile: string): void {
   const normalized = normalizeOutboxPath(outboxFile)
+  if (!normalized.startsWith("/") && !/^[A-Za-z]:\//.test(normalized)) {
+    throw new Error(
+      `MESSAGE_OUTBOX_FILE must be an absolute path; refusing "${outboxFile}"`
+    )
+  }
   const segments = normalized.split("/")
   const inE2e = segments.includes(".e2e")
   const inTemp =
