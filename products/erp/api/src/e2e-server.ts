@@ -5,7 +5,8 @@ import {
   type Server,
   type ServerResponse,
 } from "node:http";
-import { dirname, join } from "node:path";
+import { tmpdir } from "node:os";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createWorkerApp } from "./index.js";
 
@@ -124,6 +125,39 @@ export function assertLocalE2eTestDatabase(connectionString: string): void {
   }
 }
 
+/** Where the plaintext OTP sink may write: ignored test trees only. */
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..")
+const OUTBOX_ROOTS = [
+  join(REPO_ROOT, "products", "erp", "web", ".e2e"),
+  join(REPO_ROOT, "products", "erp", "mobile", "e2e-capture", ".state"),
+  join(REPO_ROOT, "capture-artifacts"),
+]
+
+/**
+ * Resolve the outbox path canonically, then require it to sit inside one
+ * of the gitignored test trees (or the OS temp directory). Resolution is
+ * what makes this safe: `/tmp/../repo/x` and `.e2e/../../api/.env` are
+ * rewritten before the containment test, so neither can pass. Owner
+ * ruling: khni, platform #420 comment 8309182237 (2 Jan 2027) — the
+ * sink is local/test only, documented, never default and never
+ * production, and never at a tracked or shared path.
+ */
+export function resolveOutboxPath(requested?: string): string {
+  const fallback = join(OUTBOX_ROOTS[0], "outbox.jsonl")
+  if (!requested) return fallback
+  const resolved = resolve(requested)
+  const within = (root: string): boolean => {
+    const rel = relative(root, resolved)
+    return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel)
+  }
+  if (!OUTBOX_ROOTS.some(within) && !within(resolve(tmpdir()))) {
+    throw new Error(
+      `e2e-server: refusing MESSAGE_OUTBOX_FILE "${requested}" (resolves to "${resolved}"): the plaintext OTP sink writes only inside the gitignored test trees or the OS temp directory`,
+    )
+  }
+  return resolved
+}
+
 export function buildE2eEnv(
   env: Record<string, string | undefined>,
   generateSecret: () => string = () => randomBytes(32).toString("hex"),
@@ -167,18 +201,7 @@ export function buildE2eEnv(
     // (playwright.config.ts); the api origin check must allow it.
     ALLOWED_ORIGINS: env.ALLOWED_ORIGINS ?? "http://localhost:4173",
     MESSAGE_SENDER_MODE: "capture",
-    // Fixed, never caller-chosen. The plaintext OTP sink writes only to
-    // the gitignored products/erp/web/.e2e/outbox.jsonl; an inherited
-    // MESSAGE_OUTBOX_FILE is ignored, so no override can point it at a
-    // tracked or shared path (khni, platform #420 comment 8309182237).
-    MESSAGE_OUTBOX_FILE: join(
-      dirname(fileURLToPath(import.meta.url)),
-      "..",
-      "..",
-      "web",
-      ".e2e",
-      "outbox.jsonl",
-    ),
+    MESSAGE_OUTBOX_FILE: resolveOutboxPath(env.MESSAGE_OUTBOX_FILE),
     // The plaintext sink is off without an explicit opt-in (khni,
     // platform #420 comment 8309182237). This entry is test-only, so
     // it opts in for itself; the path rule still applies.

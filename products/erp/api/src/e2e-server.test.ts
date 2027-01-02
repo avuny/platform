@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { createServer, type Server } from "node:http";
 import { afterAll, describe, expect, it } from "vitest";
 import {
@@ -85,7 +86,7 @@ describe("buildE2eEnv", () => {
     expect(counter).toBe(4);
   });
 
-  it("respects provided origins and ignores an inherited outbox path", () => {
+  it("respects provided origins and an outbox path inside an ignored test tree", () => {
     const env = buildE2eEnv({
       TEST_DATABASE_URL: TEST_DB,
       ALLOWED_ORIGINS: "http://localhost:4173,http://127.0.0.1:4173",
@@ -94,12 +95,34 @@ describe("buildE2eEnv", () => {
     expect(env.ALLOWED_ORIGINS).toBe(
       "http://localhost:4173,http://127.0.0.1:4173",
     );
-    // The plaintext sink path is fixed: an inherited override is ignored
-    // rather than followed, which is what closes the traversal class.
-    expect(env.MESSAGE_OUTBOX_FILE).not.toBe("/tmp/custom-outbox.jsonl");
-    expect(env.MESSAGE_OUTBOX_FILE).toMatch(
-      /web[/\\]\.e2e[/\\]outbox\.jsonl$/,
+    expect(env.MESSAGE_OUTBOX_FILE).toBe("/tmp/custom-outbox.jsonl");
+  });
+
+  it("accepts the capture job's own ignored .state outbox", () => {
+    const requested = resolve(
+      "products/erp/mobile/e2e-capture/.state/outbox.jsonl",
     );
+    const env = buildE2eEnv({
+      TEST_DATABASE_URL: TEST_DB,
+      MESSAGE_OUTBOX_FILE: requested,
+    });
+    expect(env.MESSAGE_OUTBOX_FILE).toBe(requested);
+  });
+
+  it("refuses an outbox path that resolves out of every ignored test tree", () => {
+    for (const requested of [
+      "/tmp/../etc/passwd",
+      "/repo/products/erp/web/.e2e/../../../api/.env.example",
+      "/etc/.e2e/outbox.jsonl",
+      "/repo/capture-artifacts/../../tracked.jsonl",
+    ]) {
+      expect(() =>
+        buildE2eEnv({
+          TEST_DATABASE_URL: TEST_DB,
+          MESSAGE_OUTBOX_FILE: requested,
+        })
+      ).toThrow(/plaintext OTP sink writes only inside/);
+    }
   });
 
   it("refuses a non-local TEST_DATABASE_URL host, even with a test name or TEST_DB_ALLOW_REMOTE", () => {

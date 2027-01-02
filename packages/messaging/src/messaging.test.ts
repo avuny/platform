@@ -116,7 +116,7 @@ describe("resolveMessageSender", () => {
         outboxFile: "products/erp/outbox.jsonl",
         outboxOptIn: true,
       })
-    ).toThrow(/gitignored "\.e2e" directory or the OS temp directory/)
+    ).toThrow(/gitignored test directory/)
   })
 
   it("refuses traversal that only looks like a temp or .e2e path", () => {
@@ -133,7 +133,7 @@ describe("resolveMessageSender", () => {
           outboxFile,
           outboxOptIn: true,
         })
-      ).toThrow(/gitignored "\.e2e" directory or the OS temp directory/)
+      ).toThrow(/gitignored test directory/)
     }
   })
 
@@ -163,6 +163,13 @@ describe("resolveMessageSender", () => {
       outboxOptIn: true,
     })
     expect(asCaptureOutbox(inTemp)).toBeInstanceOf(CaptureMessageSender)
+    const inState = resolveMessageSender({
+      mode: "capture",
+      nodeEnv: "test",
+      outboxFile: "/repo/products/erp/mobile/e2e-capture/.state/outbox.jsonl",
+      outboxOptIn: true,
+    })
+    expect(asCaptureOutbox(inState)).toBeInstanceOf(CaptureMessageSender)
   })
 
   it("capture outside production, unknown mode and live-without-adapters throw", () => {
