@@ -283,7 +283,13 @@ if [ -n "$(node "$CLI" commands --config "$CONFIG" --phase seed)" ]; then
   while IFS= read -r command; do
     [ -n "$command" ] || continue
     echo "+ $command"
-    CAPTURE_ARTIFACTS="$ARTIFACTS" CAPTURE_SERIAL="$SERIAL" bash -c "$command"
+    # A seed failure stops the run before any cell or index exists, so
+    # the job log is the only record; surface it as a check annotation
+    # too, which stays readable where the raw log is not.
+    if ! CAPTURE_ARTIFACTS="$ARTIFACTS" CAPTURE_SERIAL="$SERIAL" bash -c "$command"; then
+      echo "::error title=mobile-capture seed failed::seed command failed before any cell ran: $command"
+      exit 1
+    fi
   done < <(node "$CLI" commands --config "$CONFIG" --phase seed)
 else
   log "no seed command configured — the app must reach every cell without seeded state"
@@ -318,28 +324,123 @@ for cell_line in "${CELL_LINES[@]}"; do
     FAILED_CELLS+=("$cell")
     continue
   fi
-  # Snapshot before the flow: only a directory created by THIS invocation
-  # may contribute screenshots to this cell.
-  previous_maestro="$(latest_test_dir "$MAESTRO_ROOT")"
-
+  # A cell is one flow, or several phases in order against the same
+  # installed app (config `phases`). Between phases an optional host hook
+  # runs; its KEY=value stdout becomes Maestro env for the next phase.
+  # Hook stdout is never echoed: it may carry a secret (a one-time code),
+  # and the job log is uploaded. A failing hook, or hook output that is
+  # not KEY=value, fails the cell - a journey that cannot hand over its
+  # mid-flow state must not degrade to capturing its first step only.
+  # The phase list is read into an array first, for the same stdin reason
+  # as the cell list above.
+  mapfile -t PHASE_LINES < <(node "$CLI" phases --config "$CONFIG" --cell "$cell")
   cell_status=0
-  if ! (
-    cd "$ARTIFACTS/$cell"
-    MAESTRO_CLI_NO_ANALYTICS=1 maestro test \
-      -e CELL_NAME="$cell" -e CELL_LOCALE="$locale" -e CELL_SCHEME="$scheme" \
-      --device "$SERIAL" \
-      "$ROOT/$CAP_APP_DIR/$flow" </dev/null
-  ) 2>&1 | tee "$ARTIFACTS/maestro-$cell.log"; then
-    cell_status=1
-  fi
-
-  # Maestro writes `takeScreenshot` output into its own test directory
-  # (~/.maestro/tests/<timestamp>/<flow>/takeScreenshot/), not into the
-  # working directory, so a passing flow left the cell directory empty and
-  # the index reported "no screenshots produced" for a cell that captured
-  # fine (run 52172970152). Collect them into the cell, then keep the rest
-  # of Maestro's output as diagnostics.
-  copy_cell_screenshots "$MAESTRO_ROOT" "$previous_maestro" "$ARTIFACTS/$cell" || true
+  cell_failed_phase=""
+  : > "$ARTIFACTS/maestro-$cell.log"
+  cell_previous_maestro="$(latest_test_dir "$MAESTRO_ROOT")"
+  previous_maestro="$cell_previous_maestro"
+  for phase_line in "${PHASE_LINES[@]}"; do
+    IFS=$'\t' read -r hook phase_flow <<< "$phase_line"
+    # `-` is the CLI's no-hook sentinel: an empty first field would
+    # collapse under IFS whitespace and silently skip the phase
+    # (phaseLine in src/config.ts carries the full story).
+    [ "$hook" = "-" ] && hook=""
+    if [ -z "$phase_flow" ]; then
+      # Never skip a phase silently: a skipped first phase leaves the
+      # hook waiting on state no flow produced, and the red run names
+      # the hook instead of the real break (#447, heads to 0db0a3e).
+      echo "::error title=mobile-capture phase line malformed::cell $cell phase line has no flow: $phase_line"
+      cell_status=1
+      cell_failed_phase="(malformed phase line)"
+      break
+    fi
+    if [ ! -f "$CAP_APP_DIR/$phase_flow" ]; then
+      echo "flow not found: $CAP_APP_DIR/$phase_flow" >&2
+      cell_status=1
+      cell_failed_phase="$phase_flow (flow not found)"
+      break
+    fi
+    hook_env=()
+    if [ -n "$hook" ]; then
+      log "cell $cell phase $phase_flow: hook"
+      hook_out=""
+      hook_err="$ARTIFACTS/.hook-$cell.err"
+      if ! hook_out="$(CELL_NAME="$cell" CELL_LOCALE="$locale" CELL_SCHEME="$scheme" \
+          CAPTURE_ARTIFACTS="$ARTIFACTS" CAPTURE_SERIAL="$SERIAL" \
+          bash -c "$hook" </dev/null 2>"$hook_err")"; then
+        cat "$hook_err" >> "$ARTIFACTS/maestro-$cell.log"
+        # Hook stderr is diagnostic and must be secret-free (stdout is
+        # the secret channel, never echoed); surface its last line as
+        # an annotation so a red check names the hook's own reason
+        # where the artifact log may not be readable.
+        hook_reason="$(tail -n 1 "$hook_err" | tr -d '\r' | cut -c1-300)"
+        echo "::error title=mobile-capture hook failed::cell $cell phase $phase_flow: ${hook_reason:-no stderr}"
+        echo "hook failed for cell $cell phase $phase_flow (stderr in maestro-$cell.log)" >&2
+        cell_status=1
+        cell_failed_phase="$phase_flow (hook)"
+        break
+      fi
+      cat "$hook_err" >> "$ARTIFACTS/maestro-$cell.log" 2>/dev/null || true
+      # Hook env is bounded: it may not override the CELL_* labels the
+      # runner itself sets (hook env is passed after them, so an override
+      # would relabel the cell), repeat a key, or carry an empty value -
+      # each would let a hook quietly change what the capture proves.
+      declare -A hook_keys=()
+      while IFS= read -r env_line; do
+        [ -n "$env_line" ] || continue
+        if [[ "$env_line" =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.+)$ ]]; then
+          env_key="${BASH_REMATCH[1]}"
+          if [[ "$env_key" == CELL_* ]]; then
+            echo "hook for cell $cell printed $env_key, which the runner owns; refusing" >&2
+            cell_status=1
+            break
+          elif [ -n "${hook_keys[$env_key]+set}" ]; then
+            echo "hook for cell $cell printed $env_key twice; refusing to guess" >&2
+            cell_status=1
+            break
+          fi
+          hook_keys["$env_key"]=1
+          hook_env+=(-e "$env_line")
+        else
+          echo "hook for cell $cell printed a line that is not KEY=value; refusing to guess" >&2
+          cell_status=1
+          break
+        fi
+      done <<< "$hook_out"
+      unset hook_keys
+      if [ "$cell_status" -ne 0 ]; then
+        cell_failed_phase="$phase_flow (hook env refused)"
+        break
+      fi
+    fi
+    # Snapshot before the flow: only a directory created by THIS invocation
+    # may contribute screenshots to this cell.
+    previous_maestro="$(latest_test_dir "$MAESTRO_ROOT")"
+    log "cell $cell phase: $phase_flow"
+    if ! (
+      cd "$ARTIFACTS/$cell"
+      MAESTRO_CLI_NO_ANALYTICS=1 maestro test \
+        -e CELL_NAME="$cell" -e CELL_LOCALE="$locale" -e CELL_SCHEME="$scheme" \
+        ${hook_env[@]+"${hook_env[@]}"} \
+        --device "$SERIAL" \
+        "$ROOT/$CAP_APP_DIR/$phase_flow" </dev/null
+    ) 2>&1 | tee -a "$ARTIFACTS/maestro-$cell.log"; then
+      cell_status=1
+      cell_failed_phase="$phase_flow"
+      # Later phases continue state this phase was meant to reach; running
+      # them after a failure would photograph the wrong screen under this
+      # cell's label. Stop the cell, keep its diagnostics.
+      copy_cell_screenshots "$MAESTRO_ROOT" "$previous_maestro" "$ARTIFACTS/$cell" || true
+      break
+    fi
+    # Maestro writes `takeScreenshot` output into its own test directory
+    # (~/.maestro/tests/<timestamp>/<flow>/takeScreenshot/), not into the
+    # working directory, so a passing flow left the cell directory empty and
+    # the index reported "no screenshots produced" for a cell that captured
+    # fine (run 52172970152). Collect them into the cell after every phase,
+    # then keep the rest of Maestro's output as diagnostics.
+    copy_cell_screenshots "$MAESTRO_ROOT" "$previous_maestro" "$ARTIFACTS/$cell" || true
+  done
   latest="$(latest_test_dir "$MAESTRO_ROOT")"
 
   # Whatever the cell's outcome, record what the device actually showed.
@@ -352,7 +453,7 @@ for cell_line in "${CELL_LINES[@]}"; do
   adb -s "$SERIAL" shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 </dev/null || true
   adb -s "$SERIAL" pull /sdcard/ui.xml "$DIAG/ui.xml" > /dev/null 2>&1 </dev/null || true
   adb -s "$SERIAL" exec-out screencap -p > "$DIAG/screen.png" 2>/dev/null </dev/null || true
-  if [ -n "$latest" ] && [ "$latest" != "$previous_maestro" ]; then
+  if [ -n "$latest" ] && [ "$latest" != "$cell_previous_maestro" ]; then
     cp -R "$latest". "$DIAG/maestro/" 2>/dev/null || true
   fi
 
@@ -386,6 +487,41 @@ for cell_line in "${CELL_LINES[@]}"; do
 
   if [ "$cell_status" -ne 0 ]; then
     FAILED_CELLS+=("$cell")
+    # The artifact holds the detail, but a red run whose only summary
+    # is inside a downloadable artifact forces every reader to fetch
+    # it to learn which cell and phase failed - and the author seat
+    # cannot fetch it at all (the App helper refuses the artifact
+    # redirect, #447). The annotation therefore also carries the
+    # masked tail of the cell's Maestro log, so the check itself
+    # names the step that failed. Digit runs of 4+ are masked (a
+    # one-time code must never reach an annotation), % is escaped
+    # for the workflow-command format, and each line is bounded.
+    cell_log_tail="$(
+      grep -v '^[[:space:]]*$' "$ARTIFACTS/maestro-$cell.log" 2>/dev/null \
+        | tail -n 10 \
+        | sed -E 's/[0-9]{4,}/******/g; s/%/%25/g' \
+        | cut -c1-140 \
+        | paste -sd'/' - \
+        | sed 's|/| / |g' \
+        | cut -c1-1000
+    )"
+    # The screen the device was left on, from the diagnostics
+    # hierarchy dumped at failure time: text/content-desc values
+    # only, digit runs masked as above. This distinguishes "typed
+    # nowhere" (code step, no error) from "server refused" (error
+    # text on screen) without fetching the artifact (#447).
+    cell_screen="$(
+      grep -oE '(text|content-desc)="[^"]+"' "$DIAG/ui.xml" 2>/dev/null \
+        | sed -E 's/^(text|content-desc)="//; s/"$//' \
+        | grep -v '^[[:space:]]*$' \
+        | awk '!seen[$0]++' \
+        | head -n 25 \
+        | sed -E 's/[0-9]{4,}/******/g; s/%/%25/g' \
+        | cut -c1-80 \
+        | paste -sd'|' - \
+        | cut -c1-700
+    )"
+    echo "::error title=mobile-capture cell failed::cell $cell failed at phase ${cell_failed_phase:-unknown}; screen: ${cell_screen:-unread}; log tail: ${cell_log_tail:-empty}; see diagnostics/$cell and maestro-$cell.log in the artifact"
   fi
 done
 

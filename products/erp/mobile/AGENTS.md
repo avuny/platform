@@ -41,9 +41,13 @@ shell. No domain screens yet.
   `@avuny/mobile-ui/blocks/sign-in` (blocks layer only, copy via
   props, callbacks out; `global.css` `@source` narrows to the
   consumed block + primitives); no host-local reusable components,
-  no primitive imports, no `@avuny/ui` stub imports. Sign-up /
-  forgot-password callbacks surface `auth.notConfigured` until
-  those routes land (named interim, no fake navigation).
+  no primitive imports, no `@avuny/ui` stub imports. Sign-up
+  (#83) renders `@avuny/mobile-ui/blocks/sign-up` the same way:
+  `sign-up-screen.tsx` + `sign-up-flow.ts` own step state
+  (email -> code -> password) against the auth-api OTP adapter,
+  challenge/proof in screen memory only. Forgot-password still
+  surfaces `auth.notConfigured` until that route lands (named
+  interim, no fake navigation).
 - Tokens in expo-secure-store only (`src/lib/session.ts`), never
   SQLite/AsyncStorage.
 - Host-local i18n resources (`src/i18n/resources.ts`): shell copy

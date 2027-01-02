@@ -288,9 +288,17 @@ export interface AuthStore {
     status: Identity["status"],
     now: Date,
   ): Promise<Identity | null>;
+  /**
+   * identities.last_sign_in_at: when the identity last completed a
+   * sign-in (session creation). Distinct from last_active_at below:
+   * refresh moves activity, never the sign-in time (khni N3C, #441).
+   */
   touchLastSignIn(identityId: string, now: Date): Promise<void>;
   /**
-   * Books updateUserLastActive on refresh. Stored in
+   * identities.last_active_at: when the identity was last active —
+   * sign-in/session creation and refresh (khni N3C, #441). Ordinary
+   * authenticated requests must not write it, so it is not a
+   * per-request heartbeat. Books updateUserLastActive on refresh. Stored in
    * identities.last_active_at, in migration 0000 (the M1 amendment):
    * the approved draft omitted the column while this port, the refresh
    * path, the memory store and books all assumed it (#10, #6 11:12).

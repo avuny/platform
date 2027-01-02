@@ -6,6 +6,10 @@ on:
   pull_request:
     paths:
       - "products/erp/mobile/**"
+      # The capture journey runs against the real erp/api e2e-server
+      # and ERP migrations (#447), so api/db changes re-run captures.
+      - "products/erp/api/**"
+      - "products/erp/packages/db/**"
       - "packages/mobile-capture/**"
       - "packages/mobile-ui/**"
       - "packages/ui-tokens/**"

@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Client, Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
+import { hashPassword } from "../crypto/password.js";
+import { createAuthService } from "../service.js";
 import {
   createDrizzleAuthStore, createDrizzleOtpStore, createDrizzleSignUpStore, uuidv7,
 } from "./store.js";
@@ -359,6 +361,67 @@ withDatabase("drizzle store races against Postgres", () => {
     );
     expect(rows[0].last_active_at).not.toBeNull();
     expect(new Date(rows[0].last_active_at).toISOString()).toBe(now.toISOString());
+  });
+
+  it("sign-in through the service moves last_active_at in Postgres; failure does not (#444)", async () => {
+    // Gate N1 on PR #442: the case above proves touchLastActive writes
+    // the column, and the memory unit test proves sign-in calls it, but
+    // nothing proved the sign-in call site against the real adapter.
+    // Removing the touchLastActive call from signIn must fail here:
+    // the column would stay at the seeded old value.
+    const identityId = await seedIdentity(client);
+    const old = new Date("2026-12-01T00:00:00.000Z");
+    const at = new Date("2027-01-01T21:00:00.000Z");
+    await client.query(
+      "update auth_identities set last_sign_in_at = $2, last_active_at = $2 where id = $1",
+      [identityId, old],
+    );
+    await client.query(
+      `insert into auth_identity_identifiers
+         (id, identity_id, type, value_normalised, is_primary, verified_at)
+       values ($1, $2, 'email', 'last-active-pg@example.com', true, now())`,
+      [uuidv7(), identityId],
+    );
+    await client.query(
+      "insert into auth_password_credentials (identity_id, hash) values ($1, $2)",
+      [identityId, await hashPassword("correct-horse-9")],
+    );
+    const service = createAuthService({
+      store: createDrizzleAuthStore(db as never),
+      keys: {
+        identifierHmacKey: "test-hmac-key", keyVersion: 1,
+        accessTokenKey: "test-signing-key", accessTokenKid: "k1",
+      },
+      now: () => at,
+    });
+    const read = async () => {
+      const { rows } = await client.query(
+        "select last_sign_in_at, last_active_at from auth_identities where id = $1",
+        [identityId],
+      );
+      return {
+        lastSignInAt: new Date(rows[0].last_sign_in_at).toISOString(),
+        lastActiveAt: new Date(rows[0].last_active_at).toISOString(),
+      };
+    };
+
+    const failed = await service.signIn({
+      identifier: "last-active-pg@example.com", password: "wrong-password",
+      platform: "web", ip: null, userAgent: "test",
+    });
+    expect(failed.ok).toBe(false);
+    expect(await read()).toEqual({
+      lastSignInAt: old.toISOString(), lastActiveAt: old.toISOString(),
+    });
+
+    const result = await service.signIn({
+      identifier: "last-active-pg@example.com", password: "correct-horse-9",
+      platform: "web", ip: null, userAgent: "test",
+    });
+    expect(result.ok).toBe(true);
+    expect(await read()).toEqual({
+      lastSignInAt: at.toISOString(), lastActiveAt: at.toISOString(),
+    });
   });
 
   it("lists an identity's sessions newest first and never another identity's", async () => {

@@ -17,7 +17,13 @@ import { signInSchema } from "./sign-in-schema";
 // tokens to SecureStore, origin-unset not-configured), not the
 // api itself (erp/api app.test.ts). SecureStore is an in-memory
 // fake; no RN runtime needed.
-vi.mock("../../api/index", () => ({ signIn: vi.fn() }));
+vi.mock("../../api/index", () => ({
+  signIn: vi.fn(),
+  sendOtp: vi.fn(),
+  verifyOtp: vi.fn(),
+  signUp: vi.fn(),
+  useGetMe: vi.fn(),
+}));
 
 const secureStore = new Map<string, string>();
 vi.mock("expo-secure-store", () => ({

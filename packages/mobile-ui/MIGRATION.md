@@ -27,7 +27,10 @@ the block header. Blocks layer started under issue #69 (sign-in block,
 legal host consumption for #36): books mobile sign-in is scaffold
 only, so the block mirrors the books web `SignInForm` copy/callback
 contract, controlled and presentational; screens mirror when a host
-consumes them, not speculatively.
+consumes them, not speculatively. `blocks/sign-up` (`SignUpBlock`,
+issue #83) follows the same pattern for erp/mobile's sign-up screen:
+email -> code -> password mirroring the erp/web sign-up flow shape,
+code step composing `blocks/otp`; no web-ui counterpart.
 
 Named divergences from registry source:
 - Imports `@/registry/uniwind/...` -> `@avuny/mobile-ui/...`
@@ -49,6 +52,13 @@ Named divergences from registry source:
 - Theme: role names only (`bg-primary`, `text-foreground`, ...), no
   values; host `global.css` owns values (40-theme), Storybook board
   first. No NativeWind variants anywhere (inventory test enforces).
+- Disabled `Button` (issue #450, #447 criterion 4): muted surface +
+  `text-muted-foreground` label instead of whole-button
+  `opacity-50`. Books web `button` carries `disabled:opacity-50` —
+  the same washed-out-label defect seen in the #440 captures — so
+  this is a named divergence fixing a known gap, not a copy. Guard:
+  `src/components/button-disabled-contrast.test.ts`; the token pair
+  is AA-held by `src/board/board-contrast.test.ts`.
 
 Export divergences (issue #168, enforced by
 `src/components/export-parity.test.ts`): mirrored primitives export
