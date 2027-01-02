@@ -93,10 +93,28 @@ type ButtonProps = React.ComponentProps<typeof Pressable> &
   VariantProps<typeof buttonVariants>;
 
 function Button({ className, variant, size, ...props }: ButtonProps) {
+  // Issue #450: disabled is a muted surface + muted-foreground
+  // label (an AA-guarded token pair), never whole-button opacity —
+  // dimming the control halves the label's effective contrast over
+  // the page background. Books' `disabled:opacity-50` is the same
+  // defect; this divergence is named in MIGRATION.md. A disabled
+  // link stays surface-less: muted text only.
+  const disabled = props.disabled;
   return (
-    <TextClassContext.Provider value={buttonTextVariants({ variant, size })}>
+    <TextClassContext.Provider
+      value={cn(
+        buttonTextVariants({ variant, size }),
+        disabled && 'text-muted-foreground group-active:text-muted-foreground'
+      )}
+    >
       <Pressable
-        className={cn(props.disabled && 'opacity-50', buttonVariants({ variant, size }), className)}
+        className={cn(
+          buttonVariants({ variant, size }),
+          disabled &&
+            variant !== "link" &&
+            'border border-border bg-muted shadow-none active:bg-muted dark:bg-muted dark:active:bg-muted',
+          className
+        )}
         role="button"
         {...props}
       />
