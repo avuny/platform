@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { phaseLine } from "./config.js";
 
 // The runner is a shell script and the validator is a CLI command. Unit tests
 // of `flowProblems` prove the rule; they do not prove the runner ever calls it.
@@ -93,6 +94,36 @@ describe("run-capture.sh wiring", () => {
     expect(log).toEqual([
       `validate --config ${join(dir, "capture.config.json")}`,
       `verify-flows --config ${join(dir, "capture.config.json")}`,
+    ]);
+  });
+});
+
+describe("phase lines", () => {
+  it("survive the runner's IFS tab read, hookless phase included", () => {
+    // The runner reads each CLI phase line with `IFS=$'\t' read`.
+    // Tab is IFS whitespace, so an empty hook field collapses and the
+    // hookless first phase is silently skipped — the #447 failure at
+    // every head to 0db0a3e. Parse the real phaseLine output with the
+    // real bash read, sentinel mapping included, and assert both
+    // phases land in the right variables.
+    const lines = [
+      phaseLine({ flow: "e2e-capture/en-light.yaml" }),
+      phaseLine({ hook: "node hook.mjs", flow: "e2e-capture/en-light-complete.yaml" }),
+    ].join("\n");
+    const out = execFileSync(
+      "bash",
+      [
+        "-c",
+        `while IFS=$'\\t' read -r hook flow; do
+           [ "$hook" = "-" ] && hook=""
+           printf 'hook=[%s] flow=[%s]\\n' "$hook" "$flow"
+         done`,
+      ],
+      { input: `${lines}\n`, encoding: "utf8" },
+    );
+    expect(out.trim().split("\n")).toEqual([
+      "hook=[] flow=[e2e-capture/en-light.yaml]",
+      "hook=[node hook.mjs] flow=[e2e-capture/en-light-complete.yaml]",
     ]);
   });
 });

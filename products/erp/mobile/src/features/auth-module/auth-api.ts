@@ -3,6 +3,7 @@ import {
   sendOtp as sendOtpRequest,
   signIn as signInRequest,
   signUp as signUpRequest,
+  useGetMe,
   verifyOtp as verifyOtpRequest,
 } from "../../api/index";
 import { getApiOrigin } from "../../lib/api-mutator";
@@ -229,4 +230,33 @@ export const signUpWithOtp = async (input: {
   } catch (error) {
     return { ok: false, code: hostAuthErrorKey(error, "auth.signUpFailed") };
   }
+};
+
+export interface CurrentIdentity {
+  identityId: string;
+  sessionId: string;
+}
+
+/**
+ * Signed-in landing identity from GET /auth/me (session proof,
+ * issue #83 criterion 4 / #447 criterion 3), mirroring erp/web
+ * useCurrentIdentity: the access token rides the mutator's
+ * SecureStore cache, so a rendered identity proves the api
+ * accepted the session sign-up minted — token presence alone
+ * never counts.
+ */
+export const useCurrentIdentity = () => {
+  const query = useGetMe({
+    query: {
+      select: (response) => unwrapBody<CurrentIdentity>(response),
+    },
+  });
+  return {
+    identity: query.data ?? null,
+    isPending: query.isPending,
+    isError: query.isError,
+    errorKey: query.isError
+      ? hostAuthErrorKey(query.error, "auth.sessionExpired")
+      : null,
+  };
 };

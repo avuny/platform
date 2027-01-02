@@ -1,0 +1,47 @@
+# en-dark completion phase (#447): the app is still on the code step
+# from phase 1 (en-dark.yaml); the harness phase boundary ran
+# otp-hook.mjs between phases and passed CAPTURE_OTP_CODE as Maestro
+# env. Entering the sixth digit auto-submits (onCodeComplete), so
+# there is no verify tap: wait for the password step, photograph it,
+# set the capture password, and photograph the post-sign-up landing.
+# No launchApp here: relaunching would drop the in-memory
+# challenge/proof state the journey is proving.
+appId: com.avuny.erp
+---
+- extendedWaitUntil:
+    visible: "Enter the code"
+    timeout: 30000
+- assertVisible: "Enter the code"
+- tapOn:
+    # Coordinate tap on the code-box row centre. The transparent OTP
+    # input is absent from the accessibility hierarchy (032 artifact
+    # inspection 8301890770 at e9561933: the only two "One-time
+    # code" matches are the label ViewGroup + its TextView at
+    # identical bounds, no EditText anywhere), so a text/index tap
+    # lands on the label, never focuses the field, and inputText
+    # types nowhere. The input overlays the slots (absolute inset-0
+    # in packages/mobile-ui otp.tsx, 030 single-owner — flow-only
+    # cure here), so tapping the boxes reaches it. 50%,55% is the
+    # box-row centre on the 1080x2400 capture device, measured from
+    # the e9561933 failure screens by 032. Durable a11y exposure of
+    # the input is 030's package call, named on #447.
+    point: "50%,55%"
+- inputText: "${CAPTURE_OTP_CODE}"
+- extendedWaitUntil:
+    visible: "Set a password"
+    timeout: 30000
+- assertVisible: "Set a password"
+- takeScreenshot: en-dark-04-sign-up-password
+- tapOn: "Your password"
+- inputText: "Capture-Pass-447!"
+- hideKeyboard
+- tapOn: "Create account"
+- extendedWaitUntil:
+    visible: "ERP workspace"
+    timeout: 30000
+- assertVisible: "ERP workspace"
+- extendedWaitUntil:
+    visible: "Identity ID"
+    timeout: 30000
+- assertVisible: "Identity ID"
+- takeScreenshot: en-dark-05-landing
