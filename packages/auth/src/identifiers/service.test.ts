@@ -83,7 +83,7 @@ async function setup() {
 
 describe("remove identifier (S3, fresh re-auth and the last method)", () => {
   it("removes a second identifier when the caller holds a fresh re-auth proof", async () => {
-    const { identifiers, signedIn, reauthProof, identifierIdOf, mem, caller } = await setup();
+    const { identifiers, reauthProof, identifierIdOf, mem, caller } = await setup();
     const result = await identifiers.removeIdentifier({
       caller,
       identifierId: await identifierIdOf(secondary),
@@ -96,7 +96,7 @@ describe("remove identifier (S3, fresh re-auth and the last method)", () => {
   });
 
   it("refuses without a re-auth proof", async () => {
-    const { identifiers, signedIn, identifierIdOf, mem, caller } = await setup();
+    const { identifiers, identifierIdOf, mem, caller } = await setup();
     const result = await identifiers.removeIdentifier({
       caller,
       identifierId: await identifierIdOf(secondary),
@@ -110,7 +110,7 @@ describe("remove identifier (S3, fresh re-auth and the last method)", () => {
   });
 
   it("refuses a proof earned for another session", async () => {
-    const { identifiers, signedIn, reauthProof, identifierIdOf, caller } = await setup();
+    const { identifiers, reauthProof, identifierIdOf, caller } = await setup();
     const result = await identifiers.removeIdentifier({
       caller,
       identifierId: await identifierIdOf(secondary),
@@ -123,7 +123,7 @@ describe("remove identifier (S3, fresh re-auth and the last method)", () => {
   });
 
   it("refuses a proof earned for another identity", async () => {
-    const { identifiers, signedIn, reauthProof, identifierIdOf, caller } = await setup();
+    const { identifiers, reauthProof, identifierIdOf, caller } = await setup();
     const result = await identifiers.removeIdentifier({
       caller,
       identifierId: await identifierIdOf(secondary),
@@ -136,7 +136,7 @@ describe("remove identifier (S3, fresh re-auth and the last method)", () => {
   });
 
   it("refuses an expired re-auth proof", async () => {
-    const { identifiers, signedIn, reauthProof, identifierIdOf, clock, caller } = await setup();
+    const { identifiers, reauthProof, identifierIdOf, clock, caller } = await setup();
     const proof = await reauthProof();
     clock.at = new Date(clock.at.getTime() + 60 * 60 * 1000);
     const result = await identifiers.removeIdentifier({
@@ -155,7 +155,7 @@ describe("remove identifier (S3, fresh re-auth and the last method)", () => {
     // nothing would promote a replacement and a primary-less identity cannot be
     // repaired from the UI. Conservative and reversible: a promote flow can
     // loosen this, and the proof is not spent by the refusal.
-    const { identifiers, signedIn, reauthProof, identifierIdOf, mem, caller } = await setup();
+    const { identifiers, reauthProof, identifierIdOf, mem, caller } = await setup();
     const result = await identifiers.removeIdentifier({
       caller,
       identifierId: await identifierIdOf(primary),
@@ -170,7 +170,7 @@ describe("remove identifier (S3, fresh re-auth and the last method)", () => {
   });
 
   it("refuses to remove the last verified identifier", async () => {
-    const { identifiers, signedIn, reauthProof, identifierIdOf, mem, clock, caller } = await setup();
+    const { identifiers, reauthProof, identifierIdOf, mem, clock, caller } = await setup();
     const first = await identifiers.removeIdentifier({
       caller,
       identifierId: await identifierIdOf(secondary),

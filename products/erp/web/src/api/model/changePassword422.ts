@@ -4,6 +4,7 @@
  * Avuny ERP API
  * OpenAPI spec version: 0.0.0
  */
+
 export type ChangePassword422 = {
   error: 'WEAK_PASSWORD';
   messageKey: string;

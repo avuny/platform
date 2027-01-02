@@ -124,8 +124,9 @@ describe("change password (S3 criterion 1)", () => {
     const stillThere = await service.listSessions(await callerOf(service, first.accessToken));
     expect(stillThere.ok).toBe(true);
 
-    // The other session is gone.
-    const revoked = await service.listSessions(await callerOf(service, second.accessToken));
+    // The other session is gone: requireAuth - the middleware check -
+    // refuses it, so no caller is ever proven for it.
+    const revoked = await service.requireAuth(second.accessToken);
     expect(revoked.ok).toBe(false);
 
     // And the password really changed.
