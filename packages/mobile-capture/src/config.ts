@@ -62,6 +62,19 @@ export interface CaptureCell {
 export const cellPhases = (cell: CaptureCell): readonly CapturePhase[] =>
   cell.phases ?? [{ flow: cell.flow }];
 
+/**
+ * The `phases` CLI line for one phase: hook, tab, flow. A phase with no
+ * hook prints `-`, never an empty field: the runner reads the line with
+ * bash `IFS=$'\t' read`, and tab is IFS whitespace, so a leading empty
+ * field collapses — the flow lands in the hook variable, the flow
+ * variable stays empty, and the phase is silently skipped (every #447
+ * capture run to head 0db0a3e skipped phase 1 this way, so no cell ever
+ * submitted its email and the hook timed out on an empty outbox). The
+ * runner maps `-` back to no hook.
+ */
+export const phaseLine = (phase: CapturePhase): string =>
+  `${phase.hook ?? "-"}\t${phase.flow}`;
+
 export interface CaptureConfig {
   /** pnpm filter of the app, e.g. "@avuny/erp-mobile". */
   readonly app: string;

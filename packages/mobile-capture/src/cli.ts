@@ -18,6 +18,7 @@ import {
   CaptureConfigError,
   cellPhases,
   parseCaptureConfigJson,
+  phaseLine,
   type CaptureConfig,
 } from "./config.js";
 import { flowProblems, phaseFlowProblems } from "./flows.js";
@@ -134,12 +135,13 @@ const main = (argv: readonly string[]): number => {
         if (cellName === undefined) throw new Error("--cell is required");
         const cell = config.cells.find((candidate) => candidate.name === cellName);
         if (cell === undefined) throw new Error(`no cell named "${cellName}" in the config`);
-        // One TSV line per phase: hook (possibly empty) then flow. The
-        // runner executes the hook and feeds its KEY=value stdout to the
-        // flow as Maestro env; the hook text itself is a command, so it
-        // must not contain a tab or newline (config commands never do).
+        // One TSV line per phase (see phaseLine for why a hookless
+        // phase prints `-`, not an empty field). The runner executes
+        // the hook and feeds its KEY=value stdout to the flow as
+        // Maestro env; the hook text itself is a command, so it must
+        // not contain a tab or newline (config commands never do).
         for (const phase of cellPhases(cell)) {
-          process.stdout.write(`${phase.hook ?? ""}\t${phase.flow}\n`);
+          process.stdout.write(`${phaseLine(phase)}\n`);
         }
         return 0;
       }

@@ -341,7 +341,19 @@ for cell_line in "${CELL_LINES[@]}"; do
   previous_maestro="$cell_previous_maestro"
   for phase_line in "${PHASE_LINES[@]}"; do
     IFS=$'\t' read -r hook phase_flow <<< "$phase_line"
-    [ -n "$phase_flow" ] || continue
+    # `-` is the CLI's no-hook sentinel: an empty first field would
+    # collapse under IFS whitespace and silently skip the phase
+    # (phaseLine in src/config.ts carries the full story).
+    [ "$hook" = "-" ] && hook=""
+    if [ -z "$phase_flow" ]; then
+      # Never skip a phase silently: a skipped first phase leaves the
+      # hook waiting on state no flow produced, and the red run names
+      # the hook instead of the real break (#447, heads to 0db0a3e).
+      echo "::error title=mobile-capture phase line malformed::cell $cell phase line has no flow: $phase_line"
+      cell_status=1
+      cell_failed_phase="(malformed phase line)"
+      break
+    fi
     if [ ! -f "$CAP_APP_DIR/$phase_flow" ]; then
       echo "flow not found: $CAP_APP_DIR/$phase_flow" >&2
       cell_status=1
