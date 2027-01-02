@@ -536,6 +536,30 @@ describe("the workflow reader", () => {
     assert.throws(() => parseWorkflow(`${postgresWorkflowText}\n---\nsecond: document\n`), /a second document/)
   })
 
+  it("refuses an anchored or tagged key, which YAML would resolve to the bare key", () => {
+    // `&a if: false` is the key `if` to a YAML reader and to the runner. A reader
+    // that keeps "&a if" as a key is reading a different document from the one that
+    // runs, which is the bypass this refusal exists to close.
+    for (const keyed of ["&a if: false", "!condition if: false"]) {
+      const mutated = postgresWorkflowText.replace(
+        /(\n      - name: Auth store races against the migrated database)/,
+        `$1\n        ${keyed}`,
+      )
+      assert.notEqual(mutated, postgresWorkflowText, "the fixture must have matched the auth step")
+      assert.throws(() => parseWorkflow(mutated), /an anchor or alias|a tag/)
+      assert.throws(() => assertSigninWiring(mutated), /an anchor or alias|a tag/)
+    }
+  })
+
+  it("refuses a nested sequence item instead of reading it as a string", () => {
+    const nested = postgresWorkflowText.replace(
+      /(\n    env:\n)/,
+      "$1      - - nested\n",
+    )
+    assert.notEqual(nested, postgresWorkflowText, "the fixture must have matched the job env")
+    assert.throws(() => parseWorkflow(nested), /a nested sequence/)
+  })
+
   it("refuses a duplicate key rather than letting the last one win", () => {
     const duplicated = postgresWorkflowText.replace(/(\n      DATABASE_URL:)[^\n]*/, "$1 postgres://a/b\n      DATABASE_URL: postgres://c/d")
     assert.throws(() => parseWorkflow(duplicated), /a duplicate key DATABASE_URL/)

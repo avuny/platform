@@ -78,6 +78,11 @@ const KEY_PATTERN = /^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s:#][^:#]*?)\s*:(?:\s
 const parseKey = (content, number) => {
   const match = KEY_PATTERN.exec(content)
   if (!match) return null
+  // A key goes through the same refusal as a value: `&a if: false` resolves to the
+  // key `if` in YAML, so a reader that kept "&a if" as a key would be reading a
+  // different document from the one the runner acts on. Quoted keys are literals
+  // and pass, which is why the refusal runs before the unquote.
+  refuse(match[1], number)
   const key = unquote(match[1])
   if (key === "<<") throw new YamlSubsetError("a merge key", number)
   return { key, rest: (match[2] ?? "").trim() }
@@ -221,6 +226,7 @@ export const parseWorkflow = (text) => {
         out.push(parseMapping(indent + 2))
         continue
       }
+      if (/^-(\s|$)/.test(item)) throw new YamlSubsetError("a nested sequence", line.number)
       index += 1
       out.push(parseScalar(item, line.number))
     }
