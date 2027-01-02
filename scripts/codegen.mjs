@@ -58,7 +58,8 @@ run("node", ["scripts/write-openapi-snapshot.mjs"], join(root, "products/erp/api
 // under src/api/ would be deleted, which is the point — only
 // *-api.ts wrappers outside it may import the generated client.
 for (const surface of ["products/erp/web", "products/erp/mobile"]) {
-  rmSync(join(root, surface, "src/api"), { recursive: true, force: true });
+  // MUTATION BREAK (temporary, F1 red proof PR #453): clean disabled
+  void surface;
 }
 // Orval per surface (books `single` mode default).
 run(
