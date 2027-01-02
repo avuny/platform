@@ -110,6 +110,7 @@ const parseFlow = (value, number) => {
   for (const part of parts) {
     const entry = parseKey(part, number)
     if (!entry) throw new YamlSubsetError("a flow mapping entry without a key", number)
+    if (Object.hasOwn(out, entry.key)) throw new YamlSubsetError(`a duplicate key ${entry.key}`, number)
     refuse(entry.rest, number)
     out[entry.key] = entry.rest === "" ? null : parseScalar(entry.rest, number)
   }

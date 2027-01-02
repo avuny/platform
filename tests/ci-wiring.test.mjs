@@ -245,6 +245,26 @@ const AUTH_COMMAND = "pnpm --filter @avuny/auth test"
 // parses the subset these workflows use and refuses the rest.
 const nonEmpty = (value) => typeof value === "string" && value.trim().length > 0
 
+// An expression is not a value this guard can prove: `${{ '' }}` is non-empty as
+// source text and empty at runtime, which skips the suite while the guard passes.
+const isExpression = (value) => typeof value === "string" && /\$\{\{/.test(value)
+
+// What the step's process actually receives: a step-level env overrides the job's,
+// so precedence decides the value, not an OR of the two scopes.
+const effectiveEnv = (job, step, name) => {
+  if (step?.env && typeof step.env === "object" && Object.hasOwn(step.env, name)) return step.env[name]
+  if (job?.env && typeof job.env === "object" && Object.hasOwn(job.env, name)) return job.env[name]
+  return undefined
+}
+
+const triggersOf = (doc) => {
+  const on = doc?.on
+  if (typeof on === "string") return [on]
+  if (Array.isArray(on)) return on
+  if (on && typeof on === "object") return Object.keys(on)
+  return []
+}
+
 const postgresJob = (workflowText) => {
   const doc = parseWorkflow(workflowText)
   const jobs = doc?.jobs
@@ -257,6 +277,7 @@ const postgresJob = (workflowText) => {
 // Factored so a mutation can be handed to it and expected to throw, which is what
 // makes the mutation cases prove the assertion rather than re-run its regex.
 const assertSigninWiring = (workflowText) => {
+  const doc = parseWorkflow(workflowText)
   const job = postgresJob(workflowText)
   const steps = Array.isArray(job?.steps) ? job.steps : []
   // A step is identified by its own `run` property, not by a line that looks like
@@ -265,9 +286,20 @@ const assertSigninWiring = (workflowText) => {
   const authSteps = steps.filter((step) => step && typeof step.run === "string" && step.run.trim() === AUTH_COMMAND)
   assert.equal(authSteps.length, 1, "the postgres job must run the auth tests as exactly one step command")
   const step = authSteps[0]
+  const databaseUrl = effectiveEnv(job, step, "DATABASE_URL")
   assert.ok(
-    nonEmpty(job?.env?.DATABASE_URL) || nonEmpty(step?.env?.DATABASE_URL),
-    "the auth test step must inherit a non-empty DATABASE_URL from the job env or set it on the step",
+    nonEmpty(databaseUrl) && !isExpression(databaseUrl),
+    "the auth test step must receive a non-empty DATABASE_URL - a step env overrides the job env, and an expression is not a value this guard can prove",
+  )
+  // And the job has to be scheduled for a pull request at all, with nothing above
+  // it that could skip it: a valid job that never runs proves nothing.
+  assert.ok(
+    triggersOf(doc).includes("pull_request"),
+    "the postgres workflow must be triggered by pull_request, or this job never runs on a PR",
+  )
+  assert.ok(
+    !Object.hasOwn(job, "needs"),
+    "the postgres job must not depend on another job, which can be skipped and take this one with it",
   )
   // A key that is absent is absent, whatever spelling it would have had: the
   // parser resolves quotes, spacing and the dash line, and refuses the syntax it
@@ -441,7 +473,7 @@ describe("the sign-in Postgres suite cannot be silently skipped", () => {
       ...lines.slice(markerAt),
     ].join("\n")
     const withoutJobEnv = withSibling.replace(/\n\s*DATABASE_URL:[^\n]*/, "")
-    assert.throws(() => assertSigninWiring(withoutJobEnv), /inherit a non-empty DATABASE_URL/)
+    assert.throws(() => assertSigninWiring(withoutJobEnv), /non-empty DATABASE_URL/)
   })
 
   it("a commented copy of the command beside the real one changes nothing", () => {
@@ -558,6 +590,38 @@ describe("the workflow reader", () => {
     )
     assert.notEqual(nested, postgresWorkflowText, "the fixture must have matched the job env")
     assert.throws(() => parseWorkflow(nested), /a nested sequence/)
+  })
+
+  it("asserts the effective DATABASE_URL, not whichever scope happens to be set", () => {
+    // A step-level env overrides the job's, so an empty value on the step wins even
+    // though the job-level literal is fine. An expression is not a value this guard
+    // can prove: `${{ '' }}` is non-empty as text and empty at runtime.
+    const stepEmpty = postgresWorkflowText.replace(
+      /(\n      - name: Auth store races against the migrated database)/,
+      "$1\n        env:\n          DATABASE_URL: ''",
+    )
+    assert.notEqual(stepEmpty, postgresWorkflowText, "the fixture must have matched the auth step")
+    assert.throws(() => assertSigninWiring(stepEmpty), /non-empty DATABASE_URL/)
+
+    const expression = postgresWorkflowText.replace(/(\n      DATABASE_URL:)[^\n]*/, "$1 ${{ '' }}")
+    assert.notEqual(expression, postgresWorkflowText, "the fixture must have matched the job env")
+    assert.throws(() => assertSigninWiring(expression), /non-empty DATABASE_URL/)
+  })
+
+  it("asserts the workflow is actually scheduled for a pull request, and nothing can skip the job", () => {
+    const noPullRequest = postgresWorkflowText.replace(/(\non:\n  pull_request:\n)/, "\non:\n")
+    assert.notEqual(noPullRequest, postgresWorkflowText, "the fixture must have matched the trigger")
+    assert.throws(() => assertSigninWiring(noPullRequest), /triggered by pull_request/)
+
+    const needs = postgresWorkflowText.replace(/(\n  postgres:\n)/, "$1    needs: gate\n")
+    assert.notEqual(needs, postgresWorkflowText, "the fixture must have matched the job")
+    assert.throws(() => assertSigninWiring(needs), /must not depend on another job/)
+  })
+
+  it("refuses a duplicate key inside a flow mapping too", () => {
+    const flow = postgresWorkflowText.replace(/(\n    env:\n)/, "$1      CONFIG: { a: 1, a: 2 }\n")
+    assert.notEqual(flow, postgresWorkflowText, "the fixture must have matched the job env")
+    assert.throws(() => parseWorkflow(flow), /a duplicate key a/)
   })
 
   it("refuses a duplicate key rather than letting the last one win", () => {
