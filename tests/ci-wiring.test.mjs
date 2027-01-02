@@ -222,40 +222,146 @@ const translateFragment = (fragment) => {
 
 const globToRegExp = (glob) => new RegExp(`^${expandBraces(glob).map(translateFragment).join("|")}$`)
 
+// Reading the test block as a closed grammar, not as a search for a spelling.
+//
+// Four spellings of "excluded" have slipped past a search for `exclude:` - a quoted
+// key, a spread, a delegated export, and now a shorthand or computed property
+// (`{ exclude }`, `{ ["exclude"]: [...] }`), which contains no `exclude:` text at all
+// and read as "nothing excluded" (advisory review 8306111280). Each cure was a rule
+// and the next pass found the next spelling, which is the signature of a search
+// rather than a parse.
+//
+// So the block is parsed now. Every property must be `name: <literal>` with a plain
+// identifier name and a literal value; shorthand, a computed key, a spread, an
+// identifier value and a nested object all read as present-but-unreadable, and an
+// unreadable config fails the selection. A config this reader does not accept fails
+// loudly instead of being assumed harmless.
+const quotedScalar = /^(?:"[^"]*"|'[^']*'|`[^`]*`)$/
+const plainScalar = /^(?:-?\d+(?:\.\d+)?|true|false|null)$/
+
+// A literal value is a quoted string, a number, a boolean, null, or an array whose
+// items are all quoted strings. `[skipPatterns]` is an identifier, not a literal, so
+// it is not accepted here.
+const literalValue = (value) => {
+  if (quotedScalar.test(value) || plainScalar.test(value)) return true
+  if (!/^\[[\s\S]*\]$/.test(value)) return false
+  const inner = value.slice(1, -1).trim()
+  if (inner === "") return true
+  return inner.split(",").every((item) => quotedScalar.test(item.trim()))
+}
+
+const literalEntry = /^\s*([A-Za-z_$][\w$]*)\s*:\s*([\s\S]+?)\s*$/
+
+// Line comments are not YAML here: the real config documents itself inside the test
+// block, so a comment has to be skipped rather than parsed as a property.
+const withoutLineComments = (text) => {
+  let out = ""
+  let quote = null
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text[index]
+    if (quote) {
+      out += character
+      if (character === quote) quote = null
+      continue
+    }
+    if (character === '"' || character === "'" || character === "`") {
+      quote = character
+      out += character
+      continue
+    }
+    if (character === "/" && text[index + 1] === "/") {
+      while (index < text.length && text[index] !== "\n") index += 1
+      out += "\n"
+      continue
+    }
+    out += character
+  }
+  return out
+}
+
+const balancedBody = (text, start) => {
+  let depth = 0
+  let quote = null
+  for (let index = start; index < text.length; index += 1) {
+    const character = text[index]
+    if (quote) {
+      if (character === quote) quote = null
+      continue
+    }
+    if (character === '"' || character === "'" || character === "`") {
+      quote = character
+      continue
+    }
+    if (character === "{") depth += 1
+    else if (character === "}") {
+      depth -= 1
+      if (depth === 0) return text.slice(start + 1, index)
+    }
+  }
+  return null
+}
+
+// Entries are separated by a comma or a newline at depth zero; an array or object
+// value spans lines and stays one entry.
+const splitEntries = (body) => {
+  const parts = []
+  let depth = 0
+  let quote = null
+  let current = ""
+  for (const character of body) {
+    if (quote) {
+      current += character
+      if (character === quote) quote = null
+      continue
+    }
+    if (character === '"' || character === "'" || character === "`") {
+      quote = character
+      current += character
+      continue
+    }
+    if (character === "{" || character === "[") depth += 1
+    if (character === "}" || character === "]") depth -= 1
+    if ((character === "," || character === "\n") && depth === 0) {
+      parts.push(current)
+      current = ""
+      continue
+    }
+    current += character
+  }
+  parts.push(current)
+  return parts.filter((part) => part.trim() !== "")
+}
+
+const testProperties = (config) => {
+  const at = config.indexOf("test:")
+  if (at === -1) return { readable: true, entries: [] }
+  const open = config.indexOf("{", at + "test:".length)
+  if (open === -1 || config.slice(at + "test:".length, open).trim() !== "") {
+    return { readable: false, entries: [] }
+  }
+  const body = balancedBody(config, open)
+  if (body === null) return { readable: false, entries: [] }
+  const entries = []
+  for (const part of splitEntries(withoutLineComments(body))) {
+    const entry = literalEntry.exec(part)
+    if (!entry || !literalValue(entry[2])) return { readable: false, entries: [] }
+    entries.push({ name: entry[1], value: entry[2] })
+  }
+  return { readable: true, entries }
+}
+
 const globsNamed = (key, config = authVitestConfig) => {
-  // Read the config only when it can be read deterministically. A quoted key, a
-  // spread, an identifier or any expression is a form this reader cannot evaluate,
-  // and assuming "no exclusions" from a form it cannot read is how a filter slips
-  // past: `'exclude': [...]` was invisible, and `exclude: [...skip]` looked empty.
-  // A config that spreads an imported object can carry include/exclude the reader
-  // never sees: `...base` is a different config file's answer, not this file's. The
-  // same goes for a quoted key. Both fail closed rather than assume selection.
-  // A config whose default export is not an object literal is not this file's answer.
-  // `export default defineConfig(base)` hands the decision to another file, so an
-  // inherited `exclude` can drop this suite while the reader sees no exclude key at
-  // all and assumes none exists (advisory review 8305579947). The same goes for a
-  // `test:` whose value is an identifier rather than a mapping. Both read as
-  // present-but-unreadable, which is the answer that fails the selection.
+  // A config whose default export is not an object literal is not this file's answer:
+  // `export default defineConfig(base)` hands the decision to another file.
   if (!/export\s+default\s+(?:defineConfig\s*\(\s*)?\{/.test(config)) return { present: true, globs: null }
-  const testAt = config.indexOf("test:")
-  if (testAt !== -1 && !/^\s*\{/.test(config.slice(testAt + "test:".length))) {
-    return { present: true, globs: null }
-  }
-  const withoutStrings = config.replace(/["'`][^"'`]*["'`]/g, '""')
-  if (/\.\.\./.test(withoutStrings)) return { present: true, globs: null }
-  const quotedKey = new RegExp(`["'\`]${key}["'\`]\\s*:`)
-  if (quotedKey.test(config)) return { present: true, globs: null }
-  const keyAt = config.indexOf(`${key}:`)
-  if (keyAt === -1) return { present: false, globs: null }
-  const open = config.indexOf("[", keyAt)
-  const close = config.indexOf("]", open)
-  if (open === -1 || close === -1) return { present: true, globs: null }
-  const body = config.slice(open + 1, close)
-  if (/\.\.\.|[^\s,\[\]"'`]/.test(body.replace(/["'`][^"'`]*["'`]/g, ""))) {
-    return { present: true, globs: null }
-  }
-  const globs = [...body.matchAll(/["'`]([^"'`]+)["'`]/g)].map((hit) => hit[1])
-  return { present: true, globs }
+  // A spread anywhere is another file's answer too, and it is caught before the block
+  // is read because a spread inside the export can hide a whole test block.
+  if (/\.\.\./.test(config.replace(/["'`][^"'`]*["'`]/g, '""'))) return { present: true, globs: null }
+  const { readable, entries } = testProperties(config)
+  if (!readable) return { present: true, globs: null }
+  const entry = entries.find((candidate) => candidate.name === key)
+  if (!entry) return { present: false, globs: null }
+  return { present: true, globs: [...entry.value.matchAll(/["'`]([^"'`]*)["'`]/g)].map((hit) => hit[1]) }
 }
 
 // Vitest's own defaults, so an absent key is checked rather than skipped.
@@ -825,6 +931,45 @@ describe("the workflow reader", () => {
         `the selection must fail closed on a delegated config: ${config}`,
       )
     }
+  })
+
+  it("fails closed on shorthand and computed keys, and still reads the literal form", () => {
+    // A property spelled without the `exclude:` text is the fourth way a search for
+    // that text missed an exclusion (advisory review 8306111280): `{ exclude }` is
+    // shorthand, `{ ["exclude"]: [...] }` is computed, and `{ exclude: skipPatterns }`
+    // is an identifier. All three leave a text search with nothing to find, and all
+    // three leave Vitest excluding a suite this guard certified as selected.
+    for (const config of [
+      'const exclude = ["src/drizzle/**"]\nexport default defineConfig({ test: { exclude } })',
+      'export default defineConfig({ test: { ["exclude"]: ["src/drizzle/**"] } })',
+      'const skipPatterns = ["src/drizzle/**"]\nexport default defineConfig({ test: { exclude: skipPatterns } })',
+    ]) {
+      const excludeKey = globsNamed("exclude", config)
+      assert.equal(excludeKey.present, true, `must read as present-but-unreadable: ${config}`)
+      assert.equal(excludeKey.globs, null, `must fail closed: ${config}`)
+      assert.equal(
+        guardSelected(SIGNIN_RELATIVE, { present: false, globs: null }, excludeKey, true),
+        false,
+        `the selection must fail closed: ${config}`,
+      )
+    }
+
+    // The control, so these cases cannot pass by refusing everything: the literal
+    // form is read, its globs come back, and a glob that does not match the suite
+    // still selects it.
+    const harmless = 'export default defineConfig({ test: { exclude: ["src/other/**"] } })'
+    assert.deepEqual(globsNamed("exclude", harmless).globs, ["src/other/**"])
+    assert.equal(
+      guardSelected(SIGNIN_RELATIVE, { present: false, globs: null }, globsNamed("exclude", harmless), true),
+      true,
+      "a readable config with a harmless exclude must still select the suite",
+    )
+    const excluding = 'export default defineConfig({ test: { exclude: ["src/drizzle/**"] } })'
+    assert.equal(
+      guardSelected(SIGNIN_RELATIVE, { present: false, globs: null }, globsNamed("exclude", excluding), true),
+      false,
+      "a readable config that excludes the suite must fail the selection",
+    )
   })
 
   it("fails closed on a vitest config form it cannot read", () => {
