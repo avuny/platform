@@ -60,7 +60,37 @@ const SHA = /^[0-9a-f]{7,64}$/i
 // Only Markdown counts as docs: a code/config file that merely
 // sits under docs/ must still fail loud on zero resolution.
 const DOCS_ONLY = /\.md$/
-const BASE_REF = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/
+// Full Git ref grammar for a branch name (git check-ref-format
+// --branch), not just a charset: the gate on PR #393
+// (`8230386551` finding 1) showed a charset regex admits
+// `dev//branch`, `dev/`, `dev/.hidden`, `dev/foo.lock` and
+// `dev/branch.`, which Git rejects — those must fail safe to
+// full like any other malformed base ref. Two deliberate
+// tightenings beyond the grammar, all fail-safe to full: a
+// lone `@` and `HEAD` (reflog/HEAD syntax, never a PR base
+// branch); `]` (valid in a ref, but it would break the turbo
+// filter syntax `...[origin/<ref>]` this value is embedded
+// in); and shell metacharacters (`;'"$` + "`" + `&|<>(){}!`), because
+// the resolution is emitted as eval-able shell assignments —
+// an exotic-but-valid ref name simply runs the full suite.
+const BASE_REF_FORBIDDEN = /[\x00-\x20\x7f~^:?*[\\\];'"$`&|<>(){}!]/
+
+export function isValidBaseRef(ref: string): boolean {
+  if (ref.length === 0 || ref === "@" || ref === "HEAD") return false
+  if (ref.startsWith("-") || ref.endsWith("/") || ref.endsWith(".")) {
+    return false
+  }
+  if (ref.includes("..") || ref.includes("@{")) return false
+  if (BASE_REF_FORBIDDEN.test(ref)) return false
+  return ref
+    .split("/")
+    .every(
+      (component) =>
+        component.length > 0 &&
+        !component.startsWith(".") &&
+        !component.endsWith(".lock"),
+    )
+}
 
 function filter(base: string, reason: string): CiAffectedResolution {
   return { mode: "filter", base, filter: `...[${base}]`, reason }
@@ -73,7 +103,7 @@ export function resolveCiAffectedBase(
     if (!input.baseRef) {
       return { mode: "full", reason: "pull request without a base ref; no guessed base" }
     }
-    if (!BASE_REF.test(input.baseRef) || input.baseRef.includes("..")) {
+    if (!isValidBaseRef(input.baseRef)) {
       return {
         mode: "full",
         reason: "pull request base ref is malformed; no guessed base",

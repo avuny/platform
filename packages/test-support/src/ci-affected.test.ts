@@ -1,6 +1,10 @@
 import { execFileSync } from "node:child_process"
 import { describe, expect, it } from "vitest"
-import { assertResolvedPackages, resolveCiAffectedBase } from "./ci-affected.js"
+import {
+  assertResolvedPackages,
+  isValidBaseRef,
+  resolveCiAffectedBase,
+} from "./ci-affected.js"
 import {
   formatCiAffectedResolution,
   parseCiAffectedEnv,
@@ -161,8 +165,51 @@ describe("ci-affected CLI adapter", () => {
     }
   })
 
+  it("base ref validation follows the full Git ref grammar", () => {
+    // Valid branch names stay filter mode, including shapes the
+    // old charset regex rejected (`_feat`, `a+b`).
+    for (const baseRef of ["dev", "feat/x-1.2", "_feat", "release/1.0", "a+b"]) {
+      expect(isValidBaseRef(baseRef), baseRef).toBe(true)
+      expect(
+        resolveCiAffectedBase({ event: "pull_request", baseRef, files: CODE }),
+        baseRef,
+      ).toMatchObject({ mode: "filter", base: `origin/${baseRef}` })
+    }
+    // The five gate cases from PR #393 `8230386551` finding 1:
+    // Git rejects each, the old charset regex admitted each.
+    for (const baseRef of [
+      "dev//branch",
+      "dev/",
+      "dev/.hidden",
+      "dev/foo.lock",
+      "dev/branch.",
+    ]) {
+      expect(isValidBaseRef(baseRef), baseRef).toBe(false)
+    }
+  })
+
   it("malformed base ref fails safe to full; docs/ code is not docs-only", () => {
-    for (const baseRef of ["dev; rm -rf /", "../dev", "dev branch", "'dev'"]) {
+    for (const baseRef of [
+      "dev; rm -rf /",
+      "../dev",
+      "dev branch",
+      "'dev'",
+      "dev//branch",
+      "dev/",
+      "dev/.hidden",
+      "dev/foo.lock",
+      "dev/branch.",
+      "HEAD",
+      "@",
+      "a@{b}",
+      "-feat",
+      "dev.lock",
+      "a..b",
+      "a~b",
+      "a]b",
+      "/dev",
+      ".dev",
+    ]) {
       expect(
         resolveCiAffectedBase({ event: "pull_request", baseRef, files: CODE })
           .mode,

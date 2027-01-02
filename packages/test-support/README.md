@@ -110,6 +110,11 @@ thin shell (`CI_AFFECTED_*` env + changed-file list in,
 shell-quoted `mode`/`base`/`filter`/`reason` assignment lines
 out — safe to `eval`, prose `reason` included; only Markdown
 counts as docs-only, so code under `docs/` still fails loud).
+The PR base ref is validated against the full Git ref grammar
+(`isValidBaseRef`): a malformed ref — `dev//branch`, `dev/`,
+`dev/.hidden`, `dev/foo.lock`, `dev/branch.` and the like —
+fails safe to the full suite instead of producing a filter
+from a guessed base.
 Known limit: a non-package config diff that turbo resolves to
 zero packages also fails loud by design — that is the guard
 working, and the cure is the full-suite resolution, not a
