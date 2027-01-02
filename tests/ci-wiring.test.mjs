@@ -285,7 +285,17 @@ const authStepBlock = (jobLines) => {
   return jobLines.slice(start, end)
 }
 
-const setsDatabaseUrl = (lines) => lines.some((line) => /^\s*DATABASE_URL:\s*[^\s#]/.test(line))
+const setsDatabaseUrl = (lines) =>
+  lines.some((line) => {
+    const match = /^\s*DATABASE_URL:\s*(.*)$/.exec(line)
+    if (!match) return false
+    // Strip a trailing comment, then surrounding quotes: `DATABASE_URL: ""` and
+    // `DATABASE_URL: ''` are set-but-empty, and the suite skips on them exactly as
+    // it does with no env at all.
+    const value = match[1].replace(/\s+#.*$/, "").trim()
+    const unquoted = value.replace(/^(["'])(.*)\1$/, "$2")
+    return unquoted.length > 0
+  })
 
 // Factored so a mutation can be handed to it and expected to throw, which is what
 // makes the mutation cases prove the assertion rather than re-run its regex.
@@ -355,23 +365,49 @@ describe("the sign-in Postgres suite cannot be silently skipped", () => {
     }
   })
 
-  it("the assertion fails when DATABASE_URL sits on a sibling step of the same job", () => {
-    // The boundary a job-block search cannot see: the key exists in the job, and
-    // the auth step inherits nothing.
-    const sibling = postgresWorkflowText
-      .replace(/\n\s*DATABASE_URL:[^\n]*/, "")
-      .replace(/(\n\s*run: pnpm --filter @avuny\/auth test)/, "$1\n      - name: unrelated\n        env:\n          DATABASE_URL: postgres://example/ci\n        run: echo hi")
-    assert.throws(() => assertSigninWiring(sibling), /inherit a non-empty DATABASE_URL/)
+  it("the assertion fails when DATABASE_URL sits on a sibling step above the auth step", () => {
+    // Above, not below: a file-order check would see a key before the run line and
+    // pass, while the scoped check correctly throws. Below the auth step the old
+    // reader fails the fixture too, so the case would not separate them.
+    const lines = postgresWorkflowText.split("\n")
+    const runAt = lines.findIndex((line) => /^\s*run:\s*pnpm --filter @avuny\/auth test\s*$/.test(line))
+    let markerAt = runAt
+    while (markerAt > 0 && !/^\s*- /.test(lines[markerAt])) markerAt -= 1
+    const withSibling = [
+      ...lines.slice(0, markerAt),
+      "      - name: unrelated",
+      "        env:",
+      "          DATABASE_URL: postgres://example/ci",
+      "        run: echo hi",
+      ...lines.slice(markerAt),
+    ].join("\n")
+    const withoutJobEnv = withSibling.replace(/\n\s*DATABASE_URL:[^\n]*/, "")
+    assert.throws(() => assertSigninWiring(withoutJobEnv), /inherit a non-empty DATABASE_URL/)
   })
 
-  it("the assertion fails when the auth command appears only in a comment", () => {
+  it("a commented copy of the command beside the real one changes nothing", () => {
     const commented = postgresWorkflowText.replace(
       /(\n\s*run: pnpm --filter @avuny\/auth test)/,
       "\n        # run: pnpm --filter @avuny/auth test$1",
     )
-    // The commented line is not the step command, so the step still has the real
-    // one - this proves the match is anchored to a run field, not a substring.
     assertSigninWiring(commented)
+  })
+
+  it("the assertion fails when the real run line is replaced by a comment", () => {
+    // The discriminating direction: with only a commented copy left, a reader that
+    // matched the command as a substring would still find it and pass.
+    const commentOnly = postgresWorkflowText.replace(
+      /(\n\s*)run: pnpm --filter @avuny\/auth test/,
+      "$1# run: pnpm --filter @avuny/auth test",
+    )
+    assert.throws(() => assertSigninWiring(commentOnly), /must run the auth tests/)
+  })
+
+  it("a quoted empty DATABASE_URL counts as unset", () => {
+    for (const empty of ['""', "''"]) {
+      const quoted = postgresWorkflowText.replace(/(\n\s*DATABASE_URL:)\s*[^\n]*/, `$1 ${empty}`)
+      assert.throws(() => assertSigninWiring(quoted), /non-empty DATABASE_URL/)
+    }
   })
 
   it("the assertion fails on a duplicated postgres job key", () => {
