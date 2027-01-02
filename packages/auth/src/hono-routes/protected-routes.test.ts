@@ -56,6 +56,10 @@ describe("protected route middleware (#424)", () => {
       ["/auth/sessions/some-session", { method: "DELETE", headers: { origin } }],
       ["/auth/sessions/sign-out-all", { method: "POST", headers: { origin } }],
       ["/auth/sign-out", { method: "POST", headers: { origin } }],
+      ["/auth/password", { method: "PATCH", headers: { origin, "content-type": "application/json" }, body: "{}" }],
+      ["/auth/identifiers", { method: "POST", headers: { origin, "content-type": "application/json" }, body: "{}" }],
+      ["/auth/identifiers/some-identifier", { method: "DELETE", headers: { origin } }],
+      ["/auth/re-auth", { method: "POST", headers: { origin, "content-type": "application/json" }, body: "{}" }],
     ];
     for (const [path, init] of attempts) {
       const res = await app.request(path, init);

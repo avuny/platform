@@ -12,6 +12,41 @@ import { join, relative } from "node:path"
 
 export const ALLOWLIST_PATH = "tests/route-conventions.allowlist.json"
 
+/**
+ * The protected routes, by path, with the auth middleware each must declare
+ * (#424). This inventory is independent of the declarations it checks: a
+ * route recognised as protected only by its own middleware/security lines
+ * stops being recognised the moment both lines are deleted, so the guard
+ * passed exactly the mutation it exists to catch. A new protected route is
+ * added here in the same change that declares it; removing an entry is a
+ * reviewer-visible decision, never a way to silence the guard.
+ */
+export const PROTECTED_ROUTES = {
+  "packages/auth/src/hono-routes/add-identifier.route.ts": "requireAuth",
+  "packages/auth/src/hono-routes/change-password.route.ts": "requireAuth",
+  "packages/auth/src/hono-routes/list-sessions.route.ts": "requireAuth",
+  "packages/auth/src/hono-routes/re-auth.route.ts": "requireAuth",
+  "packages/auth/src/hono-routes/remove-identifier.route.ts": "requireAuth",
+  "packages/auth/src/hono-routes/revoke-session.route.ts": "requireAuth",
+  "packages/auth/src/hono-routes/sign-out-all.route.ts": "requireAuth",
+  // Sign-out alone is optionalAuth: the refresh-cookie fallback must still
+  // work when the bearer token is expired or absent.
+  "packages/auth/src/hono-routes/sign-out.route.ts": "optionalAuth",
+}
+
+/** Every inventoried protected route must still exist in the discovered set. */
+export function checkProtectedInventory(files) {
+  const normalized = files.map((f) => f.split("\\").join("/"))
+  return Object.keys(PROTECTED_ROUTES)
+    .filter((file) => !normalized.includes(file))
+    .map((file) => ({
+      rule: "bearer-security",
+      file,
+      detail:
+        "inventoried protected route no longer exists; restore it or remove its PROTECTED_ROUTES entry in a reviewed change",
+    }))
+}
+
 /** The routes that predate the convention, by path. This list only shrinks. */
 export const EXPECTED_DEBT = [
   "packages/auth/src/hono-routes/refresh.route.ts",
@@ -587,7 +622,7 @@ export function zodLocalNames(code, lookup) {
  * security without middleware declares a check nothing runs. Origin first
  * is behaviour: a foreign-Origin refusal is 403 before a 401.
  */
-export function checkProtectedDeclaration(source) {
+export function checkProtectedDeclaration(source, expectedAuth = null) {
   const violations = []
   for (const open of callOpenParens(source, "createRoute")) {
     const args = callArguments(source, open)
@@ -599,6 +634,18 @@ export function checkProtectedDeclaration(source) {
     const security = properties.find((entry) => entry.key === "security")?.value ?? ""
     const authMiddleware = /\b(requireAuth|optionalAuth)\b/.exec(middleware)?.[1]
     const declaresSecurity = /\[\s*\{\s*\[BEARER_AUTH\]\s*:\s*\[\]\s*\}\s*\]/.test(security)
+    if (expectedAuth && !authMiddleware && !declaresSecurity) {
+      violations.push({
+        rule: "bearer-security",
+        detail: `an inventoried protected route must declare middleware: [originGuard, ${expectedAuth}] and security: [{ [BEARER_AUTH]: [] }]; both declarations are absent, so nothing enforces or documents the boundary`,
+      })
+    }
+    if (expectedAuth && authMiddleware && authMiddleware !== expectedAuth) {
+      violations.push({
+        rule: "bearer-security",
+        detail: `this inventoried protected route must declare ${expectedAuth} middleware, not ${authMiddleware}`,
+      })
+    }
     if (authMiddleware && !declaresSecurity) {
       violations.push({
         rule: "bearer-security",
@@ -621,6 +668,13 @@ export function checkProtectedDeclaration(source) {
         })
       }
     }
+  }
+  if (expectedAuth && /["']authorization["']/i.test(source)) {
+    violations.push({
+      rule: "bearer-security",
+      detail:
+        "a protected route reads identity from the middleware context only; it must not read the Authorization header itself",
+    })
   }
   return violations
 }
@@ -795,7 +849,7 @@ export function checkRouteConventions({
     for (const violation of checkResponses(withStrings)) {
       violations.push({ ...violation, file })
     }
-    for (const violation of checkProtectedDeclaration(withStrings)) {
+    for (const violation of checkProtectedDeclaration(withStrings, PROTECTED_ROUTES[file] ?? null)) {
       violations.push({ ...violation, file })
     }
   }
@@ -813,6 +867,8 @@ if (isMain) {
     allowlist,
     read: (file) => readFileSync(join(root, file), "utf8"),
   })
+  check.violations.push(...checkProtectedInventory(files))
+  check.ok = check.violations.length === 0
   for (const file of check.debt) console.log(`allowlisted-debt: ${file}`)
   for (const v of check.violations) {
     console.error(`::error::route-convention ${v.rule}: ${v.file} - ${v.detail}`)

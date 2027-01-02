@@ -7,6 +7,8 @@ import { describe, it } from "node:test"
 import {
   ALLOWLIST_PATH,
   EXPECTED_DEBT,
+  PROTECTED_ROUTES,
+  checkProtectedInventory,
   checkRouteConventions,
   discoverRouteFiles,
 } from "./route-conventions.mjs"
@@ -24,6 +26,19 @@ const DEBT_PATHS = [
   "packages/auth/src/hono-routes/sign-up.route.ts",
   "packages/auth/src/hono-routes/verify-otp.route.ts",
   "products/erp/api/src/modules/auth/hono-routes/get-me.route.ts",
+]
+
+// Literal anchor for the protected inventory, same reasoning as DEBT_PATHS:
+// shrinking the guard's inventory must be a reviewer-visible edit here too.
+const PROTECTED_PATHS = [
+  "packages/auth/src/hono-routes/add-identifier.route.ts",
+  "packages/auth/src/hono-routes/change-password.route.ts",
+  "packages/auth/src/hono-routes/list-sessions.route.ts",
+  "packages/auth/src/hono-routes/re-auth.route.ts",
+  "packages/auth/src/hono-routes/remove-identifier.route.ts",
+  "packages/auth/src/hono-routes/revoke-session.route.ts",
+  "packages/auth/src/hono-routes/sign-out-all.route.ts",
+  "packages/auth/src/hono-routes/sign-out.route.ts",
 ]
 
 const root = process.cwd()
@@ -788,6 +803,71 @@ describe("protected routes declare bearer security (#424)", () => {
     const result = check(route(`
         security: [{ [BEARER_AUTH]: [] }],
         middleware: [requireAuth, originGuard] as const,`))
+    assert.ok(rules(result).includes("bearer-security"))
+  })
+
+  it("inventories exactly the eight protected routes, sign-out optional", () => {
+    assert.deepEqual(Object.keys(PROTECTED_ROUTES).sort(), [...PROTECTED_PATHS].sort())
+    for (const path of PROTECTED_PATHS) {
+      assert.equal(
+        PROTECTED_ROUTES[path],
+        path.endsWith("sign-out.route.ts") ? "optionalAuth" : "requireAuth",
+      )
+    }
+    assert.deepEqual(checkProtectedInventory(discoverRouteFiles(root)), [])
+    assert.ok(
+      checkProtectedInventory([]).every((v) => v.rule === "bearer-security"),
+    )
+    assert.equal(checkProtectedInventory([]).length, PROTECTED_PATHS.length)
+  })
+
+  it("fails an inventoried protected route with both declarations removed", () => {
+    // The mutation the advisory gate proved passed: delete middleware: and
+    // security: from a real protected route and the guard must go red,
+    // because the inventory - not the declarations - says it is protected.
+    const path = "packages/auth/src/hono-routes/add-identifier.route.ts"
+    const mutated = read(path)
+      .split("\n")
+      .filter((line) => !/^\s*(middleware|security):/.test(line))
+      .join("\n")
+    assert.ok(!mutated.includes("middleware:"))
+    assert.ok(!mutated.includes("security:"))
+    const result = checkRouteConventions({
+      files: [path],
+      allowlist: [],
+      read: () => mutated,
+    })
+    assert.ok(rules(result).includes("bearer-security"))
+  })
+
+  it("fails the wrong auth middleware on an inventoried route", () => {
+    const path = "packages/auth/src/hono-routes/add-identifier.route.ts"
+    const result = checkRouteConventions({
+      files: [path],
+      allowlist: [],
+      read: () =>
+        route(`
+        security: [{ [BEARER_AUTH]: [] }],
+        middleware: [originGuard, optionalAuth] as const,`).replace(
+          "const { originGuard, requireAuth } = deps",
+          "const { originGuard, optionalAuth } = deps",
+        ),
+    })
+    assert.ok(rules(result).includes("bearer-security"))
+  })
+
+  it("fails an Authorization header read in an inventoried route", () => {
+    const path = "packages/auth/src/hono-routes/add-identifier.route.ts"
+    const source = read(path).replace(
+      'c.get("user")',
+      'c.req.header("authorization")',
+    )
+    assert.notEqual(source, read(path))
+    const result = checkRouteConventions({
+      files: [path],
+      allowlist: [],
+      read: () => source,
+    })
     assert.ok(rules(result).includes("bearer-security"))
   })
 })
