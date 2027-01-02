@@ -272,7 +272,7 @@ const jobEnvBlock = (jobLines) => {
 // whole Postgres proof - a skipped required check reports success - and a
 // job-level `continue-on-error:` lets a failed job pass the workflow. Both sit
 // outside the auth step, so a step-only check cannot see them.
-const jobControlLines = (jobLines) => jobLines.filter((line) => /^ {4}(if|continue-on-error):/.test(line))
+const jobControlLines = (jobLines) => jobLines.filter((line) => /^ {4}["']?(if|continue-on-error)["']?:/.test(line))
 
 // The step that runs the auth tests, sliced the way the runner reads it: from its
 // `- ` marker to the next one at the same indent.
@@ -317,16 +317,19 @@ const assertSigninWiring = (workflowText) => {
   // Any condition or soft-fail on this step is refused, not just the literal
   // forms: `if: ${{ false }}` and `continue-on-error: ${{ true }}` skip or swallow
   // the suite exactly as their literal spellings do.
-  assert.ok(!step.some((line) => /^\s*if:/.test(line)), "the auth step must be unconditional")
-  assert.ok(!step.some((line) => /continue-on-error:/.test(line)), "the auth step must not be allowed to fail softly")
+  assert.ok(!step.some((line) => /^\s*["\']?if["\']?:/.test(line)), "the auth step must be unconditional")
+  assert.ok(
+    !step.some((line) => /^\s*["\']?continue-on-error["\']?:/.test(line)),
+    "the auth step must not be allowed to fail softly",
+  )
   // And the job that owns the step: a condition or a soft-fail there skips or
   // swallows the entire Postgres proof while every step-level check still passes.
   assert.ok(
-    !jobControlLines(jobLines).some((line) => /^ {4}if:/.test(line)),
+    !jobControlLines(jobLines).some((line) => /^ {4}["']?if["']?:/.test(line)),
     "the postgres job itself must not be conditional",
   )
   assert.ok(
-    !jobControlLines(jobLines).some((line) => /^ {4}continue-on-error:/.test(line)),
+    !jobControlLines(jobLines).some((line) => /^ {4}["']?continue-on-error["']?:/.test(line)),
     "the postgres job itself must not be allowed to fail softly",
   )
 }
@@ -395,6 +398,26 @@ describe("the sign-in Postgres suite cannot be silently skipped", () => {
       const soft = postgresWorkflowText.replace(/(\n  postgres:\n)/, `$1    ${flag}\n`)
       assert.throws(() => assertSigninWiring(soft), /the postgres job itself must not be allowed to fail softly/)
     }
+  })
+
+  it("the assertion fails when a control key is written with quotes, at either level", () => {
+    // YAML resolves `"if": false` to the same key as `if: false` and the runner
+    // applies the same semantics, so a guard that reads only the bare spelling
+    // has a one-character bypass. Quoting is a spelling, not a new scope.
+    const quotedJob = postgresWorkflowText.replace(/(\n  postgres:\n)/, '$1    "if": false\n')
+    assert.throws(() => assertSigninWiring(quotedJob), /the postgres job itself must not be conditional/)
+    const quotedJobSoft = postgresWorkflowText.replace(/(\n  postgres:\n)/, "$1    'continue-on-error': true\n")
+    assert.throws(() => assertSigninWiring(quotedJobSoft), /the postgres job itself must not be allowed to fail softly/)
+    const quotedStep = postgresWorkflowText.replace(
+      /(\n\s*run: pnpm --filter @avuny\/auth test)/,
+      '\n        "if": false$1',
+    )
+    assert.throws(() => assertSigninWiring(quotedStep), /the auth step must be unconditional/)
+    const quotedStepSoft = postgresWorkflowText.replace(
+      /(\n\s*run: pnpm --filter @avuny\/auth test)/,
+      "\n        'continue-on-error': true$1",
+    )
+    assert.throws(() => assertSigninWiring(quotedStepSoft), /the auth step must not be allowed to fail softly/)
   })
 
   it("the assertion fails when DATABASE_URL sits on a sibling step above the auth step", () => {
