@@ -18,7 +18,8 @@
     "test:postgres": "node scripts/test-postgres.mjs",
     "check-versioning": "node scripts/check-versioning.mjs && node --test scripts/check-versioning.test.mjs",
     "check-review-skill": "node scripts/check-review-skill.mjs && node --test scripts/check-review-skill.test.mjs",
-    "check-route-conventions": "node tests/route-conventions.mjs && node --test tests/route-conventions.test.mjs"
+    "check-route-conventions": "node tests/route-conventions.mjs && node --test tests/route-conventions.test.mjs",
+    "check-placeholders": "node scripts/check-placeholders.mjs && node --test scripts/check-placeholders.test.mjs"
   },
   "devDependencies": {
     "@avuny/lint-config": "workspace:*",

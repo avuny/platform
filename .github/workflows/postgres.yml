@@ -48,6 +48,13 @@ jobs:
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with: { node-version: 22, cache: pnpm }
+      # Cross-workflow watcher (gate 8294528470 F1): disabling both
+      # ci.yml jobs (verify + ci-wiring) leaves no executor in that
+      # file; this step, in a different workflow and an already
+      # required check, runs the same assertions and goes red.
+      # Node-only file reads, no install needed.
+      - name: CI wiring (cross-workflow watcher, #84)
+        run: node --test tests/ci-wiring.test.mjs
       - run: pnpm install --frozen-lockfile
       - name: Install the Postgres test project (outside the workspace)
         run: pnpm --dir tests/postgres install --frozen-lockfile --ignore-workspace
